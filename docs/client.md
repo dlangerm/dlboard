@@ -468,6 +468,7 @@ Syncing is incremental: how far each file was read, and which run each one becam
 Syncing again sends only what is new, an interrupted sync picks up where it stopped (making no run twice), and a run still logging (`--watch SECONDS`, which `serve local --logdir` does for you) is followed as it goes.
 A run killed mid-write is read up to its last whole call.
 A call that can never be sent (a line that can't be read, or one the server refuses for good) is skipped with a warning, and the rest is synced; one that stops the sync (the server down, credentials it refuses) is sent again next time.
+A call a newer client wrote, of a kind this one does not know, stops the sync, saying to upgrade `dlboard-client`, rather than being skipped and lost.
 With `--watch`, a pass that fails is logged and the next one tried as usual.
 An offline run can't be attached to with `run_id=` until it is synced.
 `serve local --tensorboard-logdir DIR` follows a [TensorBoard logdir](#importing-a-tensorboard-logdir) the same way.

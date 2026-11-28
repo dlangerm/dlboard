@@ -12,7 +12,7 @@ import pytest
 import requests
 
 from dlboard import models
-from dlboard.client import _offline, run
+from dlboard.client import _offline, _resumable, run
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.client.artifacts.image import Image
 
@@ -173,6 +173,23 @@ def test_a_call_that_can_never_be_sent_is_skipped_and_the_rest_synced(
 
     (synced,) = _server_runs(backend_server, "skipped")
     assert list(backend_server.store.fetch_metrics(synced.experiment_id, run_ids=None).step) == [0, 1, 2]
+
+
+def test_a_call_a_newer_client_wrote_stops_the_sync_rather_than_being_lost(
+    backend_server: BackendServer, tmp_path: Path
+) -> None:
+    """Skipped, it would be passed for good; stopped at, it is synced once this client is upgraded to read it."""
+    segment = _offline_run(tmp_path / "offline", "newer", steps=2)
+    first, *rest = segment.read_bytes().splitlines(keepends=True)
+    segment.write_bytes(b"".join([first, b'{"call": "from-the-future", "body": {}}\n', *rest]))
+    api = BasicDlboardAPI(backend_server.url)
+
+    for _ in range(2):  # every pass stops there: nothing after it is sent, and it is never passed
+        with pytest.raises(_resumable.CannotGoOnError, match="upgrade dlboard-client"):
+            _offline.sync(api, tmp_path / "offline")
+
+    (synced,) = _server_runs(backend_server, "newer")
+    assert list(backend_server.store.fetch_metrics(synced.experiment_id, run_ids=None).step) == [0]
 
 
 def test_a_run_is_offline_when_its_url_is_a_folder_or_dlboard_offline_dir_names_one(

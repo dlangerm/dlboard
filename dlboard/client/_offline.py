@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Union
 from urllib.parse import unquote, urlsplit
 
 import pendulum
-from pydantic import AnyUrl, AwareDatetime, BaseModel, Field, TypeAdapter
+from pydantic import AnyUrl, AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dlboard import models
@@ -121,6 +121,22 @@ _Record = Annotated[
     Union[_Mark, _Hparams, _Context, _Metrics, _Upload, _Link, _Finish], Field(discriminator="call")
 ]
 _RECORD: TypeAdapter[_Record] = TypeAdapter(_Record)
+
+
+def _read_record(line: bytes) -> _Record:
+    """
+    One line of a segment as the call it records; `ValidationError` for one that can't be read, which a sync skips.
+
+    A call of a kind this client doesn't know was written by a newer one: skipping it would lose it for good, as the
+    sync moves past it, so it stops the sync instead (`CannotGoOnError`), which goes on once the client is upgraded.
+    """
+    try:
+        return _RECORD.validate_json(line)
+    except ValidationError as invalid:
+        if any(error["type"] == "union_tag_invalid" for error in invalid.errors()):
+            msg = "this folder was logged by a newer dlboard client than the one syncing it: upgrade dlboard-client"
+            raise _resumable.CannotGoOnError(msg) from invalid
+        raise
 
 
 def _local_id(*names: str) -> int:
@@ -282,7 +298,7 @@ def sync(api: BasicDlboardAPI, folder: Path, *, state_path: Path | None = None) 
                 with _resumable.skipped_if_refused(
                     f"a call of {run_folder.name} ({segment.name}, byte {offset})"
                 ):
-                    _replay(api, run, run_folder, _RECORD.validate_json(line))
+                    _replay(api, run, run_folder, _read_record(line))
                 report.calls += 1
                 run.read[segment.name] = offset = end
                 _resumable.save(states, state_path)

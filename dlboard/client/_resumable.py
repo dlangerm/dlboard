@@ -26,6 +26,10 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
 
+class CannotGoOnError(RuntimeError):
+    """What no later record of the run can get past either: it stops the sync, which goes on once it is put right."""
+
+
 def save(state: BaseModel, path: Path) -> None:
     """Write `state` to `path`, by way of a file beside it moved over it: whole, or the one before it."""
     partial = path.with_name(f".{path.name}.partial")
@@ -38,6 +42,8 @@ def skipped_if_refused(what: str) -> Generator[None, None, None]:
     """Send `what` in the block; if the server refuses it for good (`Failure.PER_ITEM`), warn and go on without it."""
     try:
         yield
+    except CannotGoOnError:
+        raise
     except Exception as exc:
         if classify_failure(exc) is not Failure.PER_ITEM:
             raise
