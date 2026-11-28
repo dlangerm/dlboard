@@ -387,11 +387,17 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return self._inner.get_experiments(project_id)
 
     def search_experiments(
-        self, project_id: int, *, name_contains: str = "", limit: int = 24, offset: int = 0
+        self,
+        project_id: int,
+        *,
+        name_contains: str = "",
+        limit: int = 24,
+        offset: int = 0,
+        before: tuple[datetime, int] | None = None,
     ) -> models.ExperimentList:
         self._require(project_id, ProjectRole.VIEWER)
         return self._inner.search_experiments(
-            project_id, name_contains=name_contains, limit=limit, offset=offset
+            project_id, name_contains=name_contains, limit=limit, offset=offset, before=before
         )
 
     def search_experiments_in(

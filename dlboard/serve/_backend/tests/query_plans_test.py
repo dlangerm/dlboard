@@ -173,6 +173,8 @@ def test_a_page_of_a_projects_cards_seeks_its_experiments_by_project(
         store,
         lambda: (
             store.search_experiments(experiment.project_id, name_contains="a", limit=24),
+            # The REST read's next page (#834): sought from the last one's `(created_at, id)`, not counted to.
+            store.search_experiments(experiment.project_id, limit=24, before=(pendulum.now("UTC"), 10)),
             store.get_experiment_stats(experiment.project_id, experiment_ids=[experiment_id]),
             store.search_comparisons(experiment.project_id, me.id, name_contains="a", limit=24),
         ),

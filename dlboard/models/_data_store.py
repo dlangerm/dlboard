@@ -203,12 +203,20 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def search_experiments(
-        self, project_id: int, *, name_contains: str = "", limit: int = 24, offset: int = 0
+        self,
+        project_id: int,
+        *,
+        name_contains: str = "",
+        limit: int = 24,
+        offset: int = 0,
+        before: tuple[datetime, int] | None = None,
     ) -> models.ExperimentList:
         """
         A page of a project's (non-deleted) experiments, the newest first, and how many matched in all.
 
-        An experiment matches if its name has `name_contains` in it, whatever its case, or it is its id.
+        An experiment matches if its name has `name_contains` in it, whatever its case, or it is its id. The page starts
+        `offset` in, or after `before` (the `(created_at, id)` of the last experiment of the page before), which is
+        sought from rather than counted to: a reader paging through every experiment asks for that.
         """
         ...
 

@@ -1290,9 +1290,19 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
 
     def search_experiments(
-        self, project_id: int, *, name_contains: str = "", limit: int = 24, offset: int = 0
+        self,
+        project_id: int,
+        *,
+        name_contains: str = "",
+        limit: int = 24,
+        offset: int = 0,
+        before: tuple[datetime, int] | None = None,
     ) -> models.ExperimentList:
-        """A page of a project's (non-deleted) experiments whose name or id matches, the newest first, and how many did."""
+        """
+        A page of a project's (non-deleted) experiments whose name or id matches, the newest first, and how many did.
+
+        Sought by `idx_Experiment_project (project_id, created_at)`, from `before` when it is given (`_earlier`).
+        """
         experiments = self._tables[models.Experiment]
         matching = [
             experiments.c.project_id == project_id,
@@ -1303,7 +1313,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         page = self._fetch(
             models.Experiment,
             sa.select(experiments)
-            .where(*matching)
+            .where(*matching, *([] if before is None else [_earlier(experiments, *before)]))
             .order_by(experiments.c.created_at.desc(), experiments.c.id.desc())
             .limit(limit)
             .offset(offset),

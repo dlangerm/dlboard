@@ -100,6 +100,24 @@ def test_projects_and_their_experiments_are_listed_a_page_at_a_time(backend_serv
     assert [found.name for found in api.projects(search="LISTED").items] == ["listed"]
 
 
+def test_an_experiment_made_while_paging_through_them_neither_skips_nor_repeats_one(
+    backend_server: BackendServer,
+) -> None:
+    """#834: counted to by an offset, a new experiment pushed the next page along, and one was listed twice."""
+    api = BasicDlboardAPI(backend_server.url)
+    project = api.get_or_create_project("paged")
+    made = [api.get_or_create_experiment(project.id, f"exp-{i}").id for i in range(4)]
+
+    first = api.experiments(project.id, limit=2)
+    api.get_or_create_experiment(
+        project.id, "made-while-paging"
+    )  # the newest: it would have been on the first page
+    rest = list(pages(lambda c: api.experiments(project.id, cursor=c, limit=2) if c else first))
+
+    listed = [e.id for page in rest for e in page.items]
+    assert listed == list(reversed(made))
+
+
 def test_a_runs_summary_hyperparameters_and_keys_are_read_without_its_series(
     backend_server: BackendServer,
 ) -> None:

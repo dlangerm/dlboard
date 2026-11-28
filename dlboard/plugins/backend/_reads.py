@@ -77,11 +77,9 @@ class _IdAfter(BaseModel, frozen=True, extra="forbid"):
     id: int
 
 
-class _OffsetAfter(BaseModel, frozen=True, extra="forbid"):
-    offset: int
+class _CreatedAfter(BaseModel, frozen=True, extra="forbid"):
+    """The last of a page of runs, or experiments, both listed newest first: by when each was made, then by id."""
 
-
-class _RunAfter(BaseModel, frozen=True, extra="forbid"):
     created_at: AwareDatetime
     id: int
 
@@ -127,7 +125,13 @@ def _key_page(keys: Sequence[str], query: _Query) -> tuple[Sequence[str], str | 
 
 
 def projects() -> Response:
-    """The projects the caller can see, in the order they were made; `search` keeps those whose name has it."""
+    """
+    The projects the caller can see, in the order they were made; `search` keeps those whose name has it.
+
+    The one read here of every row of a table: which projects the caller sees is decided by their grants in Python
+    (`AuthorizingDataStore._visible_project_ids`), which reads every project for any request that asks, so a page
+    sought in SQL would still cost the whole read. It costs what a deployment's projects number, never what they log.
+    """
     query = _Query.of_request()
     after, size, needle = query.after(_IdAfter), query.size(MAX_PROJECTS), query.search.casefold()
     found = sorted(
@@ -142,20 +146,22 @@ def projects() -> Response:
 
 
 def project_experiments(entity_id: int) -> Response:
-    """A project's experiments, newest first: a page of `search_experiments`, which pages by its own offset."""
+    """A project's experiments, newest first, sought from the `(created_at, id)` of the last one of the page before."""
     query = _Query.of_request()
-    after, size = query.after(_OffsetAfter), query.size(MAX_EXPERIMENTS)
-    offset = 0 if after is None else after.offset
+    after, size = query.after(_CreatedAfter), query.size(MAX_EXPERIMENTS)
     found = get_data_store().search_experiments(
-        entity_id, name_contains=query.search, limit=size + 1, offset=offset
+        entity_id,
+        name_contains=query.search,
+        limit=size + 1,
+        before=None if after is None else (after.created_at, after.id),
     )
-    return page(*_paged(found.experiments, size, lambda _: _OffsetAfter(offset=offset + size)))
+    return page(*_paged(found.experiments, size, lambda e: _CreatedAfter(created_at=e.created_at, id=e.id)))
 
 
 def experiment_runs(entity_id: int) -> Response:
     """An experiment's runs, newest first, sought from the `(created_at, id)` of the last run of the page before."""
     query = _Query.of_request()
-    after, size = query.after(_RunAfter), query.size(MAX_RUNS)
+    after, size = query.after(_CreatedAfter), query.size(MAX_RUNS)
     runs = get_data_store().get_runs(
         entity_id,
         limit=size + 1,
@@ -164,7 +170,7 @@ def experiment_runs(entity_id: int) -> Response:
         tags=query.tags,
         before=None if after is None else (after.created_at, after.id),
     )
-    return page(*_paged(list(runs), size, lambda run: _RunAfter(created_at=run.created_at, id=run.id)))
+    return page(*_paged(list(runs), size, lambda run: _CreatedAfter(created_at=run.created_at, id=run.id)))
 
 
 def experiment_metric_keys(entity_id: int) -> Response:

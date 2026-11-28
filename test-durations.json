@@ -3275,6 +3275,7 @@
   "dlboard/tests/reading_back_test.py::test_a_runs_summary_hyperparameters_and_keys_are_read_without_its_series": 1.081951478990959,
   "dlboard/tests/reading_back_test.py::test_a_series_frame_says_when_it_stopped_short_of_the_whole_series": 0.9878980909998063,
   "dlboard/tests/reading_back_test.py::test_a_series_is_read_back_whole_in_step_order_a_page_at_a_time": 1.9526783089968376,
+  "dlboard/tests/reading_back_test.py::test_an_experiment_made_while_paging_through_them_neither_skips_nor_repeats_one": 1.0599145779851824,
   "dlboard/tests/reading_back_test.py::test_projects_and_their_experiments_are_listed_a_page_at_a_time": 1.1994782859983388,
   "dlboard/tests/reading_back_test.py::test_runs_are_listed_newest_first_and_found_by_tag": 1.2305777849978767,
   "dlboard/tests/request_logging_test.py::test_a_client_supplied_request_id_is_echoed_back": 0.14692323099734494,
