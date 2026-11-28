@@ -426,8 +426,8 @@ class BasicDlboardAPI:
         """
         A run token for run `run_id`: what a job that logs to the run carries as its `DLBOARD_API_KEY`, instead of yours.
 
-        It logs to that run alone (a run started with it is that run), reaches nothing else, and expires (the server's
-        `DLBOARD_RUN_TOKEN_LIFETIME_HOURS`, a week by default). Asking takes an editor of the run's project, and a full
+        It logs to that run alone (a run started with it is that run), reaches nothing else, and stops once unused for the
+        server's `DLBOARD_RUN_TOKEN_LIFETIME_HOURS` (30 days by default). Asking takes an editor of the run's project, and a full
         token or session, not a run token. Raises `requests.HTTPError` when the server refuses (a 404 from one from before
         run tokens).
         """

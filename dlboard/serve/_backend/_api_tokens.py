@@ -53,8 +53,17 @@ class RunTokenSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="DLBOARD_RUN_TOKEN_", frozen=True)
 
-    lifetime_hours: PositiveInt = 7 * 24
-    """A run token stops working this long after it was minted: long enough for a job that waits in a queue, then trains."""
+    lifetime_hours: PositiveInt = 30 * 24
+    """
+    A run token stops working once it has gone this long unused. Each use starts it over: a job using its token (its
+    batches, and its heartbeat every minute) keeps it working however long it trains, and one left in a queue has this
+    long to start.
+    """
+
+    @property
+    def lifetime(self) -> pendulum.Duration:
+        """`lifetime_hours`, as a duration."""
+        return pendulum.duration(hours=self.lifetime_hours)
 
 
 @dataclass(frozen=True)
@@ -93,37 +102,49 @@ def _prefix(run_id: int | None) -> str:
 
 
 def mint_run_token(store: DataStore[...], user: User, run_id: int) -> tuple[models.ApiToken, str]:
-    """A token for `user` that logs to `run_id` alone, and expires after `RunTokenSettings.lifetime_hours`."""
-    expires_at = pendulum.now(pendulum.UTC).add(hours=RunTokenSettings().lifetime_hours)
+    """
+    A token for `user` that logs to `run_id` alone, until it goes unused for `RunTokenSettings.lifetime_hours`.
+
+    Its `expires_at` is when that is if it is never used: each use moves it later (`live`).
+    """
+    expires_at = pendulum.now(pendulum.UTC) + RunTokenSettings().lifetime
     return mint_api_token(store, user, f"run {run_id}", expires_at, run_id=run_id)
 
 
-def _live(token: models.ApiToken, now: AwareDatetime) -> bool:
-    return token.revoked_at is None and (token.expires_at is None or token.expires_at > now)
+def live(token: models.ApiToken, now: AwareDatetime, idle_for: pendulum.Duration | None) -> bool:
+    """
+    Whether `token` still works: not revoked, and neither past the end its owner gave it nor unused for too long.
+
+    A token stops for going unused, never for being used: a run token once unused for `RunTokenSettings.lifetime` (the
+    `expires_at` it was minted with is ignored), a full one once unused for `idle_for` (`DLBOARD_TOKEN_IDLE_DAYS`) if the
+    server sets it. A job's batches, and its heartbeat every minute, use its token, so it never stops under a run that
+    is going. A full token can also have an end its owner chose (`expires_at`), and is revoked on purpose.
+    """
+    if token.revoked_at is not None:
+        return False
+    unused = now - (token.last_used_at or token.created_at)
+    match token.run_id:
+        case None:
+            return (token.expires_at is None or token.expires_at > now) and (
+                idle_for is None or unused < idle_for
+            )
+        case int():
+            return unused < RunTokenSettings().lifetime
 
 
-def has_api_key(store: DataStore[...], user: User) -> bool:
-    """Whether `user` has a key a training script can log in with: a full token, neither revoked nor expired."""
+def has_api_key(store: DataStore[...], user: User, idle_for: pendulum.Duration | None) -> bool:
+    """Whether `user` has a key a training script can log in with: a full token that still works (`live`)."""
     now = pendulum.now(pendulum.UTC)
-    return any(_live(token, now) for token in store.list_api_tokens(user.id))
-
-
-def idle(user: User, idle_for: pendulum.Duration | None, now: AwareDatetime) -> bool:
-    """
-    Whether `user`'s tokens no longer work: they haven't signed in through the auth provider within `idle_for`.
-
-    Counted from when they were made, if they never have (`DLBOARD_TOKEN_IDLE_DAYS`); never idle, with no `idle_for`.
-    """
-    return idle_for is not None and (user.signed_in_at or user.created_at) < now - idle_for
+    return any(live(token, now, idle_for) for token in store.list_api_tokens(user.id))
 
 
 def user_for_token(
     store: DataStore[...], raw: str, idle_for: pendulum.Duration | None = None
 ) -> Bearer | None:
     """
-    The (enabled) user an unexpired, unrevoked token `raw` authenticates as, and its run, else `None`.
+    The (enabled) user a token `raw` that still works (`live`) authenticates as, and its run, else `None`.
 
-    Also `None` for a user `idle` for `idle_for`: a token stops with its owner's sign-ins, not only its own expiry.
+    Using it notes that it was used (at most once `_TOUCH_INTERVAL`): what keeps it from going unused.
     """
     shape = _TOKEN_SHAPE.fullmatch(raw)
     if shape is None:
@@ -134,11 +155,11 @@ def user_for_token(
         token is None
         or not hmac.compare_digest(token.secret_hash, _hash(shape["secret"]))
         or shape["prefix"] != _prefix(token.run_id)
-        or not _live(token, now)
+        or not live(token, now, idle_for)
     ):
         return None
     user = store.get_user(token.user_id)
-    if user is None or user.disabled_at is not None or idle(user, idle_for, now):
+    if user is None or user.disabled_at is not None:
         return None
     if token.last_used_at is None or token.last_used_at < now - _TOUCH_INTERVAL:
         store.touch_api_token(token.id)

@@ -120,8 +120,8 @@ class AuthSettings(BaseSettings):
 
     token_idle_days: PositiveInt | None = None
     """
-    Turn a user's tokens (API and run tokens) off once they haven't signed in through the auth provider for this many
-    days: someone removed from the identity provider can't go on with a token made before. Unset, tokens never idle out.
+    Turn an API token off once nothing has used it for this many days: a key left behind doesn't work for ever. Each
+    use starts it over, so a job using its token never sees it stop (`_api_tokens.live`). Unset, they never idle out.
     """
 
     @property

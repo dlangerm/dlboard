@@ -12,7 +12,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from dlboard import models
-from dlboard.serve._backend import _api_tokens, _auth
+from dlboard.serve._backend import _api_tokens
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,34 +54,46 @@ def test_a_revoked_token_or_disabled_owner_stops_authenticating(
     assert _api_tokens.user_for_token(store, raw) is None
 
 
-def test_a_token_stops_while_its_owner_has_not_signed_in_for_the_idle_time(
-    store: SQLLiteStore, clock: Clock
+class _Used(StrEnum):
+    FULL = "full"
+    RUN = "run"
+    """Minted before 0.22, with the fixed week it had then: a run that uses it must outlive that too."""
+
+
+@pytest.mark.parametrize("kind", list(_Used))
+def test_a_token_in_use_never_stops_and_one_left_unused_for_its_window_does(
+    store: SQLLiteStore, experiment_id: int, clock: Clock, kind: _Used
 ) -> None:
-    """Removed from the identity provider, its owner can't sign in, so a token made before stops with them (#822)."""
-    principal = models.Principal(issuer="idp", subject="ann", username="ann")
-    owner = _auth.sign_in(store, principal, _auth.AuthSettings())
-    assert owner is not None
-    _, raw = _api_tokens.mint_api_token(store, owner, "ci")
-    idle_for = pendulum.duration(days=30)
+    """
+    A run that trains for months never loses what it logs to its token stopping: each use starts the window over.
 
-    clock.advance(days=29)
-    assert _api_tokens.user_for_token(store, raw, idle_for) is not None
-    clock.advance(days=2)
-    assert _api_tokens.user_for_token(store, raw, idle_for) is None
-    assert _api_tokens.user_for_token(store, raw) is not None  # with no idle time, never
-    _auth.sign_in(store, principal, _auth.AuthSettings())
-    assert _api_tokens.user_for_token(store, raw, idle_for) is not None
+    A token stops only once nothing has used it for its window (`DLBOARD_TOKEN_IDLE_DAYS`, or a run token's 30 days).
+    """
+    owner = store.get_or_create_user(models.Principal(issuer="idp", subject="ann", username="ann"))
+    week = pendulum.now(pendulum.UTC).add(days=7)
+    match kind:
+        case _Used.FULL:
+            _, raw = _api_tokens.mint_api_token(store, owner, "ci")
+        case _Used.RUN:
+            run = store.create_run(models.NewRun(experiment_id=experiment_id))
+            _, raw = _api_tokens.mint_api_token(store, owner, "run", week, run_id=run.id)
+    window = pendulum.duration(days=30)
 
-
-def test_an_owner_who_never_signed_in_idles_from_when_they_were_made(
-    store: SQLLiteStore, clock: Clock
-) -> None:
-    owner = store.get_or_create_user(models.Principal(issuer="idp", subject="bot", username="bot"))
-    _, raw = _api_tokens.mint_api_token(store, owner, "ci")
-
+    for _ in range(90):  # a job using it every day for three months
+        clock.advance(days=1)
+        assert _api_tokens.user_for_token(store, raw, window) is not None
     clock.advance(days=31)
 
-    assert _api_tokens.user_for_token(store, raw, pendulum.duration(days=30)) is None
+    assert _api_tokens.user_for_token(store, raw, window) is None
+
+
+def test_a_full_token_never_idles_out_unless_the_server_says_so(store: SQLLiteStore, clock: Clock) -> None:
+    owner = store.get_or_create_user(models.Principal(issuer="idp", subject="bob", username="bob"))
+    _, raw = _api_tokens.mint_api_token(store, owner, "ci")
+
+    clock.advance(days=400)
+
+    assert _api_tokens.user_for_token(store, raw) is not None
 
 
 def test_an_expired_token_stops_authenticating(store: SQLLiteStore) -> None:
@@ -182,4 +194,6 @@ def test_a_user_has_an_api_key_exactly_when_a_full_token_of_theirs_authenticates
     raws = [_mint(store, owner, kind, run.id) for kind in kinds]
 
     bearers = [_api_tokens.user_for_token(store, raw) for raw in raws]
-    assert _api_tokens.has_api_key(store, owner) is any(b is not None and b.run_id is None for b in bearers)
+    assert _api_tokens.has_api_key(store, owner, None) is any(
+        b is not None and b.run_id is None for b in bearers
+    )

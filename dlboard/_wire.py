@@ -218,7 +218,12 @@ class Identity(BaseModel, frozen=True, extra="ignore"):
 
 
 class RunToken(BaseModel, frozen=True, extra="ignore"):
-    """A run token just minted: its only copy (the server keeps a hash), the run it logs to, and when it stops working."""
+    """
+    A run token just minted: its only copy (the server keeps a hash), the run it logs to, and when it stops if unused.
+
+    `expires_at` is when it stops working if nothing uses it until then: each use (a batch, a heartbeat) moves it later,
+    so a job using it never sees it stop. A server from before 0.22 stopped it there however it was used.
+    """
 
     token: str
     run_id: int

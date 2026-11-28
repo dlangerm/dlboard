@@ -985,8 +985,9 @@ def run_token(  # noqa: PLR0913 -- where the run goes, each once, and the server
 
     Run where the job is submitted, with your own key (`api_key`, default: the `DLBOARD_API_KEY` env var); hand the job
     the token's `token` as its `DLBOARD_API_KEY`, and its `init` or `DLBoardLogger` logs to this run, whatever project
-    the job's script names. The token can do nothing but that, and stops working at its `expires_at` (the server's
-    `DLBOARD_RUN_TOKEN_LIFETIME_HOURS`). `dlboard run-token` is this, from a shell. Always asks a server: a run in an
+    the job's script names. The token can do nothing but that, and stops working once unused for the server's
+    `DLBOARD_RUN_TOKEN_LIFETIME_HOURS` (30 days): a job using it never sees it stop. `dlboard run-token` is this, from a
+    shell. Always asks a server: a run in an
     offline folder has no token.
     """
     api = BasicDlboardAPI(server_url, api_key)

@@ -450,7 +450,7 @@ def run_token(
     # The token alone on stdout, for a shell to pass on; what it is for, beside it on stderr. No logging set up: it would
     # write to stdout too.
     sys.stderr.write(
-        f"A token for run {minted.run_id}, which logs to it alone until {minted.expires_at.isoformat()}\n"
+        f"A token for run {minted.run_id}, which logs to it alone; unused, it stops at {minted.expires_at.isoformat()}\n"
     )
     sys.stdout.write(f"{minted.token}\n")
 

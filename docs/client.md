@@ -104,7 +104,8 @@ The job's `dlboard.init(...)` or `DLBoardLogger` then logs to that run, whatever
 It needs no `run_id` and looks nothing up by name.
 The token reaches only what a run's own client calls: logging metrics, hyperparameters and artifacts, and marking and finishing the run.
 It can't read anything back, see or log to another run, make a project, or mint more tokens.
-It expires a week after it is minted (`DLBOARD_RUN_TOKEN_LIFETIME_HOURS`), and minting one takes an editor of the run's project.
+It stops working once nothing has used it for 30 days (`DLBOARD_RUN_TOKEN_LIFETIME_HOURS`): every batch and the run's heartbeat, each minute, use it, so a job that trains for months never loses what it logs to it, and one waiting in a queue has 30 days to start.
+Minting one takes an editor of the run's project.
 
 From Python (a Bazel rule, a launcher, a notebook that submits jobs), `dlboard.client.run.run_token` does the same:
 

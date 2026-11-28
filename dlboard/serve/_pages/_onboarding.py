@@ -20,6 +20,7 @@ from flask import request
 
 from dlboard.serve import Icon, get_auth_provider, get_current_user, get_data_store, icon, mint_api_token
 from dlboard.serve._backend._api_tokens import has_api_key
+from dlboard.serve._backend._auth import get_auth_settings
 from dlboard.serve._component_ids import ButtonId, DivId
 from dlboard.serve._pages._account_page import new_token_notice
 from dlboard.serve._pages._dash_helpers import busy_while_running
@@ -82,7 +83,9 @@ def api_key_step() -> Component | None:
 
     `None` on a server that doesn't, or for a viewer who has a key already: the step is shown until they have one.
     """
-    if not get_auth_provider().verifies_identity or has_api_key(get_data_store(), get_current_user()):
+    if not get_auth_provider().verifies_identity or has_api_key(
+        get_data_store(), get_current_user(), get_auth_settings().token_idle
+    ):
         return None
     return html.Div(
         dmc.Alert(
