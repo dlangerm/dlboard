@@ -250,15 +250,15 @@ class SQLTaskStore:
         ((count,),) = self._execute(sa.select(sa.func.count()).select_from(work).where(work.c.kind == kind))
         return count
 
-    def queued_keys(self, kind: str, keys: Collection[str]) -> frozenset[str]:
+    def queued_work(self, kind: str, keys: Collection[str]) -> dict[str, str | None]:
         work = self.tables[WorkItem]
-        return frozenset(
-            key
+        return {
+            key: last_error
             for batch in itertools.batched(sorted(set(keys)), _BATCH)
-            for (key,) in self._execute(
-                sa.select(work.c.key).where(work.c.kind == kind, work.c.key.in_(batch))
+            for key, last_error in self._execute(
+                sa.select(work.c.key, work.c.last_error).where(work.c.kind == kind, work.c.key.in_(batch))
             )
-        )
+        }
 
 
 TASK_TABLES: Final[tuple[type[BaseModel], ...]] = (TaskState, Custodian, WorkItem)

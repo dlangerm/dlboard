@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
+import pendulum
 import pytest
 
 from dlboard import models
 from dlboard._version import __version__
 from dlboard.conftest import find_props
 from dlboard.plugins.themes import default
-from dlboard.serve._backend._purge_work import blob_deletion, entity_purge
+from dlboard.serve._backend._purge_work import PurgeWork, blob_deletion, entity_purge
 from dlboard.serve._pages import _simple_admin_page as admin
 
 if TYPE_CHECKING:
@@ -44,6 +45,38 @@ def test_render_trash_lists_a_deleted_project_with_restore_and_purge_buttons(
     }
     assert find_props(rendered, restore_id) is not None
     assert find_props(rendered, purge_id) is not None
+
+
+@pytest.mark.parametrize(
+    ("failed_with", "buttons", "says"),
+    [
+        (None, set(), "Purging…"),
+        ("user 7, who asked for the purge, is gone", {admin.ADMIN_RESTORE_BUTTON_TYPE}, "Purge failing"),
+    ],
+    ids=["under-way", "failing"],
+)
+def test_a_queued_purge_hides_restore_until_it_keeps_failing(
+    store: SQLLiteStore, failed_with: str | None, buttons: set[str], says: str
+) -> None:
+    """Restoring halfway would bring back part of it; a purge that fails for good would hide Restore forever (#822)."""
+    admin_user = store.get_or_create_user(models.Principal.unverified("admin"))
+    project = store.create_project(models.NewProject(name="p", description="d"))
+    store.delete_project(project.id, admin_user)
+    store.enqueue_work([entity_purge(models.EntityType.PROJECT, project.id, requested_by=7)])
+    if failed_with is not None:
+        (item,) = store.claim_work(
+            PurgeWork.ENTITY, "custodian", limit=1, until=pendulum.now("UTC").add(minutes=5)
+        )
+        store.retry_work(item.id, error=failed_with, due_at=pendulum.now("UTC").add(days=1))
+
+    rendered = str(admin._render_trash(store, store))
+
+    shown = {
+        kind for kind in (admin.ADMIN_RESTORE_BUTTON_TYPE, admin.ADMIN_PURGE_BUTTON_TYPE) if kind in rendered
+    }
+    assert shown == buttons
+    assert says in rendered
+    assert failed_with is None or failed_with in rendered
 
 
 def test_render_trash_caps_each_kind_and_notes_the_overflow(store: SQLLiteStore) -> None:

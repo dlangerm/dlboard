@@ -111,8 +111,12 @@ class TaskStore(Protocol):
         """How many of `kind`'s items are queued, claimed or not: a task's backlog."""
         ...
 
-    def queued_keys(self, kind: str, keys: Collection[str]) -> frozenset[str]:
-        """Which of `keys` have an item of `kind` queued, claimed or not: found by the unique `(kind, key)`."""
+    def queued_work(self, kind: str, keys: Collection[str]) -> dict[str, str | None]:
+        """
+        Which of `keys` have an item of `kind` queued, claimed or not, each with why it last failed (`None`: it hasn't).
+
+        Found by the unique `(kind, key)`.
+        """
         ...
 
 
@@ -274,9 +278,9 @@ class AuthorizingTaskStore(TaskStore):
         self._require_read()
         return self._inner.count_work(kind)
 
-    def queued_keys(self, kind: str, keys: Collection[str]) -> frozenset[str]:
+    def queued_work(self, kind: str, keys: Collection[str]) -> dict[str, str | None]:
         self._require_read()
-        return self._inner.queued_keys(kind, keys)
+        return self._inner.queued_work(kind, keys)
 
 
 def get_task_store() -> TaskStore:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -40,7 +41,7 @@ from dlboard.serve._pages._dash_helpers import (
 from dlboard.serve._url import relative_path
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from dash.development.base_component import Component
 
@@ -116,44 +117,51 @@ def _purge_key(entity_type: models.EntityType, item: _Trashed) -> str | None:
     return None if item.id is None else entity_purge_key(entity_type, item.id)
 
 
-def _trash_row(label: str, entity_type: models.EntityType, item: _Trashed, *, purging: bool) -> Component:
-    """
-    One entity in the Trash, with its Restore and Purge; or, once its purge is queued, saying so instead.
+@dataclass(frozen=True)
+class _Purging:
+    """A row's purge, queued: under way, or failing since its last try (`error`), tried again later as it backs off."""
 
-    A queued purge is the custodian's to finish, a batch at a time: restoring it halfway would bring back part of it, and
-    asking again queues nothing more, so neither is offered while it is under way.
+    error: str | None
+
+
+def _purge_of(key: str | None, queued: Mapping[str, str | None]) -> _Purging | None:
+    """The purge queued under `key`, if one is (`TaskStore.queued_work`), with why it last failed."""
+    return _Purging(queued[key]) if key is not None and key in queued else None
+
+
+def _trash_actions(entity_type: models.EntityType, item: _Trashed, purge: _Purging | None) -> Component:
     """
-    deleted_by = f" by user {item.deleted_by}" if item.deleted_by is not None else ""
-    actions = (
-        dmc.Badge("Purging…", color="red", variant="light")
-        if purging
-        else dmc.Group(
-            [
-                dmc.Button(
-                    "Restore",
-                    id={
-                        "type": ADMIN_RESTORE_BUTTON_TYPE,
-                        "entity_type": entity_type.value,
-                        "id": item.id,
-                    },
-                    size="xs",
-                    variant="light",
-                ),
-                dmc.Button(
-                    "Purge",
-                    id={
-                        "type": ADMIN_PURGE_BUTTON_TYPE,
-                        "entity_type": entity_type.value,
-                        "id": item.id,
-                    },
-                    size="xs",
-                    color="red",
-                    variant="light",
-                ),
-            ],
-            gap="xs",
+    A Trash row's Restore and Purge; or, once its purge is queued, that it is under way, or failing and why.
+
+    A purge under way is the custodian's to finish, a batch at a time: restoring halfway would bring back part of it, so
+    neither is offered. One that keeps failing (its requester gone, say) is tried again for good, so Restore comes back
+    beside why: a restored entity's purge finds nothing to purge and ends. Asking for a purge again queues nothing more.
+    """
+
+    def button(label: str, kind: str, color: str) -> Component:
+        return dmc.Button(
+            label,
+            id={"type": kind, "entity_type": entity_type.value, "id": item.id},
+            size="xs",
+            color=color,
+            variant="light",
         )
-    )
+
+    restore = button("Restore", ADMIN_RESTORE_BUTTON_TYPE, "blue")
+    if purge is None:
+        return dmc.Group([restore, button("Purge", ADMIN_PURGE_BUTTON_TYPE, "red")], gap="xs")
+    if purge.error is None:
+        return dmc.Badge("Purging…", color="red", variant="light")
+    failing = dmc.Badge("Purge failing", color="orange", variant="light")
+    return dmc.Group([dmc.Tooltip(failing, label=purge.error, multiline=True), restore], gap="xs")
+
+
+def _trash_row(
+    label: str, entity_type: models.EntityType, item: _Trashed, *, purge: _Purging | None
+) -> Component:
+    """One entity in the Trash: what it is, when it was deleted and by whom, and what can be done with it now."""
+    deleted_by = f" by user {item.deleted_by}" if item.deleted_by is not None else ""
+    actions = _trash_actions(entity_type, item, purge)
     return dmc.Paper(
         dmc.Group(
             [
@@ -185,7 +193,7 @@ of how much history a single delete touched.
 
 
 def _render_trash_kind(
-    label: str, entity_type: models.EntityType, items: list[_Trashed], purging: frozenset[str]
+    label: str, entity_type: models.EntityType, items: list[_Trashed], purging: Mapping[str, str | None]
 ) -> Component:
     """
     One grouped section of the trash: a heading, then that kind's rows, those in `purging` (by purge key) marked so.
@@ -197,7 +205,7 @@ def _render_trash_kind(
         [
             dmc.Text(heading, fw=700, size="sm", tt="uppercase", c="dimmed"),
             *[
-                _trash_row(label, entity_type, item, purging=_purge_key(entity_type, item) in purging)
+                _trash_row(label, entity_type, item, purge=_purge_of(_purge_key(entity_type, item), purging))
                 for item in items
             ],
             *(
@@ -250,9 +258,9 @@ def _render_trash(store: DataStore[...], tasks: TaskStore) -> Component:
         (label, entity_type): list(_list_deleted(store, entity_type, limit=_TRASH_PAGE_SIZE_PER_KIND))
         for label, entity_type in _TRASH_KINDS
     }
-    # Which of the rows shown have a purge queued: one read of the queue, of those rows' keys alone.
+    # Which of the rows shown have a purge queued, and why each last failed: one read of the queue, of their keys alone.
     keys = (_purge_key(entity_type, item) for (_, entity_type), items in shown.items() for item in items)
-    purging = tasks.queued_keys(PurgeWork.ENTITY, [key for key in keys if key is not None])
+    purging = tasks.queued_work(PurgeWork.ENTITY, [key for key in keys if key is not None])
     for (label, entity_type), items in shown.items():
         if items:
             sections.append(_render_trash_kind(label, entity_type, items, purging))
