@@ -89,6 +89,7 @@ class _Server:
     def fingerprint(self) -> str | None:
         """The SHA-256 of the certificate the port serves now, or `None` if it isn't serving yet."""
         context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.check_hostname, context.verify_mode = False, ssl.CERT_NONE  # what it serves, trusted or not
         try:
             with (
@@ -129,6 +130,7 @@ def test_the_port_answers_https_and_refuses_plain_http(server: _Server) -> None:
 
 def test_http2_is_offered_to_a_client_that_asks_for_it(server: _Server) -> None:
     context = ssl.create_default_context(cafile=server.cert)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.set_alpn_protocols(["h2", "http/1.1"])
     with (
         socket.create_connection(("127.0.0.1", server.port), timeout=10) as raw,
