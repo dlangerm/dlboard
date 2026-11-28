@@ -248,18 +248,28 @@ _SIGNED_IN_EVERY: Final = pendulum.duration(hours=1)
 """How often at most `User.signed_in_at` is written: far within any `DLBOARD_TOKEN_IDLE_DAYS`."""
 
 
+def _seen_signed_in(user: User) -> User:
+    """
+    `user`, noted as signed in now (`User.signed_in_at`) if they weren't within `_SIGNED_IN_EVERY`, else as they are.
+
+    A sign-in through the provider and a request on a session it started both count: someone using the app every day on
+    a two-week session cookie is signed in, and their tokens must not idle out (`DLBOARD_TOKEN_IDLE_DAYS`). At most
+    once an hour, as a provider that signs a browser in on every request (`trusted_header`) must not write on each.
+    """
+    now = pendulum.now(pendulum.UTC)
+    if user.signed_in_at is not None and user.signed_in_at >= now - _SIGNED_IN_EVERY:
+        return user
+    return user.model_copy(update={"signed_in_at": now})
+
+
 def sign_in(store: DataStore[...], principal: models.Principal, settings: AuthSettings) -> User | None:
     """
     The user `principal` is (created on first sign-in), or `None` if they've been disabled.
 
-    Grants or takes away a configured admin (`_admin_now`), and notes when they signed in (`User.signed_in_at`), at most
-    once `_SIGNED_IN_EVERY`: a provider that signs a browser in on every request (`trusted_header`) mustn't write each.
+    Grants or takes away a configured admin (`_admin_now`), and notes that they signed in (`_seen_signed_in`).
     """
     user = store.get_or_create_user(principal)
-    signed_in = _admin_now(user, principal, settings)
-    now = pendulum.now(pendulum.UTC)
-    if user.signed_in_at is None or user.signed_in_at < now - _SIGNED_IN_EVERY:
-        signed_in = signed_in.model_copy(update={"signed_in_at": now})
+    signed_in = _seen_signed_in(_admin_now(user, principal, settings))
     if signed_in != user:
         signed_in = store.update_user(signed_in)
     return None if signed_in.disabled_at is not None else signed_in
@@ -308,6 +318,8 @@ def _authenticate(
         # some other identity for a caller that plainly meant to be this one.
         return _api_tokens.user_for_token(store, token, settings.token_idle)
     if provider.verifies_identity and (user := _session_user(store)) is not None:
+        if (seen := _seen_signed_in(user)) != user:
+            user = store.update_user(seen)
         return _api_tokens.Bearer(user, None)
     principal = provider.authenticate()
     user = sign_in(store, principal, settings) if principal is not None else None

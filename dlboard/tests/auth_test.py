@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 
     from flask.testing import FlaskClient
 
+    from dlboard.conftest import Clock
+
 _PASSWORD = "correct horse battery"
 
 
@@ -256,6 +258,24 @@ def test_a_form_post_without_its_csrf_token_is_rejected(deployment: PasswordDepl
     response = deployment.client.post("/login", data={"username": "alice", "password": _PASSWORD})
 
     assert response.status_code == 400
+
+
+def test_using_the_app_on_a_session_counts_as_signing_in(
+    deployment: PasswordDeployment, clock: Clock
+) -> None:
+    """
+    A two-week session is someone signed in all along: their tokens must not idle out (`DLBOARD_TOKEN_IDLE_DAYS`).
+
+    Before, only the login form noted a sign-in, so someone using the app daily on one session looked idle.
+    """
+    _sign_in(deployment.client, "alice")
+    clock.advance(days=3)
+
+    assert deployment.client.get(f"/{WHOAMI_PATH}").status_code == 200
+
+    alice = deployment.store.find_user("alice")
+    assert alice is not None
+    assert alice.signed_in_at == clock.now("UTC")
 
 
 def test_signing_out_ends_the_session(deployment: PasswordDeployment) -> None:

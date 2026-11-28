@@ -2640,6 +2640,7 @@
   "dlboard/tests/auth_test.py::test_the_server_refuses_to_start_without_a_usable_secret_key[docker-compose-placeholder]": 0.2006778709946957,
   "dlboard/tests/auth_test.py::test_the_server_refuses_to_start_without_a_usable_secret_key[too-short]": 0.2251937560031365,
   "dlboard/tests/auth_test.py::test_the_server_refuses_to_start_without_a_usable_secret_key[unset]": 0.18838076400061254,
+  "dlboard/tests/auth_test.py::test_using_the_app_on_a_session_counts_as_signing_in": 0.6626959459972568,
   "dlboard/tests/bar_chart_browser_test.py::test_a_bar_chart_draws_each_run_as_a_bar_of_its_own_in_the_group_of_its_hyperparameter[chromium]": 1.871189724002761,
   "dlboard/tests/batching_test.py::test_ship_batches_backs_off_exponentially_and_resets_on_success": 0.06604649900327786,
   "dlboard/tests/batching_test.py::test_ship_batches_keeps_splits_or_drops_a_failed_batch_as_its_failure_says[Failure.PER_ITEM-shipped1-dropped1]": 0.004561440000543371,
