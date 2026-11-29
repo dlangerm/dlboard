@@ -11,6 +11,32 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Added
+
+* **The docs say what disks the database wants, and its durability is a setting.**
+  How fast dlboard takes in a batch is mostly how fast its database's disk commits: [docs/disks.md](docs/disks.md) says to put the database on an SSD and leave artifacts on spinning disks, how to measure a disk, and what you trade without one.
+  `DLBOARD_POSTGRES_SYNCHRONOUS_COMMIT` and `DLBOARD_SQLITE_SYNCHRONOUS` stop a commit waiting for the disk, at the cost of the last moments of writes if the machine goes down; both are unset by default, which keeps the database's own behaviour.
+
+### Changed
+
+* **A batch no longer waits for the disk to note what it did.**
+  On Postgres, after a batch's rows are stored, its experiment's last activity and its run's last contact no longer wait for the disk, and one experiment's runs no longer queue behind each other's commits to note them.
+  On spinning disks that was more than half of a batch's time; the rows themselves still wait, as before.
+* **A batch's sender and run are each looked up in one read.**
+  The server checked a batch's token, its user, the run and the experiment one transaction at a time, and for anyone but an admin it read every project on the server to find their role on one.
+  It now reads two or three rows a batch, however many projects there are, so many runs logging at once cost the database less.
+* **A database call waits on its statement alone.**
+  On Postgres, a call that runs one statement no longer waits on a `BEGIN` and a `COMMIT` around it, and a pooled connection is pinged only once it has sat idle for `DLBOARD_POSTGRES_POOL_PRE_PING_IDLE_S` (30 s); one the database closed, by a restart say, is still never used, since its closing is seen without a round trip.
+  A batch of metrics now waits on about half as many round trips, and a page's every read on one instead of three.
+* **Image charts show thumbnails, and a page of them opens far faster.**
+  The server keeps a copy of each picture no more than 512 pixels on its longest side, made as the picture is stored, and an image chart draws its thumbnails from it: a panel of three charts of 1024-pixel pictures fetched 77 MB before and 1 MB now, and decodes a quarter of the pixels.
+  Pictures logged before are given theirs by a background task, and shown whole until then.
+  The chart also builds its thumbnails in the browser rather than as Dash components, and a mask over a thumbnail is drawn at the thumbnail's size: opening that panel takes 1.5 s, down from 3.8 s.
+* **Hints no longer slow the page they are on.**
+  Every hint in the app (a chart's buttons, the live switch, a setting's info, the image legend's controls, ...) is shown in one floating element for the whole page, where each used to be a Mantine tooltip that made every update of the page slower.
+  They look as they did, are never cut off by the table or dialog they are in, and show on keyboard focus too.
+  A plugin gives an element a hint with `dlboard.serve.tooltip`.
+
 ## [0.22.0] - 2026-11-28
 
 ### Added
