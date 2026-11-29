@@ -46,38 +46,88 @@ window.dlLayeredPicture = (() => {
         return { outline, anchor: points[0] };
     };
 
-    // A mask (`ImageMask`, `rle`) as a picture the size of the picture it is over, shown by `image` (an SVG `<image>`) once
-    // the browser has encoded it: alternating `N, I` pairs, `N` pixels of class `I` each, in row-major order over the
-    // picture's `[height, width]`. A class without a color is left transparent, and the rest are drawn at the mask's
-    // opacity. The encoding is done off the main thread, so a page of masks never stops it, and the picture is a blob that
-    // lives as long as its layer does (`revokeMasks`).
-    const maskPicture = (mask, { width, height }, image) => {
+    // How far a mask's shape may be from its picture's proportions: a picture scaled down (a thumbnail) rounds its sides.
+    const MASK_ASPECT_TOLERANCE = 0.02;
+    // The longest side a mask is made at over a picture that is not on screen yet, so has no size to go by.
+    const MASK_UNSEEN_SIDE = 512;
+
+    // How many pixels a mask over `picture` is made in: as many as the picture is drawn in on screen (fitted into its box as
+    // the picture is, at the screen's resolution), or every one of the mask's over a picture that is zoomed into (marked
+    // `data-dl-zoomable`), whose pixels are each seen at full size or larger.
+    const maskPixels = (picture) => {
+        if (picture.closest("[data-dl-zoomable]")) {
+            return { width: Number.POSITIVE_INFINITY, height: Number.POSITIVE_INFINITY };
+        }
+        const { naturalWidth: width, naturalHeight: height } = picture;
+        const fit = Math.min(picture.clientWidth / width, picture.clientHeight / height);
+        const scale = (fit > 0 ? fit : MASK_UNSEEN_SIDE / Math.max(width, height)) * window.devicePixelRatio;
+        return { width: Math.ceil(width * scale), height: Math.ceil(height * scale) };
+    };
+
+    // A mask (`ImageMask`, `rle`) as a picture, shown by `image` (an SVG `<image>` over the whole picture) once the browser
+    // has encoded it: alternating `N, I` pairs, `N` pixels of class `I` each, in row-major order over its `shape`
+    // (`[height, width]`), which has the proportions of the picture it is over. A class without a color is left
+    // transparent, and the rest are drawn at the mask's opacity.
+    //
+    // Made `drawn` pixels wide and high (`maskPixels`), not the mask's own size: each of those pixels takes the class of the
+    // mask's pixel at its centre, found by walking the runs once, so a mask over a thumbnail costs the thumbnail's pixels,
+    // not the picture's (#868). The encoding is done off the main thread, so a page of masks never stops it, and the picture
+    // is a blob that lives as long as its layer does (`revokeMasks`).
+    const maskPicture = (mask, { width, height }, drawn, image) => {
         const [rows, cols] = mask.shape;
-        if (rows !== height || cols !== width) {
+        if (Math.abs(rows * width - cols * height) > MASK_ASPECT_TOLERANCE * cols * height) {
             throw new Error(`a mask of shape ${mask.shape} does not cover a ${width} by ${height} picture`);
         }
+        const across = Math.max(1, Math.min(cols, drawn.width));
+        const down = Math.max(1, Math.min(rows, drawn.height));
+        // The mask's row each drawn row takes its pixels from, and the first drawn column at or past each mask column.
+        const rowsTaking = new Map();
+        for (let y = 0; y < down; y++) {
+            const row = Math.floor(((y + 0.5) * rows) / down);
+            rowsTaking.set(row, [...(rowsTaking.get(row) ?? []), y]);
+        }
+        const firstAcross = new Int32Array(cols + 1);
+        for (let col = 0, x = 0; col <= cols; col++) {
+            while (x < across && Math.floor(((x + 0.5) * cols) / across) < col) {
+                x++;
+            }
+            firstAcross[col] = x;
+        }
         const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = across;
+        canvas.height = down;
         const context = canvas.getContext("2d");
-        const picture = context.createImageData(width, height);
+        const picture = context.createImageData(across, down);
         const bytes = picture.data;
         const alpha = Math.round((mask.opacity ?? DEFAULT_MASK_OPACITY) * 255);
         let pixel = 0;
         for (let i = 0; i < mask.data.length; i += 2) {
-            const run = mask.data[i];
             const color = classColor(mask, mask.data[i + 1]);
-            if (color) {
-                const [r, g, b] = [1, 3, 5].map((offset) => parseInt(color.slice(offset, offset + 2), 16));
-                // Written byte by byte: a small array per pixel was the cost of drawing a mask on a large picture.
-                for (let at = pixel * 4; at < (pixel + run) * 4; at += 4) {
-                    bytes[at] = r;
-                    bytes[at + 1] = g;
-                    bytes[at + 2] = b;
-                    bytes[at + 3] = alpha;
+            const rgb = color && [1, 3, 5].map((offset) => parseInt(color.slice(offset, offset + 2), 16));
+            // A run can go on past the end of its row: each row's part of it is drawn where that row is.
+            for (let left = mask.data[i]; left > 0; ) {
+                const row = Math.floor(pixel / cols);
+                const col = pixel % cols;
+                const taken = Math.min(left, cols - col);
+                const ys = rgb && rowsTaking.get(row);
+                if (ys) {
+                    // Written byte by byte: a small array per pixel was the cost of drawing a mask on a large picture.
+                    for (const y of ys) {
+                        for (
+                            let at = (y * across + firstAcross[col]) * 4;
+                            at < (y * across + firstAcross[col + taken]) * 4;
+                            at += 4
+                        ) {
+                            bytes[at] = rgb[0];
+                            bytes[at + 1] = rgb[1];
+                            bytes[at + 2] = rgb[2];
+                            bytes[at + 3] = alpha;
+                        }
+                    }
                 }
+                pixel += taken;
+                left -= taken;
             }
-            pixel += run;
         }
         context.putImageData(picture, 0, 0);
         canvas.toBlob((blob) => {
@@ -122,7 +172,7 @@ window.dlLayeredPicture = (() => {
                 height: size.height,
                 preserveAspectRatio: "none",
             });
-            maskPicture(shape, size, outline);
+            maskPicture(shape, size, size.drawn, outline);
             return { outline, anchor: [0, 0] };
         },
     };
@@ -194,7 +244,11 @@ window.dlLayeredPicture = (() => {
         shapes: (holder, { url }, { picture, pictureUrl, isCurrent }) => {
             const isShown = () =>
                 picture.getAttribute("src") === pictureUrl && picture.complete && picture.naturalWidth > 0;
-            const size = () => ({ width: picture.naturalWidth, height: picture.naturalHeight });
+            const size = () => ({
+                width: picture.naturalWidth,
+                height: picture.naturalHeight,
+                drawn: maskPixels(picture),
+            });
             // Draw once the picture is on screen, unless the request is overtaken first.
             const draw = (overlay) => {
                 if (isShown()) {

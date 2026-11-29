@@ -3511,6 +3511,66 @@ def test_an_image_chart_draws_a_mask_in_an_overlay_with_its_classes_in_their_col
     assert console_errors == []  # a mask that could not be drawn is logged, and fails here
 
 
+_MADE_MASK = """async (image) => {
+    // The mask an SVG <image> shows: how big it was made, and its pixel a quarter and three quarters across, halfway down.
+    const made = new Image();
+    made.src = image.getAttribute("href");
+    await made.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = made.width;
+    canvas.height = made.height;
+    const context = canvas.getContext("2d");
+    context.drawImage(made, 0, 0);
+    const at = (x, y) => Array.from(context.getImageData(Math.floor(x), Math.floor(y), 1, 1).data);
+    return { width: made.width, height: made.height, left: at(made.width / 4, made.height / 2), right: at(made.width * 0.75, made.height / 2) };
+}"""
+
+
+def test_a_mask_is_made_at_the_size_its_thumbnail_is_drawn_and_at_its_own_in_the_enlarged_view(
+    page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
+) -> None:
+    """A large mask over a small thumbnail costs the thumbnail's pixels, not the picture's (#868), its classes where they were."""
+    _create_project_and_experiment(page, live_server_url, "Large Mask Experiment")
+    page.locator(".experiment-card").click()
+    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    api = BasicDlboardAPI(live_server_url)
+    run = api.create_run(models.NewRun(experiment_id=experiment_id))
+    labels = np.zeros((900, 1200), dtype=np.int64)
+    labels[:, :600] = 1  # the left half is class 1, drawn red; the right half has no color
+    mask = rle.run_length_encode(labels, colors={1: "#ff0000"}, opacity=1.0)
+    api.log_artifact_batch(
+        [
+            Image(
+                key="large/a", image=np.full((900, 1200, 3), 128, dtype=np.uint8), step=0, format="jpg"
+            ).to_artifact(tmp_path, run.id, experiment_id),
+            Overlay.over("large/a", name="mask", shapes=[mask], step=0).to_artifact(
+                tmp_path, run.id, experiment_id
+            ),
+        ]
+    )
+    _wait_for_artifacts(experiment_id, 2)
+    page.reload()
+    _auto_generate_charts(page)
+    thumb = page.locator(".dl-chart-item .dl-image-series-thumb")
+    expect(thumb.locator(".dl-image-series-overlay image")).to_have_attribute("href", re.compile(r"^blob:"))
+
+    small = page.evaluate(_MADE_MASK, thumb.locator(".dl-image-series-overlay image").element_handle())
+    drawn = page.evaluate(
+        "(img) => Math.ceil(Math.min(img.clientWidth, img.clientHeight * 4 / 3) * window.devicePixelRatio)",
+        thumb.locator("img").element_handle(),
+    )
+    assert small["width"] <= drawn < 1200
+    assert (small["left"], small["right"]) == ([255, 0, 0, 255], [0, 0, 0, 0])
+
+    thumb.click()
+    viewer = page.get_by_role("dialog").locator(".dl-image-series-viewer")
+    expect(viewer.locator("image")).to_have_attribute("href", re.compile(r"^blob:"))
+    full = page.evaluate(_MADE_MASK, viewer.locator("image").element_handle())
+    assert (full["width"], full["height"]) == (1200, 900)  # zoomed into, so every pixel of it
+    assert (full["left"], full["right"]) == ([255, 0, 0, 255], [0, 0, 0, 0])
+    assert console_errors == []
+
+
 def test_an_image_chart_draws_an_image_logged_beside_its_pictures_over_them_as_a_layer(
     page: Page, live_server_url: str, tmp_path: Path
 ) -> None:

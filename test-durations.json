@@ -2691,6 +2691,7 @@
   "dlboard/tests/browser_test.py::test_a_line_charts_smoothing_is_a_slider_in_the_chart_editor[chromium]": 4.704047705999528,
   "dlboard/tests/browser_test.py::test_a_live_update_while_a_chart_is_being_edited_redraws_the_chart_under_its_draft_not_the_draft[chromium]": 6.82881076600097,
   "dlboard/tests/browser_test.py::test_a_logged_plotly_figure_is_drawn_interactive_and_scrubbed_by_step[chromium]": 10.365357815000607,
+  "dlboard/tests/browser_test.py::test_a_mask_is_made_at_the_size_its_thumbnail_is_drawn_and_at_its_own_in_the_enlarged_view[chromium]": 8.697566896007629,
   "dlboard/tests/browser_test.py::test_a_page_from_an_older_version_offers_a_reload[chromium]": 0.8857513879993348,
   "dlboard/tests/browser_test.py::test_a_page_with_a_logged_figure_on_it_loads_nothing_from_another_server[chromium]": 5.0,
   "dlboard/tests/browser_test.py::test_a_page_with_tabs_keeps_the_one_it_is_on_in_its_address_and_reloads_on_it[chromium-admin-Users]": 3.0157301850122167,

@@ -403,6 +403,8 @@ def _enlarged_view(instance: str, key: str, *, has_legend: bool) -> dmc.Modal:
                                         h="100%",
                                         w="100%",
                                         style={"imageRendering": "pixelated"},
+                                        # Zoomed into, so a mask over it is made at its full size (`_layered_picture.js`).
+                                        attributes={"root": {"data-dl-zoomable": ""}},
                                     ),
                                     _layers_element(
                                         {"type": "image-series-modal-overlay", "instance": instance}
