@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Literal, override
 
 import sqlalchemy as sa
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,14 +23,21 @@ if TYPE_CHECKING:
 _logger = get_logger(__name__)
 
 
+type Synchronous = Literal["FULL", "NORMAL"]
+"""
+SQLite's `PRAGMA synchronous`: whether a commit waits for the write-ahead log to reach disk (`FULL`), or only each
+checkpoint does (`NORMAL`, which an OS crash or power cut can roll the last commits back from). Never `OFF`, which can
+corrupt the database. See docs/disks.md.
+"""
+
 DEFAULT_BUSY_TIMEOUT_MS: int = 30_000
 _WAL_MODE_RETRY_ATTEMPTS: int = 10
 _WAL_MODE_RETRY_BACKOFF_S: float = 0.05
 
 
-def _engine(location: Path, busy_timeout_ms: int) -> sa.Engine:
+def _engine(location: Path, busy_timeout_ms: int, synchronous: Synchronous | None) -> sa.Engine:
     """
-    An engine whose every connection is configured for concurrent access.
+    An engine whose every connection is configured for concurrent access, and with `synchronous` if it is set.
 
     WAL journal mode lets readers proceed while a writer holds the write lock (the default
     rollback-journal mode locks the whole file for the duration of a write), which is where most
@@ -49,6 +56,12 @@ def _engine(location: Path, busy_timeout_ms: int) -> sa.Engine:
     )
 
     event.listen(engine, "connect", _configure_connection)
+    if synchronous is not None:
+
+        def set_synchronous(dbapi_connection: sqlite3.Connection, _record: ConnectionPoolEntry) -> None:
+            dbapi_connection.execute(f"PRAGMA synchronous = {synchronous}")
+
+        event.listen(engine, "connect", set_synchronous)
     event.listen(engine, "begin", _begin)
     return engine
 
@@ -121,13 +134,23 @@ def _begin(conn: sa.Connection) -> None:
 class SQLLiteStore(SQLStoreBase[Path]):
     """Use a sqllite database as the data store."""
 
-    def __init__(self, location: Path, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS) -> None:
+    def __init__(
+        self,
+        location: Path,
+        busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS,
+        synchronous: Synchronous | None = None,
+    ) -> None:
         """Initialize."""
         self._location = location
         self._busy_timeout_ms = busy_timeout_ms
         location.parent.mkdir(parents=True, exist_ok=True)
-        super().__init__(_engine(location, busy_timeout_ms))
-        _logger.info("Using sqlite data store", location=str(location), busy_timeout_ms=busy_timeout_ms)
+        super().__init__(_engine(location, busy_timeout_ms, synchronous))
+        _logger.info(
+            "Using sqlite data store",
+            location=str(location),
+            busy_timeout_ms=busy_timeout_ms,
+            synchronous=synchronous,
+        )
 
     @override
     def _insert_ignoring_conflicts(self, table: sa.Table) -> sa.Insert:
@@ -149,9 +172,11 @@ class SQLLiteStore(SQLStoreBase[Path]):
             raise RuntimeError(msg)
 
     @classmethod
-    def get_or_create(cls, loc: Path, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS) -> SQLLiteStore:
+    def get_or_create(
+        cls, loc: Path, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS, synchronous: Synchronous | None = None
+    ) -> SQLLiteStore:
         """Create."""
-        return cls(location=loc, busy_timeout_ms=busy_timeout_ms)
+        return cls(location=loc, busy_timeout_ms=busy_timeout_ms, synchronous=synchronous)
 
 
 class AppSettings(BaseSettings):
@@ -162,9 +187,14 @@ class AppSettings(BaseSettings):
     sqlite_location: Path = Path.cwd() / ".dlboard/db.sqlite"
     sqlite_busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS
     """How long sqlite's own busy handler retries a locked database before raising `OperationalError`."""
+    sqlite_synchronous: Synchronous | None = None
+    """Left unset, SQLite's own (`FULL`): see `Synchronous`."""
 
 
 def plug(app: Dash) -> None:
     """Plugin content."""
     env = AppSettings()
-    set_data_store(app, SQLLiteStore.get_or_create(env.sqlite_location, env.sqlite_busy_timeout_ms))
+    set_data_store(
+        app,
+        SQLLiteStore.get_or_create(env.sqlite_location, env.sqlite_busy_timeout_ms, env.sqlite_synchronous),
+    )

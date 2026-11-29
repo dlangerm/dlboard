@@ -17,6 +17,7 @@ Install, configure and deploy a server.
 - [Reverse proxy & TLS](reverse-proxy.md) — Caddy and nginx examples.
 - [Upgrading](upgrading.md) — move to a newer version without losing data.
 - [Backup & restore](backup.md) — what to back up, and how to restore it.
+- [Disks & durability](disks.md) — why the database wants an SSD, and what to trade on spinning disks.
 - [Compatibility](compatibility.md) — what stays stable across releases, and what may still change.
 
 ## Operate it

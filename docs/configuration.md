@@ -182,6 +182,7 @@ See [storage.md](plugins/storage.md).
 | --- | --- | --- |
 | `DLBOARD_SQLITE_LOCATION` | `.dlboard/db.sqlite` | The metadata database file. |
 | `DLBOARD_SQLITE_BUSY_TIMEOUT_MS` | `30000` | How long SQLite retries a locked database before failing. |
+| `DLBOARD_SQLITE_SYNCHRONOUS` | SQLite's (`FULL`) | `NORMAL` stops each commit waiting for the disk; a power cut can then lose the last commits. See [disks](disks.md). |
 
 ## Filesystem artifact storage
 
@@ -212,6 +213,7 @@ See [storage.md](plugins/storage.md).
 | `DLBOARD_POSTGRES_CONNECT_TIMEOUT_S` | `10` | |
 | `DLBOARD_POSTGRES_STATEMENT_TIMEOUT_MS` | none | Server-side cap on any one statement. |
 | `DLBOARD_POSTGRES_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS` | none | |
+| `DLBOARD_POSTGRES_SYNCHRONOUS_COMMIT` | the server's (`on`) | `on`, `remote_apply`, `remote_write`, `local`, `off`. `off` stops each commit waiting for the disk; a crash of Postgres or its machine can then lose the last 0.6 s of commits. See [disks](disks.md). |
 | `DLBOARD_POSTGRES_KEEPALIVES_IDLE_S` | none | Seconds idle before TCP keepalives start; for load balancers that drop idle connections. |
 | `DLBOARD_POSTGRES_POOL_SIZE` | `5` | Connections per worker. Keep `workers × (pool_size + max_overflow)` under the server's `max_connections`. |
 | `DLBOARD_POSTGRES_MAX_OVERFLOW` | `10` | |

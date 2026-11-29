@@ -13,7 +13,7 @@ import pytest
 import sqlalchemy as sa
 
 from dlboard import models
-from dlboard.plugins.data_stores.sqlite import DEFAULT_BUSY_TIMEOUT_MS, SQLLiteStore
+from dlboard.plugins.data_stores.sqlite import DEFAULT_BUSY_TIMEOUT_MS, AppSettings, SQLLiteStore
 from dlboard.serve import SCHEMA_PREP_OPTION
 
 if TYPE_CHECKING:
@@ -33,6 +33,19 @@ def test_get_or_create_defaults_busy_timeout(tmp_path: Path) -> None:
 def test_get_or_create_honors_a_custom_busy_timeout(tmp_path: Path) -> None:
     created = SQLLiteStore.get_or_create(tmp_path / "custom.sqlite", busy_timeout_ms=500)
     assert created._busy_timeout_ms == 500
+
+
+@pytest.mark.parametrize(("setting", "pragma"), [(None, 2), ("FULL", 2), ("NORMAL", 1)])
+def test_every_connection_commits_as_durably_as_the_setting_says(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str | None, pragma: int
+) -> None:
+    """Unset is SQLite's own `FULL` (2): a commit waits for the disk. `NORMAL` (1) waits only at checkpoints (#859)."""
+    if setting is not None:
+        monkeypatch.setenv("DLBOARD_SQLITE_SYNCHRONOUS", setting)
+    created = SQLLiteStore.get_or_create(tmp_path / "db.sqlite", synchronous=AppSettings().sqlite_synchronous)
+
+    ((synchronous,),) = created._execute(sa.text("PRAGMA synchronous"))
+    assert synchronous == pragma
 
 
 def test_concurrent_first_time_schema_creation_does_not_race(tmp_path: Path) -> None:

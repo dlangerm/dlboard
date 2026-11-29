@@ -16,7 +16,12 @@ from sqlalchemy.exc import OperationalError
 from structlog.testing import capture_logs
 
 from dlboard import models
-from dlboard.plugins.data_stores.postgres import PostgresSettings, PostgresStore, _unreachable
+from dlboard.plugins.data_stores.postgres import (
+    PostgresSettings,
+    PostgresStore,
+    SynchronousCommit,
+    _unreachable,
+)
 
 
 def test_settings_become_libpq_connect_args() -> None:
@@ -88,6 +93,20 @@ def test_store_lives_in_its_schema_with_utc_sessions_and_no_password_in_the_engi
         assert {table.name for table in store.tables.values()} <= tables
         assert timezone == "UTC"
         assert str(store._engine.url) == "postgresql+psycopg://"
+    finally:
+        store.dispose()
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(("setting", "session"), [(None, "on"), ("off", "off"), ("local", "local")])
+def test_every_session_commits_as_durably_as_the_setting_says(
+    postgres_settings: PostgresSettings, setting: SynchronousCommit | None, session: str
+) -> None:
+    """Unset leaves the server's own, which waits for the disk (#859)."""
+    store = PostgresStore(postgres_settings.model_copy(update={"synchronous_commit": setting}))
+    try:
+        with store._engine.connect() as conn:
+            assert conn.execute(sa.text("SHOW synchronous_commit")).scalar_one() == session
     finally:
         store.dispose()
 

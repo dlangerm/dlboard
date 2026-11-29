@@ -55,6 +55,9 @@ type SslMode = Literal["disable", "allow", "prefer", "require", "verify-ca", "ve
 type TargetSessionAttrs = Literal["any", "read-write", "read-only", "primary", "standby", "prefer-standby"]
 """libpq's `target_session_attrs`: which server of a multi-host `host` list to settle on."""
 
+type SynchronousCommit = Literal["on", "remote_apply", "remote_write", "local", "off"]
+"""Postgres's `synchronous_commit`: what a commit waits for before it is reported done."""
+
 
 def _null_if_empty(value: str | int | None) -> str | int | None:
     """`None` for an environment variable of `null` or nothing at all; anything else as it was."""
@@ -88,6 +91,14 @@ class PostgresSettings(BaseSettings):
     statement_timeout_ms: NonNegativeInt | None = None
     """Server-side cap on any one statement; unset leaves the server's own default (usually none)."""
     idle_in_transaction_session_timeout_ms: NonNegativeInt | None = None
+    synchronous_commit: SynchronousCommit | None = None
+    """
+    Whether a commit waits for the disk, for dlboard's sessions; unset leaves the server's own (`on` by default).
+
+    `off` lets a crash of Postgres or its machine lose the last moments of commits it already reported (three times
+    `wal_writer_delay`, 0.6 s by default), never corrupting anything: for a database on spinning disks, see
+    docs/disks.md.
+    """
     keepalives_idle_s: PositiveInt | None = None
     """Seconds of idleness before TCP keepalives start -- for load balancers that drop idle connections."""
 
@@ -115,6 +126,7 @@ class PostgresSettings(BaseSettings):
             "TimeZone": "UTC",
             "statement_timeout": self.statement_timeout_ms,
             "idle_in_transaction_session_timeout": self.idle_in_transaction_session_timeout_ms,
+            "synchronous_commit": self.synchronous_commit,
         }
         libpq = {
             "host": self.host,
