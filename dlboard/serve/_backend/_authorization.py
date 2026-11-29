@@ -69,6 +69,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._run_guards = run_guards
         # Loaded lazily, once per request (one of these never outlives the request it was made for).
         self._projects: dict[int, models.Project] | None = None
+        self._project_rows: dict[int, models.Project | None] = {}
         self._granted: dict[int, ProjectRole] | None = None
         self._experiment_projects: dict[int, int | None] = {}
         self._settings: dict[tuple[str, int], models.ScopedSettings] = {}
@@ -96,6 +97,18 @@ class AuthorizingDataStore(models.DataStore[[]]):
             self._projects = {p.id: p for p in self._inner.get_projects()}
         return self._projects
 
+    def _project(self, project_id: int) -> models.Project | None:
+        """
+        One (non-deleted) project's row: of every project if this request read them, else read alone, once.
+
+        A role on one project never reads them all: on a server with many projects, every request would.
+        """
+        if self._projects is not None:
+            return self._projects.get(project_id)
+        if project_id not in self._project_rows:
+            self._project_rows[project_id] = self._inner.get_project(project_id)
+        return self._project_rows[project_id]
+
     def _granted_roles(self) -> dict[int, ProjectRole]:
         if self._granted is None:
             self._granted = {}
@@ -113,7 +126,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
             return None
         if has_scope(self._actor, Scope.ALL):
             return ProjectRole.OWNER
-        project = self._all_projects().get(project_id)
+        project = self._project(project_id)
         everyone_role = project.everyone_role if project else None
         roles = [r for r in (self._granted_roles().get(project_id), everyone_role) if r]
         return max(roles, key=list(ProjectRole).index, default=None)
@@ -153,8 +166,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self, *, run_id: int | None, experiment_id: int | None, project_id: int | None
     ) -> int | None:
         if run_id is not None:
-            run = self._inner.get_run(run_id)
-            return self._experiment_project(run.experiment_id) if run else None
+            return self._run_project(run_id)
         if experiment_id is not None:
             return self._experiment_project(experiment_id)
         return project_id
@@ -169,18 +181,34 @@ class AuthorizingDataStore(models.DataStore[[]]):
         if self._run_scope is not None and set(run_ids) - {self._run_scope}:
             _forbid(f"a run token logs to run {self._run_scope} alone")
 
-    def require_run_write(self, run_id: int, experiment_id: int) -> None:
-        """Raise unless the actor may log data to `run_id`, which must really belong to `experiment_id`."""
-        self._require_in_run_scope([run_id])
-        run = self._inner.get_run(run_id)
-        if self._enforce and (run is None or run.experiment_id != experiment_id):
-            msg = f"Run {run_id} does not belong to experiment {experiment_id}"
-            raise PermissionError(msg)
-        self._require(self._experiment_project(experiment_id), ProjectRole.EDITOR)
+    def require_runs_write(self, runs: Collection[tuple[int, int]]) -> None:
+        """
+        Raise unless the actor may log data to each `(run_id, experiment_id)` of `runs`, each run really of its experiment.
 
-    def _require_runs_write(self, rows: Iterable[models.LoggedMetrics | models.Artifact]) -> None:
-        for run_id, experiment_id in {(r.run_id, r.experiment_id) for r in rows}:
-            self.require_run_write(run_id, experiment_id)
+        Every logged batch asks, so it is one read for all of them (`_places`), which names each run's project too.
+        """
+        self._require_in_run_scope(run_id for run_id, _ in runs)
+        if not self._enforce:
+            return  # every role is an editor's (`role_on`), and a run that is gone is the store's to refuse
+        places = self._places(frozenset(run_id for run_id, _ in runs))
+        for run_id, experiment_id in runs:
+            place = places.get(run_id)
+            if place is None or place.experiment_id != experiment_id:
+                msg = f"Run {run_id} does not belong to experiment {experiment_id}"
+                raise PermissionError(msg)
+            self._require(place.project.id, ProjectRole.EDITOR)
+
+    def _places(self, run_ids: frozenset[int]) -> dict[int, models.RunPlace]:
+        """Where each run lives (`DataStore.run_places`), its experiment's project and that project's row kept for this request."""
+        places = self._inner.run_places(run_ids)
+        for place in places.values():
+            self._experiment_projects[place.experiment_id] = place.project.id
+            self._project_rows[place.project.id] = place.project
+        return places
+
+    def _run_project(self, run_id: int) -> int | None:
+        place = self._places(frozenset({run_id})).get(run_id)
+        return place.project.id if place else None
 
     # -- Users and credentials ------------------------------------------------------------------------
 
@@ -242,7 +270,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
             self._require(self._run_project(token.run_id), ProjectRole.EDITOR)
         return self._inner.create_api_token(token)
 
-    def get_api_token(self, token_id: str) -> models.ApiToken | None:  # noqa: ARG002
+    def get_api_token(self, token_id: str) -> models.HeldApiToken | None:  # noqa: ARG002
         _forbid("API tokens are only looked up by the request gate")
 
     def list_api_tokens(self, user_id: int) -> list[models.ApiToken]:
@@ -306,6 +334,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         del owner_id
         created = self._inner.create_project(self._as_new(project), owner_id=self._actor.id)
         self._projects, self._granted = None, None
+        self._project_rows.clear()
         return created
 
     def get_or_create_owned_project(self, project: models.NewProject, owner_id: int) -> models.Project:
@@ -314,6 +343,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
             _forbid("a project is only made for the actor making it")
         created = self._inner.get_or_create_owned_project(self._as_new(project), self._actor.id)
         self._projects, self._granted = None, None
+        self._project_rows.clear()
         return created
 
     def get_or_create_project(
@@ -357,7 +387,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
     def update_project(self, project: models.Project) -> models.Project:
         """Rename/redescribe a project (`EDITOR`); changing who it's shared with needs `OWNER`."""
         self._require(project.id, ProjectRole.EDITOR)
-        current = self._all_projects().get(project.id)
+        current = self._project(project.id)
         if current is not None and current.everyone_role != project.everyone_role:
             self._require(project.id, ProjectRole.OWNER)
         return self._inner.update_project(project)
@@ -500,7 +530,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     def log_metrics(self, metric: Iterable[models.LoggedMetrics]) -> None:
         metric = list(metric)
-        self._require_runs_write(metric)
+        self.require_runs_write({(m.run_id, m.experiment_id) for m in metric})
         self._inner.log_metrics(metric)
 
     def fetch_metrics(
@@ -555,7 +585,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return self._inner.summarize_histogram_keys(experiment_id)
 
     def log_hyperparams(self, hyperparams: models.NewHyperParams) -> models.HyperParams:
-        self.require_run_write(hyperparams.run_id, hyperparams.experiment_id)
+        self.require_runs_write({(hyperparams.run_id, hyperparams.experiment_id)})
         return self._inner.log_hyperparams(hyperparams)
 
     def fetch_hyperparams(
@@ -575,7 +605,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return self._inner.mark_lost_runs(quiet_since, limit=limit)
 
     def record_run_context(self, context: models.NewRunContext) -> models.RunContext:
-        self.require_run_write(context.run_id, context.experiment_id)
+        self.require_runs_write({(context.run_id, context.experiment_id)})
         return self._inner.record_run_context(context)
 
     def fetch_run_contexts(self, experiment_id: int, *, run_ids: frozenset[int]) -> list[models.RunContext]:
@@ -588,7 +618,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     def log_artifact_refs(self, artifacts: Iterable[models.Artifact]) -> None:
         artifacts = list(artifacts)
-        self._require_runs_write(artifacts)
+        self.require_runs_write({(a.run_id, a.experiment_id) for a in artifacts})
         self._inner.log_artifact_refs(artifacts)
 
     def count_artifacts_by_ref(self, ref: str) -> int:
@@ -857,6 +887,14 @@ class AuthorizingDataStore(models.DataStore[[]]):
             if self._can(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         }
 
+    def run_places(self, run_ids: frozenset[int]) -> dict[int, models.RunPlace]:
+        """Only the runs of projects the actor can see, as `run_experiments`."""
+        return {
+            run_id: place
+            for run_id, place in self._places(run_ids).items()
+            if self._can(place.project.id, ProjectRole.VIEWER)
+        }
+
     def pins_of(
         self, experiment_id: int, *, run_ids: frozenset[int] | None
     ) -> dict[int, list[models.NamedPin]]:
@@ -1069,10 +1107,6 @@ class AuthorizingDataStore(models.DataStore[[]]):
         artifact = self._inner.get_artifact(artifact_id)
         return self._experiment_project(artifact.experiment_id) if artifact else None
 
-    def _run_project(self, run_id: int) -> int | None:
-        run = self._inner.get_run(run_id)
-        return self._experiment_project(run.experiment_id) if run else None
-
     def delete_project(self, project_id: int, actor: models.User) -> None:
         self._require_scope_or_role(Scope.PROJECT_DELETE, project_id, ProjectRole.OWNER)
         self._inner.delete_project(project_id, self._bound(actor))
@@ -1197,8 +1231,7 @@ class AuthorizingArtifactStore(models.ArtifactStore[[]]):
 
     def log_artifacts(self, artifacts: Iterable[tuple[models.NewArtifact, FileStorage]]) -> None:
         artifacts = list(artifacts)
-        for run_id, experiment_id in {(a.run_id, a.experiment_id) for a, _ in artifacts}:
-            self._authorizer.require_run_write(run_id, experiment_id)
+        self._authorizer.require_runs_write({(a.run_id, a.experiment_id) for a, _ in artifacts})
         self._inner.log_artifacts(artifacts)
 
     def link_artifacts(self, links: Iterable[tuple[models.NewArtifact, AnyUrl]]) -> list[models.Artifact]:
@@ -1211,8 +1244,7 @@ class AuthorizingArtifactStore(models.ArtifactStore[[]]):
         a run you do control, and then read it back through your own, now-authorized, artifact id.
         """
         links = list(links)
-        for run_id, experiment_id in {(a.run_id, a.experiment_id) for a, _ in links}:
-            self._authorizer.require_run_write(run_id, experiment_id)
+        self._authorizer.require_runs_write({(a.run_id, a.experiment_id) for a, _ in links})
         already_linked = [ref for _, ref in links if self._authorizer.count_artifacts_by_ref(str(ref)) > 0]
         if already_linked:
             msg = f"refusing to link {len(already_linked)} ref(s) already attached to another artifact: {already_linked}"

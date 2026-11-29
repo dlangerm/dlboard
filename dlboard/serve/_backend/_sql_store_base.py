@@ -1096,11 +1096,24 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         (created,) = self._fetch(models.ApiToken, sql.insert(self._tables[models.ApiToken], token))
         return created
 
-    def get_api_token(self, token_id: str) -> models.ApiToken | None:
-        """An API token by its public `token_id`, revoked or not."""
-        tokens = self._tables[models.ApiToken]
-        return next(
-            iter(self._fetch(models.ApiToken, sa.select(tokens).where(tokens.c.token_id == token_id))), None
+    def get_api_token(self, token_id: str) -> models.HeldApiToken | None:
+        """An API token by its public `token_id`, revoked or not, with its user: one statement, as every request asks."""
+        tokens, users = self._tables[models.ApiToken], self._tables[models.User]
+        with self._begin() as conn:
+            row = (
+                conn.execute(
+                    sa.select(*sql.prefixed(tokens, "token_"), *sql.prefixed(users, "user_"))
+                    .join(users, users.c.id == tokens.c.user_id)
+                    .where(tokens.c.token_id == token_id)
+                )
+                .mappings()
+                .one_or_none()
+            )
+        if row is None:
+            return None
+        return models.HeldApiToken(
+            sql.construct(models.ApiToken, row, prefix="token_"),
+            sql.construct(models.User, row, prefix="user_"),
         )
 
     def list_api_tokens(self, user_id: int) -> list[models.ApiToken]:
@@ -2640,6 +2653,28 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 sa.select(runs.c.id, runs.c.experiment_id).where(runs.c.id.in_(batch))
             )
         }
+
+    def run_places(self, run_ids: frozenset[int]) -> dict[int, models.RunPlace]:
+        """Where each of `run_ids` lives, with its project's row: one statement a batch of ids, as every logged batch asks."""
+        r, e, p = (self._tables[m] for m in (models.Run, models.Experiment, models.Project))
+        places: dict[int, models.RunPlace] = {}
+        with self._begin() as conn:
+            for batch in _in_batches(run_ids):
+                rows = conn.execute(
+                    sa.select(r.c.id, r.c.experiment_id, *sql.prefixed(p, "project_"))
+                    .join(e, e.c.id == r.c.experiment_id)
+                    .join(p, p.c.id == e.c.project_id)
+                    .where(
+                        r.c.id.in_(batch),
+                        r.c.deleted_at.is_(None),
+                        e.c.deleted_at.is_(None),
+                        p.c.deleted_at.is_(None),
+                    )
+                ).mappings()
+                for row in rows:
+                    project = sql.construct(models.Project, row, prefix="project_")
+                    places[row["id"]] = models.RunPlace(row["experiment_id"], project)
+        return places
 
     def _named_pins(self, statement: sa.Select[Any]) -> list[models.NamedPin]:
         """The pins `statement` selects (all of the table's columns, then `username`), each with who pinned it."""

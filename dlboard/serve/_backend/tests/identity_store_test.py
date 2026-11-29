@@ -113,8 +113,10 @@ def test_an_api_token_is_looked_up_by_its_public_id_and_can_be_used_then_revoked
 
     store.touch_api_token(token.id)
     store.revoke_api_token(token.id, other.id)  # someone else's token is left alone
-    used = store.get_api_token("abc")
-    assert used is not None
+    held = store.get_api_token("abc")
+    assert held is not None
+    used, holder = held
+    assert holder.id == owner.id
     assert (used.last_used_at is not None, used.revoked_at, used.expires_at, used.secret_hash) == (
         True,
         None,

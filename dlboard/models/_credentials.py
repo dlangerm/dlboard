@@ -7,8 +7,13 @@ Kept out of `User` entirely, so a `User` handed to any page or callback can neve
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, NamedTuple
+
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
+
+if TYPE_CHECKING:
+    from dlboard.models._user import User
 
 
 class NewApiToken(BaseModel, frozen=True, extra="forbid"):
@@ -50,6 +55,13 @@ class ApiToken(NewApiToken, frozen=True, extra="forbid"):
 
     revoked_at: AwareDatetime | None = None
     """When the token was revoked, if at all."""
+
+
+class HeldApiToken(NamedTuple):
+    """An API token and the user it authenticates as, read together: the request gate needs both on every request."""
+
+    token: ApiToken
+    user: User
 
 
 class PasswordCredential(BaseModel, frozen=True, extra="forbid"):

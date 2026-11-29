@@ -296,11 +296,24 @@ def table_for(
 
 
 def construct[T: BaseModel](
-    model: type[T], row: Mapping[str, typing.Any] | sa.RowMapping, *, no_validate: bool = False
+    model: type[T],
+    row: Mapping[str, typing.Any] | sa.RowMapping,
+    *,
+    no_validate: bool = False,
+    prefix: str = "",
 ) -> T:
-    """Build `model` from a result row, by column name; the column types already decoded every value."""
-    values = {name: row[name] for name in model.model_fields if name in row}
+    """
+    Build `model` from a result row, by column name; the column types already decoded every value.
+
+    With `prefix`, from the columns `prefixed` labelled with it: one of several tables joined in one row.
+    """
+    values = {name: row[prefix + name] for name in model.model_fields if prefix + name in row}
     return model.model_construct(**values) if no_validate else model(**values)
+
+
+def prefixed(table: sa.Table, prefix: str) -> list[sa.Label[typing.Any]]:
+    """Every column of `table`, labelled with `prefix`: for `construct` to tell joined tables' columns apart."""
+    return [column.label(prefix + column.name) for column in table.columns]
 
 
 def row_values(model: BaseModel, *, exclude: frozenset[str] = frozenset[str]()) -> dict[str, typing.Any]:

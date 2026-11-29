@@ -55,7 +55,7 @@ from dlboard.models._comparison import (
     ComparisonSummary,
     NewComparisonRun,
 )
-from dlboard.models._credentials import ApiToken, NewApiToken, PasswordCredential
+from dlboard.models._credentials import ApiToken, HeldApiToken, NewApiToken, PasswordCredential
 from dlboard.models._data_request import EVERY_KEY, ArtifactWindow, DataRequest, WindowAt, thinned
 from dlboard.models._data_store import SUMMARY_RUNS, ArtifactStore, DataStore, Pace, StepRange
 from dlboard.models._experiment import Experiment, ExperimentList, ExperimentSource, NewExperiment
@@ -96,7 +96,7 @@ from dlboard.models._panel_frame import (
 )
 from dlboard.models._pin import NamedPin, NewRunPin, PinColor, PinnedRun, PinnedRuns, Pinner, RunPin
 from dlboard.models._plugin import InstalledPlugin, PluginProtocol
-from dlboard.models._project import NewProject, Project
+from dlboard.models._project import NewProject, Project, RunPlace
 from dlboard.models._run import NewRun, Run, RunStatus
 from dlboard.models._run_context import RUN_CONTEXT_DIFF_KEY, ContextSection, NewRunContext, RunContext
 from dlboard.models._run_tag import MAX_TAG_LENGTH, NewRunTag, NewTag, RunTag, Tag, TagName, normalize_tag
@@ -228,6 +228,7 @@ __all__ = [
     "FixedRows",
     "FlatHparamDict",
     "GridColumns",
+    "HeldApiToken",
     "Histogram",
     "HistogramEdges",
     "HyperParams",
@@ -287,6 +288,7 @@ __all__ = [
     "Run",
     "RunContext",
     "RunPin",
+    "RunPlace",
     "RunStatus",
     "RunTag",
     "SchemeColors",

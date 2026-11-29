@@ -149,17 +149,17 @@ def user_for_token(
     shape = _TOKEN_SHAPE.fullmatch(raw)
     if shape is None:
         return None
-    token = store.get_api_token(shape["token_id"])
+    held = store.get_api_token(shape["token_id"])
+    if held is None:
+        return None
+    token, user = held
     now = pendulum.now(pendulum.UTC)
     if (
-        token is None
-        or not hmac.compare_digest(token.secret_hash, _hash(shape["secret"]))
+        not hmac.compare_digest(token.secret_hash, _hash(shape["secret"]))
         or shape["prefix"] != _prefix(token.run_id)
         or not live(token, now, idle_for)
+        or user.disabled_at is not None
     ):
-        return None
-    user = store.get_user(token.user_id)
-    if user is None or user.disabled_at is not None:
         return None
     if token.last_used_at is None or token.last_used_at < now - _TOUCH_INTERVAL:
         store.touch_api_token(token.id)

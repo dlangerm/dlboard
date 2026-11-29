@@ -1,5 +1,7 @@
 """A project."""
 
+from typing import NamedTuple
+
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
@@ -45,3 +47,10 @@ class Project(NewProject, frozen=True, extra="ignore"):
     Deliberately absent from `NewProject`: a project can never be created already-deleted, only
     transitioned into that state via `DataStore.delete_project`.
     """
+
+
+class RunPlace(NamedTuple):
+    """Where a run lives: its experiment, and that experiment's project (`DataStore.run_places`)."""
+
+    experiment_id: int
+    project: Project

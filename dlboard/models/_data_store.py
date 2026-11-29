@@ -108,8 +108,8 @@ class DataStore(typing.Protocol[_P]):
         """Store a freshly minted API token (its hash -- see `NewApiToken.secret_hash`)."""
         ...
 
-    def get_api_token(self, token_id: str) -> models.ApiToken | None:
-        """An API token by its public `token_id`, revoked or not."""
+    def get_api_token(self, token_id: str) -> models.HeldApiToken | None:
+        """An API token by its public `token_id`, revoked or not, with its user (disabled or not): one read."""
         ...
 
     def list_api_tokens(self, user_id: int) -> list[models.ApiToken]:
@@ -591,6 +591,10 @@ class DataStore(typing.Protocol[_P]):
 
     def run_experiments(self, run_ids: frozenset[int]) -> dict[int, int]:
         """The experiment each of `run_ids` is of, whether or not it is deleted; a run that does not exist is left out."""
+        ...
+
+    def run_places(self, run_ids: frozenset[int]) -> dict[int, models.RunPlace]:
+        """Where each of `run_ids` lives, in one read; left out: a run that is missing, or deleted with its experiment or project."""
         ...
 
     def pins_of(
