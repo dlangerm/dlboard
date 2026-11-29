@@ -876,15 +876,24 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             raise models.EntityGoneError(msg)
         return {run_id: experiment_id for run_id, (experiment_id, _) in found.items()}
 
-    def _touch(self, experiment_ids: Collection[int], change: _Touch) -> None:
+    def _skip_flush(self, conn: sa.Connection) -> None:
         """
-        Move on the counter of each experiment that a live page polls for `change` (see `_Touch`), in one statement.
+        Let the transaction `conn` is in commit without waiting for the disk, if the database can: see `_touch`.
 
-        A statement after the write's own commit, not folded into one transaction with it -- self-healing (the next write
-        to the experiment moves it on again), so the narrow window where a crash could leave a counter stale by one is a
-        possible one-write delay in a live client noticing, not a correctness bug.
+        A no-op by default: SQLite has no such switch for one transaction.
         """
-        if not experiment_ids:
+
+    def _touch(self, experiment_ids: Collection[int], change: _Touch, *, seen: Collection[int] = ()) -> None:
+        """
+        Move on each experiment's counter a live page polls for `change` (`_Touch`), and note the runs `seen` (`_seen`).
+
+        One transaction, which does not wait for the disk to commit (`_skip_flush`), after the write's own commit, not
+        folded into it: every write to an experiment moves its counter on, so the experiment's row would be locked for as
+        long as the write took to commit. Both are self-healing (the next write moves the counter on and notes the run
+        again), so what a crash between the two, or of the database before these reach the disk, can cost is a live page
+        noticing one write late, never anything that was logged.
+        """
+        if not experiment_ids and not seen:
             return
         experiments = self._tables[models.Experiment]
         match change:
@@ -897,7 +906,14 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 values = {experiments.c.revision: experiments.c.revision + 1}
             case _Touch.NOTES:
                 values = {experiments.c.notes_revision: experiments.c.notes_revision + 1}
-        self._execute(sa.update(experiments).where(experiments.c.id.in_(set(experiment_ids))).values(values))
+        with self._begin() as conn:
+            self._skip_flush(conn)
+            if experiment_ids:
+                conn.execute(
+                    sa.update(experiments).where(experiments.c.id.in_(set(experiment_ids))).values(values)
+                )
+            if seen:
+                conn.execute(self._seen(seen))
 
     def get_project_stats(self) -> dict[int, models.ProjectStats]:
         """Every (non-deleted) project's activity; a project with no experiments is simply absent."""
@@ -1531,22 +1547,19 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             ],
             live_runs={m.run_id for m in metric},
         )
-        self._touch({m.experiment_id for m in metric}, _Touch.ACTIVITY)
-        self._seen({m.run_id for m in metric})
+        self._touch({m.experiment_id for m in metric}, _Touch.ACTIVITY, seen={m.run_id for m in metric})
 
-    def _seen(self, run_ids: Collection[int]) -> None:
+    def _seen(self, run_ids: Collection[int]) -> sa.Update:
         """
         Note that `run_ids` were heard from now: their `last_seen_at`, and a run that was given up as lost runs again.
 
         At most once every `_SEEN_EVERY` a run (a lost run at once): its batches arrive every few seconds, and a write
-        each would be a write per batch more on `Run`. One statement after the write's own commit, as `_touch` is, and
-        self-healing as it is: the next batch notes the run again.
+        each would be a write per batch more on `Run`. Run by `_touch`, and self-healing as it is: the next batch notes the
+        run again.
         """
-        if not run_ids:
-            return
         runs, now = self._tables[models.Run], pendulum.now(pendulum.UTC)
         lost = runs.c.lost_at.is_not(None)
-        self._execute(
+        return (
             sa.update(runs)
             .where(
                 runs.c.id.in_(set(run_ids)),
@@ -1563,7 +1576,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def heartbeat(self, run_id: int) -> None:
         """A run's client says it is alive, between batches (a long evaluation): as `_seen`."""
-        self._seen({run_id})
+        self._touch((), _Touch.ACTIVITY, seen={run_id})
 
     def mark_lost_runs(self, quiet_since: datetime, *, limit: int) -> int:
         """
@@ -3085,8 +3098,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     def log_artifact_refs(self, artifacts: Iterable[models.Artifact]) -> None:
         artifacts = list(artifacts)
         self._insert_into([(models.Artifact, artifacts)], live_runs={a.run_id for a in artifacts})
-        self._touch({a.experiment_id for a in artifacts}, _Touch.ACTIVITY)
-        self._seen({a.run_id for a in artifacts})
+        self._touch({a.experiment_id for a in artifacts}, _Touch.ACTIVITY, seen={a.run_id for a in artifacts})
 
     def count_artifacts_by_ref(self, ref: str) -> int:
         a = self._tables[models.Artifact]

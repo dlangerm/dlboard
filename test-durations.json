@@ -833,6 +833,8 @@
   "dlboard/plugins/data_stores/tests/blob_traces_test.py::test_an_uploads_trace_follows_it_through_the_writer_and_into_the_recording_of_its_ref": 3.039317514999766,
   "dlboard/plugins/data_stores/tests/engine_secrecy_test.py::test_a_failing_statement_does_not_carry_the_values_bound_into_it[postgres]": 2.761029059998691,
   "dlboard/plugins/data_stores/tests/engine_secrecy_test.py::test_a_failing_statement_does_not_carry_the_values_bound_into_it[sqlite]": 0.09032666200073436,
+  "dlboard/plugins/data_stores/tests/postgres_commit_test.py::test_a_batch_waits_for_the_disk_but_its_bookkeeping_does_not[_artifacts]": 1.054308368009515,
+  "dlboard/plugins/data_stores/tests/postgres_commit_test.py::test_a_batch_waits_for_the_disk_but_its_bookkeeping_does_not[_metrics]": 1.0817,
   "dlboard/plugins/data_stores/tests/postgres_pool_test.py::test_a_request_that_waited_out_the_pool_is_a_503_to_try_again_and_counted": 0.050981485954253,
   "dlboard/plugins/data_stores/tests/postgres_pool_test.py::test_a_store_gone_says_nothing": 0.1394045419874601,
   "dlboard/plugins/data_stores/tests/postgres_pool_test.py::test_the_pool_says_how_many_connections_are_in_use_and_idle_as_they_stand": 0.005277958989609033,

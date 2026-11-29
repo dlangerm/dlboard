@@ -286,6 +286,16 @@ class PostgresStore(SQLStoreBase[PostgresSettings]):
                 )
 
     @override
+    def _skip_flush(self, conn: sa.Connection) -> None:
+        """
+        Commit once the WAL is written, not flushed: on spinning disks a flush is most of an ingest (#858).
+
+        Lost only if Postgres itself crashes before its WAL writer flushes (within `wal_writer_delay` three times over),
+        and never left half-applied: the transaction is there whole or not at all.
+        """
+        conn.exec_driver_sql("SET LOCAL synchronous_commit = off")
+
+    @override
     def _prepare_schema(self, conn: sa.Connection) -> None:
         """
         Serialize schema creation across processes, then make sure the schema itself exists.
