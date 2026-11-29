@@ -39,10 +39,14 @@ def tooltipped_action_icon(  # noqa: PLR0913
     A hover-tooltipped `ActionIcon`.
 
     The shared fixture for every icon-only edit/delete/suggest control across the app, so each one
-    doesn't need to remember to wrap itself in a `Tooltip` -- an icon with no visible label is
-    otherwise not self-explanatory. The tooltip text doubles as the button's accessible name.
+    doesn't need to remember to wrap itself in a hint -- an icon with no visible label is
+    otherwise not self-explanatory. The hint text doubles as the button's accessible name.
+
+    The hint is drawn by CSS (`.dl-hint` in `_shell.css`), not a `dmc.Tooltip`: every chart's header carries four of
+    these, and a Mantine Tooltip is a component dash-renderer re-checks against the whole layout on every update of the
+    page, so a page of many charts was slowed by every one of them (#866).
     """
-    return dmc.Tooltip(
+    return html.Span(
         dmc.ActionIcon(
             icon(name),
             id=component_id if isinstance(component_id, str) else dict(component_id),
@@ -54,9 +58,8 @@ def tooltipped_action_icon(  # noqa: PLR0913
             **{"aria-label": label},
             **extra,
         ),
-        label=label,
-        position="top",
-        withArrow=True,
+        className="dl-hint",
+        **{"data-dl-hint": label},
     )
 
 

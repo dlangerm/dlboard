@@ -94,6 +94,67 @@
   border-color: var(--mantine-primary-color-filled);
 }
 
+/* The hint over an icon-only button (`tooltipped_action_icon`), drawn as Mantine draws its Tooltip but by CSS alone:
+   a Tooltip is a Dash component that dash-renderer re-checks against the whole layout on every update (#866). Shown on
+   hover and on keyboard focus, after the same short wait as Mantine's, and never in the way of the pointer. */
+.dl-hint {
+  position: relative;
+  display: inline-flex;
+}
+
+.dl-hint::after,
+.dl-hint::before {
+  position: absolute;
+  left: 50%;
+  z-index: 300;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 100ms ease 0ms;
+}
+
+.dl-hint::after {
+  content: attr(data-dl-hint);
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  padding: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-xs);
+  border-radius: var(--mantine-radius-default);
+  font-size: var(--mantine-font-size-sm);
+  line-height: var(--mantine-line-height);
+  /* A long hint (the lock's) wraps rather than run off the screen, which a CSS hint cannot move away from. */
+  width: max-content;
+  max-width: 280px;
+  text-align: center;
+  background-color: var(--mantine-color-gray-9);
+  color: var(--mantine-color-white);
+}
+
+/* The arrow, pointing at the button. */
+.dl-hint::before {
+  content: "";
+  bottom: calc(100% + 4px);
+  width: 8px;
+  height: 8px;
+  transform: translateX(-50%) rotate(45deg);
+  background-color: var(--mantine-color-gray-9);
+}
+
+:where([data-mantine-color-scheme="dark"]) .dl-hint::after {
+  background-color: var(--mantine-color-gray-2);
+  color: var(--mantine-color-black);
+}
+
+:where([data-mantine-color-scheme="dark"]) .dl-hint::before {
+  background-color: var(--mantine-color-gray-2);
+}
+
+.dl-hint:hover::after,
+.dl-hint:hover::before,
+.dl-hint:focus-within::after,
+.dl-hint:focus-within::before {
+  opacity: 1;
+  transition-delay: 150ms;
+}
+
 /* "Receiving data": a green dot with a soft ring pulsing out of it. The ring animates only
    transform/opacity, so it runs on the compositor without repainting the page. */
 .dl-live-dot {
