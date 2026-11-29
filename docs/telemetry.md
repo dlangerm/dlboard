@@ -254,6 +254,7 @@ A slow span with a small CPU time and no children to account for it was waiting.
 The five `dlboard.artifact.*` histograms above time each of these steps, across every upload.
 On a single trace, the write and ingest spans carry how long their item waited in the queue before them (`dlboard.queue.wait`; the ingest's is its batch's longest), so the time between the request and the recorded ref can be read without following the ingest span's links.
 Each store transaction's commit is a span of its own (`dlboard.store.commit`): the SQL instrumentation only sees statements, and a commit is a round trip, on Postgres a wait for the write-ahead log too.
+A call that runs one statement has none on Postgres: it runs in autocommit, as a transaction of its own.
 An ingest that had to retry its batch one artifact at a time, because the store rejected one of them, has a `split` event.
 
 **A page** is all Dash callbacks, so each callback is a `POST /_dash-update-component` span.

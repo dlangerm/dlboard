@@ -220,6 +220,7 @@ See [storage.md](plugins/storage.md).
 | `DLBOARD_POSTGRES_POOL_TIMEOUT_S` | `30` | |
 | `DLBOARD_POSTGRES_POOL_RECYCLE_S` | `1800` | Replace a pooled connection older than this. |
 | `DLBOARD_POSTGRES_POOL_PRE_PING` | `true` | Check a connection is alive before using it. |
+| `DLBOARD_POSTGRES_POOL_PRE_PING_IDLE_S` | `30` | Ping only a connection idle longer than this. One used since is checked for the server having closed it, which takes no round trip; `0` pings every one, a round trip on every database call. Keep it under any proxy's or load balancer's idle cutoff. |
 | `DLBOARD_POSTGRES_PREPARE_THRESHOLD` | `5` | Set to `null` (or leave it empty, as a Kubernetes `value: null` does) behind PgBouncer's transaction pooling. |
 | `DLBOARD_POSTGRES_CONNECT_ARGS` | `{}` | A JSON object of any other libpq parameter. |
 

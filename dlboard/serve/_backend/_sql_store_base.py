@@ -717,17 +717,33 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         """
 
     @contextmanager
-    def _begin(self) -> Generator[sa.Connection]:
+    def _begin(self, *, autocommit: bool = False) -> Generator[sa.Connection]:
         """
         A transaction on a connection of its own: committed once the block is done, rolled back if it raises.
 
         `Engine.begin()`, but with its commit in a span. A commit is a round trip (on Postgres, a wait for the WAL to
         reach disk) that the SQL instrumentation, which only sees statements, leaves out of every trace.
+
+        `autocommit`, for a block whose every statement stands alone (a call that runs one): each is its own transaction
+        where the database can (`_autocommit`), with no `BEGIN` or `COMMIT` to wait on.
         """
-        with self._engine.connect() as conn, conn.begin() as transaction:
-            yield conn
-            with span("dlboard.store.commit", SpanKind.INTERNAL):
-                transaction.commit()
+        with self._engine.connect() as conn:
+            alone = autocommit and self._autocommit(conn)
+            with conn.begin() as transaction:
+                yield conn
+                if not alone:
+                    with span("dlboard.store.commit", SpanKind.INTERNAL):
+                        transaction.commit()
+
+    def _autocommit(self, conn: sa.Connection) -> bool:
+        """
+        Make each statement on `conn`, not yet in a transaction, a transaction of its own, if the database can; whether it did.
+
+        Not by default: SQLite's connections take their lock at a `BEGIN` of their own (see `SQLLiteStore`), and a round
+        trip there is a function call.
+        """
+        del conn
+        return False
 
     def _execute(self, statement: sa.Executable, *, uncached: bool = False) -> list[AnyRow]:
         """
@@ -736,7 +752,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         `uncached` keeps the compiled statement out of the engine's cache, for one built on `_named`: its text, thousands
         of names long, is what the cache would be keyed by.
         """
-        with self._begin() as conn:
+        with self._begin(autocommit=True) as conn:
             if uncached:
                 conn = conn.execution_options(compiled_cache=None)
             result = conn.execute(statement)
@@ -746,7 +762,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         self, model: type[RowT], statement: sa.Executable, *, no_validate: bool = False
     ) -> list[RowT]:
         """Run one statement in its own transaction, building a `model` from each row by column name."""
-        with self._begin() as conn:
+        with self._begin(autocommit=True) as conn:
             return [
                 sql.construct(model, row, no_validate=no_validate)
                 for row in conn.execute(statement).mappings()
@@ -1099,7 +1115,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     def get_api_token(self, token_id: str) -> models.HeldApiToken | None:
         """An API token by its public `token_id`, revoked or not, with its user: one statement, as every request asks."""
         tokens, users = self._tables[models.ApiToken], self._tables[models.User]
-        with self._begin() as conn:
+        with self._begin(autocommit=True) as conn:
             row = (
                 conn.execute(
                     sa.select(*sql.prefixed(tokens, "token_"), *sql.prefixed(users, "user_"))
@@ -2658,7 +2674,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         """Where each of `run_ids` lives, with its project's row: one statement a batch of ids, as every logged batch asks."""
         r, e, p = (self._tables[m] for m in (models.Run, models.Experiment, models.Project))
         places: dict[int, models.RunPlace] = {}
-        with self._begin() as conn:
+        with self._begin(autocommit=True) as conn:
             for batch in _in_batches(run_ids):
                 rows = conn.execute(
                     sa.select(r.c.id, r.c.experiment_id, *sql.prefixed(p, "project_"))

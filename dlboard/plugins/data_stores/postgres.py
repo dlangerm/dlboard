@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import functools
 import json
+import selectors
+import time
 import weakref
 from dataclasses import dataclass
 from enum import StrEnum
@@ -23,10 +25,11 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, cast, override
 
 import sqlalchemy as sa
 from flask import Response, jsonify
-from pydantic import BeforeValidator, NonNegativeInt, PositiveFloat, PositiveInt, SecretStr
+from pydantic import BeforeValidator, NonNegativeFloat, NonNegativeInt, PositiveFloat, PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DisconnectionError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.pool import QueuePool
 from structlog.stdlib import get_logger
@@ -39,6 +42,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from dash import Dash
+    from sqlalchemy.engine.interfaces import DBAPIConnection
+    from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
     from dlboard.serve.telemetry import Level
 
@@ -108,7 +113,12 @@ class PostgresSettings(BaseSettings):
     pool_recycle_s: PositiveInt = 1800
     """Replace a pooled connection older than this, ahead of any proxy/server idle cutoff."""
     pool_pre_ping: bool = True
-    """Check a pooled connection is alive before handing it out (survives failovers and restarts)."""
+    """Check a pooled connection is alive before handing it out (survives failovers and restarts): see `_Liveness`."""
+    pool_pre_ping_idle_s: NonNegativeFloat = 30
+    """
+    Ping only a pooled connection idle longer than this; one used since is only checked for the server having closed it,
+    which takes no round trip. `0` pings every one, a round trip on every store call.
+    """
     prepare_threshold: Annotated[NonNegativeInt | None, BeforeValidator(_null_if_empty)] = 5
     """
     psycopg's server-side prepared statements; set to `null` behind PgBouncer's transaction pooling.
@@ -246,6 +256,66 @@ def _pool_exhausted(exhausted: PoolTimeoutError) -> tuple[Response, int, dict[st
     )
 
 
+_RETURNED_AT: Final = "dlboard_returned_at"
+"""Where a pooled connection's record keeps when it was last given back (`time.monotonic`), for `_Liveness`."""
+
+
+@dataclass(frozen=True)
+class _Liveness:
+    """
+    SQLAlchemy's `pool_pre_ping`, without its round trip on every checkout (#865).
+
+    What a ping finds is a connection the server or a proxy has closed (a restart, `pg_terminate_backend`, an idle
+    cutoff), and that is already on the socket, as the server's goodbye or the close itself: a zero-timeout poll sees it.
+    A connection dropped without a word (a host gone, a NAT entry expired) hangs a ping as long as it would a query, so a
+    ping on every checkout never saved those; they come of sitting idle, so one idle longer than `idle_s` is still pinged.
+    A connection found dead is replaced before anything is sent on it (`DisconnectionError`, which the pool retries).
+    """
+
+    dialect: sa.Dialect
+    idle_s: float
+
+    def watch(self, engine: sa.Engine) -> None:
+        event.listen(engine, "checkin", self._given_back)
+        event.listen(engine, "checkout", self._checked_out)
+
+    @staticmethod
+    def _given_back(_dbapi_connection: DBAPIConnection | None, record: ConnectionPoolEntry) -> None:
+        record.info[_RETURNED_AT] = time.monotonic()
+
+    def _checked_out(
+        self, dbapi_connection: DBAPIConnection, record: ConnectionPoolEntry, _proxy: PoolProxiedConnection
+    ) -> None:
+        returned_at: float | None = record.info.pop(_RETURNED_AT, None)
+        if returned_at is None:
+            return  # connected just now
+        if self._closed_by_server(dbapi_connection) or (
+            time.monotonic() - returned_at > self.idle_s and not self._answers(dbapi_connection)
+        ):
+            raise DisconnectionError
+
+    def _answers(self, dbapi_connection: DBAPIConnection) -> bool:
+        try:
+            return self.dialect.do_ping(dbapi_connection)
+        except self._driver_errors():
+            return False
+
+    def _closed_by_server(self, dbapi_connection: DBAPIConnection) -> bool:
+        """Whether a connection nothing is waiting on has anything to read: only a server or proxy closing it sends any."""
+        try:
+            fd: int = cast("Any", dbapi_connection).pgconn.socket
+        except self._driver_errors():
+            return True  # libpq already knows it is closed
+        with selectors.DefaultSelector() as selector:
+            selector.register(fd, selectors.EVENT_READ)
+            return bool(selector.select(timeout=0))
+
+    def _driver_errors(self) -> type[Exception]:
+        """The driver's `Error` (psycopg's), through the dialect: psycopg is the `postgres` extra, never imported here."""
+        errors: type[Exception] = cast("Any", self.dialect).loaded_dbapi.Error
+        return errors
+
+
 class PostgresStore(SQLStoreBase[PostgresSettings]):
     """Use a Postgres database as the data store."""
 
@@ -261,8 +331,9 @@ class PostgresStore(SQLStoreBase[PostgresSettings]):
             max_overflow=settings.max_overflow,
             pool_timeout=settings.pool_timeout_s,
             pool_recycle=settings.pool_recycle_s,
-            pool_pre_ping=settings.pool_pre_ping,
         )
+        if settings.pool_pre_ping:
+            _Liveness(engine.dialect, settings.pool_pre_ping_idle_s).watch(engine)
         # The database may still be coming up (a host that has just rebooted): see `wait_for`.
         wait_for(Dependency.DATABASE, lambda: engine.connect().close(), transient=_unreachable)
         super().__init__(engine, schema=settings.db_schema)
@@ -272,6 +343,12 @@ class PostgresStore(SQLStoreBase[PostgresSettings]):
     @override
     def _insert_ignoring_conflicts(self, table: sa.Table) -> sa.Insert:
         return postgresql.insert(table).on_conflict_do_nothing()
+
+    @override
+    def _autocommit(self, conn: sa.Connection) -> bool:
+        """Autocommit, psycopg's: a statement alone is sent alone, not after a `BEGIN` and before a `COMMIT` (#865)."""
+        conn.execution_options(isolation_level="AUTOCOMMIT")
+        return True
 
     @override
     def _bulk_insert(self, conn: sa.Connection, table: sa.Table, rows: list[dict[str, Any]]) -> None:
