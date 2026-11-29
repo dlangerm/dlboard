@@ -1,0 +1,120 @@
+// Builds an image chart's thumbnails in the browser: a block a run (its name, its picture with what is drawn over it and the
+// legend, and its caption), a page of runs at a time, into the chart's grid. The chart sends what to show in its
+// `image-series-data` store, bounded by the server (one page of runs is all it draws, one window of steps all it has);
+// building the blocks here, not as a handful of Dash components a run, is what keeps a panel of image charts quick to
+// open: dash-renderer mounts components at a cost that grows with the square of their number (#867).
+//
+// The scrub (`image_series_scrub.js`) calls `draw` whenever the slider, the pager or the chart's data change. A click on a
+// thumbnail opens the enlarged view on its run. A click the legend handled, or one that ended a peek, never gets here:
+// `image_series_overlay.js` stops it first.
+window.dlImageSeriesGrid = (() => {
+    // A pattern-matching id is the element's DOM id as JSON with its keys sorted.
+    const domId = (instance, type) => JSON.stringify({ instance, type });
+
+    const make = (tag, className, text) => {
+        const element = document.createElement(tag);
+        element.className = className;
+        if (text !== undefined) {
+            element.textContent = text;
+        }
+        return element;
+    };
+
+    // One run's block, empty of its picture and caption, which `show` fills in for the slider's step.
+    const block = (instance, data, layout, run) => {
+        const holder = make("div", "dl-image-series-run");
+        const name = make("p", "dl-image-series-run-name", data.per_run_names?.[run] ?? `Run ${run}`);
+        // The run's color and dash, as every chart marks it: several classes (`series_swatch_class`).
+        name.classList.add(...(data.per_run_swatches?.[run] ?? "").split(" ").filter(Boolean));
+        const thumb = make("div", "dl-image-series-thumb");
+        thumb.dataset.dlRun = run;
+        const picture = make("img", "dl-image-series-picture");
+        picture.loading = "lazy";
+        picture.decoding = "async";
+        const layers = make("div", "dl-image-series-overlay");
+        layers.dataset.dlInstance = instance;
+        thumb.append(picture, layers);
+        if (layout.layered) {
+            const legend = make("div", "dl-layer-legend");
+            legend.dataset.dlInstance = instance;
+            thumb.append(legend);
+        }
+        holder.append(name, thumb);
+        if (layout.tagged) {
+            holder.append(make("p", "dl-image-series-caption"));
+        }
+        return holder;
+    };
+
+    // Shows run `run`'s picture at `step` in its block, with its caption and what is drawn over it. A step outside the window
+    // of pictures the chart has keeps the picture on show (and its caption) until its window arrives.
+    const show = (holder, data, run, step) => {
+        const thumb = holder.querySelector(".dl-image-series-thumb");
+        const picture = thumb.querySelector("img");
+        const chosen = window.dlImageSeriesViewer.stepOf(data, run, step);
+        const url = data.per_run_urls[run]?.[String(chosen)];
+        const src = url ?? picture.getAttribute("src");
+        // A picture that is about to change gets a spinner over its thumbnail until the new picture has loaded. Only the
+        // picture the thumbnail shows when a load ends clears it, so a picture replaced in the meantime changes nothing.
+        if (src && picture.getAttribute("src") !== src) {
+            const settle = () => {
+                if (picture.getAttribute("src") === src) {
+                    thumb.removeAttribute("data-dl-loading");
+                }
+            };
+            thumb.setAttribute("data-dl-loading", "");
+            picture.onload = settle;
+            picture.onerror = settle;
+            picture.setAttribute("src", src);
+        }
+        const caption = holder.querySelector(".dl-image-series-caption");
+        if (caption && url !== undefined) {
+            caption.textContent = data.per_run_captions?.[run]?.[String(chosen)] ?? "";
+        }
+        window.dlImageSeriesOverlay.show(
+            thumb.querySelector(".dl-image-series-overlay"),
+            picture,
+            src,
+            data.overlays?.[src] ?? [],
+        );
+    };
+
+    // Draws chart `instance`'s page `page` (from 1) of runs at `step`: the blocks are built anew only when the page's runs
+    // change, so moving the slider swaps pictures without rebuilding anything.
+    const draw = (instance, data, step, page) => {
+        const grid = document.getElementById(domId(instance, "image-series-grid"));
+        if (!grid) {
+            return;
+        }
+        const layout = data.grid;
+        const first = (Math.max(page || 1, 1) - 1) * layout.page_size;
+        const runs = layout.runs.slice(first, first + layout.page_size);
+        if (grid.dataset.dlRuns !== runs.join(",")) {
+            grid.replaceChildren(...runs.map((run) => block(instance, data, layout, run)));
+            grid.dataset.dlRuns = runs.join(",");
+            // No more columns than runs; the panel may have changed how many it has since the chart was drawn.
+            const columns = Number(grid.dataset.dlColumns) || layout.columns;
+            grid.style.setProperty("--sg-cols", Math.max(Math.min(columns, runs.length), 1));
+        }
+        runs.forEach((run, i) => {
+            show(grid.children[i], data, run, step);
+        });
+        // The legend says what each layer is doing, which the viewer may have changed before this chart was drawn.
+        window.dlImageSeriesOverlay.restyle(instance);
+    };
+
+    document.addEventListener("click", (event) => {
+        const thumb = event.target.closest?.(".dl-image-series-grid .dl-image-series-thumb");
+        if (!thumb) {
+            return;
+        }
+        const { instance } = JSON.parse(thumb.closest(".dl-image-series-grid").id);
+        window.dash_clientside.set_props(
+            { instance, type: "image-series-modal-run" },
+            { data: thumb.dataset.dlRun },
+        );
+        window.dash_clientside.set_props({ instance, type: "image-series-modal" }, { opened: true });
+    });
+
+    return { draw };
+})();

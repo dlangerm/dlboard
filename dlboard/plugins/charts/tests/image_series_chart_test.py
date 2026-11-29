@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 LineChart.register(allow_override=True)  # a chart type that keeps no viewer state
+ImageChart.register(allow_override=True)  # the registry's tests below look it up, whatever ran before them
 
 
 def _artifacts_df(n_runs: int, steps_per_run: int = 1) -> pd.DataFrame:
@@ -78,23 +79,33 @@ def test_render_reports_missing_key() -> None:
     assert "No artifacts logged" in text
 
 
-@pytest.mark.parametrize("page_size", [2, 5])
-def test_render_paginates_runs_into_groups_of_the_pages_size(page_size: int) -> None:
-    df = _artifacts_df(n_runs=page_size + 1)
+def _pager(stack: Any) -> dict[str, Any]:  # noqa: ANN401 -- a rendered Dash component
+    (pager,) = find_all_props(stack, lambda p: p.get("id", {}).get("type") == "image-series-pager")
+    return pager
+
+
+@pytest.mark.parametrize(("n_runs", "page_size", "pages"), [(3, 2, 2), (6, 5, 2), (2, 5, 1)])
+def test_the_browser_is_told_every_run_in_order_and_pages_them_by_the_pages_size(
+    n_runs: int, page_size: int, pages: int
+) -> None:
+    df = _artifacts_df(n_runs=n_runs)
     stack = ImageChart.render_in(ImageChartSettings(key="img"), df, RenderContext(page_size=page_size))
-    children = _props(stack)["children"]
-    grids = [c for c in children if _props(c).get("cols") is not None]
-    assert len(grids) == 2
-    assert len(_props(grids[0])["children"]) == page_size
-    assert len(_props(grids[1])["children"]) == 1
+
+    layout = _store_data(stack)["grid"]
+    assert (layout["runs"], layout["page_size"]) == ([str(run) for run in range(1, n_runs + 1)], page_size)
+    assert _pager(stack)["total"] == pages
+    assert (_pager(stack).get("display") == "none") is (pages == 1)  # one page needs no pager
 
 
-def test_render_single_page_has_no_pager() -> None:
-    df = _artifacts_df(n_runs=2)
-    stack = ImageChart.render(ImageChartSettings(key="img"), df)
-    children = _props(stack)["children"]
-    # last child is the pager slot; with one page it's an empty html.Div (no "total" prop)
-    assert _props(children[-1]).get("total") is None  # pyrefly: ignore [unknown-argument-type]
+def test_a_charts_dash_components_do_not_grow_with_its_runs() -> None:
+    """The browser builds a block a run (`image_series_grid.js`): Dash mounting them cost the square of their number (#867)."""
+
+    def components(n_runs: int) -> int:
+        return len(
+            find_all_props(ImageChart.render(ImageChartSettings(key="img"), _artifacts_df(n_runs)), bool)
+        )
+
+    assert components(40) == components(1)
 
 
 @pytest.mark.parametrize(
@@ -265,47 +276,25 @@ def test_render_slider_marks_match_max_slider_labels_constant() -> None:
 # ---- click-to-zoom modal + native-size thumbnails ----
 
 
-def _first_run_block(stack: object) -> dict[str, Any]:
-    # children: [Store, Slider, *page_grids, pager, Modal]; first page grid holds the run blocks.
-    first_grid = _props(stack)["children"][3]  # pyrefly: ignore [unknown-variable-type]
-    return _props(_props(first_grid)["children"][0])  # pyrefly: ignore [unknown-argument-type]
+def _grid(stack: object) -> dict[str, Any]:
+    (grid,) = find_all_props(stack, lambda p: p.get("id", {}).get("type") == "image-series-grid")
+    return grid
 
 
-def test_render_wraps_each_thumbnail_in_a_clickable_div() -> None:
+@pytest.mark.parametrize(("name", "names"), [(None, {}), ("uptight-yak", {"1": "uptight-yak"})])
+def test_each_run_is_named_by_its_run_name_column_when_there_is_one(
+    name: str | None, names: dict[str, str]
+) -> None:
+    """
+    `fetch_panel_dataframe` merges a `run_name` column onto the dataframe for charts that want to label by name instead of
+    bare id -- this one slices down to an explicit `select_cols` before any further processing, so it must be told to keep
+    that column. With none, the browser names a run by its id ("Run 1").
+    """
     df = _artifacts_df(n_runs=1)
-    stack = ImageChart.render(ImageChartSettings(key="img"), df)
+    if name is not None:
+        df[RUN_NAME_COLUMN] = name
 
-    run_block = _first_run_block(stack)
-    thumb_wrapper = _props(run_block["children"][1])  # pyrefly: ignore [unknown-argument-type]
-    assert thumb_wrapper["id"] == {
-        "type": "image-series-thumb",
-        "instance": thumb_wrapper["id"]["instance"],
-        "run": "1",
-    }
-    assert thumb_wrapper["n_clicks"] == 0
-
-
-def test_run_block_label_defaults_to_run_id_without_a_run_name_column() -> None:
-    df = _artifacts_df(n_runs=1)
-    stack = ImageChart.render(ImageChartSettings(key="img"), df)
-
-    run_block = _first_run_block(stack)
-    assert _props(run_block["children"][0])["children"] == "Run 1"  # pyrefly: ignore [unknown-argument-type]
-
-
-def test_run_block_label_uses_the_run_name_column_when_present() -> None:
-    """`fetch_panel_dataframe` merges a `run_name` column onto the dataframe for charts that want
-    to label by name instead of bare id -- this one slices down to an explicit `select_cols`
-    before any further processing, so it must be told to keep that column."""
-    df = _artifacts_df(n_runs=1)
-    df[RUN_NAME_COLUMN] = "uptight-yak"
-    stack = ImageChart.render(ImageChartSettings(key="img"), df)
-
-    run_block = _first_run_block(stack)
-    assert (
-        # pyrefly: ignore [unknown-argument-type]
-        _props(run_block["children"][0])["children"] == "uptight-yak"
-    )
+    assert _store_data(ImageChart.render(ImageChartSettings(key="img"), df))["per_run_names"] == names
 
 
 def test_render_includes_a_zoom_modal() -> None:
@@ -317,23 +306,15 @@ def test_render_includes_a_zoom_modal() -> None:
     assert modal["opened"] is False
 
 
-def test_native_size_caps_thumbnail_height_without_upscaling() -> None:
+@pytest.mark.parametrize("native_size", [True, False])
+def test_a_thumbnail_is_as_tall_as_the_chart_says_or_at_most_that_at_its_own_size(native_size: bool) -> None:
     df = _artifacts_df(n_runs=1)
-    stack = ImageChart.render(ImageChartSettings(key="img", height=150, native_size=True), df)
+    grid = _grid(ImageChart.render(ImageChartSettings(key="img", height=150, native_size=native_size), df))
 
-    run_block = _first_run_block(stack)
-    thumb = _props(_props(run_block["children"][1])["children"][0])  # pyrefly: ignore [unknown-argument-type]
-    assert thumb["h"] is None
-    assert thumb["style"]["maxHeight"] == "150px"
-
-
-def test_caption_is_not_dimmed() -> None:
-    df = _artifacts_df(n_runs=1)
-    stack = ImageChart.render(ImageChartSettings(key="img"), df)
-
-    run_block = _first_run_block(stack)
-    caption = _props(run_block["children"][2])  # pyrefly: ignore [unknown-argument-type]
-    assert "c" not in caption
+    assert grid["style"]["--dl-thumb-height"] == "150px"
+    assert (
+        "data-dl-native-size" in grid
+    ) is native_size  # `image_series.css` caps such a picture, never upscales it
 
 
 def test_natural_width_derives_from_height_and_grid_cols() -> None:
@@ -371,9 +352,8 @@ def test_render_titles_the_chart_with_its_key_and_follows_the_panels_columns_up_
 
     children = _props(stack)["children"]
     assert _props(children[0])["children"] == "img"  # pyrefly: ignore [unknown-argument-type]
-    first_page = _props(children[3])  # pyrefly: ignore [unknown-argument-type]
-    assert first_page["id"]["page"] == 0
-    assert first_page["cols"] == columns
+    assert _grid(stack)["style"]["--sg-cols"] == columns
+    assert _grid(stack)["data-dl-columns"] == str(panel_columns)  # for the browser to lay out a later page by
 
 
 def test_an_overlays_chart_is_titled_with_its_image_and_name_not_its_key() -> None:
@@ -464,13 +444,15 @@ def test_the_chart_says_how_each_layer_is_by_default_for_the_browser_to_apply_a_
 
 def test_each_picture_has_a_legend_to_be_filled_in_only_when_the_chart_has_layers() -> None:
     df = _artifacts_df(n_runs=3)
+    plain = ImageChart.render(ImageChartSettings(key="img"), df)
 
-    assert _legends(ImageChart.render(ImageChartSettings(key="img"), df)) == 0
+    assert (_legends(plain), _store_data(plain)["grid"]["layered"]) == (0, False)
 
     _log_layer(df, overlay_key("img", "truth"), "truth.png")
+    layered = ImageChart.render(ImageChartSettings(key="img"), df)
 
-    # One over each run's picture, and one over the enlarged view's.
-    assert _legends(ImageChart.render(ImageChartSettings(key="img"), df)) == 3 + 1
+    # The enlarged view's, here; the browser puts one over each run's picture (`image_series_grid.js`).
+    assert (_legends(layered), _store_data(layered)["grid"]["layered"]) == (1, True)
 
 
 def _is_legend(props: dict[str, Any]) -> bool:

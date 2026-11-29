@@ -11,7 +11,7 @@ from typing import Annotated, Any, cast
 import dash
 import dash_mantine_components as dmc
 import pandas as pd
-from dash import ALL, MATCH, Input, Output, Patch, State, dcc, html
+from dash import MATCH, Input, Output, Patch, State, dcc, html
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from dlboard._compat import StrEnum
@@ -67,7 +67,6 @@ from dlboard.serve import (
     series_swatch_class,
     serve_asset,
 )
-from dlboard.serve._pages._dash_helpers import require_triggered_id
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable
@@ -492,6 +491,23 @@ def _window(parameters: ImageChartSettings) -> ArtifactWindow:
     )
 
 
+class _GridLayout(BaseModel, frozen=True, extra="forbid"):
+    """How an image chart's thumbnails are laid out, for the browser that builds them (`image_series_grid.js`)."""
+
+    runs: list[str]
+    """Every run's id, in the order the thumbnails are; a page shows `page_size` of them."""
+    page_size: int
+    columns: int
+    """How many thumbnails a row, at most: as many as the panel's columns, until the panel changes them."""
+    height: int
+    """How tall a thumbnail is in pixels, or at most, for one shown at its own size."""
+    native_size: bool
+    layered: bool
+    """Whether anything is drawn over the pictures, and so whether each has a legend."""
+    tagged: bool
+    """Whether any picture has tags, and so whether each thumbnail has a caption."""
+
+
 class _LoadedWindow(LoadedSteps, frozen=True, extra="forbid"):
     """The steps whose pictures an image chart that reads a window of them has, and what it reads the next with."""
 
@@ -565,9 +581,7 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
         )
         pictures = df[df[col].notna()] if col in df.columns else df.iloc[:0]
         drawn = _pictures(pictures, parameters, layers, x_col)
-        per_run_urls: dict[str, dict[str, str]] = drawn["per_run_urls"]
-        per_run_captions: dict[str, dict[str, str]] = drawn["per_run_captions"]
-        has_tags = bool(per_run_captions)
+        has_tags = bool(drawn["per_run_captions"])
         # The steps whose pictures were read, and what reads the next ones, for a chart that reads a window of them.
         runs = runs_by_experiment(df)
         window = (
@@ -582,87 +596,45 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
         )
 
         inst = _instance_id(parameters, context.chart_id)
-        pages = [run_ids[i : i + context.page_size] for i in range(0, len(run_ids), context.page_size)]
-
-        # Small logged images (icons, tiny debug crops) get stretched to fill the thumbnail box
-        # either way (`fit="contain"` upscales as well as downscales) -- "pixelated" keeps that
-        # upscaling crisp/blocky instead of the default blurry interpolation.
-        thumb_style = {
-            "imageRendering": "pixelated",
-            **(
+        pages = -(-len(run_ids) // context.page_size)
+        # How the browser lays out the thumbnails (`image_series_grid.js`): it builds them itself, a page of runs at a
+        # time, rather than a handful of Dash components each, which dash-renderer mounts at a cost that grows with the
+        # square of their number (#867).
+        layout = _GridLayout(
+            runs=[str(rid) for rid in run_ids],
+            page_size=context.page_size,
+            columns=context.columns,
+            height=parameters.height,
+            native_size=parameters.native_size,
+            layered=bool(layers),
+            tagged=has_tags,
+        )
+        grid = html.Div(
+            id={"type": "image-series-grid", "instance": inst},
+            className="dl-image-series-grid",
+            # No more columns than runs, so a lone run's image gets the chart's whole width, not a third. The panel's column
+            # count moving applies to this at once, like the panel's own grid (`panel_grid_followers.js`).
+            style={
+                "--sg-cols": min(context.columns, len(run_ids)),
+                "--dl-thumb-height": f"{parameters.height}px",
+            },
+            **cast(
+                "dict[str, Any]",
                 {
-                    "maxHeight": f"{parameters.height}px",
-                    "maxWidth": "100%",
-                    "width": "auto",
-                    "margin": "0 auto",
-                }
-                if parameters.native_size
-                else {}
+                    "data-dl-follow-panel-columns": "1",
+                    "data-dl-columns": str(context.columns),
+                    # A picture shown at its own size, but never taller than a thumbnail (`image_series.css`).
+                    **({"data-dl-native-size": ""} if parameters.native_size else {}),
+                },
             ),
-        }
-
-        def _run_block(rid: int) -> dmc.Stack:
-            first_step = str(per_run_steps[str(rid)][0])
-            image = dmc.Image(
-                id={"type": "image-series-img", "instance": inst, "run": str(rid)},
-                src=per_run_urls.get(str(rid), {}).get(first_step),
-                h=None if parameters.native_size else parameters.height,
-                fit="contain",
-                style=thumb_style,
-                attributes={"root": {"loading": "lazy", "decoding": "async"}},
-            )
-            children = [
-                dmc.Text(
-                    per_run_names.get(str(rid), f"Run {rid}"),
-                    size="sm",
-                    fw=600,
-                    className=series_swatch_class(int(rid)),  # pyrefly: ignore [unnecessary-type-conversion]
-                ),
-                html.Div(
-                    [
-                        image,
-                        _layers_element({"type": "image-series-overlay", "instance": inst, "run": str(rid)}),
-                        *([_legend_element(inst)] if layers else []),
-                    ],
-                    id={"type": "image-series-thumb", "instance": inst, "run": str(rid)},
-                    className="dl-image-series-thumb",
-                    n_clicks=0,
-                    style={"cursor": "zoom-in"},
-                ),
-            ]
-            if has_tags:
-                children.append(
-                    dmc.Text(
-                        id={"type": "image-series-caption", "instance": inst, "run": str(rid)},
-                        children=per_run_captions.get(str(rid), {}).get(first_step, ""),
-                        size="xs",
-                    )
-                )
-            return dmc.Stack(children, gap="xs")
-
-        page_grids = [
-            dmc.SimpleGrid(
-                id={"type": "image-series-page", "instance": inst, "page": page_idx},
-                # No more columns than runs, so a lone run's image gets the chart's whole width, not a third.
-                cols=min(context.columns, len(page_runs)),
-                # The panel's column count moving applies to this at once, like the panel's own grid
-                # (`panel_grid_followers.js`), rather than waiting for a rebuild.
-                **cast("dict[str, Any]", {"data-dl-follow-panel-columns": "1"}),
-                style={} if page_idx == 0 else {"display": "none"},
-                children=[_run_block(rid) for rid in page_runs],
-            )
-            for page_idx, page_runs in enumerate(pages)
-        ]
-
-        pager = (
-            dmc.Pagination(
-                id={"type": "image-series-pager", "instance": inst},
-                total=len(pages),
-                value=1,
-                mt="sm",
-            )
-            if len(pages) > 1
-            else html.Div()
+        )
+        pager = dmc.Pagination(
+            id={"type": "image-series-pager", "instance": inst},
+            total=pages,
+            value=1,
+            mt="sm",
+            # Always there, so the chart's script has a page to read, but only seen when there is more than one.
+            display=None if pages > 1 else "none",
         )
 
         # What each layer is when the viewer has changed nothing, by its key, with the name the legend shows for it: the
@@ -688,6 +660,7 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
                         # How the enlarged view marks each run with its color, as its thumbnail's name is.
                         "per_run_swatches": {str(rid): series_swatch_class(int(rid)) for rid in run_ids},
                         "x_axis": x_col,
+                        "grid": layout.model_dump(mode="json"),
                     },
                 ),
                 dmc.Slider(
@@ -702,7 +675,7 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
                     persisted_props=["value"],
                     mb="xl",
                 ),
-                *page_grids,
+                grid,
                 pager,
                 # Which run the enlarged view is on, set by the thumbnail clicked and by the keyboard.
                 dcc.Store(id={"type": "image-series-modal-run", "instance": inst}, data=None),
@@ -772,7 +745,6 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
 
 
 _SCRUB_JS = ClientsideScript(Path(__file__).with_name("image_series_scrub.js"))
-_PAGE_JS = ClientsideScript(Path(__file__).with_name("image_series_page.js"))
 _MODAL_PICTURE_JS = ClientsideScript(Path(__file__).with_name("image_series_modal_picture.js"))
 _MODAL_OVERLAY_JS = ClientsideScript(Path(__file__).with_name("image_series_modal_overlay.js"))
 _CSS_PATH = Path(__file__).with_name("image_series.css")
@@ -780,14 +752,8 @@ _OVERLAY_HELPER_PATH = Path(__file__).with_name("image_series_overlay.js")
 """Draws an image chart's legend over its pictures; both the scrub and the modal call it, so it is a shared script."""
 _VIEWER_HELPER_PATH = Path(__file__).with_name("image_series_viewer.js")
 """Zooms and pans the enlarged view and moves it with the keyboard; also finds a run's step, which the scrub shares."""
-
-
-class _Thumbnail(BaseModel, frozen=True, extra="forbid"):
-    """A thumbnail's id, as the browser sends it back when it is clicked."""
-
-    type: str
-    instance: str
-    run: str
+_GRID_HELPER_PATH = Path(__file__).with_name("image_series_grid.js")
+"""Builds a chart's thumbnails in the browser, a page of runs at a time, and opens the enlarged view on the one clicked."""
 
 
 def read_window(
@@ -830,6 +796,7 @@ def plug(app: dash.Dash) -> None:
     serve_asset(app, AssetKind.STYLESHEET, _CSS_PATH.name, _CSS_PATH.read_bytes())
     serve_asset(app, AssetKind.SCRIPT, _OVERLAY_HELPER_PATH.name, _OVERLAY_HELPER_PATH.read_bytes())
     serve_asset(app, AssetKind.SCRIPT, _VIEWER_HELPER_PATH.name, _VIEWER_HELPER_PATH.read_bytes())
+    serve_asset(app, AssetKind.SCRIPT, _GRID_HELPER_PATH.name, _GRID_HELPER_PATH.read_bytes())
     # The enlarged view shows the run's picture at the slider's step, with its title, tags and timeline, while it is open. It sets
     # the picture's `src` itself, from the browser, once the picture has loaded (`image_series_viewer.js`).
     app.clientside_callback(
@@ -849,15 +816,14 @@ def plug(app: dash.Dash) -> None:
         dash.State({"type": "image-series-data", "instance": dash.MATCH}, "data"),
         prevent_initial_call=True,
     )
+    # Draws the thumbnails of the pager's page at the slider's step: the browser builds them itself, rather than Dash mounting
+    # a handful of components a run (`image_series_grid.js`, #867). Its output is the step the grid shows, an output in the
+    # chart's own components so that Dash draws it as the chart appears (a callback with none it never calls then).
     app.clientside_callback(
         _SCRUB_JS.source,
-        [
-            dash.Output({"type": "image-series-img", "instance": dash.MATCH, "run": dash.ALL}, "src"),
-            dash.Output(
-                {"type": "image-series-caption", "instance": dash.MATCH, "run": dash.ALL}, "children"
-            ),
-        ],
+        dash.Output({"type": "image-series-grid", "instance": dash.MATCH}, "data-dl-step"),
         dash.Input(step_slider(ImageChart.name, dash.MATCH), "value"),
+        dash.Input({"type": "image-series-pager", "instance": dash.MATCH}, "value"),
         dash.Input({"type": "image-series-data", "instance": dash.MATCH}, "data"),
     )
     # A chart that reads a window of its pictures asks for the next when its slider leaves the one it has (#364).
@@ -870,19 +836,3 @@ def plug(app: dash.Dash) -> None:
     _register_window_reads(app)
 
     lock_step_sliders(app)
-
-    app.clientside_callback(
-        _PAGE_JS.source,
-        dash.Output({"type": "image-series-page", "instance": dash.MATCH, "page": dash.ALL}, "style"),
-        dash.Input({"type": "image-series-pager", "instance": dash.MATCH}, "value"),
-        dash.State({"type": "image-series-page", "instance": dash.MATCH, "page": dash.ALL}, "id"),
-    )
-
-    @app.callback(
-        Output({"type": "image-series-modal", "instance": MATCH}, "opened"),
-        Output({"type": "image-series-modal-run", "instance": MATCH}, "data"),
-        Input({"type": "image-series-thumb", "instance": MATCH, "run": ALL}, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def open_image_modal(_n_clicks_list: list[int]) -> tuple[bool, str]:
-        return True, require_triggered_id(_Thumbnail).run

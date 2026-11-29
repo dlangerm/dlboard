@@ -8,8 +8,10 @@ function panelGridFollowers(columns, ids) {
         return;
     }
     // A chart that lays out a grid of its own by the panel's column count (the image series' runs) marks
-    // it, and follows the count the instant it changes, like the panel's own grid, without a rebuild.
+    // it, and follows the count the instant it changes, like the panel's own grid, without a rebuild. It
+    // keeps the count too (`data-dl-columns`), for a grid the browser builds again later, a page at a time.
     for (const follower of grid.querySelectorAll("[data-dl-follow-panel-columns]")) {
-        follower.style.setProperty("--sg-cols", Math.min(count, follower.childElementCount));
+        follower.dataset.dlColumns = String(count);
+        follower.style.setProperty("--sg-cols", Math.max(Math.min(count, follower.childElementCount), 1));
     }
 }

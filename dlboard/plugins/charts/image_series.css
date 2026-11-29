@@ -1,7 +1,57 @@
+/* The thumbnails, which the browser builds (`image_series_grid.js`): a block a run, as many to a row as the panel has columns
+   (`--sg-cols`, which `panel_grid_followers.js` moves). Laid out as Mantine's SimpleGrid and Stack laid them out before. */
+.dl-image-series-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--sg-cols, 1), minmax(0, 1fr));
+    gap: var(--mantine-spacing-md);
+}
+
+.dl-image-series-run {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mantine-spacing-xs);
+    min-width: 0;
+}
+
+.dl-image-series-run-name,
+.dl-image-series-caption {
+    margin: 0;
+}
+
+.dl-image-series-run-name {
+    font-size: var(--mantine-font-size-sm);
+    line-height: var(--mantine-line-height-sm);
+    font-weight: 600;
+}
+
+.dl-image-series-caption {
+    font-size: var(--mantine-font-size-xs);
+    line-height: var(--mantine-line-height-xs);
+}
+
+/* Small logged images (icons, tiny debug crops) are stretched to fill the thumbnail either way: "pixelated" keeps that
+   crisp and blocky instead of blurry. */
+.dl-image-series-picture {
+    display: block;
+    width: 100%;
+    height: var(--dl-thumb-height);
+    object-fit: contain;
+    image-rendering: pixelated;
+}
+
+.dl-image-series-grid[data-dl-native-size] .dl-image-series-picture {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: var(--dl-thumb-height);
+    margin: 0 auto;
+}
+
 /* A thumbnail whose picture for the slider's step is still downloading: the old picture is dimmed, with a spinner on top. */
 
 .dl-image-series-thumb {
     position: relative;
+    cursor: zoom-in;
 }
 
 .dl-image-series-thumb[data-dl-loading] img {
