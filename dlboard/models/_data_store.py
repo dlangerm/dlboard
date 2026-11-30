@@ -7,6 +7,7 @@ import typing
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
+from dlboard.models._artifact import ArtifactSize
 from dlboard.models._comparison import ComparisonFilter
 from dlboard.models._metric import MetricReduction, SeriesBand
 from dlboard.models._pin import PinColor
@@ -886,8 +887,8 @@ class ArtifactStore(typing.Protocol[_P]):
         """
         ...
 
-    def download_artifact(self, ref: AnyUrl) -> Response:
-        """Download an artifact given a url."""
+    def download_artifact(self, ref: AnyUrl, size: ArtifactSize = ArtifactSize.ORIGINAL) -> Response:
+        """Download an artifact given a url: the blob at `ref`, or the thumbnail stored beside it (#783)."""
         ...
 
     def delete_artifact(self, ref: AnyUrl) -> None:

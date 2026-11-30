@@ -48,12 +48,19 @@ window.dlImageSeriesGrid = (() => {
 
     // Shows run `run`'s picture at `step` in its block, with its caption and what is drawn over it. A step outside the window
     // of pictures the chart has keeps the picture on show (and its caption) until its window arrives.
+    //
+    // It shows the picture's thumbnail, asked for by the picture's own URL (`thumbnail_query`): the server answers with the
+    // picture itself if it has none (#783). What is drawn over it is the picture's, found by the picture's URL.
     const show = (holder, data, run, step) => {
         const thumb = holder.querySelector(".dl-image-series-thumb");
         const picture = thumb.querySelector("img");
         const chosen = window.dlImageSeriesViewer.stepOf(data, run, step);
         const url = data.per_run_urls[run]?.[String(chosen)];
-        const src = url ?? picture.getAttribute("src");
+        if (url !== undefined) {
+            picture.dataset.dlPicture = url;
+        }
+        const shown = picture.dataset.dlPicture;
+        const src = shown && `${shown}&${data.grid.thumbnail_query}`;
         // A picture that is about to change gets a spinner over its thumbnail until the new picture has loaded. Only the
         // picture the thumbnail shows when a load ends clears it, so a picture replaced in the meantime changes nothing.
         if (src && picture.getAttribute("src") !== src) {
@@ -75,7 +82,7 @@ window.dlImageSeriesGrid = (() => {
             thumb.querySelector(".dl-image-series-overlay"),
             picture,
             src,
-            data.overlays?.[src] ?? [],
+            data.overlays?.[shown] ?? [],
         );
     };
 

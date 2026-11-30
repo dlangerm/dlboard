@@ -45,6 +45,7 @@ from dlboard.plugins.charts.image_series import (
     LayerStyle,
     LayerVisibility,
     ViewedLayer,
+    _GridLayout,
     _LoadedWindow,
     read_window,
     slider_marks,
@@ -95,6 +96,14 @@ def test_the_browser_is_told_every_run_in_order_and_pages_them_by_the_pages_size
     assert (layout["runs"], layout["page_size"]) == ([str(run) for run in range(1, n_runs + 1)], page_size)
     assert _pager(stack)["total"] == pages
     assert (_pager(stack).get("display") == "none") is (pages == 1)  # one page needs no pager
+
+
+def test_the_thumbnails_are_asked_for_small_and_the_enlarged_view_whole() -> None:
+    """The grid adds `thumbnail_query` to each picture's URL (#783); the URLs it is sent are the pictures' own."""
+    data = _store_data(ImageChart.render(ImageChartSettings(key="img"), _artifacts_df(n_runs=1)))
+
+    assert _GridLayout.model_validate(data["grid"]).thumbnail_query == f"size={models.ArtifactSize.THUMBNAIL}"
+    assert "size=" not in data["per_run_urls"]["1"]["0"]
 
 
 def test_a_charts_dash_components_do_not_grow_with_its_runs() -> None:

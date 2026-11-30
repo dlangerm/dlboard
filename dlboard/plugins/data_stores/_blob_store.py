@@ -19,6 +19,7 @@ import math
 import queue
 import signal
 import time
+import uuid
 import weakref
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
@@ -36,6 +37,7 @@ from dlboard._batching import BatchParams, Failure, ship_batches
 from dlboard._mp_context import SPAWN_CONTEXT
 from dlboard._telemetry import Attributes, attribute
 from dlboard._telemetry.traces import SpanKind, TraceKey, carrier, flush, span
+from dlboard.plugins.data_stores._thumbnails import is_picture, make_thumbnail, thumbnail_ref
 from dlboard.plugins.data_stores._upload_journal import Held, UploadJournal
 from dlboard.serve import set_artifact_store, wait_for_data_store
 from dlboard.serve._custodian import in_custodian
@@ -283,6 +285,31 @@ def blob_key(experiment_id: int, run_id: int, key: str, step: int | None, fname:
     return PurePosixPath(str(experiment_id), str(run_id), key_hsh, _step, f"{fname_hsh}{Path(fname).suffix}")
 
 
+def _write_thumbnail(backend: BlobBackend, upload: _Upload) -> bool:
+    """
+    Make and write the thumbnail of `upload`'s picture beside where the picture goes (#783); whether it has one now.
+
+    `False` for an upload that is not a picture, or one no bigger than a thumbnail. One that fails to be written is
+    `False` too, and never fails the upload: its picture is shown as it is.
+    """
+    if not is_picture(upload.artifact.fname):
+        return False
+    # Named as a half-written journal entry is, so the staging sweep deletes one a writer died while making.
+    made = upload.staged.with_name(f"{uuid.uuid4()}.part")
+    try:
+        if not make_thumbnail(upload.staged, made):
+            return False
+        backend.write(made, thumbnail_ref(upload.ref))
+    except Exception:  # noqa: BLE001 -- a thumbnail is never worth an upload
+        _log.exception(
+            "Failed to write a picture's thumbnail; showing the picture as it is", ref=str(upload.ref)
+        )
+        return False
+    finally:
+        made.unlink(missing_ok=True)
+    return True
+
+
 def _attempt(backend: BlobBackend, upload: _Upload) -> _Saved | _Gone | None:
     """
     Write `upload`'s blob; `None` if that failed this time, to be tried again.
@@ -303,7 +330,11 @@ def _attempt(backend: BlobBackend, upload: _Upload) -> _Saved | _Gone | None:
             ),
             parent=upload.trace,
         ):
+            # `has_thumbnail` is `None` for an upload written before: the backfill looks at it (`thumbnail_backfill`).
+            has_thumbnail: bool | None = None
             if upload.staged.exists():
+                # Before the picture: writing it consumes the staged file the thumbnail is made from.
+                has_thumbnail = _write_thumbnail(backend, upload)
                 backend.write(upload.staged, upload.ref)
             elif not backend.exists(upload.ref):
                 return _Gone(upload.staged.name)
@@ -314,7 +345,9 @@ def _attempt(backend: BlobBackend, upload: _Upload) -> _Saved | _Gone | None:
         return None
     finally:
         _BLOB_WRITES.record(time.perf_counter() - started, OutcomeAttributes(outcome=outcome))
-    artifact = models.Artifact.model_validate(a.model_dump() | {"ref": str(upload.ref)})
+    artifact = models.Artifact.model_validate(
+        a.model_dump() | {"ref": str(upload.ref), "has_thumbnail": has_thumbnail}
+    )
     return _Saved(upload.staged.name, artifact, write_trace, time.monotonic())
 
 
@@ -738,11 +771,17 @@ class BlobArtifactStore(models.ArtifactStore[BlobBackend, int, Path]):
         return [models.Artifact.model_validate(a.model_dump() | {"ref": str(ref)}) for a, ref in links]
 
     @override
-    def download_artifact(self, ref: AnyUrl) -> Response:
+    def download_artifact(
+        self, ref: AnyUrl, size: models.ArtifactSize = models.ArtifactSize.ORIGINAL
+    ) -> Response:
         if self._backend.access(ref) is None:
             _log.warning("Refusing to serve a ref this backend doesn't recognize: %s", ref)
             abort(404)
-        return self._backend.download(ref)
+        match size:
+            case models.ArtifactSize.ORIGINAL:
+                return self._backend.download(ref)
+            case models.ArtifactSize.THUMBNAIL:
+                return self._backend.download(thumbnail_ref(ref))
 
     @override
     def delete_artifact(self, ref: AnyUrl) -> None:
@@ -750,6 +789,9 @@ class BlobArtifactStore(models.ArtifactStore[BlobBackend, int, Path]):
             case RefAccess.OWNED:
                 _log.info("Deleting artifact blob at %s", ref)
                 self._backend.delete(ref)
+                self._backend.delete(
+                    thumbnail_ref(ref)
+                )  # whether it has one or not: deleting what is not there is fine
             case RefAccess.READ_ONLY:
                 _log.info("Not deleting %s: outside this store's own space", ref)
             case None:

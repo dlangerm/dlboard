@@ -102,6 +102,8 @@ An overlay's row is the chart's to keep: it can be restyled but not renamed or r
 A row left as it is by default is not saved, so a later change to those defaults reaches it.
 A chart saved with the earlier `overlays` setting opens as the `layers` rows that draw the same.
 While the picture for the slider's step is still downloading, its thumbnail shows a spinner over the previous picture.
+A thumbnail is drawn from a copy of the picture no more than 512 pixels on its longest side, which the server makes when it stores the picture, and the enlarged view from the picture itself.
+A picture logged before the server made these is shown whole until a background task has made its copy.
 
 Over the top-left of each picture, a legend says what is drawn on it.
 It starts folded to its title, "Layers" (so the picture is clear); click that to open it.

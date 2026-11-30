@@ -7,12 +7,15 @@ from typing import TYPE_CHECKING
 
 import pendulum
 import pytest
-from flask import Response
+from flask import Flask, Response
+from werkzeug.exceptions import BadRequest
 
 from dlboard import models
 from dlboard.serve._backend import _artifact_download
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from pydantic import AnyUrl
 
 
@@ -32,14 +35,70 @@ class _FakeArtifactStore:
 
     def __init__(self, response: Response) -> None:
         self._response = response
+        self.sizes: list[models.ArtifactSize] = []
 
-    def download_artifact(self, ref: AnyUrl) -> Response:
+    def download_artifact(
+        self, ref: AnyUrl, size: models.ArtifactSize = models.ArtifactSize.ORIGINAL
+    ) -> Response:
         del ref
+        self.sizes.append(size)
         return self._response
 
 
-def _artifact() -> models.Artifact:
-    return models.Artifact(key="img", fname="a.png", run_id=1, experiment_id=1, step=0, ref="file:///a.png")
+def _artifact(*, has_thumbnail: bool | None = None) -> models.Artifact:
+    return models.Artifact(
+        key="img",
+        fname="a.png",
+        run_id=1,
+        experiment_id=1,
+        step=0,
+        ref="file:///a.png",
+        has_thumbnail=has_thumbnail,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _asked_for_the_artifact() -> Iterator[None]:
+    """`_download` reads what it was asked for from the query string, so each call is made inside a request for it."""
+    with Flask(__name__).test_request_context("/artifact/1"):
+        yield
+
+
+@pytest.mark.parametrize(
+    ("has_thumbnail", "served", "cached"),
+    [
+        (True, models.ArtifactSize.THUMBNAIL, _artifact_download._IMMUTABLE_CACHE_CONTROL),
+        (
+            False,
+            models.ArtifactSize.ORIGINAL,
+            _artifact_download._IMMUTABLE_CACHE_CONTROL,
+        ),  # needs none: for good
+        # Not looked at yet: the picture, only until the backfill has made a thumbnail of it.
+        (None, models.ArtifactSize.ORIGINAL, _artifact_download._UNTIL_THUMBNAILED_CACHE_CONTROL),
+    ],
+)
+def test_a_thumbnail_asked_for_is_served_when_there_is_one_and_else_the_picture(
+    monkeypatch: pytest.MonkeyPatch, has_thumbnail: bool | None, served: models.ArtifactSize, cached: str
+) -> None:
+    store = _FakeArtifactStore(Response(b"x", content_type="image/webp"))
+    monkeypatch.setattr(
+        _artifact_download, "get_data_store", lambda: _FakeDataStore(_artifact(has_thumbnail=has_thumbnail))
+    )
+    monkeypatch.setattr(_artifact_download, "get_artifact_store", lambda: store)
+
+    with Flask(__name__).test_request_context("/artifact/1?v=abc&size=thumbnail"):
+        response = _artifact_download._download(1)
+
+    assert (store.sizes, response.headers["Cache-Control"]) == ([served], cached)
+
+
+def test_a_size_that_is_none_of_the_sizes_is_a_bad_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        _artifact_download, "get_data_store", lambda: _FakeDataStore(_artifact(has_thumbnail=True))
+    )
+
+    with Flask(__name__).test_request_context("/artifact/1?size=huge"), pytest.raises(BadRequest):
+        _artifact_download._download(1)
 
 
 def test_a_proxied_download_gets_the_immutable_cache_control_header(monkeypatch: pytest.MonkeyPatch) -> None:

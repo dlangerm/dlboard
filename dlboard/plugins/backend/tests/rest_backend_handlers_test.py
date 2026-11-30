@@ -41,7 +41,9 @@ class _FakeArtifactStore:
         self.logged = [a for a, _ in links]
         return linked
 
-    def download_artifact(self, ref: AnyUrl) -> Response:
+    def download_artifact(
+        self, ref: AnyUrl, size: models.ArtifactSize = models.ArtifactSize.ORIGINAL
+    ) -> Response:
         raise NotImplementedError
 
     def delete_artifact(self, ref: AnyUrl) -> None:

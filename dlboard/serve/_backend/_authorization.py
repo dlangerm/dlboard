@@ -1251,9 +1251,11 @@ class AuthorizingArtifactStore(models.ArtifactStore[[]]):
             raise models.UnservableArtifactRefError(msg)
         return self._inner.link_artifacts(links)
 
-    def download_artifact(self, ref: AnyUrl) -> Response:
+    def download_artifact(
+        self, ref: AnyUrl, size: models.ArtifactSize = models.ArtifactSize.ORIGINAL
+    ) -> Response:
         """Only ever reached with a ref read through an authorized `get_artifact` (see `_artifact_download`)."""
-        return self._inner.download_artifact(ref)
+        return self._inner.download_artifact(ref, size)
 
     def delete_artifact(self, ref: AnyUrl) -> None:
         require_scope(self._authorizer.actor, Scope.PURGE)

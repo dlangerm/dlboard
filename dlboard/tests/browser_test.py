@@ -3571,6 +3571,36 @@ def test_a_mask_is_made_at_the_size_its_thumbnail_is_drawn_and_at_its_own_in_the
     assert console_errors == []
 
 
+def test_a_thumbnail_is_drawn_from_the_pictures_thumbnail_and_the_enlarged_view_from_the_picture(
+    page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
+) -> None:
+    """A picture bigger than a thumbnail is fetched small for the chart, and whole only when enlarged (#783)."""
+    _create_project_and_experiment(page, live_server_url, "Thumbnail Experiment")
+    page.locator(".experiment-card").click()
+    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    api = BasicDlboardAPI(live_server_url)
+    run = api.create_run(models.NewRun(experiment_id=experiment_id))
+    picture = np.full((900, 1200, 3), 90, dtype=np.uint8)
+    api.log_artifact_batch(
+        [Image(key="big/a", image=picture, step=0, format="jpg").to_artifact(tmp_path, run.id, experiment_id)]
+    )
+    _wait_for_artifacts(experiment_id, 1)
+    page.reload()
+    _auto_generate_charts(page)
+    thumb = page.locator(".dl-chart-item .dl-image-series-thumb")
+    loaded = "(img) => img.complete && img.naturalWidth > 0 ? [img.naturalWidth, img.naturalHeight] : null"
+    expect(thumb.locator("img")).to_have_attribute("src", re.compile(r"[?&]size=thumbnail"))
+    page.wait_for_function(loaded, arg=thumb.locator("img").element_handle())
+
+    assert page.evaluate(loaded, thumb.locator("img").element_handle()) == [512, 384]
+
+    thumb.click()
+    enlarged = page.get_by_role("dialog").locator(".dl-image-series-viewer img").first
+    page.wait_for_function(loaded, arg=enlarged.element_handle())
+    assert page.evaluate(loaded, enlarged.element_handle()) == [1200, 900]
+    assert console_errors == []
+
+
 def test_an_image_chart_draws_an_image_logged_beside_its_pictures_over_them_as_a_layer(
     page: Page, live_server_url: str, tmp_path: Path
 ) -> None:

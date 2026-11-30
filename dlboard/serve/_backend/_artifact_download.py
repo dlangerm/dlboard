@@ -13,12 +13,12 @@ from __future__ import annotations
 import hashlib
 from typing import TYPE_CHECKING
 
-from flask import Response, abort
-from pydantic import AnyUrl
+from flask import Response, abort, request
+from pydantic import AnyUrl, BaseModel, ValidationError
 from structlog.stdlib import get_logger
 from werkzeug.utils import secure_filename
 
-from dlboard.models import INLINEABLE_ARTIFACT_CONTENT_TYPES
+from dlboard.models import INLINEABLE_ARTIFACT_CONTENT_TYPES, ArtifactSize
 from dlboard.serve._backend._data_store import get_artifact_store, get_data_store
 from dlboard.serve._url import relative_path
 
@@ -33,6 +33,10 @@ _IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 """What an artifact URL's bytes may be cached as: forever, since `artifact_url` puts a version in the URL that changes
 whenever the artifact behind an id does. Only by the browser (`private`): who may see it is per-user, so a shared
 proxy cache must never keep a copy."""
+
+_UNTIL_THUMBNAILED_CACHE_CONTROL = "private, max-age=600"
+"""What a thumbnail URL answered with its picture, which has no thumbnail yet, may be cached as: briefly, so that the
+browser asks again once the backfill has made one (`thumbnail_backfill`), which a year's cache would never do."""
 
 
 def artifact_version(artifact: Artifact) -> str:
@@ -57,20 +61,39 @@ def artifact_url(artifact: Artifact) -> str:
     return relative_path(f"/artifact/{artifact.id}?v={artifact_version(artifact)}")
 
 
+class _Asked(BaseModel, frozen=True, extra="ignore"):
+    """What a download asks for, besides the artifact (`?size=`); `v` is `artifact_version`'s, and not read."""
+
+    size: ArtifactSize = ArtifactSize.ORIGINAL
+
+
 def _download(artifact_id: int) -> Response:
-    """Look up `artifact_id`, then stream its blob. 404s for a missing or soft-deleted artifact."""
+    """
+    Look up `artifact_id`, then stream its blob. 404s for a missing or soft-deleted artifact.
+
+    Asked for its thumbnail (`?size=thumbnail`), the thumbnail if it has one, else the picture itself (#783).
+    """
+    try:
+        asked = _Asked.model_validate(request.args.to_dict())
+    except ValidationError:
+        abort(400)
     artifact = get_data_store().get_artifact(artifact_id)
     if artifact is None:
         _log.warning("Artifact %s not found (missing or deleted)", artifact_id)
         abort(404)
-    response = get_artifact_store().download_artifact(AnyUrl(artifact.ref))
+    size = asked.size if artifact.has_thumbnail else ArtifactSize.ORIGINAL
+    response = get_artifact_store().download_artifact(AnyUrl(artifact.ref), size)
     # A redirect to a short-lived presigned URL (`S3Blobs.download`'s presign mode) carries none of
     # the actual blob's bytes -- the browser fetches those straight from S3, under headers `S3Blobs`
     # sets on the presigned URL itself, not here. Cache-Control and the content-sniffing/disposition
     # headers below only apply to a response this server actually serves the bytes on (`PROXY` mode,
     # or the filesystem backend).
     if not (300 <= response.status_code < 400):  # noqa: PLR2004
-        response.headers["Cache-Control"] = _IMMUTABLE_CACHE_CONTROL
+        # A thumbnail asked for of a picture not looked at yet is the picture, until the backfill makes one.
+        pending = asked.size is ArtifactSize.THUMBNAIL and artifact.has_thumbnail is None
+        response.headers["Cache-Control"] = (
+            _UNTIL_THUMBNAILED_CACHE_CONTROL if pending else _IMMUTABLE_CACHE_CONTROL
+        )
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = "sandbox; frame-ancestors 'none'"
         if response.mimetype not in INLINEABLE_ARTIFACT_CONTENT_TYPES:

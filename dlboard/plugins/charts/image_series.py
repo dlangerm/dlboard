@@ -23,6 +23,7 @@ from dlboard.models import (
     LAYERED,
     RUN_NAME_COLUMN,
     Artifact,
+    ArtifactSize,
     ArtifactWindow,
     ChartType,
     ColumnChoices,
@@ -508,6 +509,8 @@ class _GridLayout(BaseModel, frozen=True, extra="forbid"):
     """Whether anything is drawn over the pictures, and so whether each has a legend."""
     tagged: bool
     """Whether any picture has tags, and so whether each thumbnail has a caption."""
+    thumbnail_query: str
+    """What a picture's URL is asked with for its thumbnail, which the download route answers with the picture if none."""
 
 
 class _LoadedWindow(LoadedSteps, frozen=True, extra="forbid"):
@@ -610,6 +613,7 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
             native_size=parameters.native_size,
             layered=bool(layers),
             tagged=has_tags,
+            thumbnail_query=f"size={ArtifactSize.THUMBNAIL}",
         )
         grid = html.Div(
             id={"type": "image-series-grid", "instance": inst},

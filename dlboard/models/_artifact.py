@@ -276,6 +276,21 @@ class Artifact(NewArtifact, frozen=True, extra="ignore"):
     deleted_at: AwareDatetime | None = None
     """When this artifact was soft-deleted, if at all. See `Project.deleted_at`."""
 
+    has_thumbnail: bool | None = None
+    """
+    Whether a thumbnail of this picture is stored beside it, for a chart that draws it small (#783): made by the server as
+    it stores the picture. `False` for an artifact that needs none (not a picture, or one no bigger than a thumbnail);
+    `None` for one logged before thumbnails were made, not looked at yet.
+    """
+
+
+class ArtifactSize(StrEnum):
+    """Which of an artifact's blobs a download is of (`/artifact/<id>?size=`)."""
+
+    ORIGINAL = "original"
+    THUMBNAIL = "thumbnail"
+    """The picture's thumbnail if it has one (`Artifact.has_thumbnail`), else the picture itself."""
+
 
 class ArtifactStoreUnavailableError(RuntimeError):
     """Raised when an `ArtifactStore` can't accept an upload right now (its write worker died, or its queue stays full); retry later."""
