@@ -20,7 +20,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from structlog.stdlib import get_logger
 
 from dlboard import models
-from dlboard.serve import ClientsideScript, get_data_store
+from dlboard.serve import ClientsideScript, get_data_store, tooltip
 from dlboard.serve._component_ids import DivId, IntervalId, StoreId, ValueId
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as ids
@@ -225,7 +225,7 @@ def live_controls() -> list[Component]:
             style={"display": "none"},
         ),
         dmc.Text("Fetched just now", id=LIVE_LAST_FETCH_LABEL_ID, size="xs", c="dimmed"),
-        dmc.Tooltip(
+        tooltip(
             # `persistence`/`persistence_type="local"` is the *entire* mechanism here -- Dash writes
             # `checked` straight to the browser's own `localStorage` keyed by this component's id, a
             # per-browser viewing preference. No `dcc.Store`, no server round trip, and nothing shared
@@ -239,8 +239,6 @@ def live_controls() -> list[Component]:
                 persisted_props=["checked"],
             ),
             label="Live updates",
-            position="top",
-            withArrow=True,
         ),
     ]
 

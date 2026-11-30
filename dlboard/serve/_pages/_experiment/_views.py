@@ -30,7 +30,7 @@ from dash.exceptions import PreventUpdate
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from dlboard import models
-from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon
+from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon, tooltip
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, ModalId
 from dlboard.serve._pages._dash_helpers import notice
@@ -239,13 +239,12 @@ def view_controls(
             # The wrapper (not the badge) is what's hidden: a hidden badge inside its tooltip still
             # left a gap in this group, nudging the picker 4px left on every view you own.
             html.Div(
-                dmc.Tooltip(
+                tooltip(
                     dmc.Badge("Edits save to a copy", variant="light", color="gray", size="sm"),
                     label="This view isn't yours, so your first change is saved as a new view of your own. "
                     "The original stays as it is.",
                     multiline=True,
-                    w=260,
-                    withArrow=True,
+                    width=260,
                 ),
                 id=VIEW_FORK_HINT_ID,
                 style=_fork_hint_style(is_owner=is_owner),

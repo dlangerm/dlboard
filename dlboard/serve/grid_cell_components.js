@@ -162,13 +162,14 @@ window.dashAgGridComponentFunctions.DlboardRunLink = (props) => {
     const experiment = props.data._experiment;
     // The run's tags (`_tags` of its row) follow its name, in the project's order.
     const tags = props.data._tags || [];
-    const title = [props.value, ...(experiment ? [experiment] : []), ...tags].join(" \u00b7 ");
+    // Its whole name and tags, which a narrow column cuts off: shown by the page's one floating hint (`serve/hint.js`).
+    const hint = [props.value, ...(experiment ? [experiment] : []), ...tags].join(" \u00b7 ");
     return h(
         "a",
         {
             href: props.data._href,
             className: "dl-run-link",
-            title,
+            "data-dl-hint": hint,
             onClick: (event) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) {
                     return;

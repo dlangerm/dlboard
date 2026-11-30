@@ -63,12 +63,12 @@ window.dlImageSeriesViewer = (() => {
     const placed = (offset, extent, scale) =>
         scale < 1 ? (extent * (1 - scale)) / 2 : clamp(offset, extent * (1 - scale), 0);
 
-    const button = (className, text, title) => {
+    const button = (className, text, hint) => {
         const el = document.createElement("button");
         el.type = "button";
         el.className = className;
         el.textContent = text;
-        el.title = title;
+        el.dataset.dlHint = hint; // shown by the page's one floating hint (`serve/hint.js`)
         return el;
     };
 

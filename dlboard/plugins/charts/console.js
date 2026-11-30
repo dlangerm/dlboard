@@ -239,7 +239,7 @@ function consoleChunk(shown, filter) {
         const drawnRow = (view, row, columns) => {
             const div = element("div", view.className);
             if (view.title) {
-                div.title = view.title;
+                div.dataset.dlHint = view.title;
             }
             const from = row && row * columns;
             const to = from + columns;

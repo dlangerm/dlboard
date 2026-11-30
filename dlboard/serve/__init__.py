@@ -66,6 +66,7 @@ from dlboard.serve._production_server import resolve_plugins, run_production_ser
 from dlboard.serve._series import SeriesDash, series_color, series_dash, series_swatch_class
 from dlboard.serve._settings_env import set_setting_env
 from dlboard.serve._startup import Dependency, wait_for
+from dlboard.serve._tooltip import hint_attributes, tooltip
 from dlboard.serve._url import relative_path
 from dlboard.serve.app import app
 
@@ -115,6 +116,7 @@ __all__ = [
     "get_system_data_store",
     "get_system_task_store",
     "get_theme",
+    "hint_attributes",
     "icon",
     "icon_cell_class",
     "mint_api_token",
@@ -143,6 +145,7 @@ __all__ = [
     "sign_in",
     "sql",
     "start_session",
+    "tooltip",
     "wait_for",
     "wait_for_artifact_store",
     "wait_for_data_store",

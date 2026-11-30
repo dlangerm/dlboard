@@ -111,6 +111,15 @@ FORBIDDEN_STRINGS: typing.Final = (
         pattern=re.compile(r"\bAgGrid\("),
         message="Make a grid with `dlboard.serve._grid.grid`, which themes it and gives it tooltips for cut-off text.",
     ),
+    # A Mantine Tooltip is a component dash-renderer re-checks against the whole layout on every update of the page, so
+    # each one made every update slower (#866, #878).
+    ForbiddenString(
+        pattern=re.compile(r"\bdmc\.(?:Floating)?Tooltip\("),
+        message=(
+            "Use `dlboard.serve.tooltip` (or `hint_attributes` on a plain `html` element), which costs a page's updates "
+            "nothing, instead of a Mantine Tooltip."
+        ),
+    ),
 )
 
 

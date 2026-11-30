@@ -50,6 +50,7 @@ from dlboard.serve import (
     get_data_store,
     series_swatch_class,
     serve_asset,
+    tooltip,
 )
 from dlboard.serve._pages._dash_helpers import require_triggered_id
 
@@ -333,7 +334,7 @@ class ConsoleChart(ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], fro
                     [
                         dmc.Group(
                             [
-                                dmc.Tooltip(
+                                tooltip(
                                     dmc.Button(
                                         label,
                                         id={"type": _PAGE, "instance": instance, "way": way},
@@ -341,7 +342,7 @@ class ConsoleChart(ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], fro
                                         variant="default",
                                     ),
                                     label=does,
-                                    openDelay=400,
+                                    open_delay_ms=400,
                                 )
                                 for way, label, does in _PAGER
                             ],

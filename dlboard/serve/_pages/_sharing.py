@@ -12,7 +12,7 @@ from typing import Any, cast
 import dash_mantine_components as dmc
 from dash import html
 
-from dlboard.serve import Icon, icon
+from dlboard.serve import Icon, icon, tooltip
 
 
 def sharing_switch(component_id: str, *, shared: bool, noun: str) -> html.Div:
@@ -23,7 +23,7 @@ def sharing_switch(component_id: str, *, shared: bool, noun: str) -> html.Div:
     more than a word would. In a `Div`, which the tooltip can hold on to.
     """
     return html.Div(
-        dmc.Tooltip(
+        tooltip(
             dmc.Switch(
                 id=component_id,
                 checked=shared,
@@ -35,8 +35,7 @@ def sharing_switch(component_id: str, *, shared: bool, noun: str) -> html.Div:
             label=f"A lock: private, only you can open this {noun}. People: shared, everyone in the project can open "
             "it too, and what they change goes into a copy of their own.",
             multiline=True,
-            w=280,
-            withArrow=True,
-            openDelay=300,
+            width=280,
+            open_delay_ms=300,
         )
     )

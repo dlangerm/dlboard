@@ -219,17 +219,8 @@ def panel_header_controls(panel: models.PanelInstance[Any, Any]) -> Component:
                 component_id=PANEL_DRAG_HANDLE.of(panel_name),
                 data_attrs={"panel-name": panel_name},
             ),
-            html.Span(
-                dmc.ActionIcon(
-                    icon(Icon.ADD),
-                    id=OPEN_CHART_BUTTON.of(panel_name),
-                    n_clicks=0,
-                    variant="subtle",
-                    size="sm",
-                    color="gray",
-                    **cast("dict[str, Any]", {"aria-label": "Add chart to this panel"}),
-                ),
-                title="Add chart to this panel",
+            tooltipped_action_icon(
+                Icon.ADD, component_id=OPEN_CHART_BUTTON.of(panel_name), label="Add chart to this panel"
             ),
             dmc.Menu(
                 [

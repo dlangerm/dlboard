@@ -240,6 +240,36 @@ def test_logged_metrics_render_as_a_real_chart(
     assert console_errors == []
 
 
+def test_a_hint_shows_its_label_beside_what_it_is_on_inside_the_window_and_goes_when_left(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """`tooltip`'s hint (#878): one floating element for the page, for the pointer and the keyboard alike."""
+    _create_project_and_experiment(page, live_server_url, "Hint Experiment")
+    page.locator(".experiment-card").click()
+    bubble = page.locator(".dl-hint-bubble")
+    live = page.locator("[data-dl-hint='Live updates']")
+
+    live.hover()
+
+    expect(bubble).to_be_visible()
+    expect(bubble).to_have_text("Live updates")
+    shown, target = bubble.bounding_box(), live.bounding_box()
+    assert shown is not None
+    assert target is not None
+    width = page.evaluate("() => window.innerWidth")
+    assert 0 <= shown["x"] <= width - shown["width"]  # never past a side of the window
+    above, below = shown["y"] + shown["height"] <= target["y"], shown["y"] >= target["y"] + target["height"]
+    assert above or below  # beside what it is about, never over it
+
+    page.mouse.move(0, 0)
+    expect(bubble).to_be_hidden()
+
+    page.get_by_role("button", name="Edit description").focus()
+    expect(bubble).to_have_text("Edit description")
+    assert page.locator(".dl-hint-bubble").count() == 1  # one for the page, however many hints are on it
+    assert console_errors == []
+
+
 def test_slow_page_render_shows_a_loading_indicator(
     page: Page, live_server_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4572,7 +4602,9 @@ def test_a_layer_that_does_not_load_is_struck_out_in_the_legend_with_why(
     legend.get_by_role("button", name="Layers").click()
     row = _layer_row(legend, "boxes")
     expect(row).to_have_attribute("data-dl-failed", "")
-    expect(row.get_by_role("button")).to_have_attribute("title", "boxes did not load for this picture.")
+    expect(row.get_by_role("button")).to_have_attribute(
+        "data-dl-hint", "boxes did not load for this picture."
+    )
     assert any("a shapes layer was not drawn" in error for error in console_errors)
 
 

@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from structlog.stdlib import get_logger
 
 from dlboard import models
-from dlboard.serve import Icon, icon
+from dlboard.serve import Icon, hint_attributes, icon, tooltip
 from dlboard.serve._component_ids import PatternId
 from dlboard.serve._pages._dash_helpers import tooltipped_action_icon
 
@@ -140,13 +140,11 @@ def _read_badge(chart: models.ChartInstance[Any, Any], wide: WideHistory | None)
         label = f"This chart draws every step of {wide.metrics:,} metrics, on every update. To see that many, {_NARROWER}."
     else:
         return None
-    return dmc.Tooltip(
+    return tooltip(
         dmc.Badge(text, color="yellow", variant="light", size="xs", radius="sm"),
         label=label,
-        position="top",
-        withArrow=True,
         multiline=True,
-        w=260,
+        width=260,
     )
 
 
@@ -241,10 +239,13 @@ def _view_bar() -> Component:
                 "Save as default",
                 type="button",
                 className="dl-chart-view-save",
-                title="Make this the chart's own settings, for everyone who opens the page",
+                **hint_attributes("Make this the chart's own settings, for everyone who opens the page"),
             ),
             button(
-                "Reset", type="button", className="dl-chart-view-reset", title="Go back to the saved chart"
+                "Reset",
+                type="button",
+                className="dl-chart-view-reset",
+                **hint_attributes("Go back to the saved chart"),
             ),
         ],
         className="dl-chart-view-bar",
@@ -383,8 +384,8 @@ def drag_handle(
     """
     A grip glyph, draggable via `_experiment_page_dragdrop.js`.
 
-    Its hint is a native `title`, not a `dmc.Tooltip`: every chart and panel carries one of these,
-    and a mounted Mantine tooltip costs the browser several milliseconds apiece.
+    Its hint is carried by the grip itself (`hint_attributes`), not a `dmc.Tooltip`: every chart and panel carries one
+    of these, and a mounted Mantine tooltip slows every update of the page (#878).
     """
     # `data-*` attrs are only known dynamically (dict keys, not literal kwargs), so pyrefly can't
     # match them against `html.Div`'s typed signature -- `cast` to `Any` rather than fight that.
@@ -394,6 +395,6 @@ def drag_handle(
         id=component_id,
         draggable="true",
         className=class_name,
-        title="Drag to reorder",
+        **hint_attributes("Drag to reorder"),
         **{f"data-{key}": value for key, value in data_attrs.items()},
     )

@@ -23,6 +23,7 @@ from dlboard.serve import (
     get_data_store,
     get_installed_plugins,
     icon,
+    tooltip,
 )
 from dlboard.serve import _constants as constants
 from dlboard.serve._backend._app_slot import current_dash_app
@@ -153,7 +154,7 @@ def _trash_actions(entity_type: models.EntityType, item: _Trashed, purge: _Purgi
     if purge.error is None:
         return dmc.Badge("Purging…", color="red", variant="light")
     failing = dmc.Badge("Purge failing", color="orange", variant="light")
-    return dmc.Group([dmc.Tooltip(failing, label=purge.error, multiline=True), restore], gap="xs")
+    return dmc.Group([tooltip(failing, label=purge.error, multiline=True), restore], gap="xs")
 
 
 def _trash_row(

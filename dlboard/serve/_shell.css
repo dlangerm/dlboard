@@ -94,65 +94,66 @@
   border-color: var(--mantine-primary-color-filled);
 }
 
-/* The hint over an icon-only button (`tooltipped_action_icon`), drawn as Mantine draws its Tooltip but by CSS alone:
-   a Tooltip is a Dash component that dash-renderer re-checks against the whole layout on every update (#866). Shown on
-   hover and on keyboard focus, after the same short wait as Mantine's, and never in the way of the pointer. */
+/* An element with a hint (`tooltip`, `_tooltip.py`): a plain span around its target, which the page's one floating hint
+   (`hint.js`) reads its label from. Neither is a Dash component, unlike Mantine's Tooltip, which made every update of a
+   page slower for each one on it (#866, #878). */
 .dl-hint {
-  position: relative;
   display: inline-flex;
 }
 
-.dl-hint::after,
-.dl-hint::before {
-  position: absolute;
-  left: 50%;
-  z-index: 300;
+/* The floating hint, drawn as Mantine draws its Tooltip: above its target (below, `data-dl-below`, near the top of the
+   window), with an arrow at the target's centre (`--dl-hint-arrow`), never in the way of the pointer. */
+.dl-hint-bubble {
+  position: fixed;
+  z-index: 1000;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 100ms ease 0ms;
-}
-
-.dl-hint::after {
-  content: attr(data-dl-hint);
-  bottom: calc(100% + 8px);
-  transform: translateX(-50%);
   padding: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-xs);
   border-radius: var(--mantine-radius-default);
   font-size: var(--mantine-font-size-sm);
   line-height: var(--mantine-line-height);
-  /* A long hint (the lock's) wraps rather than run off the screen, which a CSS hint cannot move away from. */
+  /* A label that is not multiline stays on one line, but never past a width no screen is narrower than. */
   width: max-content;
-  max-width: 280px;
+  max-width: min(280px, calc(100vw - 8px));
+  white-space: normal;
   text-align: center;
   background-color: var(--mantine-color-gray-9);
   color: var(--mantine-color-white);
+  animation: dl-hint-in 100ms ease both;
 }
 
-/* The arrow, pointing at the button. */
-.dl-hint::before {
+.dl-hint-bubble[data-dl-multiline] {
+  max-width: calc(100vw - 8px);
+  text-align: start;
+}
+
+.dl-hint-bubble::after {
   content: "";
-  bottom: calc(100% + 4px);
+  position: absolute;
+  top: 100%;
+  left: var(--dl-hint-arrow, 50%);
   width: 8px;
   height: 8px;
-  transform: translateX(-50%) rotate(45deg);
-  background-color: var(--mantine-color-gray-9);
+  transform: translate(-50%, -50%) rotate(45deg);
+  background-color: inherit;
 }
 
-:where([data-mantine-color-scheme="dark"]) .dl-hint::after {
+.dl-hint-bubble[data-dl-below]::after {
+  top: 0;
+}
+
+:where([data-mantine-color-scheme="dark"]) .dl-hint-bubble {
   background-color: var(--mantine-color-gray-2);
   color: var(--mantine-color-black);
 }
 
-:where([data-mantine-color-scheme="dark"]) .dl-hint::before {
-  background-color: var(--mantine-color-gray-2);
-}
+@keyframes dl-hint-in {
+  from {
+    opacity: 0;
+  }
 
-.dl-hint:hover::after,
-.dl-hint:hover::before,
-.dl-hint:focus-within::after,
-.dl-hint:focus-within::before {
-  opacity: 1;
-  transition-delay: 150ms;
+  to {
+    opacity: 1;
+  }
 }
 
 /* "Receiving data": a green dot with a soft ring pulsing out of it. The ring animates only

@@ -28,7 +28,7 @@ from dash.exceptions import PreventUpdate
 from pydantic import BaseModel
 
 from dlboard import models
-from dlboard.serve import ClientsideScript, Icon, get_data_store, icon
+from dlboard.serve import ClientsideScript, Icon, get_data_store, icon, tooltip
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId
 from dlboard.serve._pages._dash_helpers import busy_while_running, notice, require_triggered_id
 from dlboard.serve._pages._experiment import _chart_view as chart_view
@@ -228,7 +228,7 @@ def _row(
     """A setting's row: whether the form sets it (it does if `current` does), what it is and which charts it reaches, and its value."""
     about: list[Component] = (
         [
-            dmc.Tooltip(
+            tooltip(
                 html.Span(
                     icon(Icon.INFO),
                     className="dl-chart-settings-info",
@@ -237,8 +237,7 @@ def _row(
                 ),
                 label=field.description,
                 multiline=True,
-                w=300,
-                withArrow=True,
+                width=300,
             )
         ]
         if field.description

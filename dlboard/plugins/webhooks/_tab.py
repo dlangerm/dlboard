@@ -28,7 +28,14 @@ from dlboard.plugins.webhooks._hooks import (
     check_url,
     link_base,
 )
-from dlboard.serve import SettingWrite, get_current_user, get_data_store, get_project_role, relative_path
+from dlboard.serve import (
+    SettingWrite,
+    get_current_user,
+    get_data_store,
+    get_project_role,
+    relative_path,
+    tooltip,
+)
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ValueId
 from dlboard.serve._pages._dash_helpers import CallbackStates, TriggeredId, require_triggered_id
@@ -125,7 +132,7 @@ def _row(hook: Webhook) -> Component:
         )
 
     status = (
-        dmc.Tooltip(
+        tooltip(
             dmc.Badge("Off", color="red", variant="light", size="sm"), label=hook.turned_off, multiline=True
         )
         if hook.turned_off is not None

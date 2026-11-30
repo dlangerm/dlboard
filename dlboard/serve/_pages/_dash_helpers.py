@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from dlboard import models
 from dlboard._compat import StrEnum
-from dlboard.serve import ClientsideScript, Icon, icon
+from dlboard.serve import ClientsideScript, Icon, icon, tooltip
 from dlboard.serve import _constants as constants
 
 if TYPE_CHECKING:
@@ -42,11 +42,10 @@ def tooltipped_action_icon(  # noqa: PLR0913
     doesn't need to remember to wrap itself in a hint -- an icon with no visible label is
     otherwise not self-explanatory. The hint text doubles as the button's accessible name.
 
-    The hint is drawn by CSS (`.dl-hint` in `_shell.css`), not a `dmc.Tooltip`: every chart's header carries four of
-    these, and a Mantine Tooltip is a component dash-renderer re-checks against the whole layout on every update of the
-    page, so a page of many charts was slowed by every one of them (#866).
+    Its hint is a `tooltip`, not a `dmc.Tooltip`: every chart's header carries four of these, and a Mantine Tooltip is a
+    component dash-renderer re-checks against the whole layout on every update of the page (#866).
     """
-    return html.Span(
+    return tooltip(
         dmc.ActionIcon(
             icon(name),
             id=component_id if isinstance(component_id, str) else dict(component_id),
@@ -58,8 +57,7 @@ def tooltipped_action_icon(  # noqa: PLR0913
             **{"aria-label": label},
             **extra,
         ),
-        className="dl-hint",
-        **{"data-dl-hint": label},
+        label=label,
     )
 
 
@@ -105,9 +103,7 @@ def entity_card(
                 dmc.Group(
                     [
                         dmc.Text(title, fw=600, truncate="end"),
-                        dmc.Tooltip(html.Span(className="dl-live-dot"), label="Receiving data")
-                        if live
-                        else None,
+                        tooltip(html.Span(className="dl-live-dot"), label="Receiving data") if live else None,
                     ],
                     justify="space-between",
                     wrap="nowrap",

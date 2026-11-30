@@ -2694,6 +2694,7 @@
   "dlboard/tests/browser_test.py::test_a_chart_is_added_from_the_dock_with_its_preview_there_and_lands_at_the_end_of_its_panel[chromium]": 9.237962913994124,
   "dlboard/tests/browser_test.py::test_a_copied_chart_link_opens_that_chart_without_changing_the_shared_layout[chromium]": 4.89209607399971,
   "dlboard/tests/browser_test.py::test_a_draft_that_lands_after_the_editor_closed_is_emptied[chromium]": 5.214005674999498,
+  "dlboard/tests/browser_test.py::test_a_hint_shows_its_label_beside_what_it_is_on_inside_the_window_and_goes_when_left[chromium]": 5.600814576027915,
   "dlboard/tests/browser_test.py::test_a_key_picker_lists_a_page_of_thousands_of_metrics_and_finds_the_rest_as_one_types[chromium]": 5.061334750000242,
   "dlboard/tests/browser_test.py::test_a_layer_is_hidden_and_shown_from_the_legend_without_fetching_and_the_change_can_be_saved_or_reset[chromium]": 8.172562176998326,
   "dlboard/tests/browser_test.py::test_a_layer_shown_or_hidden_in_one_view_of_an_experiment_is_not_so_in_another[chromium]": 7.223469374002889,

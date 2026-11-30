@@ -124,7 +124,7 @@ window.dlImageSeriesOverlay = (() => {
     const buildLegend = (legend, root, keys) => {
         const eye = make("button", "dl-layer-eye");
         eye.type = "button";
-        eye.title = "Hide or show every overlay. Hold to peek at the picture without them.";
+        eye.dataset.dlHint = "Hide or show every overlay. Hold to peek at the picture without them.";
         eye.setAttribute("aria-label", "Overlays");
         const shown = icon(EYE);
         shown.classList.add("dl-eye-shown");
@@ -138,14 +138,14 @@ window.dlImageSeriesOverlay = (() => {
             row.dataset.dlLayer = key;
             const toggle = make("button", "dl-layer-toggle");
             toggle.type = "button";
-            toggle.title = toggleTitle(label, false);
+            toggle.dataset.dlHint = toggleTitle(label, false);
             toggle.append(make("span", "dl-layer-box"), make("span", "dl-layer-name", label));
             row.append(toggle, make("span", "dl-layer-classes"));
             rows.append(row);
         }
         const title = make("button", "dl-layer-title", "Layers");
         title.type = "button";
-        title.title = "Show or hide the list of layers";
+        title.dataset.dlHint = "Show or hide the list of layers";
         legend.replaceChildren(make("div", "dl-layer-head"), rows);
         legend.firstChild.append(eye, title);
     };
@@ -200,7 +200,7 @@ window.dlImageSeriesOverlay = (() => {
             const failed = holder?.hasAttribute("data-dl-failed") ?? false;
             const toggle = row.querySelector(".dl-layer-toggle");
             toggle.setAttribute("aria-pressed", String(!layerStyle(root, name).hidden));
-            toggle.title = toggleTitle(layerLabel(root, name), failed);
+            toggle.dataset.dlHint = toggleTitle(layerLabel(root, name), failed);
             row.toggleAttribute("data-dl-absent", !holder);
             row.toggleAttribute("data-dl-failed", failed);
             // The classes of a layer that is not shown are not on the picture, so they are not listed.

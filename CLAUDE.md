@@ -50,6 +50,8 @@ Pyrefly checks `dlboard/` (tests included, since they now live under it) with th
 
 A plugin that needs its own browser-side JS or CSS (a clientside callback helper, a functions-as-props formatter for dash-mantine-components) keeps that file next to its own module and serves/registers it itself from `plug()` — via `dlboard.serve.serve_asset(app, AssetKind.SCRIPT, path.name, path.read_bytes())`, which serves it from that app only, under a content-hashed URL the browser caches forever.
 Never drop it in a shared `assets/` folder or use the global `dash.hooks.route`/`hooks.script` registry: both leak across every `Dash` app built in the same process, not just the one that owns the file, and a shared assets folder would tie a plugin's JS to the main app package instead of the plugin.
+A hint over an element is `dlboard.serve.tooltip(target, label=...)` (or `**hint_attributes(label)` on a plain `html` element, or `element.dataset.dlHint` in a script), shown by the page's one floating hint (`serve/hint.js`): never a `dmc.Tooltip`, which slows every update of the page it is on (#878, refused by `forbid-strings`), nor a native `title`.
+
 Every such `dlboard/**/*.js` file is linted/formatted by Biome (`biome.json`), wired into `prek`/pre-commit via the `biome-check` hook.
 It runs in an isolated Node environment pre-commit provisions itself, so no system Node/npm is required.
 These files target whatever JS the installed Dash/browser runtime supports, not a specific Node version — keep that in mind before accepting an autofix/suggestion that assumes newer syntax.

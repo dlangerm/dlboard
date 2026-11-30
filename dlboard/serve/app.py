@@ -47,6 +47,7 @@ from dlboard.serve._icons import Icon, icon, install_icons
 from dlboard.serve._jump import install_jump, jump_modal, jump_trigger
 from dlboard.serve._proxy import apply_proxy_fix
 from dlboard.serve._stale_page import install_stale_page_guard
+from dlboard.serve._tooltip import HINT_JS
 from dlboard.serve._url import relative_path
 
 if TYPE_CHECKING:
@@ -62,6 +63,8 @@ _log = get_logger(__name__)
 
 _ASSETS = [
     (AssetKind.STYLESHEET, Path(__file__).with_name("_shell.css")),
+    # The one floating hint every `tooltip` on a page shows its label in (`serve/_tooltip.py`).
+    (AssetKind.SCRIPT, HINT_JS),
     # The value formatters every ag-grid column def names (`serve/_grid.py`).
     (AssetKind.SCRIPT, GRID_FORMATTERS_JS),
     # The slider and the key picker the chart editor edits its tables with (`serve/_grid.py`).
