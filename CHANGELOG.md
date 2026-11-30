@@ -11,6 +11,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-11-29
+
 ### Added
 
 * **The docs say what disks the database wants, and its durability is a setting.**
