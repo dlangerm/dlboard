@@ -73,6 +73,12 @@ class FSBlobs:
         """Serve `ref`'s bytes to a browser."""
         return send_from_directory(self._root, str(ref.path).lstrip("/"))
 
+    def read(self, ref: AnyUrl, target: Path) -> None:
+        """Copy the blob at `ref` to `target`."""
+        path = self._resolve(ref)
+        assert path is not None, f"refusing to read outside {self._root}: {ref}"
+        shutil.copyfile(path, target)
+
     def delete(self, ref: AnyUrl) -> None:
         """Permanently delete the blob at `ref`. Idempotent: a blob already gone is not an error."""
         path = self._resolve(ref)

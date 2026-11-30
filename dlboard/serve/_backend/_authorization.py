@@ -621,6 +621,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self.require_runs_write({(a.run_id, a.experiment_id) for a in artifacts})
         self._inner.log_artifact_refs(artifacts)
 
+    def artifacts_awaiting_thumbnails(self, *, limit: int) -> list[models.Artifact]:  # noqa: ARG002
+        _forbid("thumbnails are made by a background task alone")
+
+    def set_thumbnails(self, has_thumbnail: Mapping[int, bool]) -> None:  # noqa: ARG002
+        _forbid("thumbnails are made by a background task alone")
+
     def count_artifacts_by_ref(self, ref: str) -> int:
         """A count, not row contents -- used to decide *whether* a link is safe, not to read anything."""
         return self._inner.count_artifacts_by_ref(ref)

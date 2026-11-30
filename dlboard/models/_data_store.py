@@ -710,6 +710,14 @@ class DataStore(typing.Protocol[_P]):
         """Log a set of artifacts."""
         ...
 
+    def artifacts_awaiting_thumbnails(self, *, limit: int) -> list[models.Artifact]:
+        """At most `limit` artifacts not looked at for a thumbnail yet (`has_thumbnail` `None`), the oldest first (#783)."""
+        ...
+
+    def set_thumbnails(self, has_thumbnail: Mapping[int, bool]) -> None:
+        """Record, by artifact id, whether each has a thumbnail now."""
+        ...
+
     def count_artifacts_by_ref(self, ref: str) -> int:
         """
         How many artifact rows (deleted or not) already point at `ref`.

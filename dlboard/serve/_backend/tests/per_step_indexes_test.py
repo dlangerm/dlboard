@@ -56,6 +56,8 @@ _BUDGET: dict[type[Any], frozenset[Index]] = {
             Index("idx_artifact_lookup", _LOOKUP),
             Index("idx_artifact_run", ("run_id",)),
             Index("idx_Artifact_deleted", ("deleted_at",), where="deleted_at IS NOT NULL"),
+            # Only what was logged before thumbnails were made (#783): an upload is never in it.
+            Index("idx_Artifact_thumbnail_pending", ("id",), where="has_thumbnail IS NULL"),
         }
     ),
 }

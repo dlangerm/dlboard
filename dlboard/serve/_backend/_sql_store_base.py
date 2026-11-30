@@ -345,6 +345,10 @@ def build_metadata(schema: str | None = None) -> tuple[sa.MetaData, dict[type[Ba
         ("idx_artifact_run", artifacts),
     ):
         sa.Index(name, per_step.c.run_id)
+    # The artifacts the thumbnail backfill has still to look at (#783): only those logged before thumbnails were made, as
+    # the writer says of every one it stores whether it has one, so an upload is never written to it.
+    pending = artifacts.c.has_thumbnail.is_(None)
+    sa.Index("idx_Artifact_thumbnail_pending", artifacts.c.id, sqlite_where=pending, postgresql_where=pending)
     sa.Index("idx_hyperparams_experiment", hyperparams.c.experiment_id, hyperparams.c.run_id)
     # Whether any of an experiment's runs recorded a context, without reading every experiment's.
     run_contexts = tables[models.RunContext]
@@ -3150,6 +3154,30 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         artifacts = list(artifacts)
         self._insert_into([(models.Artifact, artifacts)], live_runs={a.run_id for a in artifacts})
         self._touch({a.experiment_id for a in artifacts}, _Touch.ACTIVITY, seen={a.run_id for a in artifacts})
+
+    def artifacts_awaiting_thumbnails(self, *, limit: int) -> list[models.Artifact]:
+        """
+        At most `limit` artifacts not looked at for a thumbnail yet (`has_thumbnail` `NULL`), the oldest first.
+
+        Found by `idx_Artifact_thumbnail_pending`, which holds only those: once the backfill is done, nothing.
+        """
+        artifacts = self._tables[models.Artifact]
+        return self._fetch(
+            models.Artifact,
+            sa.select(artifacts)
+            .where(artifacts.c.has_thumbnail.is_(None))
+            .order_by(artifacts.c.id)
+            .limit(limit),
+        )
+
+    def set_thumbnails(self, has_thumbnail: Mapping[int, bool]) -> None:
+        """Record, by artifact id, whether each has a thumbnail now: a statement for those that do, one for the rest."""
+        artifacts = self._tables[models.Artifact]
+        self._transaction(
+            sa.update(artifacts).where(artifacts.c.id.in_(batch)).values(has_thumbnail=made)
+            for made in (True, False)
+            for batch in _in_batches({artifact for artifact, has in has_thumbnail.items() if has is made})
+        )
 
     def count_artifacts_by_ref(self, ref: str) -> int:
         a = self._tables[models.Artifact]

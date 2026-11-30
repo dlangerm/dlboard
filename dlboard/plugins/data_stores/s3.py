@@ -217,6 +217,11 @@ class S3Blobs:
                 response.call_on_close(body.close)
                 return response
 
+    def read(self, ref: AnyUrl, target: Path) -> None:
+        """Download the object at `ref` to `target`."""
+        bucket, key = self._bucket_and_key(ref)
+        _client(self._settings).download_file(bucket, key, str(target))  # pyrefly: ignore [bad-argument-type]
+
     def delete(self, ref: AnyUrl) -> None:
         """Permanently delete the blob at `ref`. Idempotent: S3's own `delete_object` always is."""
         bucket, key = self._bucket_and_key(ref)

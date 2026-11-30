@@ -18,6 +18,7 @@ import itertools
 import math
 import queue
 import signal
+import tempfile
 import time
 import uuid
 import weakref
@@ -28,6 +29,7 @@ from pathlib import Path, PurePosixPath
 from threading import Event, Lock, Thread
 from typing import TYPE_CHECKING, Final, Protocol, Self, override
 
+import pendulum
 from flask import abort
 from pydantic import AnyUrl
 from structlog.stdlib import get_logger
@@ -39,8 +41,8 @@ from dlboard._telemetry import Attributes, attribute
 from dlboard._telemetry.traces import SpanKind, TraceKey, carrier, flush, span
 from dlboard.plugins.data_stores._thumbnails import is_picture, make_thumbnail, thumbnail_ref
 from dlboard.plugins.data_stores._upload_journal import Held, UploadJournal
-from dlboard.serve import set_artifact_store, wait_for_data_store
-from dlboard.serve._custodian import in_custodian
+from dlboard.serve import get_system_data_store, set_artifact_store, wait_for_data_store
+from dlboard.serve._custodian import Task, in_custodian, register_task
 from dlboard.serve._logging import configure_logging
 from dlboard.serve.telemetry import (
     AttributeKey,
@@ -66,6 +68,7 @@ if TYPE_CHECKING:
     from dlboard._telemetry.traces import ActiveSpan, Carrier
     from dlboard.models import DataStore
     from dlboard.models._artifact import Artifact, NewArtifact
+    from dlboard.serve._custodian import TaskContext
     from dlboard.serve.telemetry import Level
 
 
@@ -270,6 +273,10 @@ class BlobBackend(Protocol):
 
     def download(self, ref: AnyUrl) -> Response:
         """Serve `ref`'s bytes to a browser. Only called once `access(ref)` is not `None`."""
+        ...
+
+    def read(self, ref: AnyUrl, target: Path) -> None:
+        """Copy the blob at `ref` to the local file `target`: a picture logged before thumbnails, to make one of (#783)."""
         ...
 
     def delete(self, ref: AnyUrl) -> None:
@@ -783,6 +790,28 @@ class BlobArtifactStore(models.ArtifactStore[BlobBackend, int, Path]):
             case models.ArtifactSize.THUMBNAIL:
                 return self._backend.download(thumbnail_ref(ref))
 
+    def thumbnail_of(self, artifact: models.Artifact) -> bool:
+        """
+        Make the thumbnail of a picture stored before thumbnails were made (`_backfill_thumbnails`); whether it has one now.
+
+        Any failure (its blob gone, the store refusing) is `False` too, and logged: the backfill takes the oldest first, so
+        one it kept trying would hold up every picture after it, and a picture without a thumbnail is only shown whole.
+        """
+        ref = AnyUrl(artifact.ref)
+        if not is_picture(artifact.fname) or self._backend.access(ref) is not RefAccess.OWNED:
+            return False
+        try:
+            with tempfile.TemporaryDirectory() as work:
+                picture, made = Path(work, "picture"), Path(work, "thumbnail")
+                self._backend.read(ref, picture)
+                if not make_thumbnail(picture, made):
+                    return False
+                self._backend.write(made, thumbnail_ref(ref))
+        except Exception:  # noqa: BLE001 -- a thumbnail is never worth stopping the backfill for
+            _log.exception("Failed to make a stored picture's thumbnail; it is shown whole", ref=str(ref))
+            return False
+        return True
+
     @override
     def delete_artifact(self, ref: AnyUrl) -> None:
         match self._backend.access(ref):
@@ -798,15 +827,57 @@ class BlobArtifactStore(models.ArtifactStore[BlobBackend, int, Path]):
                 _log.warning("Refusing to delete a ref this backend doesn't recognize: %s", ref)
 
 
+class ThumbnailTask(StrEnum):
+    """The thumbnails' background task."""
+
+    BACKFILL = "thumbnail_backfill"
+
+
+_BACKFILL_BATCH: Final = 20
+"""Pictures a batch of the backfill makes thumbnails of: each is read whole from the store and decoded, so a few at a time."""
+
+
+def _backfill_thumbnails(blobs: BlobArtifactStore, ctx: TaskContext) -> None:
+    """
+    Make a thumbnail of every picture logged before thumbnails were made, a batch at a time, the oldest first (#783).
+
+    Each picture stored since is made one by the writer, so once this has caught up, a run of it is one read that finds
+    nothing (`idx_Artifact_thumbnail_pending`).
+    """
+    store = get_system_data_store(ctx.app)
+    looked_at = made = 0
+    while not ctx.should_stop():
+        with ctx.batch():
+            pending = store.artifacts_awaiting_thumbnails(limit=_BACKFILL_BATCH)
+            found = {
+                artifact.id: blobs.thumbnail_of(artifact) for artifact in pending if artifact.id is not None
+            }
+            store.set_thumbnails(found)
+        looked_at += len(found)
+        made += sum(found.values())
+        if len(pending) < _BACKFILL_BATCH:
+            break
+    ctx.report(looked_at=looked_at, made=made)
+
+
 def plug_blob_store(app: Dash, backend: BlobBackend, store_q_size: int, staging_dir: Path) -> None:
     """
     Set `app`'s artifact store to a `BlobArtifactStore` over `backend`, and start ingesting its refs.
 
-    In the custodian process, which takes no upload, the store has no writer and nothing to ingest.
+    In the custodian process, which takes no upload, the store has no writer and nothing to ingest; it runs the thumbnail
+    backfill instead (`ThumbnailTask.BACKFILL`), once a minute.
     """
     writer = not in_custodian()
     store = BlobArtifactStore(backend, store_q_size, staging_dir, writer=writer)
     set_artifact_store(app, store)
+    register_task(
+        app,
+        Task(
+            name=ThumbnailTask.BACKFILL,
+            run_once=functools.partial(_backfill_thumbnails, store),
+            every=pendulum.duration(minutes=1),
+        ),
+    )
     if writer:
         Thread(
             target=store.ingest_stored_artifacts, args=(app,), daemon=True, name="artifact-ref-ingest"
