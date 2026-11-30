@@ -2799,6 +2799,7 @@
   "dlboard/tests/bulk_chart_browser_test.py::test_a_bulk_action_wants_a_chart_filter_since_without_one_it_would_reach_every_chart[chromium]": 5.257473821999156,
   "dlboard/tests/bulk_chart_browser_test.py::test_the_charts_a_filter_matches_are_deleted_together_after_saying_how_many[chromium]": 11.787925119995634,
   "dlboard/tests/bulk_chart_browser_test.py::test_the_x_axis_of_the_charts_a_filter_matches_is_set_together[chromium]": 9.457148007997603,
+  "dlboard/tests/cache_keys_test.py::test_every_kind_of_file_the_server_ships_rebuilds_it_when_it_changes": 0.1254290010256227,
   "dlboard/tests/chart_docs_test.py::test_every_builtin_chart_type_is_documented[bar]": 0.0013986209996801335,
   "dlboard/tests/chart_docs_test.py::test_every_builtin_chart_type_is_documented[console]": 0.0008953500009738491,
   "dlboard/tests/chart_docs_test.py::test_every_builtin_chart_type_is_documented[files]": 0.0011906530016858596,

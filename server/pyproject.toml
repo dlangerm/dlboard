@@ -115,10 +115,22 @@ path = "../dlboard/_version.py"
 # outside it) has no way to see -- so without this, `uv sync` leaves a stale editable install in
 # place after a source-only change, until something else (a dependency bump, say) forces a rebuild.
 # Declaring our own `cache-keys` replaces that default outright, so it's repeated here too.
+# Every kind of file the package ships is a key, not only Python: an edit to a plugin's script or stylesheet alone
+# otherwise left the old one installed, served by `dlboard serve` and the browser tests (#869). Never `**/*`, which takes
+# in the `__pycache__` every import writes, and would rebuild the package on every run. `cache_keys_test.py` checks that
+# every kind of file under `dlboard/` is here.
 cache-keys = [
   { file = "pyproject.toml" },
   { file = "hatch_build.py" },
-  { file = "../dlboard/**/*.py" }
+  { file = "../dlboard/**/*.py" },
+  { file = "../dlboard/**/*.js" },
+  { file = "../dlboard/**/*.css" },
+  { file = "../dlboard/**/*.html" },
+  { file = "../dlboard/**/*.svg" },
+  { file = "../dlboard/**/*.woff2" },
+  { file = "../dlboard/**/*.txt" },
+  { file = "../dlboard/**/*.mako" },
+  { file = "../dlboard/**/*.typed" }
 ]
 
 [tool.uv.sources]
