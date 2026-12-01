@@ -138,8 +138,9 @@ def test_a_task_thread_that_dies_is_started_again(store: SQLStoreBase[Any]) -> N
             raise _Die
 
     with _running(_supervisor(store, _task(run_once, every=pendulum.duration(seconds=0.05)), "a")):
-        time.sleep(1.6)
-    assert len(runs) > 1
+        # Waited for, not slept on: the restart comes a second after the death, and its first run on a loaded machine
+        # can take longer than whatever was left of a fixed sleep (#890).
+        _wait_for(lambda: len(runs) > 1, seconds=10)
 
 
 def test_a_failed_run_is_recorded_and_the_task_runs_again_when_due(
@@ -277,8 +278,7 @@ def test_a_shared_run_keeps_renewing_its_claims_while_it_works(
     task = _task(lambda _ctx: time.sleep(0.6), mode=TaskMode.SHARED)
     store.request_task_run(_Name.WORK)
     with _running(_supervisor(store, task, "a")):
-        time.sleep(1.0)
-    assert len(renewed) > 1
+        _wait_for(lambda: len(renewed) > 1)
     assert set(renewed) == {"a"}
 
 
@@ -296,8 +296,8 @@ def test_the_heartbeat_does_not_wait_for_a_database_that_is_slow(
         store, _task(lambda _ctx: None), "a", heartbeat=lambda: beats.append(1), parent_alive=lambda: True
     )
     with _running(supervisor):
-        time.sleep(0.5)
-    assert len(beats) > 20
+        # Twenty beats take 0.2 s at this tick; one held up by each slow statement would take 20 s.
+        _wait_for(lambda: len(beats) > 20)
 
 
 def test_an_idle_custodian_makes_at_most_thirty_statements_a_minute(store: SQLStoreBase[Any]) -> None:
