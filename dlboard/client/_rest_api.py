@@ -7,11 +7,11 @@ Pure `requests` -- no `dash`/`flask`, so importing this (and anything that impor
 
 from __future__ import annotations
 
-import itertools
 import json
 import warnings
 from dataclasses import dataclass
 from http import HTTPStatus
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, Protocol, TypeVar
 from urllib.parse import urlsplit
@@ -21,6 +21,7 @@ import pendulum
 import requests
 from pydantic import AnyUrl, AwareDatetime, BaseModel, FilePath, PositiveFloat, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from urllib3 import encode_multipart_formdata
 
 from dlboard import models
 from dlboard._batching import Failure
@@ -60,7 +61,6 @@ from dlboard._wire import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-    from typing import IO
 
     import pandas as pd
 
@@ -193,6 +193,13 @@ _COMPRESS_FROM_BYTES: Final = 1024
 """A JSON body smaller than this (a run being created, a heartbeat) is sent as it is: there is too little to gain."""
 
 
+@dataclass(frozen=True)
+class _Multipart:
+    """A `multipart/form-data` body: each part its name, and its filename, content and content type."""
+
+    parts: Sequence[tuple[str, tuple[str, bytes | str, str]]]
+
+
 def _is_loopback(url: str) -> bool:
     return urlsplit(url).hostname in _LOOPBACK_HOSTS
 
@@ -269,14 +276,13 @@ class BasicDlboardAPI:
         # processes are handed a copy of this client. Plain until then, as an older server needs.
         self._compresses = False
 
-    def _send(  # noqa: PLR0913 -- the parts of a request, each optional but the method and route
+    def _send(
         self,
         method: _Method,
         route: str,
         *,
         path: str | None = None,
-        body: BaseModel | Sequence[BaseModel] | None = None,
-        files: Iterable[tuple[str, tuple[str, IO[bytes] | str, str]]] | None = None,
+        body: BaseModel | Sequence[BaseModel] | _Multipart | None = None,
         params: Mapping[str, str | Sequence[str]] | None = None,
     ) -> requests.Response:
         """
@@ -287,20 +293,24 @@ class BasicDlboardAPI:
         carries an `X-Request-Id` of its own, known here even if no response ever comes back to say it, and the
         trace context on its way to the server. Never a credential: `Authorization` is not an attribute.
 
-        `body` is sent as JSON with NaN and the infinities spelled out (`NaN`, `Infinity`), which the server reads back:
-        a loss that diverged is worth recording. `requests`' own `json=` refuses them, which would leave a batch that
-        holds one failing for good. It is compressed, unless it is too small to gain from it, once `whoami` has said how.
+        A model `body` is sent as JSON (see `_json`); a `_Multipart` one as `multipart/form-data`.
+
+        Either goes out as a stream, never as one `bytes`. `http.client` sends `bytes` in a single `sendall`, which
+        Python gives the socket timeout as a deadline for the whole of it -- and urllib3 sends a body under the
+        *connect* timeout -- so an upload that took longer than `DLBOARD_CONNECT_TIMEOUT_S` to cross a slow link
+        failed, however steadily it was moving. A stream is sent a block at a time, each with that long to go: only a
+        connection that has stopped moving times out.
         """
         match body:
             case None:
-                data = None
+                data, content_type = None, dict[str, str]()
+            case _Multipart(parts=parts):
+                data, multipart_type = encode_multipart_formdata(parts)
+                content_type = {"Content-Type": multipart_type}
             case BaseModel():
-                data = json.dumps(body.model_dump(mode="json")).encode()
+                data, content_type = self._json(body.model_dump(mode="json"))
             case _:
-                data = json.dumps([model.model_dump(mode="json") for model in body]).encode()
-        content_type: dict[str, str] = {} if data is None else {"Content-Type": "application/json"}
-        if data is not None and self._compresses and len(data) >= _COMPRESS_FROM_BYTES:
-            data, content_type["Content-Encoding"] = compress(data), ContentEncoding.ZSTD
+                data, content_type = self._json([model.model_dump(mode="json") for model in body])
         request_id = uuid4().hex
         server = urlsplit(self.base_url)
         host = server.hostname or ""
@@ -310,8 +320,7 @@ class BasicDlboardAPI:
             res = self._session.request(
                 method,
                 f"{self.base_url}/{path or route}",
-                data=data,
-                files=files,
+                data=None if data is None else BytesIO(data),
                 params=params,
                 headers={**self._headers, **content_type, REQUEST_ID_HEADER: request_id, **carrier()},
                 timeout=self._timeout,
@@ -321,6 +330,22 @@ class BasicDlboardAPI:
             if not res.ok:  # the caller decides whether this status is an error; the span records that it was
                 active.failed(requests.HTTPError(f"{res.status_code} {res.reason}", response=res))
         return res
+
+    def _json(self, value: dict[str, Any] | list[dict[str, Any]]) -> tuple[bytes, dict[str, str]]:
+        """
+        `value` as a JSON body, and the headers that say so.
+
+        NaN and the infinities are spelled out (`NaN`, `Infinity`), which the server reads back: a loss that diverged is
+        worth recording. `requests`' own `json=` refuses them, which would leave a batch that holds one failing for
+        good. Compressed, unless it is too small to gain from it, once `whoami` has said how.
+        """
+        data = json.dumps(value).encode()
+        if self._compresses and len(data) >= _COMPRESS_FROM_BYTES:
+            return compress(data), {
+                "Content-Type": "application/json",
+                "Content-Encoding": ContentEncoding.ZSTD,
+            }
+        return data, {"Content-Type": "application/json"}
 
     def _post(self, route: str, body: BaseModel, return_model: type[R], *, path: str | None = None) -> R:
         res = self._send("POST", route, path=path, body=body)
@@ -507,31 +532,20 @@ class BasicDlboardAPI:
         file (`0`) and its metadata (`0.json`) -- never by its key: many artifacts routinely share
         a key (one image per step), and the server matches metadata to file by part name.
         """
-        # `requests` never closes the file handles it's handed -- opened explicitly (not inline
-        # in the `files=` generator below) so they can be closed in `finally` regardless of
-        # whether the request succeeds, rather than leaking a descriptor per artifact.
-        opened = [path.open("rb") for _, path in uploads]
-        try:
-            res = self._send(
-                "POST",
-                create_path(Resource.ARTIFACTS),
-                files=itertools.chain(
-                    *(
-                        (
-                            (str(i), (a.fname, fh, "application/octet")),
-                            (
-                                f"{i}{METADATA_PART_SUFFIX}",
-                                (a.fname, a.model_dump_json(), "application/json"),
-                            ),
-                        )
-                        for i, ((a, _path), fh) in enumerate(zip(uploads, opened, strict=True))
-                    )
-                ),
-            )
-            _raise_for_status(res)
-        finally:
-            for fh in opened:
-                fh.close()
+        parts = _Multipart(
+            [
+                part
+                for i, (artifact, path) in enumerate(uploads)
+                for part in (
+                    (str(i), (artifact.fname, path.read_bytes(), "application/octet")),
+                    (
+                        f"{i}{METADATA_PART_SUFFIX}",
+                        (artifact.fname, artifact.model_dump_json(), "application/json"),
+                    ),
+                )
+            ]
+        )
+        _raise_for_status(self._send("POST", create_path(Resource.ARTIFACTS), body=parts))
 
     def _link_artifacts(self, links: list[tuple[models.NewArtifact, AnyUrl]]) -> None:
         """Register a batch of already-stored artifacts by ref, with no bytes uploaded."""

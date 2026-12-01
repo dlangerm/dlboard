@@ -282,6 +282,7 @@
   "dlboard/client/tests/run_test.py::test_threads_that_find_the_process_dead_at_once_start_it_again_once": 0.04645740200066939,
   "dlboard/client/tests/run_test.py::test_warn_if_startup_was_slow_is_silent_within_the_threshold": 0.001048799000272993,
   "dlboard/client/tests/run_test.py::test_warn_if_startup_was_slow_warns_past_the_threshold": 0.001280878999750712,
+  "dlboard/client/tests/slow_link_test.py::test_an_upload_slower_than_the_connect_timeout_lands_while_it_keeps_moving": 0.7055683289945591,
   "dlboard/client/tests/tfevents_test.py::test_a_file_cut_short_is_read_to_its_last_whole_record": 0.0023400430000037886,
   "dlboard/client/tests/tfevents_test.py::test_every_kind_of_summary_an_import_brings_across_is_read": 0.002722138997341972,
   "dlboard/models/tests/data_request_test.py::test_a_window_reads_the_steps_it_says_of_the_ones_each_run_logged[each-run-thinned]": 0.001,

@@ -6,7 +6,7 @@ import contextlib
 import json
 import warnings
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock
 
 import pendulum
@@ -18,6 +18,9 @@ from dlboard import models
 from dlboard._content_encoding import ContentEncoding, decompress
 from dlboard._wire import Resource
 from dlboard.client import _rest_api as backend
+
+if TYPE_CHECKING:
+    from io import BytesIO
 
 
 def test_create_path_joins_base_url_and_resource() -> None:
@@ -174,7 +177,7 @@ def test_finish_run_reports_how_a_run_ended_and_tolerates_a_server_that_cannot_r
     sent: dict[str, Any] = {}
 
     def _request(_method: str, url: str, **kwargs: Any) -> _Reply:  # noqa: ANN401
-        sent.update(url=url, json=json.loads(kwargs["data"]))
+        sent.update(url=url, json=json.loads(cast("BytesIO", kwargs["data"]).getvalue()))
         return _Reply(status_code)
 
     monkeypatch.setattr(api._session, "request", _request)
@@ -193,7 +196,7 @@ def test_finish_run_sends_the_end_time_it_is_given(monkeypatch: pytest.MonkeyPat
     sent: dict[str, Any] = {}
 
     def _request(_method: str, url: str, **kwargs: Any) -> _Reply:  # noqa: ANN401
-        sent.update(url=url, json=json.loads(kwargs["data"]))
+        sent.update(url=url, json=json.loads(cast("BytesIO", kwargs["data"]).getvalue()))
         return _Reply(200)
 
     monkeypatch.setattr(api._session, "request", _request)
@@ -314,6 +317,7 @@ def test_a_metric_batch_is_compressed_only_the_way_the_server_said_it_takes(
 
     big, small = sent[-2], sent[-1]
     assert big["headers"].get("Content-Encoding") == (ContentEncoding.ZSTD if compressed else None)
-    plain = decompress(big["data"], limit=10**7) if compressed else big["data"]
+    body = cast("BytesIO", big["data"]).getvalue()
+    plain = decompress(body, limit=10**7) if compressed else body
     assert json.loads(plain) == [m.model_dump(mode="json") for m in batch]
     assert "Content-Encoding" not in small["headers"]
