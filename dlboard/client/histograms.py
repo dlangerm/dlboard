@@ -73,6 +73,12 @@ class ExponentialBinning(BaseModel, frozen=True, extra="forbid"):
         np.log10(bucket, out=bucket)
         bucket *= n
         np.floor(bucket, out=bucket)
+        # `log10` lands a hair off an exact power: a value on a lattice edge (`-10 ** 0.25`, say) came out a bucket off
+        # the edges `_boundary` draws. Each is moved to the side of its edge that those edges, computed the same way, say
+        # it is on (#894).
+        magnitude = np.maximum(np.abs(finite), cutoff)
+        bucket += magnitude >= np.power(10.0, (bucket + 1) / n)
+        bucket -= magnitude < np.power(10.0, bucket / n)
         np.maximum(bucket, zero_exponent, out=bucket)
         bucket -= zero_exponent - 1
         np.copysign(bucket, finite, out=bucket)

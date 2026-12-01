@@ -58,6 +58,10 @@ def _recount(histogram: Histogram, values: np.ndarray, *, mirrored: bool) -> lis
 
 
 @given(_BINNINGS, _VALUES)
+@example(  # a value on an edge, on the mirrored side: `log10` put it a bucket off the edges drawn (#894)
+    binning=ExponentialBinning(buckets_per_decade=4, zero_threshold=1e-12),
+    values=np.array([-10.0, -np.power(10.0, 0.25)]),
+)
 def test_every_finite_value_is_counted_in_the_bucket_that_contains_it_and_the_rest_aside(
     binning: Binning, values: np.ndarray
 ) -> None:

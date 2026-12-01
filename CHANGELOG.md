@@ -22,9 +22,21 @@ pulls that section's body into the GitHub release notes and publishes both distr
   dlboard ends its session, then sends the browser to the provider's own sign-out (its `end_session_endpoint`), so the next visit asks to sign in again instead of the provider signing the browser straight back in.
   Register the app's front page as a sign-out redirect URI with the provider; `DLBOARD_OIDC_SIGN_OUT_AT_PROVIDER=false` signs out of dlboard alone.
   An auth provider says where a browser goes once signed out with its new `sign_out_url`.
+* **Someone removed from the identity provider stops working in dlboard within a day, tokens and all.**
+  With `OIDC_AUTH`, dlboard keeps the refresh token the provider gives at sign-in (encrypted with `DLBOARD_SECRET_KEY`) and asks the provider to renew each person's sign-in every `DLBOARD_OIDC_RECHECK_HOURS` (24), whether they sign in or only use a token ([#822](https://github.com/dlangerm/dlboard/issues/822)).
+  Someone the provider refuses (deactivated, or taken off the app) is disabled, so their API and run tokens and their sessions stop, and Admin → Users says the identity provider removed them; signing in again, once the provider lets them, enables them again.
+  Their groups, and admin from `DLBOARD_ADMIN_GROUPS`, follow the provider at each renewal too, not only at sign-in.
+  It needs a provider that offers `offline_access` (Okta, Entra ID, Keycloak); in Okta, tick the app's Refresh Token grant.
+  To change `DLBOARD_SECRET_KEY` without signing everyone out or losing the refresh tokens, put the old key in the new `DLBOARD_SECRET_KEY_FALLBACKS` for a while.
+* **A project can be shared with someone who hasn't signed in yet, by their email.**
+  With `OIDC_AUTH`, an owner types an address on the Sharing tab, and the invite waits there until the first sign-in whose identity provider vouches for that address (`email_verified`), which gets its role ([#821](https://github.com/dlangerm/dlboard/issues/821)).
+  An invite lasts `DLBOARD_INVITE_DAYS` (30) and can be withdrawn until then.
+  Entra ID never vouches for an address, so share with a group there.
 
 ### Fixed
 
+* **A histogram value exactly on a bucket's edge is counted in the bucket its edges say.**
+  With `ExponentialBinning`, a value on an edge (`-10 ** 0.25` with four buckets a decade, say) could be counted in the bucket next to it, since `log10` lands a hair off an exact power ([#894](https://github.com/dlangerm/dlboard/issues/894)).
 * **Artifacts logged over a slow link land, instead of failing every retry.**
   A batch of artifacts that took longer than `DLBOARD_CONNECT_TIMEOUT_S` (10 s) to upload failed with "The write operation timed out", however steadily it was moving, and the batch grew with each retry until it was lost.
   The client now sends a request's body a block at a time, so only a connection that stops moving for that long times out.
