@@ -3,21 +3,33 @@
 from __future__ import annotations
 
 import time
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
 import requests
 from pydantic import AnyUrl
+from urllib3 import encode_multipart_formdata
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
+from dlboard.conftest import dispose_stores
+from dlboard.plugins import BUILTIN_BACKEND, LOCAL_AUTH
+from dlboard.plugins.data_stores import filesystem, sqlite
+from dlboard.serve import app as build_app
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+
+    from dash import Dash
+    from flask.testing import FlaskClient
 
     from dlboard.conftest import BackendServer
 
 _INGEST_TIMEOUT_S = 10
+_INSIDE_THE_FIRST_PARTS_HEADERS = 60
+"""Where the test cuts an upload short: before any file is opened for it, which werkzeug would leave unclosed."""
 
 
 def test_a_batch_of_same_key_artifacts_is_stored_with_each_ones_own_bytes(
@@ -106,3 +118,34 @@ def test_linking_a_ref_outside_the_stores_own_space_is_rejected(
     assert exc_info.value.response is not None
     assert exc_info.value.response.status_code == 400
     assert list(backend_server.store.fetch_artifacts(experiment_id=experiment.id, run_ids=None)) == []
+
+
+@pytest.fixture
+def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Dash]:
+    monkeypatch.setenv("DLBOARD_SQLITE_LOCATION", str(tmp_path / "db.sqlite"))
+    monkeypatch.setenv("DLBOARD_ARTIFACT_STORE_LOCATION", str(tmp_path / "artifacts"))
+    built = build_app([sqlite, filesystem, *LOCAL_AUTH, *BUILTIN_BACKEND])
+    yield built
+    dispose_stores(built)
+
+
+def test_an_upload_cut_short_is_refused_not_answered_as_landed(app: Dash) -> None:
+    """
+    A client that gave up partway (a write timeout on a slow link) leaves a body that parses to no parts at all.
+
+    Granian hands the app what arrived, as a terminated stream, which this test client does too.
+    """
+    body, content_type = encode_multipart_formdata(
+        [("0", ("a.png", b"x" * 4096, "application/octet")), ("0.json", ("a.png", "{}", "application/json"))]
+    )
+
+    client: FlaskClient = app.server.test_client()
+    reply = client.post(
+        "/api/v1/artifacts",
+        data=body[:_INSIDE_THE_FIRST_PARTS_HEADERS],
+        content_type=content_type,
+        environ_base={"wsgi.input_terminated": True},
+    )
+
+    assert reply.status_code == HTTPStatus.BAD_REQUEST
+    assert "cut short" in reply.get_json()["error"]

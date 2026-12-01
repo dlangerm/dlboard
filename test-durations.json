@@ -405,6 +405,7 @@
   "dlboard/plugins/backend/tests/artifact_purge_worker_test.py::test_what_was_restored_since_its_purge_was_asked_for_is_left_alone": 0.7021658580015355,
   "dlboard/plugins/backend/tests/artifact_upload_test.py::test_a_batch_of_same_key_artifacts_is_stored_with_each_ones_own_bytes": 2.8314219590029097,
   "dlboard/plugins/backend/tests/artifact_upload_test.py::test_a_link_into_the_stores_own_space_round_trips": 0.831880313999136,
+  "dlboard/plugins/backend/tests/artifact_upload_test.py::test_an_upload_cut_short_is_refused_not_answered_as_landed": 0.37299888700363226,
   "dlboard/plugins/backend/tests/artifact_upload_test.py::test_linking_a_ref_outside_the_stores_own_space_is_rejected": 0.9772500600047351,
   "dlboard/plugins/backend/tests/lost_runs_test.py::test_a_lost_run_heard_from_again_runs_again": 0.23742666999896755,
   "dlboard/plugins/backend/tests/lost_runs_test.py::test_a_run_is_noted_as_heard_from_at_most_twice_a_minute": 0.2439457170003152,

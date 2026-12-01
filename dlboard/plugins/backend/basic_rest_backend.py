@@ -48,6 +48,10 @@ from dlboard.serve.telemetry import AttributeKey, Counter, NoAttributes, Tally, 
 _log = get_logger(__name__)
 
 
+class IncompleteUploadError(ValueError):
+    """An artifact upload whose body parsed to no artifact at all: a client that gave up partway, most likely."""
+
+
 @dataclass(frozen=True, slots=True)
 class _FinishedAttributes(Attributes):
     status: models.RunStatus = attribute(AttributeKey.RUN_STATUS)
@@ -341,6 +345,11 @@ def get_or_create_experiment() -> Response:
 def log_artifact() -> Response:
     """Log an artifact with metadata and files."""
     t0 = perf_counter()
+    if not request.files:
+        # A client that gave up partway (a timeout on a slow link) leaves a body that parses to nothing: answering 200
+        # would say it landed. The client already retries whatever it sent.
+        msg = "The upload holds no complete artifact: it was cut short, or sent none"
+        raise IncompleteUploadError(msg)
     pairs = Tally(
         (
             models.NewArtifact.model_validate_json(part.stream.read().decode()),
@@ -421,6 +430,8 @@ _ERROR_STATUSES: Final[tuple[tuple[type[Exception], HTTPStatus], ...]] = (
     (ValidationError, HTTPStatus.BAD_REQUEST),
     # A link to a ref this server's `ArtifactStore` won't serve.
     (models.UnservableArtifactRefError, HTTPStatus.BAD_REQUEST),
+    # An upload cut short (the client gave up partway): answered so it is never taken for one that landed.
+    (IncompleteUploadError, HTTPStatus.BAD_REQUEST),
     # A run (or what holds it) deleted, or never there: what was logged to it can never land.
     (models.EntityGoneError, HTTPStatus.NOT_FOUND),
     # A project name the caller can write to more than one of: they must pick one by id.

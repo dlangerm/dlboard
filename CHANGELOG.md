@@ -23,6 +23,14 @@ pulls that section's body into the GitHub release notes and publishes both distr
   Register the app's front page as a sign-out redirect URI with the provider; `DLBOARD_OIDC_SIGN_OUT_AT_PROVIDER=false` signs out of dlboard alone.
   An auth provider says where a browser goes once signed out with its new `sign_out_url`.
 
+### Fixed
+
+* **Artifacts logged over a slow link land, instead of failing every retry.**
+  A batch of artifacts that took longer than `DLBOARD_CONNECT_TIMEOUT_S` (10 s) to upload failed with "The write operation timed out", however steadily it was moving, and the batch grew with each retry until it was lost.
+  The client now sends a request's body a block at a time, so only a connection that stops moving for that long times out.
+* **The server refuses an artifact upload that was cut short.**
+  When a client gave up partway through an upload, the server answered 200 with nothing stored; it now answers 400.
+
 ## [0.23.0] - 2026-11-29
 
 ### Added
