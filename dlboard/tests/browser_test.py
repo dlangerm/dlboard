@@ -3834,10 +3834,11 @@ def test_a_table_of_artifacts_shows_thumbnails_and_sorts_by_a_tag(
     images = chart.locator(".ag-cell img")
     expect(images).to_have_count(3)
     for index in range(3):
+        # Measured once it has loaded: an <img> still loading is 0 px tall (a flake on CI).
+        images.nth(index).evaluate("img => img.decode()")
         box = images.nth(index).bounding_box()
         assert box is not None
         assert 0 < box["height"] <= 56  # fitted to the row, not the 400px it was logged at
-        assert images.nth(index).evaluate("img => img.naturalWidth") > 0
     # A picture is not text a cell cut off: no tooltip of its markdown, once the tooltip delay (300 ms) has passed.
     images.first.hover()
     page.wait_for_timeout(1000)
