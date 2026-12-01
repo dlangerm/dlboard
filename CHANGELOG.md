@@ -11,6 +11,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-01
+
 ### Added
 
 * **Sign in with Okta, Entra ID, Google, Keycloak or any other OpenID Connect provider, with no proxy in front.**
