@@ -38,6 +38,14 @@ class AuthProvider(typing.Protocol[_P]):
     `AuthSettings`), and makes a missing `DLBOARD_SECRET_KEY` a startup error.
     """
 
+    verifies_email: typing.ClassVar[bool]
+    """
+    Whether this provider can say it checked a caller holds their email (`Principal.email_verified`).
+
+    Only then does the Sharing tab offer to invite an email address, since only then is an invite ever taken up (#821):
+    a password account has no email, and a proxy's header is only its word.
+    """
+
     @property
     def manage_url(self) -> str | None:
         """Where a signed-in person manages how they sign in (e.g. changes their password), or `None` if there's nothing to manage."""

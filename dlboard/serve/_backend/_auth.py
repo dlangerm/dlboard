@@ -136,6 +136,17 @@ class AuthSettings(BaseSettings):
         """`token_idle_days`, as a duration."""
         return None if self.token_idle_days is None else pendulum.duration(days=self.token_idle_days)
 
+    invite_days: PositiveInt = 30
+    """
+    How long an invite to a project by email waits for its invitee to sign in (#821): an address can pass to someone
+    else, who must not take up an invite made for another.
+    """
+
+    @property
+    def invite_for(self) -> pendulum.Duration:
+        """`invite_days`, as a duration."""
+        return pendulum.duration(days=self.invite_days)
+
     new_project_access: models.ProjectRole | None = None
     """The `Project.everyone_role` a newly created project starts with. Unset keeps new projects private."""
 
@@ -279,7 +290,31 @@ def sign_in(store: DataStore[...], principal: models.Principal, settings: AuthSe
     signed_in = _seen_signed_in(_admin_now(_let_back_in(user), principal, settings))
     if signed_in != user:
         signed_in = store.update_user(signed_in)
-    return None if signed_in.disabled_at is not None else signed_in
+    if signed_in.disabled_at is not None:
+        return None
+    if principal.email is not None and principal.email_verified:
+        _take_invites(store, signed_in, principal.email)
+    return signed_in
+
+
+def _take_invites(store: DataStore[...], user: User, email: str) -> None:
+    """
+    Turn the invites to `email` into `user`'s grants: their identity provider says they hold it (#821).
+
+    A project they already hold a grant on keeps it, whatever the invite says: it is the owner's to change.
+    """
+    invites = store.take_project_invites(email, pendulum.now(pendulum.UTC))
+    if not invites:
+        return
+    held = {
+        g.project_id for g in store.list_project_grants([i.project_id for i in invites], user_ids=[user.id])
+    }
+    for invite in invites:
+        if invite.project_id not in held:
+            _log.info(
+                "User %s (%s) takes up an invite to project %s", user.id, user.username, invite.project_id
+            )
+            store.set_project_grant(invite.grant_to(user.id))
 
 
 def _let_back_in(user: User) -> User:

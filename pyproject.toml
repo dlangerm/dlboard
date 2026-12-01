@@ -348,6 +348,8 @@ ignore_names = [
   "grant_type",
   "code_verifier",
   "SIGNATURE",
+  # `ProjectInvite.invited_by`: who invited them, kept for an admin reading the table; nothing reads it back yet.
+  "invited_by",
   # `ViewFile.dlboard_view` (`serve/_pages/_experiment/_views.py`): an exported view's format
   # version, only ever checked by its own `Literal[1]` validation on import.
   "dlboard_view",

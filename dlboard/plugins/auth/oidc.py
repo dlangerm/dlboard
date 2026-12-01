@@ -470,6 +470,8 @@ class _IdToken(BaseModel, frozen=True):
     nonce: str = ""
     azp: str | None = None
     email: str | None = None
+    email_verified: bool = False
+    """Whether the provider checked they hold `email`: what an invite to it is taken up by (#821). Entra ID never says."""
     preferred_username: str | None = None
     upn: str | None = None
     groups: Annotated[list[str], BeforeValidator(_listed)] = []
@@ -544,6 +546,7 @@ class OidcAuthProvider:
 
     display_name: ClassVar[str] = "Single sign-on"
     verifies_identity: ClassVar[bool] = True
+    verifies_email: ClassVar[bool] = True
 
     def __init__(self, settings: OidcSettings) -> None:
         """Sign people in with the provider `settings` names; its configuration and keys are fetched when first needed."""
@@ -841,6 +844,7 @@ class OidcAuthProvider:
             subject=claims.sub,
             username=claims.username(settings.username_claim),
             email=claims.email,
+            email_verified=claims.email_verified,
             groups=claims.group_names(settings.groups_claim),
         )
 

@@ -116,6 +116,21 @@ def test_an_owner_shares_a_project_and_the_member_sees_it_read_only(
     assert console_errors == []
 
 
+def test_an_email_names_nobody_under_a_sign_in_that_cannot_vouch_for_one(
+    page: Page, deployment: _Deployment, console_errors: list[str]
+) -> None:
+    """A password account has no email, so no invite to one would ever be taken up: none is made (#821)."""
+    project = _alices_project(deployment.store, "no-invites-here")
+    _sign_in(page, deployment, "alice", f"/project/{project.id}?tab=sharing")
+
+    page.fill(f"#{ADD_GRANTEE_ID}", "carol@example.com")
+    page.click(f"#{ADD_BUTTON_ID}")
+
+    expect(page.get_by_text("No user named 'carol@example.com'", exact=False)).to_be_visible()
+    assert deployment.store.list_project_invites([project.id]) == []
+    assert console_errors == []
+
+
 def test_a_project_nobody_shared_is_invisible(page: Page, deployment: _Deployment) -> None:
     project = _alices_project(deployment.store, "alice-only")
     _sign_in(page, deployment, "bob")

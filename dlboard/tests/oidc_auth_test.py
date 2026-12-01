@@ -8,24 +8,14 @@ signed in.
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import threading
-import time
 from contextlib import contextmanager
-from dataclasses import dataclass, field
-from enum import StrEnum, auto
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, NamedTuple
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
-import jwt
 import pendulum
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
-from flask import Flask, jsonify, request
 from pydantic import ValidationError
-from werkzeug.serving import make_server
 
 from dlboard import models
 from dlboard._wire import WHOAMI_PATH
@@ -36,168 +26,38 @@ from dlboard.plugins.data_stores import filesystem, sqlite
 from dlboard.serve import SQLStoreBase, get_system_data_store, mint_api_token
 from dlboard.serve import app as build_app
 from dlboard.serve._backend._app_slot import DASH_APP_EXTENSION
+from dlboard.tests.conftest import (
+    CLIENT_ID,
+    FakeProvider,
+    Signer,
+    deployment_settings,
+    serving,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
     from pathlib import Path
 
-    from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
     from dash import Dash
-    from flask import Response
     from flask.testing import FlaskClient
     from werkzeug.test import TestResponse
 
     from dlboard.conftest import Clock
 
-_CLIENT_ID, _CLIENT_SECRET = "dlboard-client", "client-secret-of-at-least-32-bytes!"
 _HTML = {"Accept": "text/html"}
-
-
-class Signer(StrEnum):
-    """Who signs the next ID token the fake provider issues."""
-
-    PROVIDER = auto()
-    STRANGER = auto()
-    CLIENT_SECRET = auto()
-    NOBODY = auto()
-
-
-def _new_key() -> RSAPrivateKey:
-    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
-
-@dataclass
-class FakeProvider:
-    """An OIDC provider that has signed alice in: it issues a code for each sign-in the test approves."""
-
-    url: str = ""
-    key: RSAPrivateKey = field(default_factory=_new_key)
-    kid: str = "key-1"
-    calls_itself: str | None = None
-    ends_sessions: bool = True
-    """Whether it signs browsers out, at an `end_session_endpoint`."""
-    issued: list[str] = field(default_factory=list[str])
-    claims: dict[str, object] = field(default_factory=dict[str, object])
-    """What the next ID token says beyond, or instead of, alice's own claims; a `None` leaves that claim out."""
-    signer: Signer = Signer.PROVIDER
-    approved: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
-    """Each code issued, with the `nonce` and PKCE challenge of the sign-in it is for."""
-    renews: bool = True
-    """Whether it offers `offline_access`, and so gives refresh tokens."""
-    refresh_tokens: list[str] = field(default_factory=list[str])
-    removed: bool = False
-    """Whether alice has been removed from it: it renews none of her sign-ins."""
-
-    def rotate_keys(self) -> None:
-        self.key, self.kid = _new_key(), f"{self.kid}-next"
-
-    def id_token(self, nonce: str | None) -> str:
-        """An ID token for alice, for the sign-in with `nonce`, or (`None`) for a renewed one, which answers no sign-in."""
-        # Wall-clock seconds, not monotonic: `iat` and `exp` are Unix times, which PyJWT checks against `time.time()`
-        # (a monotonic clock starts anywhere). Not `pendulum.now` either, which a test may have moved on.
-        now = int(time.time())
-        alice: dict[str, object] = {
-            "iss": self.url,
-            "aud": _CLIENT_ID,
-            "sub": "00u-alice",
-            "preferred_username": "alice",
-            "email": "alice@example.com",
-            "groups": ["ml", "ops"],
-            "nonce": nonce,
-            "iat": now,
-            "exp": now + 300,
-        }
-        claims = {name: value for name, value in {**alice, **self.claims}.items() if value is not None}
-        match self.signer:
-            case Signer.PROVIDER:
-                return jwt.encode(claims, self.key, "RS256", headers={"kid": self.kid})
-            case Signer.STRANGER:
-                return jwt.encode(claims, _new_key(), "RS256", headers={"kid": self.kid})
-            case Signer.CLIENT_SECRET:
-                return jwt.encode(claims, _CLIENT_SECRET, "HS256")
-            case Signer.NOBODY:
-                return jwt.encode(claims, "", "none")
-
-    def configuration(self) -> Response:
-        return jsonify(
-            issuer=self.calls_itself or self.url,
-            authorization_endpoint=f"{self.url}/authorize",
-            token_endpoint=f"{self.url}/token",
-            jwks_uri=f"{self.url}/keys",
-            id_token_signing_alg_values_supported=["RS256", "HS256", "none"],
-            scopes_supported=["openid", "profile", "email", *(["offline_access"] if self.renews else [])],
-            **({"end_session_endpoint": f"{self.url}/sign-out?tenant=1"} if self.ends_sessions else {}),
-        )
-
-    def keys(self) -> Response:
-        jwk = jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key(), as_dict=True)
-        return jsonify(keys=[{**jwk, "kid": self.kid}])
-
-    def _refresh_token(self) -> str | None:
-        """A new refresh token, which only it renews, if this provider gives them."""
-        if not self.renews:
-            return None
-        self.refresh_tokens.append(f"refresh-{len(self.refresh_tokens)}")
-        return self.refresh_tokens[-1]
-
-    def token(self) -> Response | tuple[Response, int]:
-        auth = request.authorization
-        # RFC 6749 2.3.1: each half of the Basic credentials is form-encoded.
-        sent = (unquote(auth.username or ""), unquote(auth.password or "")) if auth else None
-        refused = jsonify(error="invalid_grant", error_description="refused"), HTTPStatus.BAD_REQUEST
-        if sent != (_CLIENT_ID, _CLIENT_SECRET):
-            return jsonify(error="invalid_client"), HTTPStatus.UNAUTHORIZED
-        if request.form["grant_type"] == "refresh_token":
-            # Only the newest is renewed (they rotate), and none once alice has been removed.
-            if self.removed or request.form["refresh_token"] != self.refresh_tokens[-1]:
-                return refused
-            return jsonify(
-                id_token=self.id_token(None), refresh_token=self._refresh_token(), token_type="Bearer"
-            )
-        nonce, challenge = self.approved.pop(request.form["code"], ("", ""))
-        verifier = request.form["code_verifier"].encode()
-        proven = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=").decode()
-        if proven != challenge:
-            return refused
-        self.issued.append(self.id_token(nonce))
-        return jsonify(
-            id_token=self.issued[-1],
-            refresh_token=self._refresh_token(),
-            token_type="Bearer",
-            access_token="unused",
-        )
-
-    def app(self) -> Flask:
-        idp = Flask("fake-oidc-provider")
-        idp.add_url_rule("/.well-known/openid-configuration", view_func=self.configuration)
-        idp.add_url_rule("/keys", view_func=self.keys)
-        idp.add_url_rule("/token", view_func=self.token, methods=["POST"])
-        return idp
 
 
 @pytest.fixture
 def provider() -> Iterator[FakeProvider]:
-    fake = FakeProvider()
-    server = make_server("127.0.0.1", 0, fake.app(), threaded=True)
-    fake.url = f"http://127.0.0.1:{server.server_port}"
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving() as fake:
         yield fake
-    finally:
-        server.shutdown()
-        thread.join()
 
 
 def _settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: FakeProvider) -> None:
     for name, value in {
+        **deployment_settings(provider),
         "DLBOARD_SQLITE_LOCATION": str(tmp_path / "db.sqlite"),
         "DLBOARD_ARTIFACT_STORE_LOCATION": str(tmp_path / "artifacts"),
-        "DLBOARD_SECRET_KEY": "test-secret-at-least-32-characters-long",
-        "DLBOARD_SECURE_COOKIES": "false",  # the test client speaks plain HTTP
-        "DLBOARD_OIDC_ISSUER": provider.url,
-        "DLBOARD_OIDC_CLIENT_ID": _CLIENT_ID,
-        "DLBOARD_OIDC_CLIENT_SECRET": _CLIENT_SECRET,
         "DLBOARD_ADMIN_GROUPS": "ops",
     }.items():
         monkeypatch.setenv(name, value)
@@ -230,7 +90,7 @@ def _sign_in(client: FlaskClient, provider: FakeProvider, path: str = "/") -> Te
     asked = _asked(to_provider.location)
     assert to_provider.location.startswith(f"{provider.url}/authorize?")
     assert (asked["client_id"], asked["response_type"], asked["code_challenge_method"]) == (
-        _CLIENT_ID,
+        CLIENT_ID,
         "code",
         "S256",
     )
@@ -281,7 +141,7 @@ def test_a_person_signs_in_at_the_provider_and_comes_back_where_they_were(
         pytest.param({}, Signer.NOBODY, id="not-signed-at-all"),
         pytest.param({"aud": "another-client"}, Signer.PROVIDER, id="issued-to-another-client"),
         pytest.param(
-            {"aud": [_CLIENT_ID, "another-client"]}, Signer.PROVIDER, id="shared-with-another-client"
+            {"aud": [CLIENT_ID, "another-client"]}, Signer.PROVIDER, id="shared-with-another-client"
         ),
         pytest.param({"iss": "https://another-issuer.example"}, Signer.PROVIDER, id="from-another-issuer"),
         pytest.param({"exp": pendulum.now("UTC").int_timestamp - 3600}, Signer.PROVIDER, id="expired"),
@@ -330,7 +190,7 @@ def test_signing_out_signs_out_of_the_provider_too_naming_the_sign_in(
     assert signed_out.location.startswith(f"{provider.url}/sign-out?tenant=1&")
     assert _asked(signed_out.location) == {
         "tenant": "1",
-        "client_id": _CLIENT_ID,
+        "client_id": CLIENT_ID,
         "post_logout_redirect_uri": "http://localhost/",
         "id_token_hint": provider.issued[-1],
     }
@@ -522,7 +382,7 @@ def test_a_changed_secret_key_with_the_old_one_as_a_fallback_signs_no_one_out_an
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: FakeProvider, clock: Clock
 ) -> None:
     """The old key still believes its sessions and opens its refresh tokens; the next renewal seals them with the new."""
-    old_key = "test-secret-at-least-32-characters-long"  # what `_settings` signs with
+    old_key = deployment_settings(provider)["DLBOARD_SECRET_KEY"]
     with _serving(tmp_path, monkeypatch, provider) as client:
         _sign_in(client, provider)
         cookie = client.get_cookie("session")
@@ -554,3 +414,70 @@ def test_a_changed_secret_key_with_the_old_one_as_a_fallback_signs_no_one_out_an
         assert (alice.groups, alice.disabled_at) == (["ml"], None)  # renewed: the new key alone opened it
     finally:
         dispose_stores(new_alone)
+
+
+@pytest.mark.parametrize(
+    ("claims", "expires_in_days", "granted"),
+    [
+        pytest.param({}, 30, models.ProjectRole.EDITOR, id="her-verified-email"),
+        pytest.param({"email_verified": None}, 30, None, id="an-email-the-provider-did-not-verify"),
+        pytest.param({}, -1, None, id="an-invite-that-expired"),
+    ],
+)
+def test_an_invite_to_an_email_becomes_a_grant_when_someone_signs_in_with_it_verified(
+    client: FlaskClient,
+    provider: FakeProvider,
+    claims: dict[str, object],
+    expires_in_days: int,
+    granted: models.ProjectRole | None,
+) -> None:
+    """#821: a project is shared before she ever signed in, with the address her identity provider vouches for."""
+    store = _store(client)
+    project = store.create_project(models.NewProject(name="shared-early", description=""))
+    store.set_project_invite(
+        models.NewProjectInvite(
+            project_id=project.id,
+            email="Alice@Example.com",
+            role=models.ProjectRole.EDITOR,
+            expires_at=pendulum.now("UTC").add(days=expires_in_days),
+        )
+    )
+    provider.claims = claims
+
+    _sign_in(client, provider)
+
+    alice = store.find_user("alice")
+    assert alice is not None
+    held = store.list_project_grants([project.id], user_ids=[alice.id])
+    assert [g.role for g in held] == ([granted] if granted is not None else [])
+    # A verified sign-in uses up every invite to the address, expired or not; an unverified one leaves it waiting.
+    assert len(store.list_project_invites([project.id])) == (0 if claims == {} else 1)
+
+
+def test_an_invite_never_changes_a_grant_its_invitee_already_holds(
+    client: FlaskClient, provider: FakeProvider
+) -> None:
+    _sign_in(client, provider)
+    client.get("/sign-out")
+    store = _store(client)
+    alice = store.find_user("alice")
+    assert alice is not None
+    project = store.create_project(models.NewProject(name="already-hers", description=""))
+    store.set_project_grant(
+        models.NewProjectGrant(project_id=project.id, user_id=alice.id, role=models.ProjectRole.OWNER)
+    )
+    store.set_project_invite(
+        models.NewProjectInvite(
+            project_id=project.id,
+            email="alice@example.com",
+            role=models.ProjectRole.VIEWER,
+            expires_at=pendulum.now("UTC").add(days=1),
+        )
+    )
+
+    _sign_in(client, provider)
+
+    assert [g.role for g in store.list_project_grants([project.id], user_ids=[alice.id])] == [
+        models.ProjectRole.OWNER
+    ]
+    assert store.list_project_invites([project.id]) == []

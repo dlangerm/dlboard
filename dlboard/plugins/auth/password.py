@@ -501,6 +501,7 @@ class PasswordAuthProvider:
 
     display_name: ClassVar[str] = "Password"
     verifies_identity: ClassVar[bool] = True
+    verifies_email: ClassVar[bool] = False
 
     @property
     def manage_url(self) -> str:

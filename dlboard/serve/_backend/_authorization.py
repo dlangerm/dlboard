@@ -333,6 +333,21 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(project_id, ProjectRole.OWNER)
         self._inner.delete_project_grant(project_id, grant_id)
 
+    def set_project_invite(self, invite: models.NewProjectInvite) -> models.ProjectInvite:
+        self._require(invite.project_id, ProjectRole.OWNER)
+        return self._inner.set_project_invite(invite.model_copy(update={"invited_by": self._actor.id}))
+
+    def list_project_invites(self, project_ids: Collection[int]) -> list[models.ProjectInvite]:
+        # An owner's alone, unlike the grants: an invite is an email address, which a viewer has no need of.
+        return self._inner.list_project_invites([p for p in project_ids if self._can(p, ProjectRole.OWNER)])
+
+    def delete_project_invite(self, project_id: int, invite_id: int) -> None:
+        self._require(project_id, ProjectRole.OWNER)
+        self._inner.delete_project_invite(project_id, invite_id)
+
+    def take_project_invites(self, email: str, now: datetime) -> list[models.ProjectInvite]:  # noqa: ARG002
+        _forbid("invites are only taken up as their invitee signs in")
+
     def _as_new(self, project: models.NewProject) -> models.NewProject:
         """`project` as the actor creates it: by them, at the deployment's default `everyone_role` unless it sets one."""
         everyone = project.everyone_role if project.everyone_role is not None else self._new_project_access

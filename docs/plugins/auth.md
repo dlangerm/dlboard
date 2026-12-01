@@ -124,7 +124,8 @@ The rest happens in the app:
 
 - Admins add users and reset passwords from Admin → Users.
   They can also disable users and grant admin there.
-- Project owners share a project from its page's Sharing tab.
+- Project owners share a project from its page's Sharing tab, with someone who has an account, or with a group.
+  With `OIDC_AUTH`, an email address invites someone who hasn't signed in yet; password accounts have no email, so the Sharing tab offers no invites here.
 - Everyone creates API tokens for their training scripts (the home page offers a newcomer their first in one click, and the Account page makes more), then sets `DLBOARD_API_KEY` wherever `DLBoardLogger` runs (see [client.md](../client.md)).
 
 ## Signing in with your identity provider (`OIDC_AUTH`)
@@ -197,7 +198,10 @@ Other providers differ in where the issuer and groups come from:
   API and run tokens never depend on the key.
 - **Groups are as the provider last said, at sign-in or at its last renewal.**
   A group someone leaves, and admin they had from `DLBOARD_ADMIN_GROUPS` alone, are gone by the next renewal, so within a day.
-  Sharing with someone who hasn't signed in yet works through their groups, as behind a proxy ([#821](https://github.com/dlangerm/dlboard/issues/821)).
+- **A project can be shared with someone before they ever sign in, by their email.**
+  An owner types the address on the Sharing tab, where a username goes, and it waits there as an invite until the first sign-in whose provider says it checked that address (`email_verified`): that person is granted its role, and the invite is gone.
+  An invite lasts `DLBOARD_INVITE_DAYS` (30), so that an address someone left with is not taken up by whoever it passes to, and an owner can withdraw it until then; one to someone who already has a role on the project leaves that role as it is.
+  Okta, Google and Keycloak say they checked an address; Entra ID never does, so with Entra ID share with a group instead, which also works for people who haven't signed in yet.
 - **Signing out of dlboard signs the browser out of the provider too.**
   dlboard ends its session, then sends the browser to the provider's `end_session_endpoint` (OpenID Connect RP-initiated logout), naming the sign-in and the client, and the provider sends it back to the app's front page, which asks it to sign in again.
   Register that page (`DLBOARD_OIDC_POST_SIGN_OUT_URL`, else `https://<your server>/`) as a sign-out redirect URI with the provider.
@@ -236,7 +240,8 @@ Authelia sends `Remote-User`, `Remote-Email` and `Remote-Groups`; Pomerium sends
   The name is set once: renaming someone in the identity provider doesn't rename them here, and a new identity under a name another account already has is refused, saying so.
   If people can choose their own username in the identity provider, grant admin by group (`DLBOARD_ADMIN_GROUPS`), not by name: anyone could otherwise take a name in `DLBOARD_ADMIN_USERS` that hasn't signed in yet.
 - **A project can be shared with someone once they have visited.**
-  Before that, the Sharing tab doesn't know the name; share with one of their groups instead, which works for people who haven't visited yet ([#821](https://github.com/dlangerm/dlboard/issues/821)).
+  Before that, the Sharing tab doesn't know the name; share with one of their groups instead, which works for people who haven't visited yet.
+  The Sharing tab offers no invites by email here: a proxy's headers are only its word for an address, and an invite needs the identity provider's.
 - **When someone leaves, disable them in Admin → Users.**
   Removing them from the identity provider stops the proxy signing them in, but a token never goes through the proxy, so their tokens keep working.
   Disabling them stops everything at once: a disabled user can't use the app or any token.
@@ -267,6 +272,7 @@ from dlboard.serve import set_auth_provider
 class ProxyHeaderProvider:
     display_name: ClassVar[str] = "Company SSO"
     verifies_identity: ClassVar[bool] = True
+    verifies_email: ClassVar[bool] = False  # True only if it checks their email (`email_verified`)
     manage_url: ClassVar[str | None] = None  # where a user manages their own sign-in
     admin_url: ClassVar[str | None] = None  # where an admin adds users; None = users come from the IdP
 

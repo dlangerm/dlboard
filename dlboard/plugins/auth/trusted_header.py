@@ -97,6 +97,7 @@ class TrustedHeaderAuthProvider:
 
     display_name: ClassVar[str] = "Single sign-on"
     verifies_identity: ClassVar[bool] = True
+    verifies_email: ClassVar[bool] = False
 
     def __init__(self, settings: TrustedHeaderSettings) -> None:
         """Believe the headers `settings` names, from the peers it names."""

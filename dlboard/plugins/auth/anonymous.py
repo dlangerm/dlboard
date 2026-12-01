@@ -36,6 +36,7 @@ class AnonymousAuthProvider:
 
     display_name: ClassVar[str] = "Anonymous"
     verifies_identity: ClassVar[bool] = False
+    verifies_email: ClassVar[bool] = False
 
     @property
     def manage_url(self) -> str | None:

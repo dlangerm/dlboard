@@ -12,11 +12,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final, cast
 
 import dash_mantine_components as dmc
+import pendulum
 from dash import ALL, Dash, Input, Output, State, ctx, no_update
 from dash.exceptions import PreventUpdate
+from pydantic import TypeAdapter, ValidationError
 
-from dlboard.models import NewProjectGrant, ProjectGrant, ProjectRole
-from dlboard.serve import Icon, get_auth_provider, get_data_store, get_project_role, icon
+from dlboard.models import InviteEmail, NewProjectGrant, NewProjectInvite, ProjectGrant, ProjectRole
+from dlboard.serve import Icon, get_auth_provider, get_auth_settings, get_data_store, get_project_role, icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ValueId
 from dlboard.serve._pages._dash_helpers import (
@@ -30,7 +32,7 @@ from dlboard.serve._url import relative_path
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
-    from dlboard.models import Project, User
+    from dlboard.models import Project, ProjectInvite, User
 
 
 class _MembersSection:
@@ -45,6 +47,11 @@ MEMBERS_ERROR_ID: DivId[_MembersSection] = DivId("project-members-error")
 # Pattern-matched "type" discriminators, not standalone component ids -- plain strings.
 MEMBER_ROLE_TYPE: Final = "project-member-role"
 MEMBER_REMOVE_TYPE: Final = "project-member-remove"
+INVITE_REMOVE_TYPE: Final = "project-invite-remove"
+
+
+class _InviteControl(TriggeredId):
+    invite: int
 
 
 class _GrantControl(TriggeredId):
@@ -53,6 +60,8 @@ class _GrantControl(TriggeredId):
 
 GROUP_PREFIX: Final = "group:"
 """Typed before a name in the add field to grant an IdP group instead of a user, e.g. `group:ml-team`."""
+
+_EMAIL: Final = TypeAdapter[str](InviteEmail)
 
 _NOBODY: Final = "members-only"
 _ROLE_OPTIONS: Final = [{"value": r.value, "label": r.value.capitalize()} for r in ProjectRole]
@@ -97,6 +106,33 @@ def _member_row(grant: ProjectGrant, users: dict[int, User], *, can_manage: bool
     )
 
 
+def _invite_row(invite: ProjectInvite) -> Component:
+    """A pending invite: its address, the role it grants, until when it waits, and a way to withdraw it."""
+    expired = invite.expires_at <= pendulum.now(pendulum.UTC)
+    waits = "Expired" if expired else f"Invited, until {invite.expires_at.date().isoformat()}"
+    return dmc.TableTr(
+        [
+            dmc.TableTd(
+                dmc.Group(
+                    [
+                        dmc.Text(invite.email, size="sm"),
+                        dmc.Badge(waits, color="gray" if expired else "blue", variant="light", size="sm"),
+                    ],
+                    gap=6,
+                )
+            ),
+            dmc.TableTd(dmc.Text(invite.role.value.capitalize(), size="sm")),
+            dmc.TableTd(
+                tooltipped_action_icon(
+                    Icon.DELETE,
+                    component_id={"type": INVITE_REMOVE_TYPE, "invite": invite.id},
+                    label="Withdraw the invite",
+                )
+            ),
+        ]
+    )
+
+
 def render_members_section(project: Project) -> Component | None:
     """The Sharing section, or `None` when the deployment doesn't verify identity (and so can't share)."""
     if not get_auth_provider().verifies_identity:
@@ -104,12 +140,17 @@ def render_members_section(project: Project) -> Component | None:
     store = get_data_store()
     can_manage = get_project_role(project.id) is ProjectRole.OWNER
     grants = store.list_project_grants([project.id])
+    invites = store.list_project_invites(
+        [project.id]
+    )  # an owner's alone: the store lists none to anyone else
     users = {u.id: u for u in store.get_users({g.user_id for g in grants if g.user_id is not None})}
     add_row = dmc.Group(
         [
             dmc.TextInput(
                 id=ADD_GRANTEE_ID,
-                placeholder=f"username, or {GROUP_PREFIX}name",
+                placeholder=f"username, email, or {GROUP_PREFIX}name"
+                if get_auth_provider().verifies_email
+                else f"username, or {GROUP_PREFIX}name",
                 w=240,
                 size="xs",
                 **cast("dict[str, Any]", {"aria-label": "Add a member"}),
@@ -138,7 +179,12 @@ def render_members_section(project: Project) -> Component | None:
                 w=260,
             ),
             dmc.Table(
-                dmc.TableTbody([_member_row(g, users, can_manage=can_manage) for g in grants]),
+                dmc.TableTbody(
+                    [
+                        *(_member_row(g, users, can_manage=can_manage) for g in grants),
+                        *(_invite_row(invite) for invite in invites),
+                    ]
+                ),
                 withTableBorder=True,
                 maw=520,
             ),
@@ -149,15 +195,27 @@ def render_members_section(project: Project) -> Component | None:
     )
 
 
-def _new_grant(project_id: int, grantee: str, role: ProjectRole) -> NewProjectGrant | str:
-    """The grant `grantee` (a username, or `group:<name>`) describes, or why it can't be made."""
+def _new_grant(project_id: int, grantee: str, role: ProjectRole) -> NewProjectGrant | NewProjectInvite | str:
+    """
+    The grant or invite `grantee` describes (a username, `group:<name>`, or an email nobody is named), or why not.
+
+    An invite waits for whoever first signs in with that address, verified by their identity provider (#821): only one
+    that can vouch for an address (`AuthProvider.verifies_email`) offers them, since with another none is taken up.
+    """
     if grantee.startswith(GROUP_PREFIX):
         group = grantee.removeprefix(GROUP_PREFIX).strip()
         return NewProjectGrant(project_id=project_id, group=group, role=role) if group else "Name a group"
     user = get_data_store().find_user(grantee)
-    if user is None:
-        return f"No user named {grantee!r}"
-    return NewProjectGrant(project_id=project_id, user_id=user.id, role=role)
+    if user is not None:
+        return NewProjectGrant(project_id=project_id, user_id=user.id, role=role)
+    if not get_auth_provider().verifies_email:
+        return f"No user named {grantee!r}: share with someone who has an account, or with a group"
+    try:
+        email = _EMAIL.validate_python(grantee)
+    except ValidationError:
+        return f"No user named {grantee!r}: name someone who has signed in, or invite an email address"
+    until = pendulum.now(pendulum.UTC) + get_auth_settings().invite_for
+    return NewProjectInvite(project_id=project_id, email=email, role=role, expires_at=until)
 
 
 def register_members_callbacks(app: Dash) -> None:
@@ -229,5 +287,32 @@ def register_members_callbacks(app: Dash) -> None:
         grant = _new_grant(project_id, (grantee or "").strip(), ProjectRole(role))
         if isinstance(grant, str):
             return no_update, no_update, grant
-        get_data_store().set_project_grant(grant)
+        _share(grant)
         return relative_path(f"/project/{project_id}?tab={ProjectPageTab.SHARING}"), True, ""
+
+    _register_withdraw_invite(app, reload_outputs)
+
+
+def _share(grant: NewProjectGrant | NewProjectInvite) -> None:
+    """Store a grant, or an invite."""
+    match grant:
+        case NewProjectInvite():
+            get_data_store().set_project_invite(grant)
+        case NewProjectGrant():
+            get_data_store().set_project_grant(grant)
+
+
+def _register_withdraw_invite(app: Dash, reload_outputs: tuple[Output, Output]) -> None:
+    """Wire each pending invite's remove button."""
+
+    @app.callback(
+        *reload_outputs,
+        Input({"type": INVITE_REMOVE_TYPE, "invite": ALL}, "n_clicks"),
+        State(constants.STATE_PROJECT_ID, "data"),
+        prevent_initial_call=True,
+    )
+    def withdraw_invite(clicks: list[int | None], project_id: int) -> tuple[str, bool]:
+        if not any(clicks):
+            raise PreventUpdate
+        get_data_store().delete_project_invite(project_id, require_triggered_id(_InviteControl).invite)
+        return relative_path(f"/project/{project_id}?tab={ProjectPageTab.SHARING}"), True

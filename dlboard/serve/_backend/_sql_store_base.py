@@ -178,6 +178,10 @@ FOREIGN_KEYS: dict[type[BaseModel], dict[str, ForeignKey]] = {
     models.ApiToken: {"user_id": ForeignKey(models.User), "run_id": ForeignKey(models.Run, _OWNS)},
     models.PasswordCredential: {"user_id": ForeignKey(models.User)},
     models.RefreshCredential: {"user_id": ForeignKey(models.User)},
+    models.ProjectInvite: {
+        "project_id": ForeignKey(models.Project, _OWNS),
+        "invited_by": ForeignKey(models.User),
+    },
 }
 
 # One unique constraint per tuple. A grant's grantee columns are each nullable (exactly one is set),
@@ -188,6 +192,7 @@ UNIQUE_COLUMNS: dict[type[BaseModel], list[tuple[str, ...]]] = {
     models.ApiToken: [("token_id",)],
     models.PasswordCredential: [("user_id",)],
     models.RefreshCredential: [("user_id",)],
+    models.ProjectInvite: [("project_id", "email")],
     models.RunPin: [("run_id", "pinned_by", "color")],
     models.ComparisonRun: [("page_id", "run_id")],
     models.RunContext: [("run_id",)],
@@ -204,6 +209,7 @@ TABLES: tuple[type[BaseModel], ...] = (
     models.RefreshCredential,
     models.Project,
     models.ProjectGrant,
+    models.ProjectInvite,
     models.Experiment,
     models.Run,
     models.ApiToken,
@@ -372,6 +378,8 @@ def build_metadata(schema: str | None = None) -> tuple[sa.MetaData, dict[type[Ba
     # members, and purging a run finds the comparisons it is in by `run_id`, which that does not lead with.
     sa.Index("idx_Page_project", pages.c.project_id, pages.c.owner_id)
     sa.Index("idx_ComparisonRun_run", comparison_runs.c.run_id)
+    # A sign-in finds the invites to its verified email, which the unique `(project_id, email)` does not lead with.
+    sa.Index("idx_ProjectInvite_email", tables[models.ProjectInvite].c.email)
     # A custodian claims the longest due of one kind of work item.
     work = tables[WorkItem]
     sa.Index("idx_WorkItem_due", work.c.kind, work.c.due_at)
@@ -1113,6 +1121,36 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         """Remove one of `project_id`'s grants."""
         grants = self._tables[models.ProjectGrant]
         self._execute(sa.delete(grants).where(grants.c.id == grant_id, grants.c.project_id == project_id))
+
+    def set_project_invite(self, invite: models.NewProjectInvite) -> models.ProjectInvite:
+        """Invite an email to a project: replaces the project's earlier invite of the same address."""
+        invites = self._tables[models.ProjectInvite]
+        same = (invites.c.project_id == invite.project_id, invites.c.email == invite.email)
+        self._transaction([sa.delete(invites).where(*same), sql.insert(invites, invite)])
+        (stored,) = self._fetch(models.ProjectInvite, sa.select(invites).where(*same))
+        return stored
+
+    def list_project_invites(self, project_ids: Collection[int]) -> list[models.ProjectInvite]:
+        """The invites still waiting on `project_ids`, expired ones included."""
+        invites = self._tables[models.ProjectInvite]
+        return self._fetch(
+            models.ProjectInvite,
+            sa.select(invites).where(invites.c.project_id.in_(project_ids)).order_by(invites.c.id),
+        )
+
+    def delete_project_invite(self, project_id: int, invite_id: int) -> None:
+        """Withdraw one of `project_id`'s invites."""
+        invites = self._tables[models.ProjectInvite]
+        self._execute(sa.delete(invites).where(invites.c.id == invite_id, invites.c.project_id == project_id))
+
+    def take_project_invites(self, email: str, now: datetime) -> list[models.ProjectInvite]:
+        """Every invite to `email` (any case) that hasn't expired by `now`: all of them are gone after, expired ones too."""
+        invites = self._tables[models.ProjectInvite]
+        taken = self._fetch(
+            models.ProjectInvite,
+            sa.delete(invites).where(invites.c.email == email.lower()).returning(invites),
+        )
+        return [invite for invite in taken if invite.expires_at > now]
 
     def create_api_token(self, token: models.NewApiToken) -> models.ApiToken:
         """Store a freshly minted API token's hash."""

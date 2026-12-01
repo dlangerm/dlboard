@@ -105,6 +105,26 @@ class DataStore(typing.Protocol[_P]):
         """Remove one of `project_id`'s grants."""
         ...
 
+    def set_project_invite(self, invite: models.NewProjectInvite) -> models.ProjectInvite:
+        """Invite an email to a project: replaces the project's earlier invite of the same address."""
+        ...
+
+    def list_project_invites(self, project_ids: Collection[int]) -> list[models.ProjectInvite]:
+        """The invites still waiting on `project_ids`, expired ones included."""
+        ...
+
+    def delete_project_invite(self, project_id: int, invite_id: int) -> None:
+        """Withdraw one of `project_id`'s invites."""
+        ...
+
+    def take_project_invites(self, email: str, now: datetime) -> list[models.ProjectInvite]:
+        """
+        Every invite to `email` (any case) that hasn't expired by `now`, for whoever just signed in with it verified.
+
+        Each is gone after, expired ones too: one person's sign-in uses them all up, so none can pass to another.
+        """
+        ...
+
     def create_api_token(self, token: models.NewApiToken) -> models.ApiToken:
         """Store a freshly minted API token (its hash -- see `NewApiToken.secret_hash`)."""
         ...

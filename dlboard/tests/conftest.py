@@ -1,11 +1,28 @@
-"""Fixtures shared by the browser-driven tests: one composed app, served on a real socket."""
+"""
+Fixtures shared by the tests here: one composed app for the browser-driven ones, served on a real socket, and a fake
+OpenID Connect provider for the ones that sign people in with one (`OIDC_AUTH`).
+
+The fake is served over real HTTP too. It publishes its configuration and keys, approves every sign-in it is sent at
+`/authorize` (a browser following the whole flow), and redeems codes and renews sign-ins as a test tells it to.
+"""
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import threading
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from enum import StrEnum, auto
+from http import HTTPStatus
 from typing import TYPE_CHECKING
+from urllib.parse import unquote, urlencode
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from flask import Flask, jsonify, redirect, request
 from werkzeug.serving import make_server
 
 from dlboard import models
@@ -16,10 +33,13 @@ from dlboard.serve import app as build_app
 from dlboard.serve import get_system_data_store
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator, Iterator
 
+    from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
     from dash import Dash
+    from flask import Response
     from playwright.sync_api import Locator, Page
+    from werkzeug.wrappers import Response as BaseResponse
 
 
 @pytest.fixture(scope="session")
@@ -104,3 +124,164 @@ def console_errors(page: Page) -> list[str]:
     errors: list[str] = []
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     return errors
+
+
+CLIENT_ID, CLIENT_SECRET = "dlboard-client", "client-secret-of-at-least-32-bytes!"
+
+
+class Signer(StrEnum):
+    """Who signs the next ID token the fake provider issues."""
+
+    PROVIDER = auto()
+    STRANGER = auto()
+    CLIENT_SECRET = auto()
+    NOBODY = auto()
+
+
+def _new_key() -> RSAPrivateKey:
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@dataclass
+class FakeProvider:
+    """An OIDC provider that has signed alice in: it issues a code for each sign-in the test approves."""
+
+    url: str = ""
+    key: RSAPrivateKey = field(default_factory=_new_key)
+    kid: str = "key-1"
+    calls_itself: str | None = None
+    ends_sessions: bool = True
+    """Whether it signs browsers out, at an `end_session_endpoint`."""
+    issued: list[str] = field(default_factory=list[str])
+    claims: dict[str, object] = field(default_factory=dict[str, object])
+    """What the next ID token says beyond, or instead of, alice's own claims; a `None` leaves that claim out."""
+    signer: Signer = Signer.PROVIDER
+    approved: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
+    """Each code issued, with the `nonce` and PKCE challenge of the sign-in it is for."""
+    renews: bool = True
+    """Whether it offers `offline_access`, and so gives refresh tokens."""
+    refresh_tokens: list[str] = field(default_factory=list[str])
+    removed: bool = False
+    """Whether alice has been removed from it: it renews none of her sign-ins."""
+
+    def rotate_keys(self) -> None:
+        self.key, self.kid = _new_key(), f"{self.kid}-next"
+
+    def id_token(self, nonce: str | None) -> str:
+        """An ID token for alice, for the sign-in with `nonce`, or (`None`) for a renewed one, which answers no sign-in."""
+        # Wall-clock seconds, not monotonic: `iat` and `exp` are Unix times, which PyJWT checks against `time.time()`
+        # (a monotonic clock starts anywhere). Not `pendulum.now` either, which a test may have moved on.
+        now = int(time.time())
+        alice: dict[str, object] = {
+            "iss": self.url,
+            "aud": CLIENT_ID,
+            "sub": "00u-alice",
+            "preferred_username": "alice",
+            "email": "alice@example.com",
+            "email_verified": True,
+            "groups": ["ml", "ops"],
+            "nonce": nonce,
+            "iat": now,
+            "exp": now + 300,
+        }
+        claims = {name: value for name, value in {**alice, **self.claims}.items() if value is not None}
+        match self.signer:
+            case Signer.PROVIDER:
+                return jwt.encode(claims, self.key, "RS256", headers={"kid": self.kid})
+            case Signer.STRANGER:
+                return jwt.encode(claims, _new_key(), "RS256", headers={"kid": self.kid})
+            case Signer.CLIENT_SECRET:
+                return jwt.encode(claims, CLIENT_SECRET, "HS256")
+            case Signer.NOBODY:
+                return jwt.encode(claims, "", "none")
+
+    def configuration(self) -> Response:
+        return jsonify(
+            issuer=self.calls_itself or self.url,
+            authorization_endpoint=f"{self.url}/authorize",
+            token_endpoint=f"{self.url}/token",
+            jwks_uri=f"{self.url}/keys",
+            id_token_signing_alg_values_supported=["RS256", "HS256", "none"],
+            scopes_supported=["openid", "profile", "email", *(["offline_access"] if self.renews else [])],
+            **({"end_session_endpoint": f"{self.url}/sign-out?tenant=1"} if self.ends_sessions else {}),
+        )
+
+    def keys(self) -> Response:
+        jwk = jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key(), as_dict=True)
+        return jsonify(keys=[{**jwk, "kid": self.kid}])
+
+    def _refresh_token(self) -> str | None:
+        """A new refresh token, which only it renews, if this provider gives them."""
+        if not self.renews:
+            return None
+        self.refresh_tokens.append(f"refresh-{len(self.refresh_tokens)}")
+        return self.refresh_tokens[-1]
+
+    def token(self) -> Response | tuple[Response, int]:
+        auth = request.authorization
+        # RFC 6749 2.3.1: each half of the Basic credentials is form-encoded.
+        sent = (unquote(auth.username or ""), unquote(auth.password or "")) if auth else None
+        refused = jsonify(error="invalid_grant", error_description="refused"), HTTPStatus.BAD_REQUEST
+        if sent != (CLIENT_ID, CLIENT_SECRET):
+            return jsonify(error="invalid_client"), HTTPStatus.UNAUTHORIZED
+        if request.form["grant_type"] == "refresh_token":
+            # Only the newest is renewed (they rotate), and none once alice has been removed.
+            if self.removed or request.form["refresh_token"] != self.refresh_tokens[-1]:
+                return refused
+            return jsonify(
+                id_token=self.id_token(None), refresh_token=self._refresh_token(), token_type="Bearer"
+            )
+        nonce, challenge = self.approved.pop(request.form["code"], ("", ""))
+        verifier = request.form["code_verifier"].encode()
+        proven = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=").decode()
+        if proven != challenge:
+            return refused
+        self.issued.append(self.id_token(nonce))
+        return jsonify(
+            id_token=self.issued[-1],
+            refresh_token=self._refresh_token(),
+            token_type="Bearer",
+            access_token="unused",
+        )
+
+    def authorize(self) -> BaseResponse:
+        """Approve the sign-in a browser was sent here for, at once, as alice (or whom `claims` names)."""
+        code = f"code-{len(self.approved)}"
+        self.approved[code] = (request.args["nonce"], request.args["code_challenge"])
+        return redirect(
+            f"{request.args['redirect_uri']}?{urlencode({'code': code, 'state': request.args['state']})}"
+        )
+
+    def app(self) -> Flask:
+        idp = Flask("fake-oidc-provider")
+        idp.add_url_rule("/.well-known/openid-configuration", view_func=self.configuration)
+        idp.add_url_rule("/keys", view_func=self.keys)
+        idp.add_url_rule("/authorize", view_func=self.authorize)
+        idp.add_url_rule("/token", view_func=self.token, methods=["POST"])
+        return idp
+
+
+@contextmanager
+def serving() -> Generator[FakeProvider]:
+    """A fake provider, served on a free port of this machine, for as long as the block lasts."""
+    fake = FakeProvider()
+    server = make_server("127.0.0.1", 0, fake.app(), threaded=True)
+    fake.url = f"http://127.0.0.1:{server.server_port}"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield fake
+    finally:
+        server.shutdown()
+        thread.join()
+
+
+def deployment_settings(provider: FakeProvider) -> dict[str, str]:
+    """The `DLBOARD_*` settings of a deployment that signs people in with `provider`, over plain HTTP."""
+    return {
+        "DLBOARD_SECRET_KEY": "test-secret-at-least-32-characters-long",
+        "DLBOARD_SECURE_COOKIES": "false",
+        "DLBOARD_OIDC_ISSUER": provider.url,
+        "DLBOARD_OIDC_CLIENT_ID": CLIENT_ID,
+        "DLBOARD_OIDC_CLIENT_SECRET": CLIENT_SECRET,
+    }

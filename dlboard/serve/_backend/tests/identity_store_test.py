@@ -183,3 +183,31 @@ def test_new_users_start_from_unrelated_session_epochs_so_a_recreated_database_c
 
     assert len({u.session_epoch for u in users}) > 1
     assert all(store.get_user(u.id) == u for u in users)
+
+
+def test_invites_to_an_address_are_taken_up_once_and_only_while_they_last(store: SQLLiteStore) -> None:
+    """Inviting the same address again (any case) replaces its invite; taking them up uses every one, expired or not."""
+    now = pendulum.now(pendulum.UTC)
+    first, second, third = (store.create_project(models.NewProject(name=n, description="")) for n in "abc")
+
+    def invite(project: models.Project, email: str, role: models.ProjectRole, days: int) -> None:
+        store.set_project_invite(
+            models.NewProjectInvite(
+                project_id=project.id, email=email, role=role, expires_at=now.add(days=days)
+            )
+        )
+
+    invite(first, "Carol@Example.com", models.ProjectRole.VIEWER, 1)
+    invite(first, "carol@example.com", models.ProjectRole.EDITOR, 1)
+    invite(second, "carol@example.com", models.ProjectRole.VIEWER, -1)
+    invite(third, "dave@example.com", models.ProjectRole.VIEWER, 1)
+
+    assert [(i.email, i.role) for i in store.list_project_invites([first.id])] == [
+        ("carol@example.com", models.ProjectRole.EDITOR)
+    ]
+    taken = store.take_project_invites("CAROL@example.com", now)
+    assert [(i.project_id, i.role) for i in taken] == [(first.id, models.ProjectRole.EDITOR)]
+    assert store.take_project_invites("carol@example.com", now) == []
+    assert [i.email for i in store.list_project_invites([first.id, second.id, third.id])] == [
+        "dave@example.com"
+    ]

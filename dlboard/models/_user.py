@@ -47,6 +47,12 @@ class Principal(BaseModel, frozen=True, extra="forbid"):
     email: str | None = None
     """The issuer's email for this identity, if it has one."""
 
+    email_verified: bool = False
+    """
+    Whether the issuer says it checked they hold `email` (an OIDC `email_verified`): only then do invites to that
+    address become theirs as they sign in (#821). A proxy's header, or a claim that doesn't say, is not.
+    """
+
     groups: frozenset[str] = frozenset()
     """The issuer's groups for this identity (an IdP's `groups` claim), matched against group grants."""
 

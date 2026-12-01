@@ -26,6 +26,8 @@ dependencies = [
   "backports.zstd>=1.0; python_version < '3.14'",
   "coolname>=5.0.0",
   "dltype>=0.16.0",
+  # `pydantic.EmailStr` (`models.InviteEmail`): an invite to a project names the address its invitee signs in with.
+  "email-validator>=2.0.0",
   # Deliberately loose so dlboard-client can live alongside legacy code still pinned to numpy 1.x:
   # we only use the basic ndarray API (array creation, arithmetic, `argmax`, `PIL.Image.fromarray`),
   # none of it 2.x-specific. 1.26 is the oldest release with 3.12 wheels. Left without an upper bound,
