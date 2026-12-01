@@ -2,7 +2,7 @@
 
 from dlboard.models import PluginProtocol
 from dlboard.plugins import auth, backend, charts, retention, themes, webhooks
-from dlboard.plugins.auth import anonymous, password, trusted_header
+from dlboard.plugins.auth import anonymous, oidc, password, trusted_header
 from dlboard.plugins.backend import (
     artifact_purge_worker,
     basic_rest_backend,
@@ -51,6 +51,9 @@ PASSWORD_AUTH: list[PluginProtocol] = [password]
 # Sign-in by a reverse proxy that already authenticated the caller (oauth2-proxy, Pomerium, ...): believes the identity
 # headers it sets, from it alone. Needs `DLBOARD_TRUSTED_HEADER_ISSUER`, `_PROXIES` and `DLBOARD_SECRET_KEY`.
 TRUSTED_HEADER_AUTH: list[PluginProtocol] = [trusted_header]
+# Sign-in with an OpenID Connect identity provider (Okta, Entra ID, Google, Keycloak, ...), with no proxy in front. Needs
+# `DLBOARD_OIDC_ISSUER`, `_CLIENT_ID` (and usually `_CLIENT_SECRET`) and `DLBOARD_SECRET_KEY`.
+OIDC_AUTH: list[PluginProtocol] = [oidc]
 BUILTIN_BACKEND: list[PluginProtocol] = [basic_rest_backend, error]
 BUILTIN_CHARTS: list[PluginProtocol] = [
     charts.image_series,
@@ -91,6 +94,7 @@ __all__ = [
     "LOCAL_DEPLOYMENT",
     "LOCAL_DEPLOYMENT_DEFAULT",
     "LOCAL_STORAGE",
+    "OIDC_AUTH",
     "PASSWORD_AUTH",
     "POSTGRES_S3_STORAGE",
     "POSTGRES_STORAGE",

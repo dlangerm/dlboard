@@ -17,12 +17,13 @@ Built-in providers:
   A request is attributed to a best-effort name (the client's `X-Dlboard-User` header, `DLBOARD_USER`, or the OS login), which nothing proves, so access control stays off: everyone can see and edit everything, like `tensorboard`.
 - `password` (`PASSWORD_AUTH`) — username/password accounts, for hosting dlboard for other people without an identity provider.
 - `trusted_header` (`TRUSTED_HEADER_AUTH`) — a reverse proxy that already signed the caller in (oauth2-proxy, Pomerium, Authelia, ...) says who they are in headers.
+- `oidc` (`OIDC_AUTH`) — an OpenID Connect identity provider (Okta, Entra ID, Google, Keycloak, ...) signs people in, with dlboard as its client and no proxy in front.
 
 ## When you'd need this
 
 - You're hosting dlboard for more than yourself, and people should only see their own (or their team's) projects: deploy with `PASSWORD_AUTH` (below).
-- Your organization already has an identity provider (Okta, Entra ID, Google, Keycloak, ...): put an authenticating proxy in front and deploy with `TRUSTED_HEADER_AUTH` (below), or write a provider for it.
-  An OIDC provider is the planned next built-in; the pieces it needs (`Principal.groups`, group grants, `DLBOARD_ADMIN_GROUPS`) are already in place.
+- Your organization already has an identity provider (Okta, Entra ID, Google, Keycloak, ...): deploy with `OIDC_AUTH` (below).
+  If a proxy in front already signs people in against it, deploy with `TRUSTED_HEADER_AUTH` instead.
 
 ## How it works
 
@@ -126,6 +127,70 @@ The rest happens in the app:
 - Project owners share a project from its page's Sharing tab.
 - Everyone creates API tokens for their training scripts (the home page offers a newcomer their first in one click, and the Account page makes more), then sets `DLBOARD_API_KEY` wherever `DLBoardLogger` runs (see [client.md](../client.md)).
 
+## Signing in with your identity provider (`OIDC_AUTH`)
+
+dlboard can be the OpenID Connect client itself, so Okta, Entra ID, Google, Keycloak or any other OIDC provider signs people in with no proxy in front:
+
+```python
+# mydeployment.py
+from dlboard.plugins import BUILTIN_BACKEND, BUILTIN_CHARTS, OIDC_AUTH, POSTGRES_STORAGE, themes
+
+PLUGINS = [*POSTGRES_STORAGE, *OIDC_AUTH, *BUILTIN_BACKEND, *BUILTIN_CHARTS, themes.default]
+```
+
+```bash
+export DLBOARD_SECRET_KEY=$(openssl rand -hex 32)   # signs sessions; the same for every worker
+export DLBOARD_OIDC_ISSUER=https://example.okta.com/oauth2/default
+export DLBOARD_OIDC_CLIENT_ID=0oa1example
+export DLBOARD_OIDC_CLIENT_SECRET=...
+export DLBOARD_ADMIN_GROUPS=dlboard-admins          # optional: who is an admin
+dlboard serve custom --plugins mydeployment:PLUGINS --host 0.0.0.0 --workers 4
+```
+
+A signed-out browser is sent to `/login`, which sends it on to the provider, and comes back to `/oidc/callback`; register that as the redirect URI, under your server's public address (and `DLBOARD_URL_PREFIX`, if you set one).
+The other settings (scopes, which claims name someone and list their groups, timeouts) are in [Configuration](../configuration.md#authentication).
+
+### Setting it up in Okta
+
+1. In the Admin Console, go to Applications → Create App Integration, and choose OIDC - OpenID Connect and Web Application.
+2. Set the sign-in redirect URI to `https://dlboard.example.com/oidc/callback`, and keep the Authorization Code grant.
+3. Assign it the people or groups who may use dlboard.
+   Okta refuses anyone else, and dlboard shows them why.
+4. Copy the client ID and secret into `DLBOARD_OIDC_CLIENT_ID` and `DLBOARD_OIDC_CLIENT_SECRET`.
+5. For groups, go to Security → API → Authorization Servers, open the server (`default`), and add a claim on its Claims tab: name `groups`, included in the ID token always, value type Groups, with a filter such as "Starts with" `dlboard-`.
+6. Set `DLBOARD_OIDC_ISSUER` to that server's Issuer URI, `https://example.okta.com/oauth2/default`.
+
+Other providers differ in where the issuer and groups come from:
+
+- **Entra ID:** the issuer is `https://login.microsoftonline.com/<tenant-id>/v2.0`.
+  A groups claim (Token configuration → Add groups claim) lists group ids, not names, so `DLBOARD_ADMIN_GROUPS` and group grants name the ids.
+  Past 200 groups the token lists none, so emit only the groups assigned to the application.
+  Or name groups by app role instead: assign roles in the app registration and set `DLBOARD_OIDC_GROUPS_CLAIM=roles`.
+- **Keycloak:** the issuer is `https://keycloak.example.com/realms/<realm>`, and a Group Membership mapper (with "Full group path" off) adds `groups`.
+- **Google:** the issuer is `https://accounts.google.com`, and it sends no groups, so share by person or with everyone.
+
+### What it does
+
+- **An ID token is believed only once it checks out.**
+  Its signature must be by one of the keys the provider publishes (fetched again when it rotates them), with a public-key algorithm: never `none`, or one made with the client secret.
+  Its issuer must be the one the provider calls itself, which must be `DLBOARD_OIDC_ISSUER`; it must be addressed to `DLBOARD_OIDC_CLIENT_ID`, unexpired, and carry the `nonce` of the sign-in it ends.
+  The callback must carry its sign-in's `state`, which is used once, from the browser that started it, and the code is redeemed with PKCE.
+- **An account is made the first time the provider signs someone in.**
+  It is known by the issuer and their `sub`, and named by the username claim (`preferred_username`, which in Okta is their Okta username), else their email, else their `sub`.
+  The name is set once: renaming someone in the provider doesn't rename them here, and a new identity under a name another account already has is refused, saying so.
+  A new account can see only what is shared with everyone (`DLBOARD_NEW_PROJECT_ACCESS`, a project's sharing) or with one of its groups.
+  Admins come from `DLBOARD_ADMIN_GROUPS` or `DLBOARD_ADMIN_USERS`; nobody is made admin for signing in first.
+- **Groups are as the provider last said, at sign-in.**
+  A browser stays signed in for `DLBOARD_SESSION_LIFETIME_HOURS` (two weeks), so lower it if a change to someone's groups must reach dlboard sooner.
+  Sharing with someone who hasn't signed in yet works through their groups, as behind a proxy ([#821](https://github.com/dlangerm/dlboard/issues/821)).
+- **When someone leaves, disable them in Admin → Users.**
+  The provider stops signing them in, but a session it already started lasts until it expires, and their tokens keep working until `DLBOARD_TOKEN_IDLE_DAYS` stops them.
+- **Signing out ends dlboard's session alone.**
+  While the provider still has the person signed in, their next visit signs them straight back in.
+- **Behind a proxy that terminates TLS, set `DLBOARD_TRUSTED_PROXIES`.**
+  The redirect URI is the request's own scheme and host, so without it the provider is asked to send people back to `http://`, which it refuses; or set `DLBOARD_OIDC_REDIRECT_URL`.
+- **A training script signs in with an API token**, as under every provider.
+
 ## Behind an authenticating proxy (`TRUSTED_HEADER_AUTH`)
 
 When a reverse proxy in front already signs people in against your identity provider, dlboard can believe the headers it forwards:
@@ -168,7 +233,7 @@ Authelia sends `Remote-User`, `Remote-Email` and `Remote-Groups`; Pomerium sends
 - **A training script signs in with an API token, not the proxy.**
   A token works from anywhere, so a script can talk to dlboard directly or through the proxy, if the proxy lets bearer tokens through.
 - **Signing out is the proxy's to do:** the headers sign a browser in again on its next request.
-- An AWS ALB's or Cloudflare Access's signed assertion (`x-amzn-oidc-data`, `Cf-Access-Jwt-Assertion`) is not checked: put oauth2-proxy (or another proxy that forwards plain headers) behind them, or wait for the OIDC provider.
+- An AWS ALB's or Cloudflare Access's signed assertion (`x-amzn-oidc-data`, `Cf-Access-Jwt-Assertion`) is not checked: put oauth2-proxy (or another proxy that forwards plain headers) behind them, or use `OIDC_AUTH` instead.
 
 ## How do I build a provider
 
@@ -222,7 +287,7 @@ def plug(app) -> None:
   Return `None` if your provider signs people in through a form or redirect instead.
   In that case, register those routes with `add_public_route`.
   Once the person proves who they are, call `sign_in(store, principal, get_auth_settings())`, then `start_session(user)`.
-  See `password.py`.
+  See `password.py`, or `oidc.py` for a redirect to an identity provider.
 - **Check configuration that needs the data store with `add_startup_check(app, check)`.**
   Plugin order isn't guaranteed, so the store may not be set yet during your `plug()`.
   A registered check runs once every plugin has plugged in, and startup fails if it raises.

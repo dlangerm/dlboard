@@ -339,6 +339,13 @@ ignore_names = [
   "requested_at",
   "updated_at",
   "bootstrap_admin_assigned",
+  # `plugins/auth/oidc.py`'s OAuth request fields, sent to the identity provider by `model_dump()` under these names, and
+  # `_KeyUse.SIGNATURE`, named beside the `ENCRYPTION` it is told apart from.
+  "response_type",
+  "code_challenge_method",
+  "grant_type",
+  "code_verifier",
+  "SIGNATURE",
   # `ViewFile.dlboard_view` (`serve/_pages/_experiment/_views.py`): an exported view's format
   # version, only ever checked by its own `Literal[1]` validation on import.
   "dlboard_view",

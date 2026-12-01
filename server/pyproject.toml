@@ -35,6 +35,7 @@ dependencies = [
   "pendulum>=3.0.0",
   "pydantic>=2.5.0",
   "pydantic-settings>=2.0.0",
+  "pyjwt[crypto]>=2.10",
   "rich>=13.0.0",
   "sqlalchemy>=2.0.0",
   "structlog>=23.1.0"

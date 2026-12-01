@@ -149,7 +149,7 @@ See [telemetry.md](telemetry.md) for the metrics and how to point it at Promethe
 
 ## Authentication
 
-Only matter with an identity-verifying provider such as `PASSWORD_AUTH`.
+Only matter with an identity-verifying provider such as `PASSWORD_AUTH` or `OIDC_AUTH`.
 See [auth.md](plugins/auth.md).
 
 | Variable | Default | |
@@ -168,6 +168,16 @@ See [auth.md](plugins/auth.md).
 | `DLBOARD_TRUSTED_HEADER_USERNAME` | `X-Forwarded-Preferred-Username` | The header with the name a new account is made with, shown in the app and matched by `DLBOARD_ADMIN_USERS`. A request without it is named by the user header. Set once, when the account is made. |
 | `DLBOARD_TRUSTED_HEADER_EMAIL` | `X-Forwarded-Email` | The header with their email. |
 | `DLBOARD_TRUSTED_HEADER_GROUPS` | `X-Forwarded-Groups` | The header with their comma-separated groups, matched against group grants and `DLBOARD_ADMIN_GROUPS`. |
+| `DLBOARD_OIDC_ISSUER` | required by `OIDC_AUTH` | The identity provider's issuer URL (`https://example.okta.com/oauth2/default`). Its configuration is read from `<issuer>/.well-known/openid-configuration` and must name this same issuer, and a user is known by it and their `sub` together. Startup fails if it isn't a URL. |
+| `DLBOARD_OIDC_CLIENT_ID` | required by `OIDC_AUTH` | The client id the provider gave dlboard: what every ID token must be addressed to. |
+| `DLBOARD_OIDC_CLIENT_SECRET` | none | The client's secret, sent to the token endpoint (`client_secret_basic`). Unset for a public client, which PKCE alone protects. |
+| `DLBOARD_OIDC_SCOPES` | `openid,profile,email` | Comma-separated scopes to ask for, of `openid`, `profile`, `email` and `groups`; `openid` is always among them. Add `groups` if your provider (Okta, say) only sends the groups claim when it is asked for. |
+| `DLBOARD_OIDC_USERNAME_CLAIM` | `preferred_username` | The claim a new account is named by, shown in the app and matched by `DLBOARD_ADMIN_USERS`: `preferred_username`, `email`, `upn` (Entra ID v1 tokens) or `sub`. Without it, the account is named by its email, else its `sub`. Set once, when the account is made. |
+| `DLBOARD_OIDC_GROUPS_CLAIM` | `groups` | The claim listing someone's groups (a list, or one string), matched against group grants and `DLBOARD_ADMIN_GROUPS` at each sign-in: `groups`, or `roles` for Entra ID's app roles. |
+| `DLBOARD_OIDC_REDIRECT_URL` | the request's own, with `/oidc/callback` | The callback URL to give the provider, when the request's own scheme and host aren't the address registered with it. Behind a proxy, `DLBOARD_TRUSTED_PROXIES` usually makes this unnecessary. |
+| `DLBOARD_OIDC_TIMEOUT_SECONDS` | `10` | How long a request to the provider (its configuration, keys or token endpoint) may take. |
+| `DLBOARD_OIDC_CLOCK_SKEW_SECONDS` | `60` | How far the provider's clock may be off this server's for an ID token's times to still be believed. |
+| `DLBOARD_OIDC_KEY_REFRESH_SECONDS` | `60` | How soon after fetching the provider's signing keys an ID token signed by a key not among them may fetch them again, for when the provider rotates its keys. A token signed by an unknown key sooner than that is refused. |
 | `DLBOARD_NEW_PROJECT_ACCESS` | none (private) | The role (`viewer`, `editor`, `owner`) everyone gets on a newly created project. |
 | `DLBOARD_PASSWORD_SIGNUP` | `admin_creates` | Who may create an account: `admin_creates`, `approval` (signs up disabled until an admin enables it) or `open`. |
 | `DLBOARD_PASSWORD_MIN_LENGTH` | `12` | Minimum password length. |
