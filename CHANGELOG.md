@@ -11,6 +11,18 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Added
+
+* **Sign in with Okta, Entra ID, Google, Keycloak or any other OpenID Connect provider, with no proxy in front.**
+  `OIDC_AUTH` makes dlboard the provider's client: a signed-out browser is sent to the provider, and the ID token it comes back with is verified (its signature against the provider's published keys, its issuer, audience, expiry and nonce, with PKCE and a one-time `state`) before anyone is signed in.
+  An account is made the first time the provider signs someone in, with their groups from its groups claim, so group grants and `DLBOARD_ADMIN_GROUPS` work as they do behind a proxy.
+  Set `DLBOARD_OIDC_ISSUER`, `DLBOARD_OIDC_CLIENT_ID` and `DLBOARD_OIDC_CLIENT_SECRET`; [auth.md](docs/plugins/auth.md#signing-in-with-your-identity-provider-oidc_auth) walks through setting it up in Okta ([#882](https://github.com/dlangerm/dlboard/issues/882)).
+  The server now depends on PyJWT (with `cryptography`).
+* **Signing out with an OpenID Connect provider signs out of the provider too.**
+  dlboard ends its session, then sends the browser to the provider's own sign-out (its `end_session_endpoint`), so the next visit asks to sign in again instead of the provider signing the browser straight back in.
+  Register the app's front page as a sign-out redirect URI with the provider; `DLBOARD_OIDC_SIGN_OUT_AT_PROVIDER=false` signs out of dlboard alone.
+  An auth provider says where a browser goes once signed out with its new `sign_out_url`.
+
 ## [0.23.0] - 2026-11-29
 
 ### Added

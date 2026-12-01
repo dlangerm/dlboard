@@ -381,8 +381,10 @@ def _challenge(provider: AuthProvider[...]) -> BaseResponse | tuple[BaseResponse
 
 
 def _sign_out() -> BaseResponse:
+    """End the browser's session, then send it where the provider signs it out too, if it does (`sign_out_url`)."""
+    after = get_auth_provider().sign_out_url()
     end_session()
-    return redirect(relative_path("/"))
+    return redirect(after or relative_path("/"))
 
 
 class SkewTolerantSessions(SecureCookieSessionInterface):

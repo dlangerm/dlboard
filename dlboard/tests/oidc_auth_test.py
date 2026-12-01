@@ -69,6 +69,9 @@ class FakeProvider:
     key: RSAPrivateKey = field(default_factory=_new_key)
     kid: str = "key-1"
     calls_itself: str | None = None
+    ends_sessions: bool = True
+    """Whether it signs browsers out, at an `end_session_endpoint`."""
+    issued: list[str] = field(default_factory=list[str])
     claims: dict[str, object] = field(default_factory=dict[str, object])
     """What the next ID token says beyond, or instead of, alice's own claims; a `None` leaves that claim out."""
     signer: Signer = Signer.PROVIDER
@@ -109,6 +112,7 @@ class FakeProvider:
             token_endpoint=f"{self.url}/token",
             jwks_uri=f"{self.url}/keys",
             id_token_signing_alg_values_supported=["RS256", "HS256", "none"],
+            **({"end_session_endpoint": f"{self.url}/sign-out?tenant=1"} if self.ends_sessions else {}),
         )
 
     def keys(self) -> Response:
@@ -124,7 +128,8 @@ class FakeProvider:
         sent = (unquote(auth.username or ""), unquote(auth.password or "")) if auth else None
         if sent != (_CLIENT_ID, _CLIENT_SECRET) or proven != challenge:
             return jsonify(error="invalid_grant"), HTTPStatus.BAD_REQUEST
-        return jsonify(id_token=self.id_token(nonce), token_type="Bearer", access_token="unused")
+        self.issued.append(self.id_token(nonce))
+        return jsonify(id_token=self.issued[-1], token_type="Bearer", access_token="unused")
 
     def app(self) -> Flask:
         idp = Flask("fake-oidc-provider")
@@ -186,7 +191,7 @@ def _sign_in(client: FlaskClient, provider: FakeProvider, path: str = "/") -> Te
     assert to_login.status_code == HTTPStatus.FOUND
     to_provider = client.get(to_login.location)
     assert to_provider.status_code == HTTPStatus.FOUND
-    asked = {name: values[0] for name, values in parse_qs(urlsplit(to_provider.location).query).items()}
+    asked = _asked(to_provider.location)
     assert to_provider.location.startswith(f"{provider.url}/authorize?")
     assert (asked["client_id"], asked["response_type"], asked["code_challenge_method"]) == (
         _CLIENT_ID,
@@ -197,6 +202,11 @@ def _sign_in(client: FlaskClient, provider: FakeProvider, path: str = "/") -> Te
     code = f"code-{len(provider.approved)}"
     provider.approved[code] = (asked["nonce"], asked["code_challenge"])
     return client.get(f"{urlsplit(asked['redirect_uri']).path}?code={code}&state={asked['state']}")
+
+
+def _asked(url: str) -> dict[str, str]:
+    """What `url` asks the provider, by parameter."""
+    return {name: values[0] for name, values in parse_qs(urlsplit(url).query).items()}
 
 
 def _whoami(client: FlaskClient) -> TestResponse:
@@ -266,6 +276,49 @@ def test_a_sign_in_the_provider_refused_says_why(client: FlaskClient) -> None:
 
     assert refused.status_code == HTTPStatus.FORBIDDEN
     assert "Not assigned to this app" in refused.text
+
+
+def test_signing_out_signs_out_of_the_provider_too_naming_the_sign_in(
+    client: FlaskClient, provider: FakeProvider
+) -> None:
+    """Else the provider, still signed in, would sign the browser straight back in on its next visit."""
+    _sign_in(client, provider)
+
+    signed_out = client.get("/sign-out")
+
+    assert signed_out.location.startswith(f"{provider.url}/sign-out?tenant=1&")
+    assert _asked(signed_out.location) == {
+        "tenant": "1",
+        "client_id": _CLIENT_ID,
+        "post_logout_redirect_uri": "http://localhost/",
+        "id_token_hint": provider.issued[-1],
+    }
+    assert _whoami(client).status_code == HTTPStatus.UNAUTHORIZED
+
+
+@pytest.mark.parametrize(
+    ("ends_sessions", "sign_out_at_provider"),
+    [
+        pytest.param(False, "true", id="a-provider-that-signs-no-one-out"),
+        pytest.param(True, "false", id="turned-off"),
+    ],
+)
+def test_signing_out_of_dlboard_alone_returns_to_the_app(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: FakeProvider,
+    ends_sessions: bool,
+    sign_out_at_provider: str,
+) -> None:
+    provider.ends_sessions = ends_sessions
+    monkeypatch.setenv("DLBOARD_OIDC_SIGN_OUT_AT_PROVIDER", sign_out_at_provider)
+    with _serving(tmp_path, monkeypatch, provider) as client:
+        _sign_in(client, provider)
+
+        signed_out = client.get("/sign-out")
+
+        assert signed_out.location == "/"
+        assert _whoami(client).status_code == HTTPStatus.UNAUTHORIZED
 
 
 def test_keys_the_provider_rotates_to_are_fetched_again(

@@ -57,6 +57,9 @@ class AnonymousAuthProvider:
     def login_url(self, next_path: str) -> None:
         """Nobody ever signs in -- `authenticate` always resolves someone."""
 
+    def sign_out_url(self) -> None:
+        """Nobody signs in, so there is nowhere else to sign out of."""
+
     @classmethod
     def get_or_create(cls) -> AnonymousAuthProvider:
         """Initialize the provider. Stateless, so this is just construction."""

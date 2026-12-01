@@ -137,6 +137,9 @@ class TrustedHeaderAuthProvider:
     def login_url(self, next_path: str) -> None:
         """The proxy signs people in before a request ever gets here."""
 
+    def sign_out_url(self) -> None:
+        """Signing out is the proxy's to do: its headers sign the browser in again on its next request."""
+
     @classmethod
     def get_or_create(cls) -> TrustedHeaderAuthProvider:
         """Read `DLBOARD_TRUSTED_HEADER_*`: a missing issuer or proxy address fails startup, naming it."""

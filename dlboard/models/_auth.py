@@ -67,3 +67,12 @@ class AuthProvider(typing.Protocol[_P]):
     def login_url(self, next_path: str) -> str | None:
         """Where to send a signed-out browser (returning it to `next_path` after), or `None` if nobody ever signs in."""
         ...
+
+    def sign_out_url(self) -> str | None:
+        """
+        Where to send a browser dlboard has just signed out of its session, or `None` for the app's front page.
+
+        A provider that signs people in elsewhere (an OIDC provider) sends it there to sign out too, so the next visit
+        doesn't sign it straight back in. Called while the session still holds what the provider kept in it.
+        """
+        ...

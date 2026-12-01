@@ -10,6 +10,9 @@ The provider owns who may sign in. A person's account is made the first time it 
 their `sub`, named by the username claim, with the groups its groups claim lists (refreshed at each sign-in) and no access
 but what is shared with everyone or their groups. An API token still works on its own, so a training script needs no
 browser sign-in.
+
+Signing out ends dlboard's session, then sends the browser to the provider's own sign-out (its `end_session_endpoint`),
+so the provider doesn't sign it straight back in on its next visit.
 """
 
 from __future__ import annotations
@@ -44,6 +47,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from requests.auth import HTTPBasicAuth
 from structlog.stdlib import get_logger
+from werkzeug.exceptions import HTTPException
 
 from dlboard.models import Principal
 from dlboard.serve import (
@@ -74,6 +78,16 @@ _DISCOVERY_PATH: Final = "/.well-known/openid-configuration"
 
 _PENDING: Final = "oidc"
 """The session key a sign-in in flight is kept under, between `/login` and the callback."""
+
+_ID_TOKEN: Final = "oidc_id_token"
+"""The session key the ID token that signed a browser in is kept under, to name that sign-in when it signs out."""
+
+_ID_TOKEN_HINT_MAX: Final = 2048
+"""
+The longest ID token kept for signing out: a session cookie holds about 4 KB in all, and a browser drops one that's more.
+
+A longer one (someone in a great many groups) signs out naming the client alone, which most providers accept.
+"""
 
 _STATE_BYTES: Final = 32
 """Random bytes in a sign-in's `state` and `nonce`: each is a secret the callback must echo, so as long as a session key."""
@@ -162,6 +176,20 @@ class OidcSettings(BaseSettings):
     `DLBOARD_TRUSTED_PROXIES` so that is the public `https://` address, or set this.
     """
 
+    sign_out_at_provider: bool = True
+    """
+    Signing out of dlboard signs the browser out of the provider too, when it has an `end_session_endpoint`.
+
+    Otherwise the provider, still signed in, signs the browser straight back in on its next visit.
+    """
+
+    post_sign_out_url: HttpUrl | None = None
+    """
+    Where the provider sends a browser back to once it has signed it out: register it with the provider.
+
+    Unset, it is the app's front page on the request's own scheme and host, as for `redirect_url`.
+    """
+
     timeout_seconds: PositiveFloat = 10
     """How long a request to the provider (its configuration, keys, or token endpoint) may take."""
 
@@ -185,6 +213,7 @@ class _Discovery(BaseModel, frozen=True):
     authorization_endpoint: str
     token_endpoint: str
     jwks_uri: str
+    end_session_endpoint: str | None = None
     id_token_signing_alg_values_supported: list[str] = ["RS256"]
 
 
@@ -209,6 +238,15 @@ class _AuthorizationRequest(_ProviderQuery, frozen=True):
     nonce: str
     code_challenge: str
     code_challenge_method: Literal["S256"] = "S256"
+
+
+class _EndSessionRequest(_ProviderQuery, frozen=True):
+    """What signing out sends a browser to the provider's end-session endpoint with (RP-Initiated Logout 1.0, 2)."""
+
+    client_id: str
+    post_logout_redirect_uri: str
+    id_token_hint: str | None = None
+    """The ID token that signed this browser in, naming the sign-in to end; Okta requires it, most providers prefer it."""
 
 
 class _PendingSignIn(BaseModel, frozen=True, extra="forbid"):
@@ -459,12 +497,38 @@ class OidcAuthProvider:
             _refuse(
                 HTTPStatus.BAD_REQUEST, "This sign-in expired, or was started in another tab. Sign in again."
             )
-        principal = self._verified(self._redeemed(pending, answer.code), pending.nonce)
-        user = sign_in(get_system_data_store(), principal, get_auth_settings())
+        id_token = self._redeemed(pending, answer.code)
+        user = sign_in(get_system_data_store(), self._verified(id_token, pending.nonce), get_auth_settings())
         if user is None:
             _refuse(HTTPStatus.FORBIDDEN, "This account is disabled. Contact your administrator.")
         start_session(user)
+        if len(id_token) <= _ID_TOKEN_HINT_MAX:
+            session[_ID_TOKEN] = id_token
         return redirect(pending.next_path)
+
+    def sign_out_url(self) -> str | None:
+        """
+        The provider's `end_session_endpoint`, naming this browser's sign-in, to come back to the app from.
+
+        `None`, to sign out of dlboard alone, if `DLBOARD_OIDC_SIGN_OUT_AT_PROVIDER` is off, the provider has no such
+        endpoint, or it can't be reached: signing out of dlboard must never fail for want of the provider.
+        """
+        settings = self._settings
+        if not settings.sign_out_at_provider:
+            return None
+        try:
+            end_session = self._discovered().end_session_endpoint
+        except HTTPException as unavailable:
+            _log.warning("OIDC: signing out of dlboard alone: %s", unavailable.description)
+            return None
+        if end_session is None:
+            return None
+        asked = _EndSessionRequest(
+            client_id=settings.client_id,
+            post_logout_redirect_uri=str(settings.post_sign_out_url or _own_url("/")),
+            id_token_hint=session.get(_ID_TOKEN),
+        )
+        return asked.at(end_session)
 
     def _redeemed(self, pending: _PendingSignIn, code: str) -> str:
         """The ID token the provider's token endpoint gives for `code`."""

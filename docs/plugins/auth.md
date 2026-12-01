@@ -153,7 +153,7 @@ The other settings (scopes, which claims name someone and list their groups, tim
 ### Setting it up in Okta
 
 1. In the Admin Console, go to Applications → Create App Integration, and choose OIDC - OpenID Connect and Web Application.
-2. Set the sign-in redirect URI to `https://dlboard.example.com/oidc/callback`, and keep the Authorization Code grant.
+2. Set the sign-in redirect URI to `https://dlboard.example.com/oidc/callback` and the sign-out redirect URI to `https://dlboard.example.com/`, and keep the Authorization Code grant.
 3. Assign it the people or groups who may use dlboard.
    Okta refuses anyone else, and dlboard shows them why.
 4. Copy the client ID and secret into `DLBOARD_OIDC_CLIENT_ID` and `DLBOARD_OIDC_CLIENT_SECRET`.
@@ -185,8 +185,10 @@ Other providers differ in where the issuer and groups come from:
   Sharing with someone who hasn't signed in yet works through their groups, as behind a proxy ([#821](https://github.com/dlangerm/dlboard/issues/821)).
 - **When someone leaves, disable them in Admin → Users.**
   The provider stops signing them in, but a session it already started lasts until it expires, and their tokens keep working until `DLBOARD_TOKEN_IDLE_DAYS` stops them.
-- **Signing out ends dlboard's session alone.**
-  While the provider still has the person signed in, their next visit signs them straight back in.
+- **Signing out of dlboard signs the browser out of the provider too.**
+  dlboard ends its session, then sends the browser to the provider's `end_session_endpoint` (OpenID Connect RP-initiated logout), naming the sign-in and the client, and the provider sends it back to the app's front page, which asks it to sign in again.
+  Register that page (`DLBOARD_OIDC_POST_SIGN_OUT_URL`, else `https://<your server>/`) as a sign-out redirect URI with the provider.
+  A provider with no such endpoint (Google), or `DLBOARD_OIDC_SIGN_OUT_AT_PROVIDER=false`, signs out of dlboard alone, and while the provider still has the person signed in, their next visit signs them straight back in.
 - **Behind a proxy that terminates TLS, set `DLBOARD_TRUSTED_PROXIES`.**
   The redirect URI is the request's own scheme and host, so without it the provider is asked to send people back to `http://`, which it refuses; or set `DLBOARD_OIDC_REDIRECT_URL`.
 - **A training script signs in with an API token**, as under every provider.
@@ -270,6 +272,9 @@ class ProxyHeaderProvider:
 
     def login_url(self, next_path: str) -> str | None:
         return None  # the proxy handles sign-in before a request ever gets here
+
+    def sign_out_url(self) -> str | None:
+        return None  # signing out is the proxy's too; an OIDC provider returns its end-session URL
 
     @classmethod
     def get_or_create(cls) -> "ProxyHeaderProvider":

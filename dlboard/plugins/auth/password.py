@@ -515,6 +515,9 @@ class PasswordAuthProvider:
         """The login form, returning to `next_path` once signed in."""
         return relative_path(f"/login?next={quote(next_path)}")
 
+    def sign_out_url(self) -> None:
+        """Nothing to sign out of but dlboard's own session."""
+
     @classmethod
     def get_or_create(cls) -> PasswordAuthProvider:
         """Initialize the provider. Stateless, so this is just construction."""
