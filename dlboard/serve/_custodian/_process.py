@@ -91,8 +91,8 @@ def custodian_main(heartbeat: ctypes.c_double, parent_pid: int) -> None:
         heartbeat=beat,
         parent_alive=lambda: os.getppid() == parent_pid,
     )
-    signal.signal(signal.SIGTERM, lambda *_: supervisor.stop.set())
-    signal.signal(signal.SIGINT, lambda *_: supervisor.stop.set())
+    signal.signal(signal.SIGTERM, supervisor.stop_on_signal)
+    signal.signal(signal.SIGINT, supervisor.stop_on_signal)
     raise SystemExit(supervisor.run())
 
 

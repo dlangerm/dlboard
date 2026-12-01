@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import signal
 import threading
 import time
 from contextlib import contextmanager
@@ -205,6 +206,26 @@ def test_a_stop_that_comes_after_the_server_died_releases_nothing_either(
     supervisor.stop.set()
     assert supervisor.run() is ExitCode.STOPPED
     assert released == []
+
+
+def test_a_stop_signal_landing_inside_the_loops_wait_still_stops_it(store: SQLStoreBase[Any]) -> None:
+    """
+    Regression (#876): the handler `set()` the event the loop waits on, and a SIGTERM landing while `wait()` held that
+    event's lock (non-reentrant) left the handler waiting on its own thread for good: the custodian outlived its server.
+    """
+    supervisor = _supervisor(store, _task(lambda _ctx: None), "a")
+
+    def signalled_inside_wait() -> None:
+        # Where `Event.wait` is when a signal interrupts it on its way in or out.
+        with supervisor.stop._cond:  # pyrefly: ignore [missing-attribute]
+            supervisor.stop_on_signal(signal.SIGTERM, None)
+
+    handler = threading.Thread(target=signalled_inside_wait, daemon=True)
+    handler.start()
+    handler.join(timeout=5)
+
+    assert not handler.is_alive(), "the signal handler deadlocked"
+    assert supervisor.run() is ExitCode.STOPPED
 
 
 def test_a_custodian_lets_go_of_its_leases_when_it_stops(store: SQLStoreBase[Any]) -> None:

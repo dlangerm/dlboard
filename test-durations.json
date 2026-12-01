@@ -1891,6 +1891,7 @@
   "dlboard/serve/_custodian/tests/supervisor_test.py::test_a_run_past_its_deadline_ends_the_custodian_and_says_it_hung": 0.24181618399961735,
   "dlboard/serve/_custodian/tests/supervisor_test.py::test_a_run_whose_lease_another_custodian_took_over_is_told_to_stop": 0.2153351359993394,
   "dlboard/serve/_custodian/tests/supervisor_test.py::test_a_shared_run_keeps_renewing_its_claims_while_it_works": 1.108380194997153,
+  "dlboard/serve/_custodian/tests/supervisor_test.py::test_a_stop_signal_landing_inside_the_loops_wait_still_stops_it": 0.163560109998798,
   "dlboard/serve/_custodian/tests/supervisor_test.py::test_a_stop_that_comes_after_the_server_died_releases_nothing_either": 0.08643666600255528,
   "dlboard/serve/_custodian/tests/supervisor_test.py::test_a_task_that_came_due_while_the_machine_slept_runs_within_a_poll": 0.491788022001856,
   "dlboard/serve/_custodian/tests/supervisor_test.py::test_a_task_thread_that_dies_is_started_again": 1.715915541000868,

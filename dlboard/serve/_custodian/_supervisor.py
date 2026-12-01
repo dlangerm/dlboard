@@ -34,6 +34,7 @@ from dlboard.serve.telemetry import AttributeKey, Counter, Histogram, NoAttribut
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from types import FrameType
 
     from dash import Dash
 
@@ -234,6 +235,7 @@ class Supervisor:
         self.settings = settings or CustodianSettings()
         self.holder = holder or custodian_holder()
         self.stop = threading.Event()
+        self._signalled = False
         self._heartbeat = heartbeat
         self._parent_alive = parent_alive
         self._started_at = pendulum.now(pendulum.UTC)
@@ -245,6 +247,16 @@ class Supervisor:
         self.runners = [_Runner(self, task) for task in tasks]
         self._hung_run: _Runner | None = None
 
+    def stop_on_signal(self, _signum: int, _frame: FrameType | None) -> None:
+        """
+        Stop, from a signal handler (SIGTERM, the kernel's parent-death signal, or SIGINT): the loop does, within a tick.
+
+        Only a flag, never `stop.set()`. A handler runs in the main thread wherever it is, and the loop is mostly in
+        `stop.wait()`, which holds the event's own lock on its way in and out: a `set()` landing there waits on a lock its
+        own thread holds, for good, and the custodian outlived the server it was killed with (#876).
+        """
+        self._signalled = True
+
     def run(self) -> ExitCode:
         """Run until stopped, the parent is gone, or a task hangs: why, as the process's exit code."""
         _STARTS.add(1)
@@ -252,7 +264,7 @@ class Supervisor:
         ledger = threading.Thread(target=self._keep_ledger, daemon=True, name="custodian-ledger")
         ledger.start()
         try:
-            while not self.stop.is_set():
+            while not self.stop.is_set() and not self._signalled:
                 self._heartbeat()
                 now = time.monotonic()
                 if not self._parent_alive():
