@@ -17,7 +17,7 @@ from types import NoneType, UnionType
 import numpy as np
 import pendulum
 import sqlalchemy as sa
-from pydantic import AwareDatetime, BaseModel, JsonValue, TypeAdapter
+from pydantic import AwareDatetime, BaseModel, JsonValue, SecretStr, TypeAdapter
 from sqlalchemy.dialects.postgresql import JSONB
 
 from dlboard import models
@@ -202,10 +202,11 @@ def column_type(  # noqa: PLR0911 -- one return per SQL type is the clearest sha
     if not isinstance(annotation, type):
         raise NotImplementedError(annotation)
     kind: type[object] = annotation
-    # `bool` before `int` (a subclass of it), and enums before `str` -- every enum here is a `StrEnum`.
+    # `bool` before `int` (a subclass of it), and enums before `str` -- every enum here is a `StrEnum`. A `SecretStr` is
+    # text kept as it is (`StoredSecret`).
     if issubclass(kind, bool):
         return sa.Boolean()
-    if issubclass(kind, enum.Enum | str):
+    if issubclass(kind, enum.Enum | str | SecretStr):
         return sa.Text()
     if issubclass(kind, int):
         return _INT

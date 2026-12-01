@@ -131,3 +131,10 @@ class User(NewUser, frozen=True, extra="forbid"):
 
     disabled_at: AwareDatetime | None = None
     """When an admin disabled this user, if at all. A disabled user can't authenticate by any means."""
+
+    disabled_by_provider: bool = False
+    """
+    Whether `disabled_at` is the identity provider's doing: it refused to renew their sign-in (they were removed from it,
+    or from the app), so their tokens stopped (#822). A sign-in through the provider enables them again, since it let them
+    in; one an admin disabled stays disabled.
+    """

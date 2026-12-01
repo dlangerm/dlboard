@@ -17,19 +17,23 @@ so the provider doesn't sign it straight back in on its next visit.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import secrets
 import time
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Literal, NoReturn, Self
+from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Literal, NamedTuple, NoReturn, Self
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
 import jwt
+import pendulum
 import requests
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from flask import abort, redirect, request, session
 from jwt.utils import base64url_encode
 from pydantic import (
@@ -40,6 +44,7 @@ from pydantic import (
     NonNegativeFloat,
     NonNegativeInt,
     PositiveFloat,
+    PositiveInt,
     SecretStr,
     TypeAdapter,
     ValidationError,
@@ -49,13 +54,18 @@ from requests.auth import HTTPBasicAuth
 from structlog.stdlib import get_logger
 from werkzeug.exceptions import HTTPException
 
-from dlboard.models import Principal
+from dlboard.models import Principal, RefreshCredential
 from dlboard.serve import (
     CommaSeparated,
+    Task,
+    TaskContext,
     add_public_route,
+    disable_by_provider,
     get_auth_settings,
     get_system_data_store,
+    register_task,
     relative_path,
+    renew,
     safe_next_path,
     set_auth_provider,
     sign_in,
@@ -67,6 +77,9 @@ if TYPE_CHECKING:
 
     from dash import Dash
     from werkzeug.wrappers import Response
+
+    from dlboard.models import DataStore, User
+    from dlboard.serve import AuthSettings
 
 _log = get_logger(__name__)
 
@@ -103,6 +116,15 @@ _SIGNING_ALGORITHMS: Final = frozenset(
 _REQUIRED_CLAIMS: Final = ["exp", "iat", "iss", "aud", "sub"]
 
 _HTTP_URL: Final = TypeAdapter(HttpUrl)
+
+_OFFLINE_ACCESS: Final = "offline_access"
+"""The scope that asks for a refresh token (OpenID Connect Core 11), asked for when the provider lists it."""
+
+_INVALID_GRANT: Final = "invalid_grant"
+"""The token endpoint's refusal of a refresh token it will never renew (RFC 6749 5.2): the user is gone, or the app is."""
+
+_SEALING_CONTEXT: Final = b"dlboard oidc refresh token\0"
+"""Mixed into `DLBOARD_SECRET_KEY` for the key refresh tokens are sealed with, so it is no other use's key."""
 
 
 class Scope(StrEnum):
@@ -199,6 +221,32 @@ class OidcSettings(BaseSettings):
     key_refresh_seconds: NonNegativeFloat = 60
     """How soon after fetching its keys a token signed by a key not among them may fetch them again (they rotated)."""
 
+    recheck_hours: NonNegativeFloat = 24
+    """
+    How often the server asks the provider to renew each user's sign-in (with the refresh token it gave), to learn that it
+    removed them, or changed their groups, without their signing in (#822). `0` never does.
+
+    Only with a provider that offers `offline_access` (Okta, Entra ID, Keycloak; not Google), which is then asked for.
+    """
+
+    recheck_task_minutes: PositiveFloat = 60
+    """How often the custodian looks for sign-ins due a renewal: one is renewed at most this late."""
+
+    recheck_batch: PositiveInt = 100
+    """
+    How many sign-ins one batch renews, each a request to the provider, one at a time; the task rests between batches,
+    to keep to its share of the database (`DLBOARD_CUSTODIAN_DUTY_CYCLE`).
+
+    The batch decides how the renewals go out, not how many: each person is renewed once a `DLBOARD_OIDC_RECHECK_HOURS`
+    (5000 people, about 3.5 a minute), and a run renews only those that came due since the last, spread out as their
+    sign-ins were. A provider that answers too many (a 429) is not asked again before the next run.
+    """
+
+    @property
+    def recheck_every(self) -> pendulum.Duration | None:
+        """`recheck_hours`, as a duration; `None` when off."""
+        return pendulum.duration(hours=self.recheck_hours) if self.recheck_hours else None
+
     @property
     def asked_scopes(self) -> str:
         """`scopes` as the authorization request sends them, `openid` first."""
@@ -215,6 +263,12 @@ class _Discovery(BaseModel, frozen=True):
     jwks_uri: str
     end_session_endpoint: str | None = None
     id_token_signing_alg_values_supported: list[str] = ["RS256"]
+    scopes_supported: list[str] = []
+
+    @property
+    def renews(self) -> bool:
+        """Whether it gives refresh tokens to a client that asks for `offline_access`."""
+        return _OFFLINE_ACCESS in self.scopes_supported
 
 
 class _ProviderQuery(BaseModel, frozen=True):
@@ -296,19 +350,104 @@ class _Callback(_OAuthRefusal, frozen=True):
     code: str = ""
 
 
-class _TokenRequest(BaseModel, frozen=True):
-    """What the token endpoint is sent to redeem a code (RFC 6749 4.1.3, RFC 7636 4.5)."""
+class _Grant(BaseModel, frozen=True):
+    """What the token endpoint is sent: a grant, from this client."""
+
+    client_id: str | None = None
+    """Sent only by a public client: a confidential one names itself in its Basic credentials instead."""
+
+
+class _CodeGrant(_Grant, frozen=True):
+    """A code to redeem (RFC 6749 4.1.3, RFC 7636 4.5)."""
 
     grant_type: Literal["authorization_code"] = "authorization_code"
     code: str
     redirect_uri: str
     code_verifier: str
-    client_id: str | None = None
-    """Sent only by a public client: a confidential one names itself in its Basic credentials instead."""
+
+
+class _RefreshGrant(_Grant, frozen=True):
+    """A sign-in to renew (RFC 6749 6)."""
+
+    grant_type: Literal["refresh_token"] = "refresh_token"
+    refresh_token: str
 
 
 class _TokenResponse(BaseModel, frozen=True):
+    """What a redeemed code gives: the ID token, and a refresh token if `offline_access` was granted."""
+
     id_token: str
+    refresh_token: str | None = None
+
+
+class _RenewedTokens(BaseModel, frozen=True):
+    """What a renewed sign-in gives: an ID token as of now (most providers send one), and the refresh token to use next."""
+
+    id_token: str | None = None
+    refresh_token: str | None = None
+
+
+class _Recheck(StrEnum):
+    """What renewing one user's sign-in came to: a task's report, and the test's."""
+
+    RENEWED = "renewed"
+    REMOVED = "removed"
+    """The provider refused (`invalid_grant`): it removed them, or from the app. They are disabled."""
+    UNREACHABLE = "unreachable"
+    """The provider couldn't be asked, or answered with nonsense: tried again on the next run."""
+    FORGOTTEN = "forgotten"
+    """The token can't be read back (`DLBOARD_SECRET_KEY` changed) or names no user of this provider: let go of."""
+
+
+class _OidcTask(StrEnum):
+    RECHECK = "oidc_recheck"
+
+
+class _Renewal(NamedTuple):
+    """A renewed sign-in: the tokens it gave, and whom its ID token names, if it gave one."""
+
+    tokens: _RenewedTokens
+    principal: Principal | None
+
+
+class _UnrenewedError(RuntimeError):
+    """The provider didn't renew a sign-in, and didn't refuse it for good either: asked again next time."""
+
+
+@dataclass(frozen=True)
+class _Sealer:
+    """
+    Encrypts a refresh token to store it, with a key derived from `DLBOARD_SECRET_KEY`, and decrypts it to use it.
+
+    Decrypts with a key `DLBOARD_SECRET_KEY_FALLBACKS` names too, so changing the secret key loses no refresh token: each
+    is sealed again with the new key at its next renewal (`OidcAuthProvider.recheck`).
+    """
+
+    fernet: MultiFernet
+
+    @classmethod
+    def of(cls, settings: AuthSettings) -> Self | None:
+        """The sealer `settings`' secret keys make, the first sealing; `None` without a secret key."""
+        if settings.secret_key is None:
+            return None
+        keys = [settings.secret_key, *settings.secret_key_fallbacks]
+        return cls(MultiFernet([Fernet(_sealing_key(key)) for key in keys]))
+
+    def seal(self, token: str) -> str:
+        return self.fernet.encrypt(token.encode()).decode()
+
+    def open(self, sealed: str) -> str | None:
+        """The token `sealed` holds, or `None` if no key it knows sealed it (the secret key changed, with no fallback)."""
+        try:
+            return self.fernet.decrypt(sealed.encode()).decode()
+        except InvalidToken:
+            return None
+
+
+def _sealing_key(secret_key: SecretStr) -> bytes:
+    """The Fernet key derived from `secret_key`: its own, so that no other use of the secret key is this one's key."""
+    digest = hashlib.sha256(_SEALING_CONTEXT + secret_key.get_secret_value().encode()).digest()
+    return base64.urlsafe_b64encode(digest)
 
 
 class _JoseHeader(BaseModel, frozen=True):
@@ -413,6 +552,18 @@ class OidcAuthProvider:
         self._keys: _PublishedKeys | None = None
 
     @property
+    def recheck_every(self) -> pendulum.Duration | None:
+        """How often each sign-in is renewed (`DLBOARD_OIDC_RECHECK_HOURS`), or `None` if never."""
+        return self._settings.recheck_every
+
+    @property
+    def recheck_task_every(self) -> pendulum.Duration | None:
+        """How often the task looks for sign-ins due a renewal (`DLBOARD_OIDC_RECHECK_TASK_MINUTES`); `None` if never."""
+        if self._settings.recheck_every is None:
+            return None
+        return pendulum.duration(minutes=self._settings.recheck_task_minutes)
+
+    @property
     def manage_url(self) -> str | None:
         """Nothing to manage here: the identity provider owns sign-in."""
         return None
@@ -467,21 +618,22 @@ class OidcAuthProvider:
     def start_sign_in(self) -> Response:
         """`/login`: send the browser to the provider, remembering what its answer must match."""
         settings = self._settings
-        authorize = self._discovered().authorization_endpoint
+        discovery = self._discovered()
         redirect_uri = str(settings.redirect_url) if settings.redirect_url else _own_url(CALLBACK_PATH)
         pending = _PendingSignIn(
             redirect_uri=redirect_uri, next_path=safe_next_path(request.args.get("next"))
         )
         session[_PENDING] = pending.model_dump()
+        renewing = settings.recheck_every is not None and discovery.renews
         asked = _AuthorizationRequest(
             client_id=settings.client_id,
             redirect_uri=pending.redirect_uri,
-            scope=settings.asked_scopes,
+            scope=f"{settings.asked_scopes} {_OFFLINE_ACCESS}" if renewing else settings.asked_scopes,
             state=pending.state,
             nonce=pending.nonce,
             code_challenge=pending.code_challenge,
         )
-        return redirect(asked.at(authorize))
+        return redirect(asked.at(discovery.authorization_endpoint))
 
     def finish_sign_in(self) -> Response:
         """`/oidc/callback`: redeem the provider's code, verify the ID token it gives, and sign in whom it names."""
@@ -497,13 +649,18 @@ class OidcAuthProvider:
             _refuse(
                 HTTPStatus.BAD_REQUEST, "This sign-in expired, or was started in another tab. Sign in again."
             )
-        id_token = self._redeemed(pending, answer.code)
-        user = sign_in(get_system_data_store(), self._verified(id_token, pending.nonce), get_auth_settings())
+        tokens = self._redeemed(pending, answer.code)
+        store, auth_settings = get_system_data_store(), get_auth_settings()
+        user = sign_in(store, self._verified(tokens.id_token, pending.nonce), auth_settings)
         if user is None:
             _refuse(HTTPStatus.FORBIDDEN, "This account is disabled. Contact your administrator.")
         start_session(user)
-        if len(id_token) <= _ID_TOKEN_HINT_MAX:
-            session[_ID_TOKEN] = id_token
+        if len(tokens.id_token) <= _ID_TOKEN_HINT_MAX:
+            session[_ID_TOKEN] = tokens.id_token
+        sealer = _Sealer.of(auth_settings)
+        if tokens.refresh_token is not None and sealer is not None:
+            sealed = sealer.seal(tokens.refresh_token)
+            store.set_refresh_credential(RefreshCredential(user_id=user.id, encrypted_token=sealed))
         return redirect(pending.next_path)
 
     def sign_out_url(self) -> str | None:
@@ -530,36 +687,127 @@ class OidcAuthProvider:
         )
         return asked.at(end_session)
 
-    def _redeemed(self, pending: _PendingSignIn, code: str) -> str:
-        """The ID token the provider's token endpoint gives for `code`."""
+    def _ask_for_tokens(self, grant: _Grant) -> requests.Response:
+        """The token endpoint's answer to `grant`, from this client: a confidential one names itself in Basic credentials."""
         settings = self._settings
         secret = settings.client_secret
-        redeem = _TokenRequest(
-            code=code,
-            redirect_uri=pending.redirect_uri,
-            code_verifier=pending.verifier,
-            client_id=settings.client_id if secret is None else None,
-        )
+        if secret is None:
+            grant = grant.model_copy(update={"client_id": settings.client_id})
         # RFC 6749 2.3.1: each half of the Basic credentials is form-encoded first.
         auth = (
             None
             if secret is None
             else HTTPBasicAuth(quote(settings.client_id, safe=""), quote(secret.get_secret_value(), safe=""))
         )
+        return requests.post(
+            self._discovered().token_endpoint,
+            data=grant.model_dump(exclude_none=True),
+            auth=auth,
+            timeout=settings.timeout_seconds,
+        )
+
+    def _redeemed(self, pending: _PendingSignIn, code: str) -> _TokenResponse:
+        """The tokens the provider's token endpoint gives for `code`."""
+        grant = _CodeGrant(code=code, redirect_uri=pending.redirect_uri, code_verifier=pending.verifier)
         with _from_the_provider("an ID token"):
-            response = requests.post(
-                self._discovered().token_endpoint,
-                data=redeem.model_dump(exclude_none=True),
-                auth=auth,
-                timeout=settings.timeout_seconds,
-            )
+            response = self._ask_for_tokens(grant)
             if not response.ok:
                 # It says what to fix (a wrong secret, an expired code) and holds no secret itself.
                 _log.warning("OIDC token endpoint refused the code: %s", _OAuthRefusal.of(response).described)
-            return _TokenResponse.model_validate_json(_body(response)).id_token
+            return _TokenResponse.model_validate_json(_body(response))
 
-    def _verified(self, id_token: str, nonce: str) -> Principal:
-        """Whom `id_token` names, once its signature, issuer, audience, times and `nonce` all check out."""
+    def _renewal(self, refresh_token: str, user: User) -> _Renewal | None:
+        """
+        What the provider says to renewing `user`'s sign-in with `refresh_token`: `None` if it refused for good.
+
+        Raises `_UnrenewedError` (or what asking it raises) if it neither renewed it nor refused it for good.
+        """
+        response = self._ask_for_tokens(_RefreshGrant(refresh_token=refresh_token))
+        if not response.ok:
+            refusal = _OAuthRefusal.of(response)
+            if refusal.error == _INVALID_GRANT:
+                return None
+            raise _UnrenewedError(refusal.described)
+        tokens = _RenewedTokens.model_validate_json(response.content)
+        principal = None if tokens.id_token is None else self._verified(tokens.id_token, None)
+        if principal is not None and (principal.issuer, principal.subject) != (user.issuer, user.subject):
+            msg = "the renewed ID token names someone else"
+            raise _UnrenewedError(msg)
+        return _Renewal(tokens, principal)
+
+    def recheck(
+        self,
+        store: DataStore[...],
+        credential: RefreshCredential,
+        sealer: _Sealer,
+        auth_settings: AuthSettings,
+    ) -> _Recheck:
+        """
+        Ask the provider to renew the sign-in `credential` holds, and act on its answer (#822).
+
+        Refused (`invalid_grant`): the provider removed them, so they are disabled, as the provider's doing, and their
+        tokens stop. Renewed: the ID token it gives (most do) is checked as at sign-in, and their email, groups and
+        configured admin follow it. Not asked (the provider down, or answering with nonsense): tried again next time.
+        """
+        user = store.get_user(credential.user_id)
+        refresh_token = sealer.open(credential.encrypted_token.get_secret_value())
+        if user is None or refresh_token is None:
+            if refresh_token is None:
+                _log.warning(
+                    "OIDC: user %s's refresh token can't be read back (DLBOARD_SECRET_KEY changed?): they are not "
+                    "asked about again until they next sign in",
+                    credential.user_id,
+                )
+            store.delete_refresh_credential(credential.user_id)
+            return _Recheck.FORGOTTEN
+        asked = credential.model_copy(update={"checked_at": pendulum.now(pendulum.UTC)})
+        try:
+            renewal = self._renewal(refresh_token, user)
+        except (requests.RequestException, ValidationError, HTTPException, _UnrenewedError) as failed:
+            # Noted as asked all the same, so that one the provider keeps refusing waits its turn like the rest.
+            _log.warning("OIDC: couldn't renew user %s's sign-in: %s", user.id, failed)
+            store.set_refresh_credential(asked)
+            return _Recheck.UNREACHABLE
+        if renewal is None:
+            disable_by_provider(store, user)
+            store.delete_refresh_credential(user.id)
+            return _Recheck.REMOVED
+        if renewal.principal is not None:
+            renew(store, renewal.principal, auth_settings)
+        # Sealed again whether or not it rotated (then the old one is spent): with the newest key, once it changed.
+        sealed = SecretStr(sealer.seal(renewal.tokens.refresh_token or refresh_token))
+        asked = asked.model_copy(update={"encrypted_token": sealed})
+        store.set_refresh_credential(asked)
+        return _Recheck.RENEWED
+
+    def recheck_sign_ins(self, ctx: TaskContext) -> None:
+        """
+        The task: renew every sign-in not renewed for `DLBOARD_OIDC_RECHECK_HOURS`, a batch at a time (#822).
+
+        Stops at the first one the provider couldn't be asked about: it is likely down, and the next run tries again.
+        """
+        every, auth_settings = self._settings.recheck_every, get_auth_settings(ctx.app)
+        sealer = _Sealer.of(auth_settings)
+        if every is None or sealer is None:
+            return
+        store = get_system_data_store(ctx.app)
+        due_before = pendulum.now(pendulum.UTC) - every
+        outcomes = Counter[_Recheck]()
+        while not ctx.should_stop():
+            with ctx.batch():
+                due = store.refresh_credentials_due(due_before, limit=self._settings.recheck_batch)
+                batch = [self.recheck(store, credential, sealer, auth_settings) for credential in due]
+            outcomes.update(batch)
+            if len(due) < self._settings.recheck_batch or _Recheck.UNREACHABLE in batch:
+                break
+        ctx.report(**{str(outcome): count for outcome, count in outcomes.items()})
+
+    def _verified(self, id_token: str, nonce: str | None) -> Principal:
+        """
+        Whom `id_token` names, once its signature, issuer, audience, times and `nonce` all check out.
+
+        A renewed sign-in's ID token answers no sign-in of this browser's: it is checked with no `nonce` (`None`).
+        """
         settings = self._settings
         discovery = self._discovered()
         try:
@@ -584,7 +832,7 @@ class OidcAuthProvider:
             )
         except (jwt.InvalidTokenError, ValidationError) as invalid:
             _refuse(HTTPStatus.BAD_REQUEST, f"The identity provider's ID token didn't check out: {invalid}")
-        if not hmac.compare_digest(claims.nonce, nonce):
+        if nonce is not None and not hmac.compare_digest(claims.nonce, nonce):
             _refuse(HTTPStatus.BAD_REQUEST, "The ID token was issued for another sign-in")
         if isinstance(claims.aud, list) and len(claims.aud) > 1 and claims.azp != settings.client_id:
             _refuse(HTTPStatus.BAD_REQUEST, "The ID token was issued to another client")
@@ -608,3 +856,7 @@ def plug(app: Dash) -> None:
     set_auth_provider(app, provider)
     add_public_route(app, "login", provider.start_sign_in, ["GET"])
     add_public_route(app, CALLBACK_PATH.lstrip("/"), provider.finish_sign_in, ["GET"])
+    if (looks_every := provider.recheck_task_every) is not None:
+        register_task(
+            app, Task(name=_OidcTask.RECHECK, run_once=provider.recheck_sign_ins, every=looks_every)
+        )

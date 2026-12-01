@@ -94,4 +94,4 @@ def test_a_password_is_set_once_by_whoever_gets_there_first(store: SQLLiteStore)
     assert (first, second) == (True, False)
     credential = store.get_password_credential(user.id)
     assert credential is not None
-    assert credential.password_hash == "first"
+    assert credential.password_hash.get_secret_value() == "first"

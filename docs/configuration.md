@@ -155,6 +155,7 @@ See [auth.md](plugins/auth.md).
 | Variable | Default | |
 | --- | --- | --- |
 | `DLBOARD_SECRET_KEY` | | Signs session cookies. At least 32 characters (`openssl rand -hex 32`) and identical across every worker and replica. |
+| `DLBOARD_SECRET_KEY_FALLBACKS` | none | Keys `DLBOARD_SECRET_KEY` replaced, comma-separated, to change it without signing everyone out: a session (or an OIDC refresh token) one of them signed is still believed, and signed again with the new key as it is next used. Each is held to the same rules as the key. Remove them once a session lifetime (`DLBOARD_SESSION_LIFETIME_HOURS`) and a recheck (`DLBOARD_OIDC_RECHECK_HOURS`) have passed. |
 | `DLBOARD_SESSION_LIFETIME_HOURS` | `336` | How long a browser stays signed in. |
 | `DLBOARD_RUN_TOKEN_LIFETIME_HOURS` | `720` | How long a [run token](client.md#how-it-works) (`dlboard run-token`) may go unused before it stops working. Each use starts it over, and a job uses its token at least every minute (its heartbeat), so one that is training never sees it stop; one waiting in a queue has this long to start. |
 | `DLBOARD_SESSION_CLOCK_SKEW_SECONDS` | `120` | How far ahead of a replica's own clock a session cookie may be dated (by whichever replica last renewed it) and still be accepted. Replicas never agree to the second, so too little signs people out at random. Keep your nodes on NTP regardless. |
@@ -180,6 +181,9 @@ See [auth.md](plugins/auth.md).
 | `DLBOARD_OIDC_TIMEOUT_SECONDS` | `10` | How long a request to the provider (its configuration, keys or token endpoint) may take. |
 | `DLBOARD_OIDC_CLOCK_SKEW_SECONDS` | `60` | How far the provider's clock may be off this server's for an ID token's times to still be believed. |
 | `DLBOARD_OIDC_KEY_REFRESH_SECONDS` | `60` | How soon after fetching the provider's signing keys an ID token signed by a key not among them may fetch them again, for when the provider rotates its keys. A token signed by an unknown key sooner than that is refused. |
+| `DLBOARD_OIDC_RECHECK_HOURS` | `24` | How often dlboard asks the identity provider to renew each person's sign-in, with the refresh token it gave at sign-in (asked for as `offline_access`, when the provider offers it): someone it refuses (removed, or taken off the app) is disabled, and their tokens stop; the groups it renews them with replace theirs. `0` never asks. |
+| `DLBOARD_OIDC_RECHECK_TASK_MINUTES` | `60` | How often the custodian looks for sign-ins due a renewal (`DLBOARD_OIDC_RECHECK_HOURS`): one is renewed at most this late. |
+| `DLBOARD_OIDC_RECHECK_BATCH` | `100` | How many sign-ins one batch renews, one request to the identity provider after another, before the task rests (to keep to its share of the database). It shapes how the renewals go out, not how many there are: each person is renewed once every `DLBOARD_OIDC_RECHECK_HOURS` (5000 people, about 3.5 a minute), and a provider that answers "too many" (429) is not asked again before the next run. |
 | `DLBOARD_NEW_PROJECT_ACCESS` | none (private) | The role (`viewer`, `editor`, `owner`) everyone gets on a newly created project. |
 | `DLBOARD_PASSWORD_SIGNUP` | `admin_creates` | Who may create an account: `admin_creates`, `approval` (signs up disabled until an admin enables it) or `open`. |
 | `DLBOARD_PASSWORD_MIN_LENGTH` | `12` | Minimum password length. |

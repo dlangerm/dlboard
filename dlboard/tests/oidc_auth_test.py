@@ -11,11 +11,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
 from http import HTTPStatus
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import jwt
@@ -28,11 +29,12 @@ from werkzeug.serving import make_server
 
 from dlboard import models
 from dlboard._wire import WHOAMI_PATH
-from dlboard.conftest import dispose_stores
+from dlboard.conftest import dispose_stores, run_task
 from dlboard.plugins import BUILTIN_BACKEND, OIDC_AUTH
+from dlboard.plugins.auth.oidc import _OidcTask
 from dlboard.plugins.data_stores import filesystem, sqlite
+from dlboard.serve import SQLStoreBase, get_system_data_store, mint_api_token
 from dlboard.serve import app as build_app
-from dlboard.serve import get_system_data_store
 from dlboard.serve._backend._app_slot import DASH_APP_EXTENSION
 
 if TYPE_CHECKING:
@@ -40,9 +42,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+    from dash import Dash
     from flask import Response
     from flask.testing import FlaskClient
     from werkzeug.test import TestResponse
+
+    from dlboard.conftest import Clock
 
 _CLIENT_ID, _CLIENT_SECRET = "dlboard-client", "client-secret-of-at-least-32-bytes!"
 _HTML = {"Accept": "text/html"}
@@ -77,12 +82,20 @@ class FakeProvider:
     signer: Signer = Signer.PROVIDER
     approved: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
     """Each code issued, with the `nonce` and PKCE challenge of the sign-in it is for."""
+    renews: bool = True
+    """Whether it offers `offline_access`, and so gives refresh tokens."""
+    refresh_tokens: list[str] = field(default_factory=list[str])
+    removed: bool = False
+    """Whether alice has been removed from it: it renews none of her sign-ins."""
 
     def rotate_keys(self) -> None:
         self.key, self.kid = _new_key(), f"{self.kid}-next"
 
-    def id_token(self, nonce: str) -> str:
-        now = pendulum.now("UTC").int_timestamp
+    def id_token(self, nonce: str | None) -> str:
+        """An ID token for alice, for the sign-in with `nonce`, or (`None`) for a renewed one, which answers no sign-in."""
+        # Wall-clock seconds, not monotonic: `iat` and `exp` are Unix times, which PyJWT checks against `time.time()`
+        # (a monotonic clock starts anywhere). Not `pendulum.now` either, which a test may have moved on.
+        now = int(time.time())
         alice: dict[str, object] = {
             "iss": self.url,
             "aud": _CLIENT_ID,
@@ -112,6 +125,7 @@ class FakeProvider:
             token_endpoint=f"{self.url}/token",
             jwks_uri=f"{self.url}/keys",
             id_token_signing_alg_values_supported=["RS256", "HS256", "none"],
+            scopes_supported=["openid", "profile", "email", *(["offline_access"] if self.renews else [])],
             **({"end_session_endpoint": f"{self.url}/sign-out?tenant=1"} if self.ends_sessions else {}),
         )
 
@@ -119,17 +133,39 @@ class FakeProvider:
         jwk = jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key(), as_dict=True)
         return jsonify(keys=[{**jwk, "kid": self.kid}])
 
+    def _refresh_token(self) -> str | None:
+        """A new refresh token, which only it renews, if this provider gives them."""
+        if not self.renews:
+            return None
+        self.refresh_tokens.append(f"refresh-{len(self.refresh_tokens)}")
+        return self.refresh_tokens[-1]
+
     def token(self) -> Response | tuple[Response, int]:
-        nonce, challenge = self.approved.pop(request.form["code"], ("", ""))
-        verifier = request.form["code_verifier"].encode()
-        proven = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=").decode()
         auth = request.authorization
         # RFC 6749 2.3.1: each half of the Basic credentials is form-encoded.
         sent = (unquote(auth.username or ""), unquote(auth.password or "")) if auth else None
-        if sent != (_CLIENT_ID, _CLIENT_SECRET) or proven != challenge:
-            return jsonify(error="invalid_grant"), HTTPStatus.BAD_REQUEST
+        refused = jsonify(error="invalid_grant", error_description="refused"), HTTPStatus.BAD_REQUEST
+        if sent != (_CLIENT_ID, _CLIENT_SECRET):
+            return jsonify(error="invalid_client"), HTTPStatus.UNAUTHORIZED
+        if request.form["grant_type"] == "refresh_token":
+            # Only the newest is renewed (they rotate), and none once alice has been removed.
+            if self.removed or request.form["refresh_token"] != self.refresh_tokens[-1]:
+                return refused
+            return jsonify(
+                id_token=self.id_token(None), refresh_token=self._refresh_token(), token_type="Bearer"
+            )
+        nonce, challenge = self.approved.pop(request.form["code"], ("", ""))
+        verifier = request.form["code_verifier"].encode()
+        proven = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=").decode()
+        if proven != challenge:
+            return refused
         self.issued.append(self.id_token(nonce))
-        return jsonify(id_token=self.issued[-1], token_type="Bearer", access_token="unused")
+        return jsonify(
+            id_token=self.issued[-1],
+            refresh_token=self._refresh_token(),
+            token_type="Bearer",
+            access_token="unused",
+        )
 
     def app(self) -> Flask:
         idp = Flask("fake-oidc-provider")
@@ -198,7 +234,12 @@ def _sign_in(client: FlaskClient, provider: FakeProvider, path: str = "/") -> Te
         "code",
         "S256",
     )
-    assert asked["scope"].split() == ["openid", "profile", "email"]
+    assert asked["scope"].split() == [
+        "openid",
+        "profile",
+        "email",
+        *(["offline_access"] if provider.renews else []),
+    ]
     code = f"code-{len(provider.approved)}"
     provider.approved[code] = (asked["nonce"], asked["code_challenge"])
     return client.get(f"{urlsplit(asked['redirect_uri']).path}?code={code}&state={asked['state']}")
@@ -409,3 +450,107 @@ def test_a_deployment_misconfigured_does_not_start_naming_the_setting(
         monkeypatch.setenv(setting, value)
     with pytest.raises(ValidationError, match=f"(?i){setting.removeprefix('DLBOARD_OIDC_')}"):
         build_app([sqlite, filesystem, *OIDC_AUTH, *BUILTIN_BACKEND])
+
+
+def _store(client: FlaskClient) -> SQLStoreBase[Any]:
+    store = get_system_data_store(client.application.extensions[DASH_APP_EXTENSION])
+    assert isinstance(store, SQLStoreBase)
+    return store
+
+
+def _recheck(client: FlaskClient) -> None:
+    run_task(client.application.extensions[DASH_APP_EXTENSION], _OidcTask.RECHECK)
+
+
+def test_someone_the_provider_removed_is_disabled_and_their_token_stops_until_it_lets_them_in_again(
+    client: FlaskClient, provider: FakeProvider, clock: Clock
+) -> None:
+    """#822: a token never passes the provider, so the server renews their sign-in itself, and learns of it then."""
+    _sign_in(client, provider)
+    store = _store(client)
+    alice = store.find_user("alice")
+    assert alice is not None
+    _, token = mint_api_token(store, alice, "training")
+    bearer = {"Authorization": f"Bearer {token}"}
+    provider.removed = True
+    clock.advance(hours=25)
+
+    _recheck(client)
+
+    assert client.get(f"/{WHOAMI_PATH}", headers=bearer).status_code == HTTPStatus.UNAUTHORIZED
+    assert _whoami(client).status_code == HTTPStatus.UNAUTHORIZED  # and their browser's session
+    provider.removed = False
+    _sign_in(client, provider)
+    assert client.get(f"/{WHOAMI_PATH}", headers=bearer).get_json()["username"] == "alice"
+
+
+def test_a_renewed_sign_in_brings_their_groups_and_admin_up_to_date(
+    client: FlaskClient, provider: FakeProvider, clock: Clock
+) -> None:
+    """Admin by `DLBOARD_ADMIN_GROUPS` goes with the group, though they never signed in again. The token is kept sealed."""
+    _sign_in(client, provider)
+    provider.claims = {"groups": ["ml"]}
+    clock.advance(hours=25)
+
+    _recheck(client)
+
+    store = _store(client)
+    alice = store.find_user("alice")
+    assert alice is not None
+    assert (alice.groups, models.Scope.ALL in alice.scopes, alice.disabled_at) == (["ml"], False, None)
+    (kept,) = store.refresh_credentials_due(pendulum.now("UTC").add(hours=1), limit=10)
+    assert kept.checked_at == pendulum.now("UTC")
+    assert not any(issued in kept.encrypted_token.get_secret_value() for issued in provider.refresh_tokens)
+
+
+def test_a_provider_that_gives_no_refresh_tokens_is_never_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: FakeProvider, clock: Clock
+) -> None:
+    """Google offers no `offline_access`: nothing is asked for it, and nothing it would refuse changes anything."""
+    provider.renews = False
+    with _serving(tmp_path, monkeypatch, provider) as client:
+        _sign_in(client, provider)
+        provider.removed = True
+        clock.advance(hours=25)
+
+        _recheck(client)
+
+        assert _whoami(client).get_json()["username"] == "alice"
+
+
+def test_a_changed_secret_key_with_the_old_one_as_a_fallback_signs_no_one_out_and_loses_no_refresh_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: FakeProvider, clock: Clock
+) -> None:
+    """The old key still believes its sessions and opens its refresh tokens; the next renewal seals them with the new."""
+    old_key = "test-secret-at-least-32-characters-long"  # what `_settings` signs with
+    with _serving(tmp_path, monkeypatch, provider) as client:
+        _sign_in(client, provider)
+        cookie = client.get_cookie("session")
+    assert cookie is not None
+
+    def rotated(*fallbacks: str) -> Dash:
+        _settings(tmp_path, monkeypatch, provider)
+        monkeypatch.setenv("DLBOARD_SECRET_KEY", "a-new-secret-at-least-32-characters-long")
+        monkeypatch.setenv("DLBOARD_SECRET_KEY_FALLBACKS", ",".join(fallbacks))
+        return build_app([sqlite, filesystem, *OIDC_AUTH, *BUILTIN_BACKEND])
+
+    with_fallback = rotated(old_key)
+    try:
+        browser: FlaskClient = with_fallback.server.test_client()
+        browser.set_cookie("session", cookie.value)
+        assert _whoami(browser).get_json()["username"] == "alice"
+        clock.advance(hours=25)
+        run_task(with_fallback, _OidcTask.RECHECK)  # opened with the old key, sealed with the new
+    finally:
+        dispose_stores(with_fallback)
+
+    new_alone = rotated()
+    try:
+        provider.claims = {"groups": ["ml"]}
+        clock.advance(hours=25)
+        run_task(new_alone, _OidcTask.RECHECK)
+        alice = get_system_data_store(new_alone).find_user("alice")
+        assert alice is not None
+        assert (alice.groups, alice.disabled_at) == (["ml"], None)  # renewed: the new key alone opened it
+    finally:
+        dispose_stores(new_alone)

@@ -302,7 +302,9 @@ def _login() -> str | Response:
     store = get_system_data_store()
     user = store.find_user(username)
     credential = store.get_password_credential(user.id) if user and user.issuer == PASSWORD_ISSUER else None
-    matches = verify_password(password, credential.password_hash if credential else _DECOY_HASH)
+    matches = verify_password(
+        password, credential.password_hash.get_secret_value() if credential else _DECOY_HASH
+    )
     if credential is None or not matches:
         throttle.fail(username)
         _SIGN_INS.add(1, _SignInAttributes(outcome=SignInOutcome.WRONG_CREDENTIALS))
@@ -369,7 +371,9 @@ def _change_password() -> str | Response:
     _require_csrf()
     store, user = get_system_data_store(), get_current_user()
     credential = store.get_password_credential(user.id)
-    if credential is None or not verify_password(request.form.get("current", ""), credential.password_hash):
+    if credential is None or not verify_password(
+        request.form.get("current", ""), credential.password_hash.get_secret_value()
+    ):
         return form.render(error="Your current password is wrong.")
     password = request.form.get("password", "")
     problem = new_password_problem(password, request.form.get("confirm", ""))

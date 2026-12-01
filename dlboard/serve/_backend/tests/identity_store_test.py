@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pendulum
 import pytest
 
 from dlboard import models
@@ -140,7 +141,29 @@ def test_setting_a_password_replaces_the_previous_one(store: SQLLiteStore) -> No
 
     credential = store.get_password_credential(user.id)
     assert credential is not None
-    assert (credential.password_hash, credential.updated_at.year >= 2026) == ("two", True)
+    assert (credential.password_hash.get_secret_value(), credential.updated_at.year >= 2026) == ("two", True)
+    assert "two" not in repr(credential)  # stored as it is, but never shown in a log or an error
+
+
+def test_refresh_tokens_are_due_longest_unchecked_first_one_per_user(store: SQLLiteStore) -> None:
+    """Setting one again replaces it, a token checked since is not due, and a forgotten one is gone."""
+    now = pendulum.now(pendulum.UTC)
+    alice, bob, carol = (store.get_or_create_user(_principal(name)) for name in ("alice", "bob", "carol"))
+    for user, hours_ago in ((alice, 3), (bob, 5), (carol, 1)):
+        store.set_refresh_credential(
+            models.RefreshCredential(
+                user_id=user.id, encrypted_token="old", checked_at=now.subtract(hours=hours_ago)
+            )
+        )
+    store.set_refresh_credential(
+        models.RefreshCredential(user_id=alice.id, encrypted_token="new", checked_at=now)
+    )
+    store.delete_refresh_credential(carol.id)
+
+    due = store.refresh_credentials_due(now.subtract(minutes=1), limit=10)
+
+    assert [(c.user_id, c.encrypted_token.get_secret_value()) for c in due] == [(bob.id, "old")]
+    assert store.refresh_credentials_due(now.add(minutes=1), limit=1)[0].user_id == bob.id
 
 
 def test_a_run_is_fetched_by_id_until_it_is_deleted(store: SQLLiteStore, experiment_id: int) -> None:

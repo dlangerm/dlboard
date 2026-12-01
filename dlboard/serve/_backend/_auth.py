@@ -94,6 +94,13 @@ class AuthSettings(BaseSettings):
     secret_key: SecretStr | None = None
     """Signs session cookies. Required under a verifying provider, and must match across every worker process."""
 
+    secret_key_fallbacks: CommaSeparated[list[SecretStr]] = []
+    """
+    Keys `DLBOARD_SECRET_KEY` replaced, comma-separated: what they signed or sealed is still believed, and done again
+    with the new key as it is next used (a session, an OIDC refresh token at its next renewal). Without them, changing the
+    key signs everyone out and drops the refresh tokens. Remove them once a session lifetime and a recheck have passed.
+    """
+
     session_lifetime_hours: PositiveInt = 24 * 14
     """How long a browser stays signed in."""
 
@@ -269,10 +276,46 @@ def sign_in(store: DataStore[...], principal: models.Principal, settings: AuthSe
     Grants or takes away a configured admin (`_admin_now`), and notes that they signed in (`_seen_signed_in`).
     """
     user = store.get_or_create_user(principal)
-    signed_in = _seen_signed_in(_admin_now(user, principal, settings))
+    signed_in = _seen_signed_in(_admin_now(_let_back_in(user), principal, settings))
     if signed_in != user:
         signed_in = store.update_user(signed_in)
     return None if signed_in.disabled_at is not None else signed_in
+
+
+def _let_back_in(user: User) -> User:
+    """`user`, enabled again if it was their identity provider that disabled them: it has just let them sign in."""
+    if not user.disabled_by_provider:
+        return user
+    _log.info("Enabling user %s (%s) again: their identity provider signed them in", user.id, user.username)
+    return user.model_copy(update={"disabled_at": None, "disabled_by_provider": False})
+
+
+def renew(store: DataStore[...], principal: models.Principal, settings: AuthSettings) -> User:
+    """
+    The user `principal` is, as their identity provider says they are now, without their having signed in (#822).
+
+    The provider renewed their sign-in on its own (a refresh token): their email and groups are its, and a configured admin
+    is made or unmade by them (`_admin_now`), but it is not a sign-in, so `User.signed_in_at` is left alone.
+    """
+    user = store.get_or_create_user(principal)
+    renewed = _admin_now(user, principal, settings)
+    return store.update_user(renewed) if renewed != user else user
+
+
+def disable_by_provider(store: DataStore[...], user: User) -> None:
+    """
+    Disable `user` because their identity provider refused to renew their sign-in: their tokens and sessions stop.
+
+    A user an admin disabled is left as they are, so that a later sign-in through the provider can't enable them.
+    """
+    if user.disabled_at is not None:
+        return
+    _log.info(
+        "Disabling user %s (%s): their identity provider no longer lets them in", user.id, user.username
+    )
+    store.update_user(
+        user.model_copy(update={"disabled_at": pendulum.now(pendulum.UTC), "disabled_by_provider": True})
+    )
 
 
 def start_session(user: User) -> None:
@@ -427,6 +470,26 @@ def _username_taken(taken: models.UsernameTakenError) -> tuple[BaseResponse, int
     return jsonify(error=f"{taken}: ask an admin"), HTTPStatus.FORBIDDEN
 
 
+def _checked_key(setting: str, key: SecretStr) -> str:
+    """`key`, unless it is a placeholder or too short to sign with: then startup fails, naming `setting`."""
+    secret = key.get_secret_value()
+    if secret in _PLACEHOLDER_SECRET_KEYS:
+        msg = (
+            f"{setting} is still a placeholder from docker-compose.yml's local-trial "
+            "stack -- generate a real one with `openssl rand -hex 32` before using this anywhere "
+            "that outlives `docker compose down`."
+        )
+        raise ValueError(msg)
+    if len(secret) < _MIN_SECRET_KEY_LENGTH:
+        msg = (
+            f"{setting} has a key of only {len(secret)} characters -- anyone who guesses or "
+            f"brute-forces it can forge a session for any user. Generate at least "
+            f"{_MIN_SECRET_KEY_LENGTH} with `openssl rand -hex 32`."
+        )
+        raise ValueError(msg)
+    return secret
+
+
 def install_request_gate(app: Dash, store_for: Callable[[], DataStore[...]]) -> None:
     """
     Put every route on `app` (except `add_public_route` ones) behind authentication.
@@ -443,22 +506,12 @@ def install_request_gate(app: Dash, store_for: Callable[[], DataStore[...]]) -> 
         if settings.secret_key is None:
             msg = f"The {provider.display_name} auth provider needs DLBOARD_SECRET_KEY set to sign sessions"
             raise ValueError(msg)
-        secret_key = settings.secret_key.get_secret_value()
-        if secret_key in _PLACEHOLDER_SECRET_KEYS:
-            msg = (
-                "DLBOARD_SECRET_KEY is still a placeholder from docker-compose.yml's local-trial "
-                "stack -- generate a real one with `openssl rand -hex 32` before using this anywhere "
-                "that outlives `docker compose down`."
-            )
-            raise ValueError(msg)
-        if len(secret_key) < _MIN_SECRET_KEY_LENGTH:
-            msg = (
-                f"DLBOARD_SECRET_KEY is only {len(secret_key)} characters -- anyone who guesses or "
-                f"brute-forces it can forge a session for any user. Generate at least "
-                f"{_MIN_SECRET_KEY_LENGTH} with `openssl rand -hex 32`."
-            )
-            raise ValueError(msg)
-        app.server.secret_key = secret_key
+        app.server.secret_key = _checked_key("DLBOARD_SECRET_KEY", settings.secret_key)
+        # A session a fallback signed is still believed (Flask's own), and then signed again with the key.
+        app.server.config["SECRET_KEY_FALLBACKS"] = [
+            _checked_key("DLBOARD_SECRET_KEY_FALLBACKS", fallback)
+            for fallback in settings.secret_key_fallbacks
+        ]
         app.server.config.update(
             SESSION_COOKIE_HTTPONLY=True,
             SESSION_COOKIE_SECURE=settings.secure_cookies,

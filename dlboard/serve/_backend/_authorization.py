@@ -295,6 +295,20 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require_self_or(credential.user_id, Scope.USER_MANAGE)
         return self._inner.add_password_credential(credential)
 
+    def set_refresh_credential(self, credential: models.RefreshCredential) -> None:  # noqa: ARG002
+        _forbid("refresh tokens are only kept by the OIDC provider's sign-in")
+
+    def delete_refresh_credential(self, user_id: int) -> None:  # noqa: ARG002
+        _forbid("refresh tokens are only forgotten by the OIDC provider")
+
+    def refresh_credentials_due(
+        self,
+        checked_before: datetime,  # noqa: ARG002
+        *,
+        limit: int,  # noqa: ARG002
+    ) -> list[models.RefreshCredential]:
+        _forbid("refresh tokens are only read by the custodian")
+
     # -- Projects and their grants ----------------------------------------------------------------
 
     def _visible_project_ids(self) -> Iterator[int]:

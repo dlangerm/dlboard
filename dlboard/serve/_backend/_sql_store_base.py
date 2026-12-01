@@ -177,6 +177,7 @@ FOREIGN_KEYS: dict[type[BaseModel], dict[str, ForeignKey]] = {
     },
     models.ApiToken: {"user_id": ForeignKey(models.User), "run_id": ForeignKey(models.Run, _OWNS)},
     models.PasswordCredential: {"user_id": ForeignKey(models.User)},
+    models.RefreshCredential: {"user_id": ForeignKey(models.User)},
 }
 
 # One unique constraint per tuple. A grant's grantee columns are each nullable (exactly one is set),
@@ -186,6 +187,7 @@ UNIQUE_COLUMNS: dict[type[BaseModel], list[tuple[str, ...]]] = {
     models.ProjectGrant: [("project_id", "user_id"), ("project_id", "group")],
     models.ApiToken: [("token_id",)],
     models.PasswordCredential: [("user_id",)],
+    models.RefreshCredential: [("user_id",)],
     models.RunPin: [("run_id", "pinned_by", "color")],
     models.ComparisonRun: [("page_id", "run_id")],
     models.RunContext: [("run_id",)],
@@ -199,6 +201,7 @@ TABLES: tuple[type[BaseModel], ...] = (
     AppState,
     models.User,
     models.PasswordCredential,
+    models.RefreshCredential,
     models.Project,
     models.ProjectGrant,
     models.Experiment,
@@ -1191,6 +1194,36 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             .returning(creds.c.id)
         )
         return bool(added)
+
+    def set_refresh_credential(self, credential: models.RefreshCredential) -> None:
+        """Set (or replace) a user's encrypted refresh token."""
+        creds = self._tables[models.RefreshCredential]
+        self._transaction(
+            [
+                sa.delete(creds).where(creds.c.user_id == credential.user_id),
+                sql.insert(creds, credential.model_copy(update={"id": None})),
+            ]
+        )
+
+    def delete_refresh_credential(self, user_id: int) -> None:
+        """Forget a user's refresh token, if they have one."""
+        creds = self._tables[models.RefreshCredential]
+        self._execute(sa.delete(creds).where(creds.c.user_id == user_id))
+
+    def refresh_credentials_due(
+        self, checked_before: datetime, *, limit: int
+    ) -> list[models.RefreshCredential]:
+        """Up to `limit` refresh tokens last renewed before `checked_before`, the longest unchecked first."""
+        creds = self._tables[models.RefreshCredential]
+        return list(
+            self._fetch(
+                models.RefreshCredential,
+                sa.select(creds)
+                .where(creds.c.checked_at < checked_before)
+                .order_by(creds.c.checked_at, creds.c.id)
+                .limit(limit),
+            )
+        )
 
     def create_project(self, project: models.NewProject, *, owner_id: int | None = None) -> models.Project:
         """Create a new project, and its `OWNER` grant to `owner_id` (if given) in the same transaction."""

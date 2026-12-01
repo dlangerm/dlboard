@@ -141,6 +141,20 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
+    def set_refresh_credential(self, credential: models.RefreshCredential) -> None:
+        """Set (or replace) a user's encrypted refresh token."""
+        ...
+
+    def delete_refresh_credential(self, user_id: int) -> None:
+        """Forget a user's refresh token, if they have one."""
+        ...
+
+    def refresh_credentials_due(
+        self, checked_before: datetime, *, limit: int
+    ) -> list[models.RefreshCredential]:
+        """Up to `limit` refresh tokens last renewed before `checked_before`, the longest unchecked first."""
+        ...
+
     def create_project(self, project: models.NewProject, *, owner_id: int | None = None) -> models.Project:
         """Create a project, and with it (in the same transaction) an `OWNER` grant to `owner_id`, if given."""
         ...

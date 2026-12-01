@@ -351,10 +351,11 @@ class _TrashItem(TriggeredId):
 def apply_user_action(store: DataStore[...], user: User, action: UserAction) -> User:
     """`user`, with `action` applied (and stored)."""
     match action:
+        # By hand, a disable is an admin's to undo: no sign-in through the identity provider enables them again.
         case UserAction.ENABLE:
-            update: dict[str, Any] = {"disabled_at": None}
+            update: dict[str, Any] = {"disabled_at": None, "disabled_by_provider": False}
         case UserAction.DISABLE:
-            update = {"disabled_at": pendulum.now(pendulum.UTC)}
+            update = {"disabled_at": pendulum.now(pendulum.UTC), "disabled_by_provider": False}
         # By hand, an admin is an admin's to undo, whatever group they are in: no sign-in takes it away again.
         case UserAction.GRANT_ADMIN:
             update = {"scopes": [*user.scopes, models.Scope.ALL], "admin_from_group": False}
@@ -403,7 +404,16 @@ def _user_row(user: User, actor: User) -> Component:
                             else []
                         ),
                         *(
-                            [dmc.Badge("Disabled", color="red", variant="light", size="sm")]
+                            [
+                                dmc.Badge(
+                                    "Removed by identity provider"
+                                    if user.disabled_by_provider
+                                    else "Disabled",
+                                    color="red",
+                                    variant="light",
+                                    size="sm",
+                                )
+                            ]
                             if user.disabled_at
                             else []
                         ),

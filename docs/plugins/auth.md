@@ -154,6 +154,7 @@ The other settings (scopes, which claims name someone and list their groups, tim
 
 1. In the Admin Console, go to Applications → Create App Integration, and choose OIDC - OpenID Connect and Web Application.
 2. Set the sign-in redirect URI to `https://dlboard.example.com/oidc/callback` and the sign-out redirect URI to `https://dlboard.example.com/`, and keep the Authorization Code grant.
+   Also tick the Refresh Token grant, so that dlboard can ask Okta about each person once a day (below).
 3. Assign it the people or groups who may use dlboard.
    Okta refuses anyone else, and dlboard shows them why.
 4. Copy the client ID and secret into `DLBOARD_OIDC_CLIENT_ID` and `DLBOARD_OIDC_CLIENT_SECRET`.
@@ -180,11 +181,23 @@ Other providers differ in where the issuer and groups come from:
   The name is set once: renaming someone in the provider doesn't rename them here, and a new identity under a name another account already has is refused, saying so.
   A new account can see only what is shared with everyone (`DLBOARD_NEW_PROJECT_ACCESS`, a project's sharing) or with one of its groups.
   Admins come from `DLBOARD_ADMIN_GROUPS` or `DLBOARD_ADMIN_USERS`; nobody is made admin for signing in first.
-- **Groups are as the provider last said, at sign-in.**
-  A browser stays signed in for `DLBOARD_SESSION_LIFETIME_HOURS` (two weeks), so lower it if a change to someone's groups must reach dlboard sooner.
+- **The provider is asked about everyone once a day, whether they sign in or not.**
+  At sign-in dlboard asks for `offline_access`, when the provider offers it (Okta, Entra ID and Keycloak do; Google doesn't), and keeps the refresh token it gives, encrypted with `DLBOARD_SECRET_KEY`.
+  Every `DLBOARD_OIDC_RECHECK_HOURS` (24) it asks the provider to renew each person's sign-in with it, from the custodian, so it learns what changed even for someone who only ever uses a token.
+  `0` turns this off.
+- **Someone the provider removes is disabled within a day.**
+  When the provider refuses to renew their sign-in (it deactivated them, or took them off the app), dlboard disables them: their API and run tokens stop, and so do their browser's sessions.
+  Admin → Users says they were removed by the identity provider.
+  If the provider lets them in again, their next sign-in enables them again, with the tokens they had; one an admin disabled stays disabled.
+  A provider that can't be reached changes nothing: it is asked again on the next run.
+  With a provider that gives no refresh tokens, disable them in Admin → Users instead, and `DLBOARD_TOKEN_IDLE_DAYS` stops the tokens they left behind.
+- **Change `DLBOARD_SECRET_KEY` with the old one in `DLBOARD_SECRET_KEY_FALLBACKS`.**
+  Changed alone, it signs every browser out (with OIDC, most are signed straight back in by the provider) and drops every refresh token, so someone who only uses a token is no longer asked about until they sign in again.
+  With the old key as a fallback, sessions go on and each refresh token is sealed with the new key at its next renewal; after a session lifetime and a day, remove the fallback.
+  API and run tokens never depend on the key.
+- **Groups are as the provider last said, at sign-in or at its last renewal.**
+  A group someone leaves, and admin they had from `DLBOARD_ADMIN_GROUPS` alone, are gone by the next renewal, so within a day.
   Sharing with someone who hasn't signed in yet works through their groups, as behind a proxy ([#821](https://github.com/dlangerm/dlboard/issues/821)).
-- **When someone leaves, disable them in Admin → Users.**
-  The provider stops signing them in, but a session it already started lasts until it expires, and their tokens keep working until `DLBOARD_TOKEN_IDLE_DAYS` stops them.
 - **Signing out of dlboard signs the browser out of the provider too.**
   dlboard ends its session, then sends the browser to the provider's `end_session_endpoint` (OpenID Connect RP-initiated logout), naming the sign-in and the client, and the provider sends it back to the app's front page, which asks it to sign in again.
   Register that page (`DLBOARD_OIDC_POST_SIGN_OUT_URL`, else `https://<your server>/`) as a sign-out redirect URI with the provider.

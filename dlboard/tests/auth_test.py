@@ -297,22 +297,35 @@ def test_disabling_a_user_ends_their_session(deployment: PasswordDeployment) -> 
 
 
 @pytest.mark.parametrize(
-    ("secret_key", "error"),
+    ("keys", "error"),
     [
-        pytest.param(None, "DLBOARD_SECRET_KEY", id="unset"),
-        pytest.param("local-trial-only-change-me", "placeholder", id="docker-compose-placeholder"),
-        pytest.param("too-short", "characters", id="too-short"),
+        pytest.param({"DLBOARD_SECRET_KEY": None}, "DLBOARD_SECRET_KEY", id="unset"),
+        pytest.param(
+            {"DLBOARD_SECRET_KEY": "local-trial-only-change-me"},
+            "placeholder",
+            id="docker-compose-placeholder",
+        ),
+        pytest.param({"DLBOARD_SECRET_KEY": "too-short"}, "characters", id="too-short"),
+        pytest.param(
+            {
+                "DLBOARD_SECRET_KEY": "a-new-secret-at-least-32-characters-long",
+                "DLBOARD_SECRET_KEY_FALLBACKS": "old",
+            },
+            "DLBOARD_SECRET_KEY_FALLBACKS",
+            id="a-fallback-too-short-to-have-been-safe",
+        ),
     ],
 )
 def test_the_server_refuses_to_start_without_a_usable_secret_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secret_key: str | None, error: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keys: dict[str, str | None], error: str
 ) -> None:
     monkeypatch.setenv("DLBOARD_SQLITE_LOCATION", str(tmp_path / "db.sqlite"))
     monkeypatch.setenv("DLBOARD_ARTIFACT_STORE_LOCATION", str(tmp_path / "artifacts"))
-    if secret_key is None:
-        monkeypatch.delenv("DLBOARD_SECRET_KEY", raising=False)
-    else:
-        monkeypatch.setenv("DLBOARD_SECRET_KEY", secret_key)
+    for name, value in keys.items():
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
 
     with pytest.raises(ValueError, match=error):
         build_app([sqlite, *PASSWORD_AUTH, *BUILTIN_BACKEND])
