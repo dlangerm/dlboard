@@ -1207,3 +1207,23 @@ def make_certificate(directory: Path, key: Key = Key.PLAIN) -> tuple[Path, Path]
     ):
         subprocess.run(command, check=True, capture_output=True)
     return cert, key_file
+
+
+@pytest.fixture(scope="session", autouse=True)
+def set_liveupdate_interval() -> Generator[None, None, None]:
+    """
+    Adjust interval to 2 seconds so tests execute fast.
+
+    `LiveUpdateSettings` is instantiated once, at `serve/_pages/experiment.py`'s own first
+    import -- which (via `app.py`'s deferred page import) happens inside this very `build_app`
+    call, so this env var only has to be set before that, not for the whole test session.
+
+    Down from its 30s production default so the live-update browser tests don't need multi-poll
+    patience just to observe one tick.
+    """
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setenv("DLBOARD_POLL_INTERVAL_MS", "2000")
+        yield
+    finally:
+        monkeypatch.undo()
