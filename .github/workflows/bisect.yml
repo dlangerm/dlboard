@@ -1,0 +1,56 @@
+name: Bisect Test Issues
+
+on:
+  workflow_dispatch:
+    inputs:
+      good:
+        description: The last known good commit SHA
+        required: true
+        type: string
+      bad:
+        description: The first known bad commit SHA
+        required: true
+        type: string
+        default: HEAD
+      test_command:
+        description: The command to run to test for the issue
+        required: true
+        type: string
+        default: uv run pytest -x
+
+permissions:
+  contents: read
+
+jobs:
+  bisect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Fetch all history for bisecting
+
+      - uses: ./.github/actions/setup-env
+
+      - name: Run git bisect in noninteractive mode
+        id: bisect
+        run: |
+          git bisect start
+          git bisect bad ${{ github.event.inputs.bad }}
+          git bisect good ${{ github.event.inputs.good }}
+          git bisect run ${{ github.event.inputs.test_command }}
+
+      - name: Show bisect result
+        if: steps.bisect.outcome == 'failure'
+        run: |
+          git bisect log
+          git bisect visualize
+
+      - name: Output bisect result
+        if: steps.bisect.outcome == 'success'
+        run: |
+          echo "Bisect completed successfully. The first bad commit is: $(git rev-parse HEAD)"
+
+      - name: Reset bisect state
+        if: always()
+        run: git bisect reset
