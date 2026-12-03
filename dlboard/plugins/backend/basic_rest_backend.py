@@ -15,6 +15,7 @@ from werkzeug.exceptions import NotFound
 from dlboard import models
 from dlboard._content_encoding import ContentEncoding
 from dlboard._telemetry import Attributes, attribute
+from dlboard._telemetry.traces import SpanKind, span
 from dlboard._version import __version__
 from dlboard._wire import (
     METADATA_PART_SUFFIX,
@@ -345,7 +346,10 @@ def get_or_create_experiment() -> Response:
 def log_artifact() -> Response:
     """Log an artifact with metadata and files."""
     t0 = perf_counter()
-    if not request.files:
+    # The first look parses the whole multipart body, so receiving it is in here: a slow link, or a slow spool to disk.
+    with span("dlboard.upload.receive", SpanKind.INTERNAL):
+        files = request.files
+    if not files:
         # A client that gave up partway (a timeout on a slow link) leaves a body that parses to nothing: answering 200
         # would say it landed. The client already retries whatever it sent.
         msg = "The upload holds no complete artifact: it was cut short, or sent none"
@@ -353,9 +357,9 @@ def log_artifact() -> Response:
     pairs = Tally(
         (
             models.NewArtifact.model_validate_json(part.stream.read().decode()),
-            request.files[name.removesuffix(METADATA_PART_SUFFIX)],
+            files[name.removesuffix(METADATA_PART_SUFFIX)],
         )
-        for name, part in request.files.items()
+        for name, part in files.items()
         if part.content_type == "application/json"
     )
     try:

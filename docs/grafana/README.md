@@ -6,7 +6,7 @@ Three dashboards, one per signal dlboard exports:
 | --- | --- | --- |
 | `dlboard.json` | Prometheus | The server's metrics: requests, ingest from training runs, the artifact pipeline, experiment page reads, runs and sign-ins. Each panel's query uses a metric from [telemetry.md](../telemetry.md), and its description says what a bad value means. |
 | `dlboard-logs.json` | Loki | Error log lines, a "could not start" count, and the server's log lines. |
-| `dlboard-traces.json` | Tempo | Failed traces and the slowest uploads, store commits, page updates and panel reads, found with TraceQL. |
+| `dlboard-traces.json` | Tempo | Failed traces and the slowest uploads, store commits, page updates, panel reads and API requests, found with TraceQL. |
 
 The metrics dashboard needs a Prometheus that has dlboard's metrics: either one scraping `/metrics` (`DLBOARD_TELEMETRY_METRICS=prometheus`), or one receiving them over OTLP (`DLBOARD_TELEMETRY_METRICS=otlp`).
 The logs dashboard needs `DLBOARD_TELEMETRY_LOGS=true`, and the traces dashboard needs `DLBOARD_TELEMETRY_TRACES=true`.

@@ -163,6 +163,8 @@ dlboard.ship                              (client shipping process, one per batc
    └─ POST /api/v1/artifacts              (server: the Flask request)
       ├─ SELECT, INSERT, ...              (the database, driver and pool included)
       ├─ dlboard.store.commit             (each transaction's commit)
+      ├─ dlboard.upload.receive           (receiving the upload's body: the link, and spooling a large file to disk)
+      ├─ dlboard.blob.room                (waiting for this worker to hold fewer unwritten uploads)
       ├─ dlboard.blob.stage               (each uploaded file, staged for the writer)
       └─ dlboard.blob.write               (the spawned writer process; S3.PutObject is a trace of its own, see below)
 dlboard.blob.ingest                       (a trace of its own: records the refs of a batch of writes, and links to each)
@@ -250,7 +252,7 @@ Every span dlboard makes records `dlboard.thread.cpu_time`: the CPU time its thr
 A span's duration minus that is time its thread waited, on the database, the network, a lock, or another thread holding the GIL.
 A slow span with a small CPU time and no children to account for it was waiting.
 
-**An upload** is staged by the request (`dlboard.blob.stage`), waits for the writer, is written (`dlboard.blob.write`), waits for the batch that records its ref, and is recorded (`dlboard.blob.ingest`).
+**An upload** is received by the request (`dlboard.upload.receive`), waits for room if its worker holds as many unwritten uploads as it may (`dlboard.blob.room`), is staged (`dlboard.blob.stage`), waits for the writer, is written (`dlboard.blob.write`), waits for the batch that records its ref, and is recorded (`dlboard.blob.ingest`).
 The five `dlboard.artifact.*` histograms above time each of these steps, across every upload.
 On a single trace, the write and ingest spans carry how long their item waited in the queue before them (`dlboard.queue.wait`; the ingest's is its batch's longest), so the time between the request and the recorded ref can be read without following the ingest span's links.
 Each store transaction's commit is a span of its own (`dlboard.store.commit`): the SQL instrumentation only sees statements, and a commit is a round trip, on Postgres a wait for the write-ahead log too.

@@ -743,7 +743,9 @@ class BlobArtifactStore(models.ArtifactStore[BlobBackend, int, Path]):
             _REJECTIONS.add(1, _RejectionAttributes(reason=_Rejection.WRITER_DOWN))
             msg = "the artifact write worker is not running"
             raise models.ArtifactStoreUnavailableError(msg)
-        if not self._journal.wait_for_room(self._limit, _ENQUEUE_TIMEOUT_SEC):
+        with span("dlboard.blob.room", SpanKind.INTERNAL):
+            room = self._journal.wait_for_room(self._limit, _ENQUEUE_TIMEOUT_SEC)
+        if not room:
             _REJECTIONS.add(1, _RejectionAttributes(reason=_Rejection.QUEUE_FULL))
             msg = "this worker holds as many unwritten uploads as it may"
             raise models.ArtifactStoreUnavailableError(msg)

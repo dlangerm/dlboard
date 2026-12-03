@@ -181,6 +181,34 @@
       ],
       "title": "Slow panel reads (over 1s)",
       "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "tempo",
+        "uid": "${DS_TEMPO}"
+      },
+      "description": "A request to the REST API, an upload or a batch of metrics from a training script say. An upload's dlboard.upload.receive is the time its body took to arrive, dlboard.blob.room a wait for its worker to have room, and dlboard.blob.stage the disk.",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 26
+      },
+      "id": 8,
+      "targets": [
+        {
+          "limit": 20,
+          "query": "{ resource.service.name = \"$service\" && kind = server && name =~ \"[A-Z]+ /api/.*\" && duration > 1s }",
+          "queryType": "traceql",
+          "refId": "A"
+        }
+      ],
+      "title": "Slow API requests (over 1s)",
+      "type": "table"
     }
   ],
   "refresh": "30s",

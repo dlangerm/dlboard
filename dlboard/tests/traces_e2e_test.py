@@ -48,6 +48,8 @@ def _everything_arrived(spans: list[Span]) -> bool:
         names["dlboard.ship"] == 2
         and names[_METRICS_REQUEST] == 2  # the client's span and the server's
         and names[_ARTIFACTS_REQUEST] == 2
+        and names["dlboard.upload.receive"] == 1
+        and names["dlboard.blob.room"] == 1
         and names["dlboard.blob.write"] == 1
         and names["dlboard.blob.ingest"] == 1
     )
@@ -93,6 +95,10 @@ def test_a_shipped_batch_is_one_trace_from_the_client_to_the_database_and_the_bl
     )
     assert write.trace_id == artifact_request.trace_id, (
         "the writer continues the upload's trace across the queue"
+    )
+    steps = {s.name: s for s in spans if s.name in {"dlboard.upload.receive", "dlboard.blob.room"}}
+    assert {s.parent_span_id for s in steps.values()} == {artifact_request.span_id}, (
+        "receiving the body and waiting for room are the request's own steps"
     )
     assert [link.span_id for link in ingest.links] == [write.span_id]
     if artifact_backend is ArtifactBackend.S3:
