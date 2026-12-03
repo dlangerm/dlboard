@@ -17,6 +17,23 @@ pulls that section's body into the GitHub release notes and publishes both distr
   A table's thumbnail opened the bare image file in a new tab, without the overlays drawn over it in the cell.
   It now opens in the same enlarged view as an image chart's: the overlays drawn over it, their legend to show and hide them (on the table's thumbnails too), its tags, zoom and pan, and **Download**.
   A middle-click, or a click with Ctrl or Cmd, still opens the file itself in a new tab.
+* **A run's uncommitted changes are shown as a diff.**
+  The new `git_diff` chart draws a run's `context/git.diff` (uploaded with `DLBOARD_CONTEXT_DIFF=true`) a page of files at a time, each file's hunks with added and removed lines coloured, and a run picker for the runs shown that logged one ([#717](https://github.com/dlangerm/dlboard/issues/717)).
+  Auto-generate puts it in the *Run context* panel, beside the chart of what produced each run.
+  The server reads the diff (at most `DLBOARD_GIT_DIFF_READ_KB`, 4 MB) and sends the page on show, so the browser holds a page however big the diff is, and only someone who can read the run sees it.
+  An artifact store reads a blob for the server itself with its new `read_artifact`.
+* **A slow upload says where its time went, and the traces dashboard shows slow API requests.**
+  An artifact upload's trace has a span for receiving its body (`dlboard.upload.receive`) and one for waiting until its worker holds fewer unwritten uploads (`dlboard.blob.room`), where it had a gap of most of a second ([#904](https://github.com/dlangerm/dlboard/issues/904)).
+  The traces dashboard (`docs/grafana/dlboard-traces.json`) has a *Slow API requests* panel, for the REST requests over a second that only the metrics showed.
+
+### Fixed
+
+* **Retention's scheduling backlog says whether checking keeps up.**
+  It reported the checks it had just queued, so it always equalled the number of projects with a rule; it now reports the checks still queued from its last sweep ([#903](https://github.com/dlangerm/dlboard/issues/903)).
+* **A server killed while one of its processes was still starting leaves nothing running.**
+  A custodian, worker or folder follower whose server died before it asked to die with it built the whole app for a server that no longer existed, and an orphaned custodian outlived it for that long; it now exits at once ([#876](https://github.com/dlangerm/dlboard/issues/876)).
+* **The run list no longer stays stale when an update arrives before its grid is ready.**
+  An update to a run list's rows that came while the grid was still loading (a cold page) was dropped, and nothing sent it again until something else changed; it now waits for the grid ([#880](https://github.com/dlangerm/dlboard/issues/880)).
 
 ## [0.24.0] - 2026-12-01
 

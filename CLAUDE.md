@@ -90,7 +90,7 @@ Lives under `client/`, not `plugins/`, so a client install never needs the serve
 `dlboard/plugins/__init__.py` defines the bundles used for a local deployment:
 
 - `LOCAL_STORAGE` = `[sqlite, filesystem, artifact_purge_worker, trash_retention, lost_runs, retention]` — the metadata DB, artifact blob storage, the background tasks that purge what an admin asks to and delete the blobs purges orphan, and the one that empties the Trash of what has been in it `DLBOARD_TRASH_RETENTION_DAYS` (see "Background tasks"), and `retention` (`plugins/retention/`), which holds projects to the retention rule their owners set: it keeps its rules and status as scoped settings, adds its section to the project page, and deletes through the generic `get_runs`/`delete_runs`
-- `BUILTIN_CHARTS` = image_series, file_list, line_chart, bar_chart, table_chart, histogram, series_band, plotly_chart, console, scatter, parallel_coordinates
+- `BUILTIN_CHARTS` = image_series, file_list, line_chart, bar_chart, table_chart, histogram, series_band, plotly_chart, console, scatter, parallel_coordinates, run_context, git_diff
 - `LOCAL_DEPLOYMENT` = all of the above, used by `dlboard serve local`
 - `POSTGRES_STORAGE` = `[postgres, filesystem, artifact_purge_worker, trash_retention, lost_runs, retention]` — for a shared deployment, composed into a `dlboard serve custom --plugins` list; configured by `DLBOARD_POSTGRES_*` env vars (`PostgresSettings`)
 - `POSTGRES_S3_STORAGE` = `[postgres, s3, artifact_purge_worker, trash_retention, lost_runs, retention]` — same, but artifacts go to any S3-protocol object store (AWS, MinIO, VAST, ...) instead of local disk; configured by `DLBOARD_S3_*` env vars (`S3Settings`).

@@ -38,6 +38,7 @@ from dlboard.plugins.charts._table_settings import Aggregate, TableMode, TableRo
 from dlboard.plugins.charts.bar_chart import BarChart
 from dlboard.plugins.charts.console import ConsoleChart, ConsoleOrder
 from dlboard.plugins.charts.file_list import FileListChart
+from dlboard.plugins.charts.git_diff import GitDiffChart
 from dlboard.plugins.charts.histogram import Colorscale, HistogramChart, HistogramDisplay
 from dlboard.plugins.charts.image_series import ImageChart, LayerVisibility
 from dlboard.plugins.charts.line_chart import LineChart
@@ -112,6 +113,7 @@ _FROZEN_CHART_TYPE_NAMES: dict[type[ChartType[typing.Any, typing.Any, typing.Any
     ScatterChart: "scatter",
     ParallelCoordinatesChart: "parallel_coordinates",
     RunContextChart: "run_context",
+    GitDiffChart: "git_diff",
 }
 
 

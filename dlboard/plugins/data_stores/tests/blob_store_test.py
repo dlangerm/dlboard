@@ -113,6 +113,24 @@ def test_link_artifacts_rejects_a_ref_nothing_is_actually_stored_at(
         store.link_artifacts([(new_artifact, ref)])
 
 
+@pytest.mark.parametrize(("limit", "read"), [(4, b"diff"), (100, b"diff --git")])
+def test_read_artifact_reads_at_most_limit_bytes_of_a_blob_it_holds(
+    blob_backend: BlobBackend, tmp_path: Path, make_blob_store: MakeBlobStore, limit: int, read: bytes
+) -> None:
+    store = make_blob_store(blob_backend, 1)
+    ref = _write(blob_backend, "git.diff", b"diff --git", tmp_path)
+
+    assert store.read_artifact(ref, limit=limit) == read
+
+
+def test_read_artifact_reads_nothing_of_a_blob_that_is_gone(
+    blob_backend: BlobBackend, make_blob_store: MakeBlobStore
+) -> None:
+    store = make_blob_store(blob_backend, 1)
+
+    assert store.read_artifact(blob_backend.ref_for(blob_key(1, 1, "d", 0, "gone.diff")), limit=10) is None
+
+
 # -- Filesystem-specific --------------------------------------------------------------------------
 #
 # A path-traversal attempt and the ingest-thread pipeline below are either specific to how
@@ -132,6 +150,14 @@ def test_delete_artifact_is_a_noop_for_a_ref_outside_the_stores_own_space(
     store.delete_artifact(AnyUrl(f"file:///../{outside.name}"))
 
     assert outside.exists()
+
+
+def test_read_artifact_reads_nothing_outside_the_stores_own_space(
+    tmp_path: Path, make_blob_store: MakeBlobStore
+) -> None:
+    store = make_blob_store(FSBlobs(tmp_path / "artifacts"), 1)
+
+    assert store.read_artifact(AnyUrl("file:///etc/passwd"), limit=10) is None
 
 
 def test_link_artifacts_rejects_a_ref_outside_the_stores_own_space(

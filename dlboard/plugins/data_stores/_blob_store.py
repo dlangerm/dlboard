@@ -792,6 +792,17 @@ class BlobArtifactStore(models.ArtifactStore[BlobBackend, int, Path]):
             case models.ArtifactSize.THUMBNAIL:
                 return self._backend.download(thumbnail_ref(ref))
 
+    @override
+    def read_artifact(self, ref: AnyUrl, *, limit: int) -> bytes | None:
+        # A link's bytes are somewhere dlboard serves, not somewhere it reads.
+        if self._backend.access(ref) is not RefAccess.OWNED or not self._backend.exists(ref):
+            return None
+        with tempfile.TemporaryDirectory() as work:
+            copy = Path(work, "blob")
+            self._backend.read(ref, copy)
+            with copy.open("rb") as blob:
+                return blob.read(limit)
+
     def thumbnail_of(self, artifact: models.Artifact) -> bool:
         """
         Make the thumbnail of a picture stored before thumbnails were made (`_backfill_thumbnails`); whether it has one now.

@@ -1292,6 +1292,10 @@ class AuthorizingArtifactStore(models.ArtifactStore[[]]):
         """Only ever reached with a ref read through an authorized `get_artifact` (see `_artifact_download`)."""
         return self._inner.download_artifact(ref, size)
 
+    def read_artifact(self, ref: AnyUrl, *, limit: int) -> bytes | None:
+        """Only ever reached with a ref read through an authorized `fetch_artifacts` (the diff chart's pages)."""
+        return self._inner.read_artifact(ref, limit=limit)
+
     def delete_artifact(self, ref: AnyUrl) -> None:
         require_scope(self._authorizer.actor, Scope.PURGE)
         self._inner.delete_artifact(ref)

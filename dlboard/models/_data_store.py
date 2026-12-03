@@ -933,6 +933,14 @@ class ArtifactStore(typing.Protocol[_P]):
         """Download an artifact given a url: the blob at `ref`, or the thumbnail stored beside it (#783)."""
         ...
 
+    def read_artifact(self, ref: AnyUrl, *, limit: int) -> bytes | None:
+        """
+        The first `limit` bytes of the blob at `ref`, for the server itself to read (a diff it pages through).
+
+        `None` if this store cannot read it: a ref it only links to, or one whose blob is gone.
+        """
+        ...
+
     def delete_artifact(self, ref: AnyUrl) -> None:
         """Permanently delete one artifact blob. Idempotent -- a blob that's already gone is not an error."""
         ...

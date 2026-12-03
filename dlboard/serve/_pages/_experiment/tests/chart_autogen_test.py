@@ -358,17 +358,17 @@ def test_keys_under_a_charted_prefix_are_not_suggested_again() -> None:
     assert [(s.key, s.chart.parameters) for s in suggestions] == [("other/", {"key_prefix": "other/"})]
 
 
-def test_runs_that_recorded_a_context_get_one_chart_of_it_that_their_changes_are_listed_in() -> None:
-    """Not a file list of `context/` too, which said nothing was logged for the runs shown that had no changes."""
+def test_runs_that_recorded_a_context_get_a_chart_of_it_and_their_changes_a_diff_beside_it() -> None:
+    """In one panel, not a `context/` one of its own for the diff, which is part of what produced the runs."""
     catalog = ColumnCatalog(
-        metrics=("loss",), artifact_chart_types={RUN_CONTEXT_DIFF_KEY: "run_context"}, run_context=True
+        metrics=("loss",), artifact_chart_types={RUN_CONTEXT_DIFF_KEY: "git_diff"}, run_context=True
     )
 
     panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
 
     assert {p.name: [c.chart_type for c in p.charts] for p in panels} == {
         autogen.UNGROUPED_GROUP_NAME: ["line"],
-        autogen.RUN_CONTEXT_PANEL: ["run_context"],
+        autogen.RUN_CONTEXT_PANEL: ["run_context", "git_diff"],
     }
     assert autogen.find_uncharted_keys(panels, catalog) == autogen.UnchartedKeys(metrics=[], artifacts=[])
 
@@ -483,8 +483,11 @@ def _artifact(fname: str, **tags: str) -> Artifact:
         pytest.param(_artifact(f"d{PLOTLY_DATA_EXTENSION}"), None, id="a-plotly-templates-data"),
         pytest.param(
             _artifact("git.diff", **{FILE_KIND_TAG: "diff"}).model_copy(update={"key": RUN_CONTEXT_DIFF_KEY}),
-            "run_context",
+            "git_diff",
             id="a-runs-uncommitted-changes",
+        ),
+        pytest.param(
+            _artifact("patch.diff", **{FILE_KIND_TAG: "diff"}), "git_diff", id="a-file-logged-as-a-diff"
         ),
     ],
 )

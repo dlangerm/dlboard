@@ -32,6 +32,7 @@ from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.client._console import ConsoleChunk
+from dlboard.client._context import Diff
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.client.artifacts.figure import Figure
 from dlboard.client.artifacts.file import File
@@ -39,7 +40,7 @@ from dlboard.client.artifacts.overlay import Box, Overlay, Point, Polyline, Shap
 from dlboard.client.artifacts.plotly import PlotlyFigure
 from dlboard.client.histograms import ExponentialBinning
 from dlboard.conftest import ScreenshotMode, builtin_chart_types
-from dlboard.models import CONSOLE_KEY, FileKind
+from dlboard.models import CONSOLE_KEY, RUN_CONTEXT_DIFF_KEY, FileKind
 from dlboard.plugins.retention import _section as retention
 from dlboard.serve import get_system_data_store
 from dlboard.serve._constants import NAVBAR_RESIZE_HANDLE_ID, NAVBAR_RUN_LIST_ID
@@ -102,6 +103,36 @@ _CONFUSION_OVERLAYS: dict[str, list[Shape]] = {
 """Overlays of the confusion matrix, by name: the cells it mixes up, and the diagonal it should be."""
 
 
+_UNCOMMITTED = """\
+diff --git a/configs/sweep.yaml b/configs/sweep.yaml
+index 3f2a9c1..8d41e07 100644
+--- a/configs/sweep.yaml
++++ b/configs/sweep.yaml
+@@ -4,6 +4,7 @@ optimizer: adamw
+ lr: [1e-4, 3e-4, 1e-3, 3e-3]
+ batch_size: [32, 64]
+-warmup_steps: 0
++warmup_steps: 500
++clip_grad_norm: 1.0
+ epochs: 60
+diff --git a/train.py b/train.py
+index 51c0e2a..b7d93f4 100644
+--- a/train.py
++++ b/train.py
+@@ -88,9 +88,11 @@ def train_step(model, batch, optimizer, scheduler):
+     loss = criterion(model(batch.inputs), batch.targets)
+     optimizer.zero_grad()
+     loss.backward()
++    if config.clip_grad_norm:
++        torch.nn.utils.clip_grad_norm_(model.parameters(), config.clip_grad_norm)
+     optimizer.step()
+-    scheduler.step()
++    scheduler.step(loss.item())
+     return loss.item()
+"""
+"""The changes the last run of the sweep was started with, not yet committed: what its diff chart shows."""
+
+
 def _frozen_now(tz: str | None = None) -> pendulum.DateTime:
     """Stands in for `pendulum.now` while the demo runs: always `_NOW`, in whichever zone is asked for."""
     return _NOW.in_timezone(tz) if tz else _NOW
@@ -137,6 +168,7 @@ class DocScreenshot(StrEnum):
     RUN_TAGS = "run-tags"
     FILE_LIST = "file-list"
     SERIES_BAND = "series-band"
+    GIT_DIFF_CHART = "git-diff-chart"
 
     @property
     def path(self) -> Path:
@@ -156,6 +188,7 @@ _CHARTS_SHOWN: dict[DocScreenshot, frozenset[str]] = {
     DocScreenshot.CONSOLE_CHART: frozenset({"console"}),
     DocScreenshot.FILE_LIST: frozenset({"files"}),
     DocScreenshot.SERIES_BAND: frozenset({"series_band"}),
+    DocScreenshot.GIT_DIFF_CHART: frozenset({"git_diff"}),
 }
 """The chart types each shot shows, which it is checked to draw (`data-chart-type`): every type has at least one."""
 
@@ -939,6 +972,21 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             _open_view(page, demo, dlboard_app, "Per class", [band])
             panel = page.locator(".dl-panel-body", has=page.locator(".js-plotly-plot"))
             expect(panel.locator(".scatterlayer .trace")).not_to_have_count(0)
+            page.mouse.move(0, _VIEWPORT["height"] - 1)
+            return panel
+        case DocScreenshot.GIT_DIFF_CHART:
+            # The last run of the sweep started from a tree with a fix not yet committed: what it changed, as `init` uploads it.
+            api = BasicDlboardAPI(demo.url)
+            run_id = _sweep_runs(dlboard_app, demo)[_SWEEP[-1].name]
+            with tempfile.TemporaryDirectory() as scratch:
+                api.log_artifact_batch(
+                    [Diff(data=_UNCOMMITTED.encode()).to_artifact(Path(scratch), run_id, demo.experiment_id)]
+                )
+            _wait_for_artifacts(dlboard_app, demo, RUN_CONTEXT_DIFF_KEY, 1)
+            diff = models.ChartInstance[Any, Any](chart_type="git_diff", parameters={"width": 720})
+            _open_view(page, demo, dlboard_app, "Changes", [diff])
+            panel = page.locator(".dl-panel-body", has=page.locator(".dl-diff-file"))
+            expect(panel.locator(".dl-diff-file")).to_have_count(2)
             page.mouse.move(0, _VIEWPORT["height"] - 1)
             return panel
         case DocScreenshot.COMPARISON:

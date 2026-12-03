@@ -65,6 +65,10 @@ On the experiment page they are one list, split into `Latest`, `Best` and `Top-k
 A new run records, as it starts, what produced it: the git commit, branch and `origin` remote (credentials taken out of its URL) and whether tracked files had changes, the command line, working directory and interpreter, the Python version, platform and host, every installed distribution's version, and -- when the script already imported torch -- the CUDA version it was built with (and the GPUs' names, once the script has started CUDA itself: dlboard never starts it).
 With `DLBOARD_CONTEXT_DIFF=true` (off by default, since uncommitted changes are where a secret pasted in to try something sits) the changes not yet committed (`git diff HEAD`) are uploaded as the run's `context/git.diff` artifact, unless the diff is over 1 MB.
 On the experiment page, auto-generate gives it a `run_context` chart in a *Run context* panel (or add one from Suggest charts): a fact a row and a run a column, its sections and "only differences" chosen in its settings, with each run's `git.diff` linked under it.
+Beside it, a `git_diff` chart shows a run's `git.diff` itself, a page of files at a time: each file's hunks, with added and removed lines coloured.
+The server reads the diff and sends the page on show, so a large one costs the browser a page; only someone who can read the run sees it.
+
+![A diff chart: a run's uncommitted changes to two files, each with its hunk, added lines green and removed lines red](images/git-diff-chart.png)
 The run compare (**Diff**) lists all of it as *Context*, beside the hyperparameters, so "Differences" shows the commit, the command or the package versions two runs did not share.
 Nothing about it fails or holds up a run: what can't be found (no git, a notebook) is left out, and a server older than this answers with a warning.
 Turn parts off with `DLBOARD_CONTEXT_GIT`, `DLBOARD_CONTEXT_COMMAND` (if your arguments carry secrets) and `DLBOARD_CONTEXT_PACKAGES`, or `RunSettings(context=ContextSettings(...))`.

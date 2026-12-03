@@ -68,6 +68,7 @@ BUILTIN_CHARTS: list[PluginProtocol] = [
     charts.scatter,
     charts.parallel_coordinates,
     charts.run_context,
+    charts.git_diff,
 ]
 
 # Built-in pages (home, project, admin, experiment, account) aren't listed here -- their tab+accordion

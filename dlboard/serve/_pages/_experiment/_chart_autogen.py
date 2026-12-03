@@ -15,6 +15,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal
 
 from dlboard.models import (
+    RUN_CONTEXT_DIFF_KEY,
     Artifact,
     ChartInstance,
     ChartType,
@@ -27,6 +28,7 @@ from dlboard.models import (
 from dlboard.plugins.charts.bar_chart import BarChart
 from dlboard.plugins.charts.console import ConsoleChart
 from dlboard.plugins.charts.file_list import FileListChart
+from dlboard.plugins.charts.git_diff import GitDiffChart
 from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.image_series import ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
@@ -140,6 +142,7 @@ def default_chart_for_histogram(key: str) -> ChartInstance[typing.Any, typing.An
 
 
 ARTIFACT_CHART_TYPES: typing.Final[tuple[type[ChartType[typing.Any, typing.Any, typing.Any]], ...]] = (
+    GitDiffChart,
     RunContextChart,
     ConsoleChart,
     FileListChart,
@@ -147,9 +150,9 @@ ARTIFACT_CHART_TYPES: typing.Final[tuple[type[ChartType[typing.Any, typing.Any, 
     ImageChart,
 )
 """
-The built-in chart types auto-generate may give an artifact key, or the runs' context, most specific first: a file is
-marked as one by its tag, which a file named like an image could otherwise be mistaken for, and a run's uncommitted
-changes are a file that is part of its context.
+The built-in chart types auto-generate may give an artifact key, or the runs' context, most specific first: a run's
+uncommitted changes are drawn as a diff (beside the runs' context, `RUN_CONTEXT_PANEL`), and a file is marked as one by
+its tag, which a file named like an image could otherwise be mistaken for.
 """
 
 _RUN_CONTEXT_CHARTS: Final = frozenset(c.name for c in ARTIFACT_CHART_TYPES if c.can_display_run_context())
@@ -281,7 +284,12 @@ def group_keys_into_panels(
         panels.setdefault(panel_name_for_group(group, ColumnKind.SERIES_BAND), []).append(
             (template, ColumnKind.SERIES_BAND)
         )
+    # A run's uncommitted changes are part of what produced it: their diff goes beside the runs' context, after it.
+    with_context: list[tuple[str, ColumnKind]] = []
     for artifact in default_artifact_charts(catalog.artifact_chart_types, catalog):
+        if artifact.group_key == RUN_CONTEXT_DIFF_KEY:
+            with_context.append((artifact.label, ColumnKind.ARTIFACT))
+            continue
         group = split_group_name(artifact.group_key, delimiter, mode)
         panels.setdefault(panel_name_for_group(group, ColumnKind.ARTIFACT), []).append(
             (artifact.label, ColumnKind.ARTIFACT)
@@ -292,7 +300,9 @@ def group_keys_into_panels(
             (key, ColumnKind.HISTOGRAM)
         )
     if catalog.run_context and default_run_context_chart() is not None:
-        panels.setdefault(RUN_CONTEXT_PANEL, []).append((RUN_CONTEXT_LABEL, ColumnKind.RUN_CONTEXT))
+        with_context.insert(0, (RUN_CONTEXT_LABEL, ColumnKind.RUN_CONTEXT))
+    if with_context:
+        panels.setdefault(RUN_CONTEXT_PANEL, []).extend(with_context)
     return panels
 
 

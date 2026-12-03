@@ -46,6 +46,9 @@ class _FakeArtifactStore:
     ) -> Response:
         raise NotImplementedError
 
+    def read_artifact(self, ref: AnyUrl, *, limit: int) -> bytes | None:
+        raise NotImplementedError
+
     def delete_artifact(self, ref: AnyUrl) -> None:
         raise NotImplementedError
 

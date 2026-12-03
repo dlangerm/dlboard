@@ -1,0 +1,70 @@
+/* The diff chart (`git_diff.py`): a file a `<details>`, its hunks a `<pre>` of blocks, each a run of lines of one kind. */
+.dl-diff {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dl-diff-file {
+    border: 1px solid var(--mantine-color-default-border);
+    border-radius: var(--mantine-radius-sm);
+}
+
+.dl-diff-file > summary {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    padding: 4px 8px;
+    cursor: pointer;
+    font-size: var(--mantine-font-size-xs);
+    background: var(--mantine-color-default-hover);
+}
+
+.dl-diff-path {
+    font-family: var(--mantine-font-family-monospace);
+    overflow-wrap: anywhere;
+}
+
+.dl-diff-added-count {
+    color: var(--mantine-color-green-text);
+}
+
+.dl-diff-removed-count {
+    color: var(--mantine-color-red-text);
+}
+
+.dl-diff-file-note {
+    padding: 2px 8px;
+    font-size: var(--mantine-font-size-xs);
+    color: var(--mantine-color-dimmed);
+}
+
+.dl-diff-lines {
+    margin: 0;
+    overflow-x: auto;
+    font-size: var(--mantine-font-size-xs);
+    line-height: 1.45;
+}
+
+.dl-diff-lines > span {
+    display: block;
+    padding: 0 8px;
+    white-space: pre;
+}
+
+.dl-diff-added {
+    background: var(--mantine-color-green-light);
+}
+
+.dl-diff-removed {
+    background: var(--mantine-color-red-light);
+}
+
+.dl-diff-hunk {
+    color: var(--mantine-color-blue-text);
+    background: var(--mantine-color-blue-light);
+}
+
+.dl-diff-note {
+    color: var(--mantine-color-dimmed);
+}
