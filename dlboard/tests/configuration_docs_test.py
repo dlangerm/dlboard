@@ -39,7 +39,8 @@ def _env_vars() -> list[str]:
         if cls.__module__.startswith("dlboard.") and ".tests." not in cls.__module__:
             prefix = cls.model_config.get("env_prefix", "")
             found.update(f"{prefix}{name}".upper() for name in cls.model_fields)
-    return sorted(found)
+    # One that starts with an underscore is dlboard's own, set for its child processes: not a setting, so not documented.
+    return sorted(env_var for env_var in found if not env_var.startswith("_"))
 
 
 _LAUNCHER_VARIABLES = "RANK|LOCAL_RANK|SLURM_PROCID|JSM_NAMESPACE_RANK|CUDA_VISIBLE_DEVICES"

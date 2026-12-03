@@ -42,12 +42,20 @@ _STOP_TIMEOUT_S: Final = 30.0
 """How long `stop` gives a custodian to finish its batch and exit, when the caller says nothing."""
 
 
-def die_with_parent() -> None:
-    """Have the kernel send this process SIGTERM when its parent dies (Linux); elsewhere the caller checks its parent."""
-    if not sys.platform.startswith("linux"):
-        return
-    libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
-    libc.prctl(_PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)
+def die_with_parent(parent_pid: int) -> None:
+    """
+    Have the kernel send this process SIGTERM when its parent, `parent_pid`, dies (Linux); elsewhere the caller checks.
+
+    Then exit at once if that parent is gone already. A process asks only once it runs its own code, after its interpreter
+    started (and, spawned, imported its parent's `__main__`): a parent that died in between left it to whoever adopted
+    it, which the request then watches instead, and it would go on to build the app for a server that no longer exists
+    (#876).
+    """
+    if sys.platform.startswith("linux"):
+        libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
+        libc.prctl(_PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)
+    if os.getppid() != parent_pid:
+        raise SystemExit(ExitCode.ORPHANED)
 
 
 def new_heartbeat() -> ctypes.c_double:
@@ -67,7 +75,7 @@ def custodian_main(heartbeat: ctypes.c_double, parent_pid: int) -> None:
 
     It reads the same environment a worker does (`WSGISettings`: the plugin list), so its stores are the server's.
     """
-    die_with_parent()
+    die_with_parent(parent_pid)
     # Deferred: this module is imported by the master, which must not build the app (Granian's workers do).
     from dlboard.serve import app as build_app
     from dlboard.serve._custodian._role import become_custodian

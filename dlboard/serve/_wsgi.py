@@ -18,7 +18,7 @@ from __future__ import annotations
 from dlboard.serve import app as build_app
 from dlboard.serve._custodian._process import die_with_parent
 from dlboard.serve._logging import configure_logging
-from dlboard.serve._production_server import WORKERS, WSGISettings
+from dlboard.serve._production_server import WORKERS, ServerSettings, WSGISettings
 
 # Granian can start its workers with the `spawn` method (always on Python 3.14+, see its own
 # `spawn-ctx-methods`), which re-imports this module from scratch in each one with none of the
@@ -27,8 +27,9 @@ configure_logging()
 # A worker goes when the master does, as the custodian does: killed outright, the master can't stop it, and an orphaned
 # worker would go on serving the port and holding the database (#584). Granian starts every worker from its main thread,
 # which lives as long as the master, so this fires only when the master is gone. Linux only (`PR_SET_PDEATHSIG`): a
-# deployment runs there; elsewhere a `kill -9` of the master still leaves its workers to be stopped by hand.
-die_with_parent()
+# deployment runs there; elsewhere a `kill -9` of the master still leaves its workers to be stopped by hand. A master
+# killed while this worker was still starting is one it leaves with now, before building the app (#876).
+die_with_parent(ServerSettings().dlboard_server_pid)
 
 _settings = WSGISettings()
 try:

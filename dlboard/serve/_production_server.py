@@ -11,6 +11,7 @@ path doesn't resolve, or resolves to something that isn't plugin-shaped.
 
 from __future__ import annotations
 
+import os
 import ssl
 from pathlib import Path
 from typing import Annotated, Self
@@ -41,6 +42,20 @@ class WSGISettings(BaseSettings):
     """Import path to a `list[PluginProtocol]`, e.g. `"dlboard.plugins:LOCAL_DEPLOYMENT"`."""
     dlboard_url_prefix: str = ""
     """See `dlboard.serve.app.app`'s `url_prefix` -- `DLBOARD_URL_PREFIX` from the CLI."""
+
+
+class ServerSettings(BaseSettings):
+    """
+    What `run_production_server` (Granian's master) tells the workers it starts about itself.
+
+    Internal, so its variable starts with an underscore (`_DLBOARD_SERVER_PID`) and is not documented: dlboard sets it
+    for its own workers, and nobody else should.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="_")
+
+    dlboard_server_pid: int
+    """The master's pid: what each worker dies with (`die_with_parent`)."""
 
 
 class GranianSettings(BaseSettings):
@@ -136,6 +151,7 @@ def run_production_server(  # noqa: PLR0913
     """
     set_setting_env(WSGISettings, "dlboard_plugins", plugins_target)
     set_setting_env(WSGISettings, "dlboard_url_prefix", url_prefix)
+    set_setting_env(ServerSettings, "dlboard_server_pid", str(os.getpid()))
     tuning, tls = GranianSettings(), TLSSettings()
     granian = Granian(
         "dlboard.serve._wsgi:app",

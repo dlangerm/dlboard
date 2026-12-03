@@ -248,13 +248,13 @@ def _bring_in(bring: Callable[[], object], every: float | None, say: Callable[[s
         time.sleep(every)
 
 
-def _follow(bring: Callable[[BasicDlboardAPI], object], server: str) -> None:
+def _follow(bring: Callable[[BasicDlboardAPI], object], server: str, parent_pid: int) -> None:
     """
     Bring what is new into the server at `server` (`bring(api)`) every `_FOLLOW_INTERVAL_S`, for as long as it runs.
 
-    Its own process, which dies with the server's (`die_with_parent`).
+    Its own process, which dies with the server's, `parent_pid` (`die_with_parent`).
     """
-    die_with_parent()
+    die_with_parent(parent_pid)
     _configure_logging()
     api = BasicDlboardAPI(server)
     _bring_in(functools.partial(bring, api), _FOLLOW_INTERVAL_S, _log.info)
@@ -278,7 +278,7 @@ def _start_following(opts: LocalServeOptions) -> None:
     ]
     for bring in brought:
         SPAWN_CONTEXT.Process(
-            target=_follow, args=(bring, server), name="dlboard-follow", daemon=True
+            target=_follow, args=(bring, server, os.getpid()), name="dlboard-follow", daemon=True
         ).start()
 
 
