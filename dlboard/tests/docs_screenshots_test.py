@@ -730,7 +730,9 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             panel = page.locator(".dl-panel-body", has=page.locator(".ag-root-wrapper"))
             expect(panel.locator(".ag-center-cols-container .ag-row")).to_have_count(len(_SWEEP))
             expect(panel.locator(".ag-cell img")).to_have_count(len(_SWEEP))
-            page.wait_for_function("[...document.images].every(i => i.complete && i.naturalWidth > 0)")
+            page.wait_for_function(
+                "[...document.querySelectorAll('.ag-cell img')].every(i => i.complete && i.naturalWidth > 0)"
+            )
             return panel
         case DocScreenshot.HISTOGRAM_CHART:
             heatmap = models.ChartInstance[Any, Any](

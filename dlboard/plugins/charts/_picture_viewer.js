@@ -272,7 +272,7 @@ window.dlPictureViewer = (() => {
             return;
         }
         fit(viewer);
-        partOf(instance, "dl-view-chart").textContent = picture.title;
+        partOf(instance, "dl-view-title").querySelector(".dl-view-chart").textContent = picture.title;
         showTitle(instance, {
             run: picture.run,
             swatch: picture.swatch,

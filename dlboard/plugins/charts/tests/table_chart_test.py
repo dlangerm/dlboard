@@ -599,9 +599,9 @@ def test_an_overlay_chosen_without_its_picture_is_a_file_to_open() -> None:
 
 def test_a_picture_opens_enlarged_titled_by_its_key_run_and_step_with_its_tags() -> None:
     settings = TableChartSettings(rows=TableRows.ARTIFACT, show_artifacts=[_PICTURE], show_metrics=[])
-    dataframe = _picture_with_boxes_df().assign(
-        **{RUN_NAME_COLUMN: "fluffy-otter", artifact_tags_column(_PICTURE): [{"score": 0.5}, {}]}
-    )
+    dataframe = _picture_with_boxes_df()
+    dataframe[RUN_NAME_COLUMN] = "fluffy-otter"
+    dataframe[artifact_tags_column(_PICTURE)] = pd.Series([{"score": 0.5}, {}])
 
     rows = {row["_row_id"]: row for row in _render(settings, dataframe)["rowData"]}
 
