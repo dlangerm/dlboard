@@ -41,7 +41,7 @@ DEFAULT_CLASS_COLORS: Final[tuple[HexColor, ...]] = (
 """
 The colors a mask with no `colors` draws its classes in: class 1 takes the first, class 2 the second, and so on, around.
 
-A palette of its own, not the run palette: a class drawn in run 1's color would read as run 1. `image_series_overlay.js`
+A palette of its own, not the run palette: a class drawn in run 1's color would read as run 1. `_layer_legend.js`
 holds the same list; a test keeps the two equal.
 """
 DEFAULT_MASK_OPACITY: Final = 0.5

@@ -1,12 +1,14 @@
-// The enlarged view of an image chart's picture: zoomed and panned, with its layers staying registered to it, and moved
-// through the chart's steps and runs from the keyboard.
+// The enlarged view of a picture (`_picture_viewer.py`): zoomed and panned, with its layers staying registered to it. An image
+// chart's is moved through the chart's steps and runs from the keyboard (`open`); a table's shows the one picture clicked
+// (`show`).
 //
 // The picture and its layers are one box (`.dl-zoom-content`) that is moved and scaled as a whole by a CSS transform, so
 // neither is resized and the layers line up at any zoom. The legend and the zoom controls are outside it, and stay put.
 //
-// A plain script, not a clientside callback: the callbacks of `image_series.py` call `open`, `close` and `shown`, and the
-// events of the view are handled here, on the document, as the legend's are (`image_series_overlay.js`).
-window.dlImageSeriesViewer = (() => {
+// A plain script, not a clientside callback: the callbacks of `image_series.py` and `table_chart.py` call `open` or `show`,
+// `close` and `drawLayers`, and the events of the view are handled here, on the document, as the legend's are
+// (`_layer_legend.js`).
+window.dlPictureViewer = (() => {
     // The most a picture can be magnified, in screen pixels to a picture pixel; and the least that a picture already shown
     // larger than it is can still be zoomed into, as a factor of how it fits.
     const MAX_PIXELS_PER_PIXEL = 64;
@@ -205,19 +207,31 @@ window.dlImageSeriesViewer = (() => {
         }
     };
 
-    // Draws everything about the picture on show that is not the picture: title, tags, timeline, and where the buttons can go.
-    const showDetails = (instance, data, run, step, shown) => {
-        const part = (className) =>
-            document.querySelector(`.${className}[data-dl-instance="${CSS.escape(instance)}"]`);
-        const axis = data.x_axis;
-        const title = part("dl-view-title");
+    const partOf = (instance, className) =>
+        document.querySelector(`.${className}[data-dl-instance="${CSS.escape(instance)}"]`);
+
+    // The title and the tags of the picture on show: its run, in the run's color (`swatch`), where it was logged, and its tags.
+    const showTitle = (instance, { run, swatch, at, tags }) => {
+        const title = partOf(instance, "dl-view-title");
         const runName = title.querySelector(".dl-view-run");
-        runName.textContent = data.per_run_names?.[run] ?? `Run ${run}`;
-        runName.className = `dl-view-run ${data.per_run_swatches?.[run] ?? ""}`;
-        title.querySelector(".dl-view-step").textContent = `${axis} ${shown}`;
-        showTags(part("dl-view-tags"), data.per_run_tags?.[run]?.[String(shown)] ?? {});
+        runName.textContent = run;
+        runName.className = `dl-view-run ${swatch}`;
+        title.querySelector(".dl-view-step").textContent = at;
+        showTags(partOf(instance, "dl-view-tags"), tags);
+    };
+
+    // Draws everything about an image chart's picture on show that is not the picture: title, tags, timeline, and where the
+    // buttons can go.
+    const showDetails = (instance, data, run, step, shown) => {
+        const axis = data.x_axis;
+        showTitle(instance, {
+            run: data.per_run_names?.[run] ?? `Run ${run}`,
+            swatch: data.per_run_swatches?.[run] ?? "",
+            at: `${axis} ${shown}`,
+            tags: data.per_run_tags?.[run]?.[String(shown)] ?? {},
+        });
         const steps = stepsOf(data);
-        const bar = part("dl-view-timeline");
+        const bar = partOf(instance, "dl-view-timeline");
         showTimeline(bar, steps, step);
         bar.querySelector(".dl-timeline-label").textContent = `${axis} ${step}`;
         const at = steps.indexOf(step);
@@ -248,6 +262,24 @@ window.dlImageSeriesViewer = (() => {
             showPicture(instance, viewer, url);
             prefetchAround(data, run, step);
         }
+    };
+
+    // One picture, which the enlarged view is now showing fitted to it, with its title and tags: a table's, which has no steps
+    // or runs to move through. `picture` is the cell's link (`_ArtifactLink` in `table_chart.py`).
+    const show = (instance, picture) => {
+        const viewer = viewerOf(instance);
+        if (!viewer) {
+            return;
+        }
+        fit(viewer);
+        partOf(instance, "dl-view-title").querySelector(".dl-view-chart").textContent = picture.title;
+        showTitle(instance, {
+            run: picture.run,
+            swatch: picture.swatch,
+            at: picture.step === null ? "" : `step ${picture.step}`,
+            tags: picture.tags,
+        });
+        showPicture(instance, viewer, picture.href);
     };
 
     // The picture most recently asked for, by instance: one that is overtaken while it loads is dropped.
@@ -288,10 +320,8 @@ window.dlImageSeriesViewer = (() => {
             .catch(() => undefined)
             .then(() => {
                 if (latestPicture.get(instance) === url) {
-                    window.dash_clientside.set_props(
-                        { type: "image-series-modal-img", instance },
-                        { src: url },
-                    );
+                    // The picture's Dash id, which the view names (`data-dl-picture`), so the chart's callbacks see it change.
+                    window.dash_clientside.set_props(JSON.parse(viewer.dataset.dlPicture), { src: url });
                 }
             });
     };
@@ -316,13 +346,18 @@ window.dlImageSeriesViewer = (() => {
         latestPicture.delete(instance);
     };
 
-    // The picture of the view has changed: the controls show where it is, and are told again when it has loaded.
-    const shown = (instance) => {
+    // The picture of the view is now `src` (its Dash `src` changed): `layers` (bottom first) are drawn over it, and the controls
+    // show where it is, and are told again when it has loaded. The view is kept mounted while it is closed, so its picture and
+    // its layer element are there already when it opens.
+    const drawLayers = (instance, src, layers) => {
         const viewer = viewerOf(instance);
-        if (viewer) {
-            apply(viewer);
-            pictureOf(viewer).addEventListener("load", () => apply(viewer), { once: true });
+        const layer = viewer?.querySelector(".dl-image-series-overlay");
+        if (!layer) {
+            return;
         }
+        window.dlLayerLegend.show(layer, pictureOf(viewer), src, layers);
+        apply(viewer);
+        pictureOf(viewer).addEventListener("load", () => apply(viewer), { once: true });
     };
 
     // The step the view has asked the chart's slider for, by instance, and whether a move of it is cooling down. A move goes at
@@ -812,5 +847,5 @@ window.dlImageSeriesViewer = (() => {
         }
     });
 
-    return { stepOf, open, close, shown };
+    return { stepOf, open, show, close, drawLayers };
 })();

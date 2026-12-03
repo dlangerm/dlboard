@@ -1,11 +1,14 @@
-// The legend and the viewer's changes over an image chart's pictures (its thumbnails, and its enlarged view): which layers
-// are shown, hidden or soloed from a legend on each picture, what each layer holds, and holding a picture to peek at it
-// without them. The layers themselves are
-// drawn by `_layered_picture.js` (`window.dlLayeredPicture`), which this styles from the chart's defaults and what the
-// viewer has changed (`window.dlChartViewState`).
+// The legend and the viewer's changes over a chart's pictures (an image chart's thumbnails, a table's, and the enlarged view
+// of either): which layers are shown, hidden or soloed from a legend on each picture, what each layer holds, and holding a
+// picture to peek at it without them. The layers themselves are drawn by `_layered_picture.js` (`window.dlLayeredPicture`),
+// which this styles from the chart's defaults and what the viewer has changed (`window.dlChartViewState`).
 //
-// A plain script, not a clientside callback: the image-series scrub and the modal both draw through `show`.
-window.dlImageSeriesOverlay = (() => {
+// A chart is any element marked `dl-layered-chart` (`_picture_viewer.py`'s `layered_chart_attributes`), which says what its
+// layers are by default and where its viewer's changes are kept. A picture's layers follow it when they are drawn into an
+// overlay element that names the chart's instance (`data-dl-instance`).
+//
+// A plain script, not a clientside callback: an image chart's thumbnails, a table's and the enlarged view draw through `show`.
+window.dlLayerLegend = (() => {
     const SVG_NS = "http://www.w3.org/2000/svg";
 
     const element = (name, attributes) => {
@@ -20,7 +23,7 @@ window.dlImageSeriesOverlay = (() => {
     // key its viewer's changes are kept under (`data-dl-view-key`). Found by the chart's instance, since its enlarged view
     // is not inside it.
     const chartRoot = (instance) =>
-        document.querySelector(`.dl-image-series[data-dl-instance="${CSS.escape(instance)}"]`);
+        document.querySelector(`.dl-layered-chart[data-dl-instance="${CSS.escape(instance)}"]`);
 
     // What a chart's viewer changes are kept under: its card's key, or for a chart with none (a preview) this one drawing.
     const viewKey = (root) => root.dataset.dlViewKey || `instance:${root.dataset.dlInstance}`;
@@ -343,7 +346,7 @@ window.dlImageSeriesOverlay = (() => {
             return; // pressing a layer's row is not holding the picture
         }
         const held = eye ?? event.target.closest?.(".dl-image-series-thumb");
-        const root = eye ? rootOfLegend(eye) : held?.closest(".dl-image-series");
+        const root = eye ? rootOfLegend(eye) : held?.closest(".dl-layered-chart");
         if (!root) {
             return;
         }
@@ -388,7 +391,7 @@ window.dlImageSeriesOverlay = (() => {
 
     // The viewer's changes were dropped (Reset) or saved: every chart of that key draws what it has now.
     document.addEventListener("dl-chart-view-state", ({ detail: { key } }) => {
-        for (const root of document.querySelectorAll(".dl-image-series")) {
+        for (const root of document.querySelectorAll(".dl-layered-chart")) {
             if (viewKey(root) === key) {
                 restyle(root.dataset.dlInstance);
             }

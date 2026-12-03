@@ -31,7 +31,6 @@ from dlboard.models import (
     DataRequest,
     FixedRows,
     MetricColumn,
-    OverlayKey,
     RenderContext,
     SettingsSection,
     SizeUnit,
@@ -51,8 +50,15 @@ from dlboard.plugins.charts._layers import (
     DrawnLayer,
     drawn_layers,
     is_overlay_of,
+    layer_label,
     overlay_keys_of,
-    serve_layered_picture,
+)
+from dlboard.plugins.charts._picture_viewer import (
+    LayerDefault,
+    ViewerIds,
+    enlarged_view,
+    layered_chart_attributes,
+    serve_picture_viewer,
 )
 from dlboard.plugins.charts._step_slider import lock_step_sliders, step_slider
 from dlboard.plugins.charts._step_window import (
@@ -75,8 +81,8 @@ if typing.TYPE_CHECKING:
     from dlboard.models import DataStore
 
 MAX_SLIDER_LABELS = 10
-DEFAULT_FIT_PIXELS = 1920
-"""The longest side, in pixels, the enlarged view's "Fit to" download starts at: a full-HD frame's width."""
+VIEWER_IDS: typing.Final = ViewerIds("image-series")
+"""The ids of an image chart's enlarged view."""
 
 
 class LayerVisibility(StrEnum):
@@ -101,12 +107,6 @@ class LayerStyle(BaseModel, frozen=True, extra="forbid", use_attribute_docstring
     """`shown`; `hidden` (in the legend, drawn only when a viewer shows it); or `off` (not drawn, and not in the legend)."""
     opacity: float = Field(default=1.0, ge=0, le=1)
     """How opaque the layer is, from 0 (invisible) to 1 (the default)."""
-
-
-def _layer_label(key: str, image_key: str) -> str:
-    """What a layer is called where it is shown: an overlay of the picture by its name, any other artifact by its key."""
-    overlay = OverlayKey.parse(key)
-    return overlay.label if overlay is not None and overlay.image_key == image_key else key
 
 
 LAYERS_SECTION = SettingsSection("Layers", opened=True)
@@ -235,15 +235,6 @@ def slider_marks(all_steps: list[int], max_labels: int = MAX_SLIDER_LABELS) -> l
     return [{"value": s, "label": str(s)} if s in labeled else {"value": s} for s in all_steps]
 
 
-def _layers_element(element_id: dict[str, str]) -> html.Div:
-    """The element over a picture that the browser draws its layers into (`image_series_overlay.js`)."""
-    return html.Div(
-        id=element_id,
-        className="dl-image-series-overlay",
-        **cast("dict[str, Any]", {"data-dl-instance": element_id["instance"]}),
-    )
-
-
 def _layer_keys(parameters: ImageChartSettings, columns: Iterable[str]) -> list[str]:
     """
     The artifact key of each layer drawn over the pictures, bottom first.
@@ -259,174 +250,6 @@ def _layer_keys(parameters: ImageChartSettings, columns: Iterable[str]) -> list[
         for key in (*overlays, *others)
         if parameters.layers.get(key, LayerStyle()).visibility is not LayerVisibility.OFF
     ]
-
-
-def _legend_element(instance: str) -> html.Div:
-    """
-    The legend over one picture: its layers and what each holds, for the viewer to show and hide.
-
-    Empty here. The browser fills it in (`image_series_overlay.js`) from this picture's own layers, since only it knows
-    what the files hold (the classes of a mask, the labels of shapes) and which layers the picture has.
-    """
-    return html.Div(
-        className="dl-layer-legend",
-        **cast("dict[str, Any]", {"data-dl-instance": instance}),
-    )
-
-
-class DownloadSize(StrEnum):
-    """How big the enlarged view's download is; the value is what the browser is told (`image_series_viewer.js`)."""
-
-    ORIGINAL = "1"
-    TWICE = "2"
-    FOUR_TIMES = "4"
-    EIGHT_TIMES = "8"
-    FIT = "fit"
-    """The picture's longest side at a number of pixels the viewer types (`DEFAULT_FIT_PIXELS` to begin with)."""
-    VIEW = "view"
-    """What is on screen: the zoomed and panned area, at the screen's resolution."""
-
-    @property
-    def label(self) -> str:
-        """What the button for it says."""
-        return {self.ORIGINAL: "Original", self.FIT: "Fit to", self.VIEW: "View"}.get(self, f"{self.value}x")
-
-    @property
-    def description(self) -> str:
-        """What the button for it does, for its tooltip."""
-        match self:
-            case DownloadSize.ORIGINAL:
-                return "Download the picture at its own size"
-            case DownloadSize.TWICE | DownloadSize.FOUR_TIMES | DownloadSize.EIGHT_TIMES:
-                return f"Download the picture magnified {self.value} times"
-            case DownloadSize.FIT:
-                return "Download the picture with its longest side at the number of pixels beside this"
-            case DownloadSize.VIEW:
-                return "Download what is on screen: the area zoomed and panned to"
-
-
-def _view_button(class_name: str, text: str, title: str, **attributes: str) -> html.Button:
-    """A button of the enlarged view, which the browser handles (`image_series_viewer.js`)."""
-    return html.Button(
-        text,
-        className=class_name,
-        title=title,
-        type="button",
-        **cast("dict[str, Any]", {"aria-label": title, **attributes}),
-    )
-
-
-def _download_choices() -> html.Span:
-    """
-    Download, which offers its sizes on being pointed at: the choice is the click, with no menu to open first.
-
-    Each button downloads the picture with the layers shown and their legend, as a PNG. "Fit to" is followed by the
-    number of pixels for the picture's longest side, which the viewer can type.
-    """
-    buttons = {
-        size: _view_button(
-            "dl-view-download-choice", size.label, size.description, **{"data-dl-download": size}
-        )
-        for size in DownloadSize
-    }
-    fit_to = html.Span(
-        [
-            buttons[DownloadSize.FIT],
-            dmc.NumberInput(
-                value=DEFAULT_FIT_PIXELS,
-                min=1,
-                step=1,
-                allowDecimal=False,
-                allowNegative=False,
-                clampBehavior="strict",
-                hideControls=True,
-                size="xs",
-                w=72,
-                classNames={"input": "dl-view-download-pixels"},
-                **{"aria-label": "Pixels along the picture's longest side"},
-            ),
-            "px",
-        ],
-        className="dl-view-download-fit",
-    )
-    return html.Span(
-        [
-            html.Span(
-                [fit_to if size is DownloadSize.FIT else button for size, button in buttons.items()],
-                className="dl-view-download-choices",
-            ),
-            html.Span("Download", className="dl-view-download-label", tabIndex=0),
-        ],
-        className="dl-view-download",
-    )
-
-
-def _enlarged_view(instance: str, key: str, *, has_legend: bool) -> dmc.Modal:
-    """
-    The enlarged view of a picture, opened by clicking a thumbnail.
-
-    The title (the chart's, the run with its color, the step) and a download button are the modal's header; the body is the
-    picture's tags as a table beside the picture, which is zoomed and panned, and a timeline to scrub along. The browser fills
-    in what is particular to the picture on show, as it does the legend (`image_series_viewer.js`).
-    """
-    at = cast("dict[str, Any]", {"data-dl-instance": instance})
-    return dmc.Modal(
-        id={"type": "image-series-modal", "instance": instance},
-        opened=False,
-        size="90%",
-        centered=True,
-        # Kept in the page while closed, so the browser can draw the picture's overlay into it at once.
-        keepMounted=True,
-        title=html.Span(
-            [
-                html.Span(artifact_display_name(key), className="dl-view-chart"),
-                html.Span(className="dl-view-run"),
-                html.Span(className="dl-view-step"),
-                _download_choices(),
-            ],
-            className="dl-view-title",
-            **at,
-        ),
-        children=[
-            html.Div(
-                [
-                    html.Div(className="dl-view-tags", **at),
-                    html.Div(
-                        [
-                            # The picture and its layers, which the browser moves and scales together to zoom and pan.
-                            # fit="contain" in a box of the viewer's size scales a small image up (rather than showing it
-                            # as a speck) and a large one down to fit.
-                            html.Div(
-                                [
-                                    dmc.Image(
-                                        id={"type": "image-series-modal-img", "instance": instance},
-                                        fit="contain",
-                                        h="100%",
-                                        w="100%",
-                                        style={"imageRendering": "pixelated"},
-                                        # Zoomed into, so a mask over it is made at its full size (`_layered_picture.js`).
-                                        attributes={"root": {"data-dl-zoomable": ""}},
-                                    ),
-                                    _layers_element(
-                                        {"type": "image-series-modal-overlay", "instance": instance}
-                                    ),
-                                ],
-                                className="dl-zoom-content",
-                            ),
-                            *([_legend_element(instance)] if has_legend else []),
-                            html.Div(className="dl-zoom-controls"),
-                            _view_button("dl-view-nav dl-view-prev", "<", "Previous step (left arrow)"),
-                            _view_button("dl-view-nav dl-view-next", ">", "Next step (right arrow)"),
-                        ],
-                        className="dl-image-series-viewer",
-                        **at,
-                    ),
-                ],
-                className="dl-view-main",
-            ),
-            html.Div(className="dl-view-timeline", **at),
-        ],
-    )
 
 
 def _layers_by_picture(
@@ -646,11 +469,11 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
         # What each layer is when the viewer has changed nothing, by its key, with the name the legend shows for it: the
         # browser applies the viewer's changes over it.
         defaults = {
-            key: {
-                "hidden": style.visibility is LayerVisibility.HIDDEN,
-                "opacity": style.opacity,
-                "label": _layer_label(key, parameters.key),
-            }
+            key: LayerDefault(
+                hidden=style.visibility is LayerVisibility.HIDDEN,
+                opacity=style.opacity,
+                label=layer_label(key, parameters.key),
+            )
             for key in layers
             if (style := parameters.layers.get(key, LayerStyle()))
         }
@@ -689,18 +512,17 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
                 # them; the slider going outside it asks for the next (`step_window.js`).
                 dcc.Store(id={"type": "image-series-window", "instance": inst}, data=window),
                 dcc.Store(id={"type": "image-series-window-request", "instance": inst}),
-                _enlarged_view(inst, parameters.key, has_legend=bool(layers)),
+                enlarged_view(
+                    VIEWER_IDS,
+                    inst,
+                    artifact_display_name(parameters.key),
+                    has_legend=bool(layers),
+                    steps=True,
+                ),
             ],
             gap="sm",
-            className="dl-image-series",
-            **cast(
-                "dict[str, Any]",
-                {
-                    "data-dl-instance": inst,
-                    "data-dl-view-key": context.viewer_state_key,
-                    "data-dl-defaults": json.dumps(defaults),
-                },
-            ),
+            className="dl-image-series dl-layered-chart",
+            **layered_chart_attributes(inst, context.viewer_state_key, defaults),
         )
 
     @classmethod
@@ -713,7 +535,7 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
     def fixed_table_rows(cls, parameters: ImageChartSettings, choices: ColumnChoices) -> FixedRows:
         """Every overlay logged over the picture is a row of the Layers table, by its name: it is drawn whether or not it is saved."""
         overlays = sorted(key for key in choices.artifact_keys() if is_overlay_of(key, parameters.key))
-        return {"layers": {key: _layer_label(key, parameters.key) for key in overlays}}
+        return {"layers": {key: layer_label(key, parameters.key) for key in overlays}}
 
     @classmethod
     @typing.override
@@ -754,10 +576,6 @@ _SCRUB_JS = ClientsideScript(Path(__file__).with_name("image_series_scrub.js"))
 _MODAL_PICTURE_JS = ClientsideScript(Path(__file__).with_name("image_series_modal_picture.js"))
 _MODAL_OVERLAY_JS = ClientsideScript(Path(__file__).with_name("image_series_modal_overlay.js"))
 _CSS_PATH = Path(__file__).with_name("image_series.css")
-_OVERLAY_HELPER_PATH = Path(__file__).with_name("image_series_overlay.js")
-"""Draws an image chart's legend over its pictures; both the scrub and the modal call it, so it is a shared script."""
-_VIEWER_HELPER_PATH = Path(__file__).with_name("image_series_viewer.js")
-"""Zooms and pans the enlarged view and moves it with the keyboard; also finds a run's step, which the scrub shares."""
 _GRID_HELPER_PATH = Path(__file__).with_name("image_series_grid.js")
 """Builds a chart's thumbnails in the browser, a page of runs at a time, and opens the enlarged view on the one clicked."""
 
@@ -798,17 +616,15 @@ def _register_window_reads(app: dash.Dash) -> None:
 def plug(app: dash.Dash) -> None:
     """Plugin: registers the chart type, and its clientside callbacks for scrubbing, captions, pagination and overlays."""
     ImageChart.register(allow_override=True)
-    serve_layered_picture(app)
+    serve_picture_viewer(app)
     serve_asset(app, AssetKind.STYLESHEET, _CSS_PATH.name, _CSS_PATH.read_bytes())
-    serve_asset(app, AssetKind.SCRIPT, _OVERLAY_HELPER_PATH.name, _OVERLAY_HELPER_PATH.read_bytes())
-    serve_asset(app, AssetKind.SCRIPT, _VIEWER_HELPER_PATH.name, _VIEWER_HELPER_PATH.read_bytes())
     serve_asset(app, AssetKind.SCRIPT, _GRID_HELPER_PATH.name, _GRID_HELPER_PATH.read_bytes())
     # The enlarged view shows the run's picture at the slider's step, with its title, tags and timeline, while it is open. It sets
-    # the picture's `src` itself, from the browser, once the picture has loaded (`image_series_viewer.js`).
+    # the picture's `src` itself, from the browser, once the picture has loaded (`_picture_viewer.js`).
     app.clientside_callback(
         _MODAL_PICTURE_JS.source,
-        dash.Output({"type": "image-series-modal-img", "instance": dash.MATCH}, "src"),
-        dash.Input({"type": "image-series-modal", "instance": dash.MATCH}, "opened"),
+        dash.Output(VIEWER_IDS.picture(dash.MATCH), "src"),
+        dash.Input(VIEWER_IDS.modal(dash.MATCH), "opened"),
         dash.Input({"type": "image-series-modal-run", "instance": dash.MATCH}, "data"),
         dash.Input(step_slider(ImageChart.name, dash.MATCH), "value"),
         # An Input, so the window of pictures that arrives after the slider left the last one is drawn.
@@ -817,8 +633,8 @@ def plug(app: dash.Dash) -> None:
     )
     app.clientside_callback(
         _MODAL_OVERLAY_JS.source,
-        dash.Output({"type": "image-series-modal-overlay", "instance": dash.MATCH}, "style"),
-        dash.Input({"type": "image-series-modal-img", "instance": dash.MATCH}, "src"),
+        dash.Output(VIEWER_IDS.layers(dash.MATCH), "style"),
+        dash.Input(VIEWER_IDS.picture(dash.MATCH), "src"),
         dash.State({"type": "image-series-data", "instance": dash.MATCH}, "data"),
         prevent_initial_call=True,
     )
