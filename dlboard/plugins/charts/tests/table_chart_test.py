@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pandas as pd
 import pytest
 
-from dlboard.conftest import props as _props
+from dlboard.conftest import find_all_props
 from dlboard.models import (
     HPARAM_COLUMN_PREFIX,
     LAYER_KIND_TAG,
@@ -23,6 +24,13 @@ from dlboard.plugins.charts._table_settings import Aggregate, TableChartSettings
 from dlboard.plugins.charts.table_chart import TableChart
 from dlboard.serve import series_swatch_class
 from dlboard.serve._grid import DEFAULT_TABLE_FONT_SIZE
+
+
+def _props(component: object) -> dict[str, Any]:
+    """The props of the table's grid, the one component of the chart with rows."""
+    [grid] = find_all_props(component, lambda found: "rowData" in found)
+    return grid
+
 
 GAP = float("nan")
 _EVERYTHING = {"show_metrics": ["*"], "show_hparams": ["*"]}
@@ -570,7 +578,7 @@ def test_a_picture_in_a_table_carries_the_layers_logged_beside_it_at_its_step(
     rows = {row["_row_id"]: row for row in _render(settings, _picture_with_boxes_df())["rowData"]}
 
     link = _link_of(rows[row_id], field)
-    assert (link["image"], link["layers"]) == (True, layers)
+    assert link["picture"]["layers"] == layers
 
 
 def test_an_overlay_of_a_picture_that_is_shown_is_drawn_over_it_and_not_a_column_of_its_own() -> None:
@@ -586,7 +594,52 @@ def test_an_overlay_chosen_without_its_picture_is_a_file_to_open() -> None:
 
     [row] = _render(settings, _picture_with_boxes_df())["rowData"]
 
-    assert _link_of(row, "artifact")["image"] is False
+    assert _link_of(row, "artifact")["picture"] is None
+
+
+def test_a_picture_opens_enlarged_titled_by_its_key_run_and_step_with_its_tags() -> None:
+    settings = TableChartSettings(rows=TableRows.ARTIFACT, show_artifacts=[_PICTURE], show_metrics=[])
+    dataframe = _picture_with_boxes_df().assign(
+        **{RUN_NAME_COLUMN: "fluffy-otter", artifact_tags_column(_PICTURE): [{"score": 0.5}, {}]}
+    )
+
+    rows = {row["_row_id"]: row for row in _render(settings, dataframe)["rowData"]}
+
+    picture = _link_of(rows[f"1/0/{_PICTURE}"], "artifact")["picture"]
+    assert {key: picture[key] for key in ("href", "title", "run", "swatch", "step", "tags")} == {
+        "href": "/artifact/1?v=a",
+        "title": _PICTURE,
+        "run": "fluffy-otter",
+        "swatch": series_swatch_class(1),
+        "step": 0,
+        "tags": {"score": "0.5000"},  # as an image chart shows it by default
+    }
+
+
+@pytest.mark.parametrize(
+    ("show", "legend"),
+    [
+        pytest.param(
+            [_PICTURE], {_BOXES: "boxes"}, id="pictures-with-an-overlay-have-a-legend-of-it-by-name"
+        ),
+        pytest.param([_BOXES], None, id="no-pictures-no-enlarged-view"),
+    ],
+)
+def test_a_table_of_pictures_has_an_enlarged_view_with_a_legend_of_their_layers(
+    show: list[str], legend: dict[str, str] | None
+) -> None:
+    settings = TableChartSettings(rows=TableRows.ARTIFACT, show_artifacts=show, show_metrics=[])
+
+    chart = TableChart.render_in(settings, _picture_with_boxes_df(), RenderContext(chart_id="abc"))
+
+    roots = find_all_props(chart, lambda found: "data-dl-defaults" in found)
+    views = find_all_props(chart, lambda found: found.get("className") == "dl-image-series-viewer")
+    if legend is None:
+        assert (roots, views) == ([], [])
+    else:
+        [root], [view] = roots, views
+        assert {key: layer["label"] for key, layer in json.loads(root["data-dl-defaults"]).items()} == legend
+        assert view["data-dl-instance"] == root["data-dl-instance"]
 
 
 def test_a_picture_shown_by_its_key_has_its_overlays_fetched_with_it() -> None:

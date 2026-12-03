@@ -17,6 +17,7 @@ A run is named and colored as it is in the charts and the Runs table, and the gr
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import typing
 from dataclasses import dataclass
@@ -24,10 +25,9 @@ from pathlib import Path
 from typing import Any
 
 import dash
-import dash_ag_grid as dag
 import pandas as pd
-from dash import MATCH, Input, Output, State
-from pydantic import PositiveInt
+from dash import MATCH, Input, Output, State, dcc, html
+from pydantic import BaseModel, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dlboard.models import (
@@ -56,8 +56,15 @@ from dlboard.models import (
     literal_prefix,
     overlay_key,
 )
-from dlboard.plugins.charts._artifact_tags import parse_tags
-from dlboard.plugins.charts._layers import drawn_layers, overlay_keys_of, serve_layered_picture
+from dlboard.plugins.charts._artifact_tags import format_tags, parse_tags
+from dlboard.plugins.charts._layers import DrawnLayer, drawn_layers, layer_label, overlay_keys_of
+from dlboard.plugins.charts._picture_viewer import (
+    LayerDefault,
+    ViewerIds,
+    enlarged_view,
+    layered_chart_attributes,
+    serve_picture_viewer,
+)
 from dlboard.plugins.charts._table_settings import Aggregate, TableChartSettings, TableRows
 from dlboard.serve import AssetKind, ClientsideScript, series_swatch_class, serve_asset
 from dlboard.serve._grid import (
@@ -96,7 +103,12 @@ _ARTIFACT_FIELD: typing.Final = "artifact"
 ARTIFACT_RENDERER: typing.Final = "DlboardArtifactLink"
 """The cell renderer of an artifact's link (`table_chart_cells.js`): a thumbnail with its layers drawn over it, or a file's name."""
 _LINK_SUFFIX: typing.Final = "__link"
-"""What a link's field is followed by for the field that holds what the renderer draws it from."""
+"""What a link's field is followed by for the field that holds what the renderer draws it from (`_ArtifactLink`)."""
+
+VIEWER_IDS: typing.Final = ViewerIds("table-chart")
+"""The ids of a table chart's enlarged view, which a thumbnail clicked opens."""
+_SHOWN_TYPE: typing.Final = "table-chart-shown"
+"""The `type` of the store of the picture a table's enlarged view shows (`_ShownPicture`), set by the thumbnail clicked."""
 
 _PICK_A_COLUMN: typing.Final = "Nothing is shown yet. Pick a metric, hyperparameter or artifact in this chart's settings to see its values."
 """What a table says where its values would be, when a new table has nothing picked yet."""
@@ -106,11 +118,24 @@ _SWATCH_FIELD: typing.Final = "_swatch"
 """A row's identity and a run's swatch class, as fields of its own: dash-ag-grid's JS-string parser has no `String(...)`."""
 
 _PAGE_JS = ClientsideScript(Path(__file__).with_name("table_chart_page.js"))
+_VIEW_PICTURE_JS = ClientsideScript(Path(__file__).with_name("table_chart_view_picture.js"))
+_VIEW_LAYERS_JS = ClientsideScript(Path(__file__).with_name("table_chart_view_layers.js"))
 _CSS_PATH = Path(__file__).with_name("table_chart.css")
 _CELLS_PATH = Path(__file__).with_name("table_chart_cells.js")
 
 _THUMBNAIL_ROW_HEIGHT: typing.Final = 64
 """A row tall enough for an image thumbnail (`table_chart.css` fits the image to it), when the table has any."""
+
+
+def _instance_id(parameters: TableChartSettings, chart_id: str) -> str:
+    """
+    A table's id for its enlarged view's components, one per chart *and* per settings.
+
+    The settings are part of it, as they are of an image chart's (`image_series._instance_id`): the editor's preview of a
+    chart is drawn beside it, and Dash cannot resolve a `MATCH` callback with two components under one id.
+    """
+    raw = json.dumps([chart_id, parameters.model_dump(mode="json")], sort_keys=True)
+    return hashlib.shake_256(raw.encode()).hexdigest(8)
 
 
 def _table(
@@ -119,20 +144,23 @@ def _table(
     *,
     parameters: TableChartSettings,
     context: RenderContext,
-    thumbnails: bool = False,
-) -> dag.AgGrid:
+    layers: dict[str, LayerDefault] | None = None,
+) -> html.Div:
     """
     A grid of `rows` (each carrying its own `_ROW_ID_FIELD`) that keeps its sort and filters across redraws.
 
     A live update replaces the whole chart, so Dash would mount a fresh grid. It is named by the chart's
     own id and persisted per session (keyed by its columns, so a table of other columns starts clean),
     and `table_chart_page.js` puts it back on its page.
+
+    A table with pictures (`layers`, the layers drawn over them, which may be none) has rows tall enough for a thumbnail,
+    and opens a picture clicked in its enlarged view (`_picture_viewer.py`), as an image chart does.
     """
     leaf_fields: list[str] = [
         leaf["field"] for column in column_defs for leaf in column.get("children", [column])
     ]
     font_size = f"{parameters.font_size}px" if parameters.font_size else DEFAULT_TABLE_FONT_SIZE
-    return grid(
+    table = grid(
         id={"type": _GRID_TYPE, "chart": context.chart_id},
         columnDefs=column_defs,
         rowData=rows,
@@ -155,14 +183,27 @@ def _table(
             "domLayout": "autoHeight",
             # A metric is free to be named `a.b`; ag-grid would otherwise read it as the field `b` of `a`.
             "suppressFieldDotNotation": True,
-            **({"rowHeight": _THUMBNAIL_ROW_HEIGHT} if thumbnails else {}),
+            **({"rowHeight": _THUMBNAIL_ROW_HEIGHT} if layers is not None else {}),
         },
         font_size=font_size,
         class_name="dl-table-chart",
     )
+    if layers is None:
+        return html.Div(table)
+    instance = _instance_id(parameters, context.chart_id)
+    return html.Div(
+        [
+            table,
+            dcc.Store(id={"type": _SHOWN_TYPE, "instance": instance}),
+            # Titled by the picture on show, whose column it is.
+            enlarged_view(VIEWER_IDS, instance, "", has_legend=bool(layers), steps=False),
+        ],
+        className="dl-layered-chart",
+        **layered_chart_attributes(instance, context.viewer_state_key, layers),
+    )
 
 
-def _message_table(text: str, parameters: TableChartSettings, context: RenderContext) -> dag.AgGrid:
+def _message_table(text: str, parameters: TableChartSettings, context: RenderContext) -> html.Div:
     return _table(
         [column_def("message", TEXT)],
         [{"message": text, _ROW_ID_FIELD: "message"}],
@@ -238,11 +279,37 @@ def _tag_cell(value: TagValue) -> tuple[bool | float | str, str]:
     return value, ""
 
 
-def _artifact_cells(field: str, row: pd.Series[Any], key: str, layer_keys: list[str]) -> _ArtifactCells:
+class _ShownPicture(BaseModel, frozen=True, extra="forbid"):
+    """A picture in a cell, as its thumbnail draws it and the enlarged view shows it (`_picture_viewer.js`'s `show`)."""
+
+    href: str
+    layers: list[DrawnLayer]
+    """The layers logged beside it at the same step, bottom first."""
+    title: str
+    """The key it was logged under, as its column is titled."""
+    run: str
+    swatch: str
+    """The run's color, as the class its name is marked with."""
+    step: int | None
+    tags: dict[str, str]
+    """Its tags, each as it is shown."""
+
+
+class _ArtifactLink(BaseModel, frozen=True, extra="forbid"):
+    """What `ARTIFACT_RENDERER` draws an artifact's cell from: a thumbnail of a picture, or a link to download a file."""
+
+    href: str
+    name: str
+    """The file name it was logged with."""
+    picture: _ShownPicture | None
+    """What is shown of it, for a picture a browser shows inline; nothing for any other file."""
+
+
+def _artifact_cells(field: str, row: pd.Series[Any], key: str, source: _Source) -> _ArtifactCells:
     """
     The cells the artifact under `key` in a panel-dataframe `row` adds, its link in `field` and each tag in its own.
 
-    An image a browser shows inline is a thumbnail linking to the full image, with the layers `layer_keys` names that were
+    An image a browser shows inline is a thumbnail that opens in the table's enlarged view, with the layers that were
     logged beside it at the same step drawn over it; any other file is a link to download it, named by the file name it
     was logged with. The link is a Markdown text, which is what the column sorts and filters by, and `_LINK_SUFFIX`'s
     field beside it, which is what `ARTIFACT_RENDERER` draws it from.
@@ -252,18 +319,27 @@ def _artifact_cells(field: str, row: pd.Series[Any], key: str, layer_keys: list[
     name = logged_name if isinstance(logged_name, str) else key.rpartition("/")[2]
     thumbnail = is_inlineable_artifact(name)
     label = _markdown_text(name)
-    layers = drawn_layers(row.to_dict(), layer_keys)
+    raw_tags = row.get(artifact_tags_column(key))
+    run_id, step = int(row[MetricColumn.RUN_ID]), row.get(MetricColumn.STEP)
+    picture = (
+        _ShownPicture(
+            href=url,
+            layers=drawn_layers(row.to_dict(), source.layer_keys(key)),
+            title=artifact_display_name(key),
+            run=source.names.get(run_id, f"Run {run_id}"),
+            swatch=series_swatch_class(run_id),
+            step=None if pd.isna(step) else int(step),
+            tags=format_tags(raw_tags),
+        )
+        if thumbnail
+        else None
+    )
     cells: dict[str, Any] = {
         field: f"[![{label}]({url})]({url})" if thumbnail else f"[{label}]({url})",
-        f"{field}{_LINK_SUFFIX}": {
-            "href": url,
-            "name": name,
-            "image": thumbnail,
-            "layers": [layer.model_dump(mode="json") for layer in layers],
-        },
+        f"{field}{_LINK_SUFFIX}": _ArtifactLink(href=url, name=name, picture=picture).model_dump(mode="json"),
     }
     tag_titles: dict[str, str] = {}
-    for tag, value in parse_tags(row.get(artifact_tags_column(key))).items():
+    for tag, value in parse_tags(raw_tags).items():
         tag_field = f"{field}__tag__{tag}"
         cells[tag_field], unit = _tag_cell(value)
         tag_titles[tag_field] = f"{tag}{unit}"
@@ -304,6 +380,14 @@ class _Source:
     def layer_keys(self, key: str) -> list[str]:
         """The overlays the dataframe has for the picture under `key`: the layers drawn over it wherever it is shown."""
         return overlay_keys_of(key, self.ordered.columns)
+
+    def layer_defaults(self) -> dict[str, LayerDefault]:
+        """The layers over every picture shown, each drawn as logged and called by its name, for the legend (`_picture_viewer.py`)."""
+        return {
+            layer: LayerDefault(label=layer_label(layer, key))
+            for key in self.columns.artifacts
+            for layer in self.layer_keys(key)
+        }
 
     def latest_artifacts(self, key: str, by: list[str]) -> pd.DataFrame:
         """The last row logging an artifact under `key` of each group `by` names."""
@@ -382,7 +466,7 @@ def _reduce(source: _Source, by: list[str], columns: _Columns) -> pd.DataFrame:
     return grouped.agg(reducers).reset_index() if reducers else grouped.size().reset_index()[by]
 
 
-def _render_by_group(source: _Source) -> dag.AgGrid:
+def _render_by_group(source: _Source) -> html.Div:
     """A row per run, or per value of the row field of each run: the reduction of what the run logged for it."""
     parameters, columns = source.parameters, source.columns
     by = [MetricColumn.RUN_ID, *([parameters.row_field] if parameters.rows is TableRows.FIELD else [])]
@@ -401,7 +485,7 @@ def _render_by_group(source: _Source) -> dag.AgGrid:
         field = artifact_column(key)
         tag_titles: dict[str, str] = {}
         for _, artifact in source.latest_artifacts(key, by).iterrows():
-            found = _artifact_cells(field, artifact, key, source.layer_keys(key))
+            found = _artifact_cells(field, artifact, key, source)
             if (row := rows.get(tuple(artifact[c] for c in by))) is not None:
                 row.update(found.cells)
             tag_titles |= found.tag_titles
@@ -448,10 +532,16 @@ def _render_by_group(source: _Source) -> dag.AgGrid:
             )
         ),
     ]
-    return _table(column_defs, records, parameters=parameters, context=source.context, thumbnails=thumbnails)
+    return _table(
+        column_defs,
+        records,
+        parameters=parameters,
+        context=source.context,
+        layers=source.layer_defaults() if thumbnails else None,
+    )
 
 
-def _render_spread_by_run(source: _Source) -> dag.AgGrid:
+def _render_spread_by_run(source: _Source) -> html.Div:
     """A row per value of the row field, with a column group for each run: what that run logged for it."""
     parameters, columns = source.parameters, source.columns
     by = [parameters.row_field, MetricColumn.RUN_ID]
@@ -471,7 +561,7 @@ def _render_spread_by_run(source: _Source) -> dag.AgGrid:
         field = artifact_column(key)
         for _, artifact in source.latest_artifacts(key, by).iterrows():
             # A run's value of the row field is not an artifact's tags to compare: only its link is shown.
-            found = _artifact_cells(field, artifact, key, source.layer_keys(key))
+            found = _artifact_cells(field, artifact, key, source)
             if (row := rows.get(artifact[parameters.row_field])) is not None:
                 run_field = cell(int(artifact[MetricColumn.RUN_ID]), field)
                 row[run_field] = found.cells[field]
@@ -518,10 +608,16 @@ def _render_spread_by_run(source: _Source) -> dag.AgGrid:
         }
         # One value per run is the run's own column; more are grouped under it.
         column_defs.append({**leaves[0], **header} if len(leaves) == 1 else {**header, "children": leaves})
-    return _table(column_defs, records, parameters=parameters, context=source.context, thumbnails=thumbnails)
+    return _table(
+        column_defs,
+        records,
+        parameters=parameters,
+        context=source.context,
+        layers=source.layer_defaults() if thumbnails else None,
+    )
 
 
-def _render_artifact_rows(source: _Source) -> dag.AgGrid:
+def _render_artifact_rows(source: _Source) -> html.Div:
     """A row per logged artifact, beside what its run logged at the same step."""
     parameters, columns = source.parameters, source.columns
     rows: list[dict[str, Any]] = []
@@ -533,7 +629,7 @@ def _render_artifact_rows(source: _Source) -> dag.AgGrid:
         # (A frame with no columns has no records, not an empty one per row.)
         beside: list[dict[str, Any]] = _records(logged[beside_cols]) if beside_cols else [{}] * len(logged)
         for (_, artifact), values in zip(logged.iterrows(), beside, strict=True):
-            found = _artifact_cells(_ARTIFACT_FIELD, artifact, key, source.layer_keys(key))
+            found = _artifact_cells(_ARTIFACT_FIELD, artifact, key, source)
             run_id, step = int(artifact[MetricColumn.RUN_ID]), int(artifact[MetricColumn.STEP])
             rows.append(
                 {
@@ -565,7 +661,13 @@ def _render_artifact_rows(source: _Source) -> dag.AgGrid:
         ),
         *_column_group("Metrics", [column_def(c, infer_column_dtype(rows, c)) for c in columns.metrics]),
     ]
-    return _table(column_defs, rows, parameters=parameters, context=source.context, thumbnails=thumbnails)
+    return _table(
+        column_defs,
+        rows,
+        parameters=parameters,
+        context=source.context,
+        layers=source.layer_defaults() if thumbnails else None,
+    )
 
 
 def _empty_message(parameters: TableChartSettings, dataframe: pd.DataFrame) -> str | None:
@@ -580,7 +682,7 @@ def _empty_message(parameters: TableChartSettings, dataframe: pd.DataFrame) -> s
     return None
 
 
-class TableChart(ChartType[TableChartSettings, pd.DataFrame, dag.AgGrid], frozen=True, extra="forbid"):
+class TableChart(ChartType[TableChartSettings, pd.DataFrame, html.Div], frozen=True, extra="forbid"):
     """A data table over metrics, hyperparameters and artifacts."""
 
     name: typing.ClassVar[str] = "table"
@@ -592,14 +694,14 @@ class TableChart(ChartType[TableChartSettings, pd.DataFrame, dag.AgGrid], frozen
 
     @classmethod
     @typing.override
-    def render(cls, parameters: TableChartSettings, dataframe: pd.DataFrame) -> dag.AgGrid:
+    def render(cls, parameters: TableChartSettings, dataframe: pd.DataFrame) -> html.Div:
         return cls.render_in(parameters, dataframe, DEFAULT_RENDER_CONTEXT)
 
     @classmethod
     @typing.override
     def render_in(
         cls, parameters: TableChartSettings, dataframe: pd.DataFrame, context: RenderContext
-    ) -> dag.AgGrid:
+    ) -> html.Div:
         message = _empty_message(parameters, dataframe)
         if message is not None:
             return _message_table(message, parameters, context)
@@ -689,9 +791,13 @@ class TableChart(ChartType[TableChartSettings, pd.DataFrame, dag.AgGrid], frozen
 
 
 def plug(app: dash.Dash) -> None:
-    """Plugin: registers the chart type, the callback that puts a redrawn grid back on its page, and its cells and stylesheet."""
+    """
+    Plugin: registers the chart type, its cells and stylesheet, and its callbacks.
+
+    One puts a redrawn grid back on its page, and the others show a thumbnail clicked in the enlarged view.
+    """
     TableChart.register(allow_override=True)
-    serve_layered_picture(app)
+    serve_picture_viewer(app)
     serve_asset(app, AssetKind.STYLESHEET, _CSS_PATH.name, _CSS_PATH.read_bytes())
     serve_asset(app, AssetKind.SCRIPT, _CELLS_PATH.name, _CELLS_PATH.read_bytes())
     app.clientside_callback(
@@ -699,4 +805,21 @@ def plug(app: dash.Dash) -> None:
         Output({"type": _GRID_TYPE, "chart": MATCH}, "paginationGoTo"),
         Input({"type": _GRID_TYPE, "chart": MATCH}, "paginationInfo"),
         State({"type": _GRID_TYPE, "chart": MATCH}, "id"),
+    )
+    shown = {"type": _SHOWN_TYPE, "instance": MATCH}
+    # The enlarged view shows the picture clicked while it is open, and sets the picture's `src` itself, from the browser,
+    # once it has loaded; its layers are drawn over it once it is in place.
+    app.clientside_callback(
+        _VIEW_PICTURE_JS.source,
+        Output(VIEWER_IDS.picture(MATCH), "src"),
+        Input(VIEWER_IDS.modal(MATCH), "opened"),
+        Input(shown, "data"),
+        prevent_initial_call=True,
+    )
+    app.clientside_callback(
+        _VIEW_LAYERS_JS.source,
+        Output(VIEWER_IDS.layers(MATCH), "style"),
+        Input(VIEWER_IDS.picture(MATCH), "src"),
+        State(shown, "data"),
+        prevent_initial_call=True,
     )

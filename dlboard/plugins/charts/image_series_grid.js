@@ -6,7 +6,7 @@
 //
 // The scrub (`image_series_scrub.js`) calls `draw` whenever the slider, the pager or the chart's data change. A click on a
 // thumbnail opens the enlarged view on its run. A click the legend handled, or one that ended a peek, never gets here:
-// `image_series_overlay.js` stops it first.
+// `_layer_legend.js` stops it first.
 window.dlImageSeriesGrid = (() => {
     // A pattern-matching id is the element's DOM id as JSON with its keys sorted.
     const domId = (instance, type) => JSON.stringify({ instance, type });
@@ -54,7 +54,7 @@ window.dlImageSeriesGrid = (() => {
     const show = (holder, data, run, step) => {
         const thumb = holder.querySelector(".dl-image-series-thumb");
         const picture = thumb.querySelector("img");
-        const chosen = window.dlImageSeriesViewer.stepOf(data, run, step);
+        const chosen = window.dlPictureViewer.stepOf(data, run, step);
         const url = data.per_run_urls[run]?.[String(chosen)];
         if (url !== undefined) {
             picture.dataset.dlPicture = url;
@@ -78,7 +78,7 @@ window.dlImageSeriesGrid = (() => {
         if (caption && url !== undefined) {
             caption.textContent = data.per_run_captions?.[run]?.[String(chosen)] ?? "";
         }
-        window.dlImageSeriesOverlay.show(
+        window.dlLayerLegend.show(
             thumb.querySelector(".dl-image-series-overlay"),
             picture,
             src,
@@ -107,7 +107,7 @@ window.dlImageSeriesGrid = (() => {
             show(grid.children[i], data, run, step);
         });
         // The legend says what each layer is doing, which the viewer may have changed before this chart was drawn.
-        window.dlImageSeriesOverlay.restyle(instance);
+        window.dlLayerLegend.restyle(instance);
     };
 
     document.addEventListener("click", (event) => {

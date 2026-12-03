@@ -1,34 +1,56 @@
 // The cell renderer of a table chart's artifact links (`ARTIFACT_RENDERER` in `table_chart.py`), registered through
 // dash-ag-grid's component functions. A cell holds the link as text (what the column sorts and filters by) and, in the
-// field beside it, what to draw it from: an image is a thumbnail linking to the full picture with the layers logged beside
-// it drawn over it (`window.dlLayeredPicture`, as an image chart draws them), and any other file is a link named by its file
-// name. Every element is built by React from text, never by parsing markup, so a file name is only text.
+// field beside it, what to draw it from (`_ArtifactLink`): a picture is a thumbnail with the layers logged beside it drawn
+// over it, as an image chart draws them (`window.dlLayerLegend`), and any other file is a link named by its file name. Every
+// element is built by React from text, never by parsing markup, so a file name is only text.
+//
+// A click on a thumbnail opens the picture in the table's enlarged view (`_picture_viewer.py`), with its layers; a click
+// that asks for a new tab or window (the middle button, or with a modifier key) opens the file itself, as any link does.
 window.dashAgGridComponentFunctions = window.dashAgGridComponentFunctions || {};
 
 (() => {
     const h = React.createElement;
-    const AS_LOGGED = () => ({ hidden: false, opacity: 1 });
 
-    const Thumbnail = ({ link }) => {
-        const picture = React.useRef(null);
+    // The table chart an element is in (`table_chart.py`'s root): its instance names its layers' styles and its enlarged view.
+    const instanceOf = (element) => element.closest(".dl-layered-chart")?.dataset.dlInstance;
+
+    const Thumbnail = ({ picture }) => {
+        const image = React.useRef(null);
         const layers = React.useRef(null);
-        const wanted = JSON.stringify(link.layers);
+        const wanted = JSON.stringify(picture.layers);
         React.useEffect(() => {
-            // Drawn once the picture is in the cell, and again only if the layers or the picture change.
-            window.dlLayeredPicture.show(
-                layers.current,
-                picture.current,
-                link.href,
-                JSON.parse(wanted),
-                AS_LOGGED,
-            );
-        }, [link.href, wanted]);
+            // Drawn once the picture is in the cell, and again only if the layers or the picture change. Named by its table, so
+            // the layers a viewer shows or hides in the enlarged view's legend are shown or hidden here too.
+            const instance = instanceOf(layers.current);
+            if (instance) {
+                layers.current.dataset.dlInstance = instance;
+            }
+            window.dlLayerLegend.show(layers.current, image.current, picture.href, JSON.parse(wanted));
+        }, [picture.href, wanted]);
         return h(
             "span",
             { className: "dl-layered-picture" },
-            h("img", { ref: picture, src: link.href, alt: link.name }),
+            h("img", { ref: image, src: picture.href, alt: picture.name }),
             h("div", { ref: layers, className: "dl-image-series-overlay" }),
         );
+    };
+
+    // Opens `picture` in the enlarged view of the table the click was in (`table_chart.py`'s `_SHOWN` and `VIEWER_IDS`).
+    const enlarge = (event, picture) => {
+        const instance = instanceOf(event.currentTarget);
+        if (
+            !instance ||
+            event.button !== 0 ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            event.altKey
+        ) {
+            return;
+        }
+        event.preventDefault();
+        window.dash_clientside.set_props({ type: "table-chart-shown", instance }, { data: picture });
+        window.dash_clientside.set_props({ type: "table-chart-modal", instance }, { opened: true });
     };
 
     window.dashAgGridComponentFunctions.DlboardArtifactLink = (props) => {
@@ -36,10 +58,16 @@ window.dashAgGridComponentFunctions = window.dashAgGridComponentFunctions || {};
         if (!link) {
             return null;
         }
+        const { picture } = link;
         return h(
             "a",
-            { href: link.href, target: "_blank", rel: "noopener noreferrer" },
-            link.image ? h(Thumbnail, { link }) : link.name,
+            {
+                href: link.href,
+                target: "_blank",
+                rel: "noopener noreferrer",
+                ...(picture && { onClick: (event) => enlarge(event, picture) }),
+            },
+            picture ? h(Thumbnail, { picture: { ...picture, name: link.name } }) : link.name,
         );
     };
 })();

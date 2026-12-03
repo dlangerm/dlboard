@@ -55,6 +55,12 @@ def is_overlay_of(key: str, image_key: str | None) -> bool:
     return overlay is not None and overlay.image_key == image_key
 
 
+def layer_label(key: str, image_key: str) -> str:
+    """What a layer is called where it is shown: an overlay of the picture under `image_key` by its name, any other artifact by its key."""
+    overlay = OverlayKey.parse(key)
+    return overlay.label if overlay is not None and overlay.image_key == image_key else key
+
+
 def overlay_keys_of(image_key: str, columns: Iterable[str]) -> list[str]:
     """The artifact keys of the overlays logged over the picture under `image_key` that the dataframe `columns` have, in key order."""
     present = set(columns)
