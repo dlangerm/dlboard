@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from dlboard.conftest import props as _props
+from dlboard.conftest import find_all_props
 from dlboard.models import ChartInstance, ChartTypeRegistry, KeyPatterns, overlay_key
 from dlboard.plugins.charts._table_settings import Aggregate, TableChartSettings, TableMode, TableRows
 from dlboard.plugins.charts.table_chart import TableChart
@@ -233,6 +233,6 @@ def test_a_table_saved_with_old_settings_renders_as_it_did() -> None:
     settings = TableChartSettings.model_validate(
         {"mode": "pivot", "pivot_on": "step", "pivot_metric": "loss"}
     )
-    props = _props(TableChart.render(settings, df))
+    [props] = find_all_props(TableChart.render(settings, df), lambda found: "rowData" in found)
 
     assert {row["step"]: row["1::loss"] for row in props["rowData"]} == {0: 0.5, 1: 0.4}

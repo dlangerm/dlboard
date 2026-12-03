@@ -3855,11 +3855,9 @@ def test_a_table_of_artifacts_shows_thumbnails_and_sorts_by_a_tag(
     assert console_errors == []
 
 
-def test_a_table_of_artifacts_draws_the_overlays_logged_over_a_picture_on_its_thumbnail(
-    page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
-) -> None:
-    """A picture in a table cell has its overlays drawn over it, as an image chart draws them, and they are no rows of their own."""
-    _create_project_and_experiment(page, live_server_url, "Table Overlay Experiment")
+def _table_of_a_masked_picture(page: Page, live_server_url: str, tmp_path: Path, name: str) -> Locator:
+    """An experiment of a picture with two masks over it (`_log_masks_over_a_picture`), in a table of artifacts; the chart."""
+    _create_project_and_experiment(page, live_server_url, name)
     page.locator(".experiment-card").click()
     experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
     _log_masks_over_a_picture(live_server_url, tmp_path, experiment_id)
@@ -3879,8 +3877,14 @@ def test_a_table_of_artifacts_draws_the_overlays_logged_over_a_picture_on_its_th
         shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Samples", charts=[table])]})
     )
     page.reload()
+    return page.locator(".dl-chart-item")
 
-    chart = page.locator(".dl-chart-item")
+
+def test_a_table_of_artifacts_draws_the_overlays_logged_over_a_picture_on_its_thumbnail(
+    page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
+) -> None:
+    """A picture in a table cell has its overlays drawn over it, as an image chart draws them, and they are no rows of their own."""
+    chart = _table_of_a_masked_picture(page, live_server_url, tmp_path, "Table Overlay Experiment")
     expect(chart.locator(".ag-center-cols-container .ag-row")).to_have_count(
         1
     )  # the picture, not its overlays
@@ -3890,6 +3894,37 @@ def test_a_table_of_artifacts_draws_the_overlays_logged_over_a_picture_on_its_th
         2
     )  # truth and prediction, both masks
     assert picture.locator(".dl-image-series-overlay").evaluate(_OVERLAY_COVERS_PICTURE_JS)
+    assert console_errors == []
+
+
+def test_a_picture_clicked_in_a_table_opens_enlarged_with_its_overlays_and_a_legend_that_hides_them(
+    page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
+) -> None:
+    """
+    A thumbnail clicked in a table opens the picture in the image chart's enlarged view, with its overlays drawn over it and
+    its legend. A layer hidden from the legend is hidden on the table's thumbnail too.
+    """
+    chart = _table_of_a_masked_picture(page, live_server_url, tmp_path, "Table Enlarged View Experiment")
+    thumbnail = chart.locator(".ag-cell .dl-layered-picture")
+    expect(thumbnail.locator(".dl-image-series-layer svg image")).to_have_count(2)
+
+    thumbnail.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator(".dl-view-chart")).to_have_text("samples/a")
+    expect(dialog.locator(".dl-view-step")).to_have_text("step 0")
+    layers = dialog.locator(".dl-image-series-viewer .dl-image-series-overlay")
+    expect(layers.locator(".dl-image-series-layer svg image")).to_have_count(2)
+    page.wait_for_function(_OVERLAY_COVERS_PICTURE_JS, arg=layers.element_handle())
+
+    legend = dialog.locator(".dl-layer-legend")
+    legend.locator(".dl-layer-title").click()  # it starts folded to its title
+    legend.locator(
+        f'.dl-layer-row[data-dl-layer="{overlay_key("samples/a", "truth")}"] .dl-layer-toggle'
+    ).click()
+    shown = ".dl-image-series-layer:not([hidden])"
+    expect(layers.locator(shown)).to_have_count(1)
+    expect(thumbnail.locator(shown)).to_have_count(1)
     assert console_errors == []
 
 

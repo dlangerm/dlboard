@@ -11,6 +11,13 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Added
+
+* **A picture clicked in a table opens enlarged, with its overlays.**
+  A table's thumbnail opened the bare image file in a new tab, without the overlays drawn over it in the cell.
+  It now opens in the same enlarged view as an image chart's: the overlays drawn over it, their legend to show and hide them (on the table's thumbnails too), its tags, zoom and pan, and **Download**.
+  A middle-click, or a click with Ctrl or Cmd, still opens the file itself in a new tab.
+
 ## [0.24.0] - 2026-12-01
 
 ### Added

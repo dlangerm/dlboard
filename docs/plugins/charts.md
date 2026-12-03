@@ -69,7 +69,9 @@ A new table shows no columns until one is picked, so it says so where its values
 
 Each `show_*` list takes names, or patterns in which a `*` stands for any run of characters and a `#` for a run of digits: `eval/*` is a column for every key starting `eval/`, including ones logged later, `layer_*/grad_norm` is one such pattern, `layer_#/grad_norm` names the numbered layers and nothing else, and `*` alone is all of them.
 The metrics and hyperparameters start at `*`; an empty list shows none, so a table of only artifacts is one.
-An image is a thumbnail linking to the full one, with the overlays logged over it at the same step drawn on it as an image chart draws them (an overlay of a picture the table shows is not a column or a row of its own; one chosen without its picture is a file like any other); any other file is a download link.
+An image is a thumbnail with the overlays logged over it at the same step drawn on it as an image chart draws them (an overlay of a picture the table shows is not a column or a row of its own; one chosen without its picture is a file like any other); any other file is a download link.
+Click a thumbnail to open it in the same enlarged view as an image chart's (below), with its overlays, their legend, its tags, zoom and **Download**, but no steps or runs to move through; a layer hidden from its legend is hidden on the table's thumbnails too.
+A middle-click, or a click with Ctrl or Cmd, opens the picture's file in a new tab instead.
 Runs are named and colored as in the charts and the Runs table, every column filters in place, and a table keeps its sort, filters and page when a live update redraws it.
 A table saved with the earlier `mode` settings (`runs`, `pivot`, `artifacts`) opens as the rows and columns that show the same table.
 
