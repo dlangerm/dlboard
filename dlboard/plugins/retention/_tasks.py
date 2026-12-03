@@ -118,8 +118,12 @@ def schedule_checks(ctx: TaskContext) -> None:
     One read gives every project's rule setting. A project with none, when the server has no default, is not so much as
     looked at, so what an idle server pays is that read and nothing for each project; a project with a rule costs a
     statement only if it changes, and the checks are queued a batch of projects at a time.
+
+    Its backlog is the checks still queued from the last sweep when this one starts: counted after queuing, it would
+    always be the number of projects with a rule, however fast they are checked.
     """
     store, tasks = get_system_data_store(ctx.app), get_system_task_store(ctx.app)
+    behind = tasks.count_work(RetentionWork.CHECK)
     settings = RetentionSettings()
     asker = store.get_or_create_user(RETENTION_PRINCIPAL)
     stored = store.all_scoped_settings(RetentionKey.RULE)
@@ -145,7 +149,7 @@ def schedule_checks(ctx: TaskContext) -> None:
             queued += len(due)
     if queued:
         tasks.request_task_run(RetentionTask.CHECK)
-    ctx.report(backlog=tasks.count_work(RetentionWork.CHECK), projects=queued)
+    ctx.report(backlog=behind, projects=queued)
 
 
 def _check(ctx: TaskContext, project_id: int, asker: models.User) -> int:

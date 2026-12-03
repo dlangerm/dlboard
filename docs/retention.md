@@ -86,6 +86,7 @@ Retention is two [background tasks](background-tasks.md), run by the custodian p
 
 Until a project is caught up, its page says how many runs it still holds to delete, and after `DLBOARD_RETENTION_WARN_AFTER_HOURS` (24) it warns that the project is out of spec.
 The Background tasks tab of the admin page shows both tasks and their backlog, and `/healthz/custodian` goes red if they stop.
+Scheduling's backlog is the checks it found still queued from its last sweep, so anything above zero means checking falls behind; checking's is the runs its last checks left to delete.
 Raise the budget, or run another server, if a project stays behind.
 With the custodian off (`DLBOARD_CUSTODIAN_ENABLED=false`) and no other server sharing the database, rules are kept and shown and nothing is deleted.
 

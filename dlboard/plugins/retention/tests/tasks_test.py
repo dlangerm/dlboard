@@ -143,6 +143,26 @@ def test_the_schedule_queues_a_check_of_each_project_with_a_rule_once_however_of
     assert tasks.count_work(RetentionWork.CHECK) == 1
 
 
+def test_the_schedules_backlog_is_the_checks_left_from_its_last_sweep_not_the_ones_it_queues(
+    app: Dash, store: SQLStoreBase[Any], admin: models.User
+) -> None:
+    for runs in (3, 4):
+        _project(store, admin, runs, RunCount(max_runs=2))
+    tasks = get_system_task_store(app)
+
+    def backlog() -> int:
+        (state,) = [s for s in tasks.task_states() if s.name == RetentionTask.SCHEDULE]
+        return state.progress["backlog"]
+
+    run_task(app, RetentionTask.SCHEDULE)
+    assert backlog() == 0  # nothing was queued before it
+    run_task(app, RetentionTask.SCHEDULE)
+    assert backlog() == 2  # neither check ran in between
+    run_task(app, RetentionTask.CHECK)
+    run_task(app, RetentionTask.SCHEDULE)
+    assert backlog() == 0  # both were checked
+
+
 def test_a_project_past_a_lowered_cap_is_given_the_default_after_the_grace_period_unless_an_admin_set_it(
     app: Dash, store: SQLStoreBase[Any], admin: models.User, monkeypatch: pytest.MonkeyPatch
 ) -> None:
