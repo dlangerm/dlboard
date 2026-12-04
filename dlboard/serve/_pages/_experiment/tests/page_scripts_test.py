@@ -329,7 +329,7 @@ def test_a_drop_asks_for_the_move_it_shows(
 
     page.get_by_text(dragged, exact=True).drag_to(target, target_position=at)
 
-    requests = [(_REQUESTS[store].model_validate(props["data"])) for store, props in script_page.set_props]
+    requests = [_REQUESTS[str(store)].model_validate(props["data"]) for store, props in script_page.set_props]
     assert requests == ([asked] if asked else [])
     assert page.locator(".dl-tab-drop-target, .dl-panel-body-drop-target").count() == 0
     assert page.evaluate(

@@ -1,3 +1,8 @@
+// @ts-check
+/**
+ * @param {{ currentPage: number } | null | undefined} info The grid's `paginationInfo`.
+ * @param {unknown} id The grid's.
+ */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function tableChartPage(info, id) {
     // Remembers the page a table chart's grid is on, and puts a freshly mounted one (a live update replaces
