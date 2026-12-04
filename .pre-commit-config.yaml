@@ -69,7 +69,7 @@ repos:
     hooks:
       - id: tsc
         # Type-checks the browser-side JS that opts in with `// @ts-check` (see tsconfig.json), against its JSDoc and
-        # what `dlboard/serve/browser.d.ts` says is on `window`. In a node environment pre-commit provisions itself.
+        # what `types/browser.d.ts` says is on `window`. In a node environment pre-commit provisions itself.
         name: tsc (scripts with // @ts-check)
         language: node
         additional_dependencies: [typescript@7.0.2]

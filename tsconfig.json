@@ -15,6 +15,6 @@
   },
   "include": [
     "dlboard/**/*.js",
-    "dlboard/**/*.d.ts"
+    "types/*.d.ts"
   ]
 }
