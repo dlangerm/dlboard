@@ -1,4 +1,3 @@
-// @ts-check
 // The enlarged view of a picture (`_picture_viewer.py`): zoomed and panned, with its layers staying registered to it. An image
 // chart's is moved through the chart's steps and runs from the keyboard (`open`); a table's shows the one picture clicked
 // (`show`).

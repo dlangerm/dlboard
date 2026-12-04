@@ -1,4 +1,3 @@
-// @ts-check
 // What someone typed in an experiment picker, for the server to search (`_experiment_picker.py`); nothing else.
 // A picker changes its own search as it mounts (a Select shows its value's label there), and one drawn by a callback,
 // as the project page's are, would otherwise ask the server on every page load for a search nobody made.

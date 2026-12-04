@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {boolean} opened Whether the enlarged view is open.
  * @param {string | null} run The run it shows.

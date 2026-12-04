@@ -1,4 +1,3 @@
-// @ts-check
 // Drag-to-resize for the app navbar. Mantine's AppShell drives the navbar's width from a Python-
 // controlled prop, but a live drag needs pixel-by-pixel visual feedback with no server round trip
 // per frame -- this mutates the navbar element's inline style directly while dragging, and only

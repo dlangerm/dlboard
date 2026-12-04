@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {unknown[]} drafts Every card's draft.
  * @param {unknown} target What the editor is open on, if anything.

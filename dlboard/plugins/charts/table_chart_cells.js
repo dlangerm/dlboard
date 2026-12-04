@@ -1,4 +1,3 @@
-// @ts-check
 // The cell renderer of a table chart's artifact links (`ARTIFACT_RENDERER` in `table_chart.py`), registered through
 // dash-ag-grid's component functions. A cell holds the link as text (what the column sorts and filters by) and, in the
 // field beside it, what to draw it from (`_ArtifactLink`): a picture is a thumbnail with the layers logged beside it drawn

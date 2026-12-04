@@ -1,4 +1,3 @@
-// @ts-check
 // Cell components for the ag-grid tables a chart's settings are edited in
 // (`serve/_pages/_experiment/_chart_settings_form.py`), registered through dash-ag-grid's component functions: a column def
 // names one as `"cellRenderer"` or `"cellEditor"` and gives it its `cellRendererParams` / `cellEditorParams`.

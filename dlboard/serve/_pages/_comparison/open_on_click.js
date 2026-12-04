@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for opening a modal from a menu item (`_views.py`): any click opens it; closing is
 // the modal's own business.
 /**

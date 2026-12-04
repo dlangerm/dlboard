@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for a run list's row updates (`_rows.py`), in place in the grid that holds them, so the list is not drawn
 // again and keeps its scroll, sort, selection and filters: the grid's complete rows (`replace`, which ag-grid reconciles by
 // row id: rows added, changed and removed, in the order given) and/or the fields of some rows (`rows`) to set. Then the

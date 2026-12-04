@@ -3723,6 +3723,7 @@
   "dlboard/tests/run_tokens_test.py::test_a_run_token_reaches_nothing_but_its_own_run[read]": 1.298018362998846,
   "dlboard/tests/run_tokens_test.py::test_a_run_token_reaches_nothing_but_its_own_run[see another run]": 0.923162835992116,
   "dlboard/tests/run_tokens_test.py::test_a_submit_script_mints_a_token_for_a_new_run_from_python": 1.1625973069894826,
+  "dlboard/tests/scripts_tested_test.py::test_every_script_is_named_by_a_test_beside_or_above_it": 0.44421584799965785,
   "dlboard/tests/serve_port_test.py::test_the_command_line_port_outranks_the_variable": 0.012788419000571594,
   "dlboard/tests/serve_port_test.py::test_the_health_check_asks_the_port_the_server_listens_on": 1.5033995359990513,
   "dlboard/tests/shards_test.py::test_a_shard_is_given_as_its_number_of_how_many[1/3-shard0]": 0.0009544110216666013,

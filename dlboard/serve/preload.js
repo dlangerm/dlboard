@@ -1,4 +1,3 @@
-// @ts-check
 // Inlined at the top of <head> (see `app.py`), so it runs before any stylesheet or the Dash bundle
 // loads: stamps the color scheme Mantine will pick and the density (`_density.py`) onto <html> up
 // front, which lets the page paint themed and at its density immediately instead of flashing white,

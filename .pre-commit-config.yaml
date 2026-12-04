@@ -68,10 +68,10 @@ repos:
   - repo: local
     hooks:
       - id: tsc
-        # Type-checks the browser-side JS that opts in with `// @ts-check` (see tsconfig.json), against its JSDoc and
-        # what `types/browser.d.ts` says is on `window`, in a node environment pre-commit provisions itself. React's own
-        # types are installed into that environment, so `--typeRoots` points `tsc` at them there.
-        name: tsc (scripts with // @ts-check)
+        # Type-checks every browser-side script (see tsconfig.json), against its JSDoc and what `types/browser.d.ts` says
+        # is on `window`, in a node environment pre-commit provisions itself. React's own types are installed into that
+        # environment, so `--typeRoots` points `tsc` at them there.
+        name: tsc (browser-side scripts)
         language: node
         additional_dependencies: [typescript@7.0.2, '@types/react@18.3.32', '@types/react-dom@18.3.7']
         entry: >-

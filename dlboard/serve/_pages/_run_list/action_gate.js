@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for a run list's action buttons: turn a click on one into the request a server callback acts on, naming the
 // rows selected in the list when it was made. The list is drawn by a callback, and Dash calls a callback listening to
 // something drawn that way as it appears, though nobody clicked: this keeps that call off the server. A click with no row selected

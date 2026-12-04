@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for a run list's delete: draw the page again, now that the runs it drew are gone. Returns `no_update` always --
 // side-effect only; the app shell's `location` it is attached to is never written.
 /** @param {number | null | undefined} at When the runs were deleted. */

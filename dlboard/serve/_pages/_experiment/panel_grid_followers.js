@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {(number | string | null)[]} columns Each panel's column count field's value.
  * @param {{ panel: string }[]} ids Those fields' ids.

@@ -1,4 +1,3 @@
-// @ts-check
 // A Plotly chart's figures (`plotly_chart.py`): each run's at the step on show, fetched from its artifact URL, dressed
 // in the page's theme and handed to its graph. The theme's colors are CSS variables, which Plotly cannot read, so they
 // are resolved here, and again whenever the color scheme changes.

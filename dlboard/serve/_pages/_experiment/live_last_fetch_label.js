@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {unknown} _nIntervals The ticks that redraw the label.
  * @param {string | null | undefined} lastFetchAtIso When the page last fetched what was logged.

@@ -1,4 +1,3 @@
-// @ts-check
 // Draws the layers over a picture, each at its own opacity: an overlay of shapes (a `dlboard.client.artifacts.overlay.Overlay`,
 // logged as JSON, masks included) as an SVG, or an image as it is. Both are scaled `contain`, as the picture is, and the
 // shapes are fractions of the picture's size that are scaled by its pixel size here, so the layers line up with it at any

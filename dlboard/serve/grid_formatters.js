@@ -1,4 +1,3 @@
-// @ts-check
 // Value formatters for the ag-grid tables (the table chart, the file list, the Runs table), registered
 // through dash-ag-grid's "functions as props" mechanism: a column def calls one as
 // `{"function": "<name>(params)"}`, with the cell's params. Unlike a JS expression string,

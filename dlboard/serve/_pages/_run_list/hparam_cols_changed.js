@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for a run list's column picker (`_columns_picker.py`): its Apply button is shown only while the columns
 // picked differ from those applied, in any order.
 /**

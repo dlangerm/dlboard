@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `_views.py`'s URL-sync callback: whenever `STATE_VIEW_ID` changes because an edit branched into a
 // new personal view (`sync_view_after_edit`, off the back of `_page_repository.py`'s `save_page`), reflect that in the
 // address bar as a step back of its own (`dlUrl.write`'s `push`) -- not a navigation the way `view_navigate.js` does for

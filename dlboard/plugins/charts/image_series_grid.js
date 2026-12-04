@@ -1,4 +1,3 @@
-// @ts-check
 // Builds an image chart's thumbnails in the browser: a block a run (its name, its picture with what is drawn over it and the
 // legend, and its caption), a page of runs at a time, into the chart's grid. The chart sends what to show in its
 // `image-series-data` store, bounded by the server (one page of runs is all it draws, one window of steps all it has);

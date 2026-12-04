@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {{ currentPage: number } | null | undefined} info The grid's `paginationInfo`.
  * @param {unknown} id The grid's.

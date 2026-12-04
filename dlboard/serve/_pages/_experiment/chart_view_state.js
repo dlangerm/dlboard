@@ -1,4 +1,3 @@
-// @ts-check
 // What a viewer has changed in a chart without editing it (which layers are shown, say), and how they have chosen to look at
 // it (whether its legend is open), kept in the browser for this tab.
 //

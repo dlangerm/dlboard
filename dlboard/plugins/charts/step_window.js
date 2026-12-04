@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {number | null | undefined} step The slider's.
  * @param {{ first: number, last: number } | null} loaded The steps the chart has read.

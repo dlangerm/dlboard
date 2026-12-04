@@ -1,4 +1,3 @@
-// @ts-check
 /** @param {string | null | undefined} chartId The chart whose viewer state was just saved as its settings. */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function chartViewStateSaved(chartId) {

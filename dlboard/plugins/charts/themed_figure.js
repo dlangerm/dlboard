@@ -1,4 +1,3 @@
-// @ts-check
 // Plotly cannot read a CSS variable, so a themed chart's figure (`_themed_figure.py`) names its colors as `var(--dl-series-3)` (or
 // `var(--dl-series-3)/0.12`, the same at an opacity), and this turns them into the colors the page's theme gives
 // them (`plotly_colors.js`): when the figure arrives, and again whenever the color scheme changes. Every other chart
