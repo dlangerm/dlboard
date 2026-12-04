@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from enum import Enum, IntEnum, StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from urllib.parse import parse_qsl
 
 import pandas as pd
 import pendulum
@@ -57,9 +58,11 @@ if TYPE_CHECKING:
 
     from dash import Dash
     from opentelemetry.proto.trace.v1.trace_pb2 import Span as WireSpan
+    from playwright.sync_api import Page
 
     from dlboard.models import PluginProtocol
     from dlboard.plugins.data_stores._blob_store import BlobBackend
+    from dlboard.serve import ClientsideScript
 
 
 def closing_responses(app: WSGIApplication) -> WSGIApplication:
@@ -296,15 +299,22 @@ def pytest_collection_modifyitems(
     session: pytest.Session, config: pytest.Config, items: list[pytest.Item]
 ) -> None:
     """
-    Note what was collected, then keep the docs-screenshot tests in runs of their own, and out of every other run.
+    Note what was collected, mark `browser` what needs one, then keep the docs-screenshot tests in runs of their own.
 
-    `tryfirst` so `COLLECTED_TESTS` is taken before `-k`/`-m` deselect anything. The screenshots' images depend on the
-    whole database (the home page lists every project), so a run that asks for screenshots renders them in a process
-    that ran nothing else.
+    `tryfirst` so `COLLECTED_TESTS` is taken, and the `browser` mark given, before `-k`/`-m` deselect anything. A test
+    that uses Playwright's `page` (`script_page` included) needs a browser whether or not its module says so. The
+    screenshots' images depend on the whole database (the home page lists every project), so a run that asks for
+    screenshots renders them in a process that ran nothing else.
     """
     config.stash[COLLECTED_TESTS] = (
         frozenset(item.nodeid for item in items) if _collected_whole_suite(session) else None
     )
+    for item in items:
+        if not isinstance(item, pytest.Function) or "page" not in item.fixturenames:
+            continue
+        # A test parametrized over a `page` of its own (a page number) has no browser.
+        if not hasattr(item, "callspec") or "page" not in item.callspec.params:
+            item.add_marker(pytest.mark.browser)
     _order_by_tier(items)
     screenshots_requested: bool = config.getoption("--screenshots") is not None
     if screenshots_requested:
@@ -1227,3 +1237,44 @@ def set_liveupdate_interval() -> Generator[None, None, None]:
         yield
     finally:
         monkeypatch.undo()
+
+
+NO_UPDATE: typing.Final = {"noUpdate": True}
+"""What `ScriptPage` stubs `window.dash_clientside.no_update` as, and so what a script returning it returns to a test."""
+
+
+@dataclass(frozen=True)
+class ScriptPage:
+    """
+    A blank page to call a browser-side script in, without a server or an app: a unit test of a `.js` file.
+
+    It is on an origin of its own, so a script can read and rewrite its address (`history`), and Dash's
+    `window.dash_clientside.no_update` is there for a clientside callback's body to return. A test is a few calls
+    into the page, so a Hypothesis property can try many examples in the time one app-driven browser test takes.
+    """
+
+    page: Page
+
+    def visit(self, search: str) -> None:
+        """Put the page at `search` (`?a=1`, or `""` for none), as a link to it would, without loading anything."""
+        self.page.evaluate("(search) => history.replaceState(null, '', `/${search}`)", search)
+
+    def call(self, script: ClientsideScript, *args: object) -> object:
+        """Call `script` as Dash calls a clientside callback's body -- as a function expression -- with `args`."""
+        return self.page.evaluate(f"(args) => ({script.source})(...args)", list(args))
+
+    @property
+    def query(self) -> dict[str, str]:
+        """The page's query parameters, as a page's `layout()` reads them."""
+        search: str = self.page.evaluate("location.search")
+        return dict(parse_qsl(search.removeprefix("?"), keep_blank_values=True))
+
+
+@pytest.fixture
+def script_page(page: Page) -> ScriptPage:
+    """A `ScriptPage`, on `page` (so a test using it is marked `browser`, see `pytest_collection_modifyitems`)."""
+    origin = "http://dlboard.test"
+    page.route(f"{origin}/**", lambda route: route.fulfill(content_type="text/html", body="<!DOCTYPE html>"))
+    page.goto(f"{origin}/")
+    page.evaluate("(noUpdate) => { window.dash_clientside = { no_update: noUpdate }; }", NO_UPDATE)
+    return ScriptPage(page)
