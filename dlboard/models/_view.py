@@ -39,7 +39,26 @@ _CHART_ID_LENGTH = 10
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _RenderTrace(Attributes):
+    """Which chart a render is: its type, and its id, which finds it (and the panel it is in) on its page."""
+
     chart_type: str = attribute(TraceKey.CHART_TYPE)
+    chart_id: str = attribute(TraceKey.CHART_ID)
+
+
+@typing.runtime_checkable
+class _Tabular(typing.Protocol):
+    """A frame that says its size, as a pandas `DataFrame` does: a chart's frame on the server."""
+
+    @property
+    def shape(self) -> tuple[int, ...]: ...
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _FrameTrace(Attributes):
+    """How much a chart was handed to draw: a render that is slow for its frame's size is slow for another reason."""
+
+    rows: int = attribute(TraceKey.FRAME_ROWS)
+    columns: int = attribute(TraceKey.FRAME_COLUMNS)
 
 
 _FALLBACK_NATURAL_WIDTH: typing.Final = 400
@@ -658,7 +677,10 @@ class ChartInstance(BaseModel, typing.Generic[_Dataframe, _Chart], frozen=True, 
 
     def render(self, dataframe: _Dataframe, context: RenderContext = DEFAULT_RENDER_CONTEXT) -> _Chart:
         """Render the chart instance, in a span: every way a chart is drawn comes through here."""
-        with span("dlboard.chart.render", SpanKind.INTERNAL, _RenderTrace(chart_type=self.chart_type)):
+        trace = _RenderTrace(chart_type=self.chart_type, chart_id=self.id)
+        with span("dlboard.chart.render", SpanKind.INTERNAL, trace) as active:
+            if isinstance(dataframe, _Tabular) and len(shape := dataframe.shape) == 2:  # noqa: PLR2004 -- rows by columns
+                active.set(_FrameTrace(rows=shape[0], columns=shape[1]))
             return ChartTypeRegistry.render(self, dataframe, context)
 
     def data_request(self) -> DataRequest:

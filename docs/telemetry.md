@@ -264,7 +264,8 @@ Its `dlboard.dash.outputs` says which callback it was, by the components it upda
 A pattern-matching id is shown by its `type` alone, never by the panel or chart name in it.
 Under it, each kind of data a panel reads is a `dlboard.panel.read` span (`dlboard.panel.read` says the kind).
 A metric read also says its `dlboard.metric.reduction` and, as `dlboard.read.unscoped`, whether it read every metric the experiment logged, which a table that names no metrics does.
-Drawing each chart is a `dlboard.chart.render` span with the chart's `dlboard.chart.type`.
+Drawing each chart is a `dlboard.chart.render` span with the chart's `dlboard.chart.type` and `dlboard.chart.id`, the id a `?chart=` link to it carries.
+It also says how big a frame the chart was handed, as `dlboard.frame.rows` and `dlboard.frame.columns`, so a render that is slow for the size of its frame stands out from one that drew a lot.
 
 **A background task's run** is a trace of its own, `dlboard.task.<name>`, in the custodian process.
 Each rest the duty cycle asks for between its batches is a `dlboard.custodian.rest` span (see [background-tasks.md](background-tasks.md#how-it-works)): a run whose batch took `t` rests `3t` by default, so a slow commit in one batch shows up again as a rest three times as long before the next.

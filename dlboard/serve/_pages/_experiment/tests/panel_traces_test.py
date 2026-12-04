@@ -47,8 +47,9 @@ def test_a_panel_traces_each_read_by_kind_and_each_chart_it_renders(
     panel = PanelInstance[Any, Any](name="a panel name", charts=charts)
 
     data = panel_data.fetch_panel_data(store, experiment_id, panel, None)
-    for chart in charts:
-        chart.render(data.for_chart(chart))
+    frames = [data.for_chart(chart) for chart in charts]
+    for chart, frame in zip(charts, frames, strict=True):
+        chart.render(frame)
     flush()
 
     spans = span_exporter.get_finished_spans()
@@ -59,7 +60,15 @@ def test_a_panel_traces_each_read_by_kind_and_each_chart_it_renders(
         ("hyperparams", None),
         ("run_names", None),
     }
-    renders = [
-        dict(s.attributes or {})["dlboard.chart.type"] for s in spans if s.name == "dlboard.chart.render"
-    ]
-    assert renders == [LineChart.name, TableChart.name]
+    # Each render says which chart it drew, by its id (never its panel's name), and how big a frame it was handed.
+    renders = [dict(s.attributes or {}) for s in spans if s.name == "dlboard.chart.render"]
+    assert [
+        (
+            render["dlboard.chart.type"],
+            render["dlboard.chart.id"],
+            render["dlboard.frame.rows"],
+            render["dlboard.frame.columns"],
+        )
+        for render in renders
+    ] == [(chart.chart_type, chart.id, *frame.shape) for chart, frame in zip(charts, frames, strict=True)]
+    assert all(panel.name not in map(str, render.values()) for render in renders)

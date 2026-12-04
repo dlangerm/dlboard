@@ -82,6 +82,9 @@ class TraceKey(StrEnum):
     QUEUE_WAIT = "dlboard.queue.wait"
     DASH_OUTPUTS = "dlboard.dash.outputs"
     CHART_TYPE = "dlboard.chart.type"
+    CHART_ID = "dlboard.chart.id"
+    FRAME_ROWS = "dlboard.frame.rows"
+    FRAME_COLUMNS = "dlboard.frame.columns"
     METRIC_REDUCTION = "dlboard.metric.reduction"
     UNSCOPED = "dlboard.read.unscoped"
 

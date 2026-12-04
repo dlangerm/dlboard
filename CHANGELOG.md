@@ -25,6 +25,9 @@ pulls that section's body into the GitHub release notes and publishes both distr
 * **A slow upload says where its time went, and the traces dashboard shows slow API requests.**
   An artifact upload's trace has a span for receiving its body (`dlboard.upload.receive`) and one for waiting until its worker holds fewer unwritten uploads (`dlboard.blob.room`), where it had a gap of most of a second ([#904](https://github.com/dlangerm/dlboard/issues/904)).
   The traces dashboard (`docs/grafana/dlboard-traces.json`) has a *Slow API requests* panel, for the REST requests over a second that only the metrics showed.
+* **A chart's render span says which chart it drew, and how much it was handed.**
+  `dlboard.chart.render` carries the chart's id (`dlboard.chart.id`, the one a `?chart=` link carries) and its frame's size (`dlboard.frame.rows`, `dlboard.frame.columns`), where it said only the chart's type.
+  One of six alike bar charts taking two seconds could only be told apart from the rest by rebuilding the page.
 
 ### Fixed
 
