@@ -73,8 +73,6 @@ _CHANGED_CLASS = "dl-compare-changed"
 _CHANGED_FIELD = "_changed"
 _DIFFERS_FIELD = "_differs"
 
-_SYNC_URL_JS = ClientsideScript(Path(__file__).with_name("sync_compare_url.js"))
-
 
 class CompareMode(StrEnum):
     """Which rows the comparison lists."""
@@ -145,6 +143,12 @@ class CompareQuery(UrlState, frozen=True, extra="ignore", populate_by_name=True)
     def from_query(cls, query: Mapping[str, str]) -> CompareQuery:
         """Parse a page's query parameters; a malformed link just opens nothing rather than breaking the page."""
         return cls.model_validate(query)
+
+
+_SYNC_URL: typing.Final = ClientsideScript(Path(__file__).with_name("sync_compare_url.js")).bind(
+    CompareQuery.url_params()
+)
+"""Writes the modal's state to the address, under the params `CompareQuery` reads it from."""
 
 
 def run_field(run_id: int) -> str:
@@ -716,7 +720,7 @@ def register_run_compare_callbacks(app: Dash) -> None:
     # Side-effect only (it writes the address through `dlUrl.write`, never the prop): declared as both Input and
     # Output of `opened` for the same reason `sync_view_url.js` is -- Dash has no prop for the address bar.
     app.clientside_callback(
-        _SYNC_URL_JS.source,
+        _SYNC_URL,
         Output(COMPARE_MODAL_ID, "opened", allow_duplicate=True),
         Input(COMPARE_MODAL_ID, "opened"),
         Input(COMPARE_RUNS_ID, "value"),

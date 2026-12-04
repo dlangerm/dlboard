@@ -38,7 +38,7 @@ def test_a_link_shows_the_list_it_was_made_from(
     colors, pinned_by, experiment, q, page = sent
     script_page.visit(before)
 
-    assert script_page.call(pinned_runs._SYNC_URL_JS, *sent) == NO_UPDATE
+    assert script_page.call(pinned_runs._SYNC_URL, *sent) == NO_UPDATE
 
     shown = PinFilter(
         colors=frozenset(colors or ()),

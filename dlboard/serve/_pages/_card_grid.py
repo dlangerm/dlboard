@@ -65,6 +65,16 @@ class CardGrid(StrEnum):
     def count_id(self) -> DivId[ProjectCards]:
         return DivId(f"{self}-count")
 
+    @property
+    def url_params(self) -> dict[str, str]:
+        """Each `CardQuery` field's name, and the query param this grid's is read from: `<grid>_q`, `<grid>_page`."""
+        return {name: f"{self}_{name}" for name in CardQuery.model_fields}
+
+    @property
+    def sync_url(self) -> str:
+        """The body of the callback that writes this grid's filter and page to the address, under `url_params`."""
+        return _SYNC_URL_JS.bind(self.url_params)
+
 
 class CardQuery(UrlState, frozen=True, extra="forbid"):
     """Which cards a grid shows: those whose name has `q` in it, and which page of them."""
@@ -75,9 +85,8 @@ class CardQuery(UrlState, frozen=True, extra="forbid"):
     @classmethod
     def of(cls, grid: CardGrid, query: Mapping[str, str]) -> CardQuery:
         """What a page URL's query asks `grid` to show; a malformed one just means the first page, unfiltered."""
-        return cls.model_validate(
-            {"q": query.get(f"{grid}_q", "").strip(), "page": query.get(f"{grid}_page", 1)}
-        )
+        asked = {name: query[param] for name, param in grid.url_params.items() if param in query}
+        return cls.model_validate({**asked, "q": asked.get("q", "").strip()})
 
 
 class Cards(typing.NamedTuple):
@@ -186,11 +195,10 @@ def register_card_grid(app: Dash, source: CardSource) -> None:
         return redraw_cards(source, get_data_store(), project_id, query)
 
     app.clientside_callback(
-        _SYNC_URL_JS.source,
+        grid.sync_url,
         Output(grid.filter_id, "className"),
         Input(grid.filter_id, "value"),
         Input(grid.pager_id, "value"),
-        State(grid.filter_id, "id"),
         prevent_initial_call=True,
     )
 

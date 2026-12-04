@@ -8,7 +8,6 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from dlboard.conftest import NO_UPDATE
-from dlboard.serve._pages import _card_grid as card_grid
 from dlboard.serve._pages import _dash_helpers as dash_helpers
 from dlboard.serve._pages._card_grid import CardGrid, CardQuery
 
@@ -34,7 +33,7 @@ def test_a_link_shows_the_cards_it_was_made_from(
     script_page.visit(f"?{other}_q=old&{other}_page=4&tab=runs")
     untouched = CardQuery.of(other, script_page.query)
 
-    assert script_page.call(card_grid._SYNC_URL_JS, q, page, grid.filter_id) == NO_UPDATE
+    assert script_page.call(grid.sync_url, q, page) == NO_UPDATE
 
     assert CardQuery.of(grid, script_page.query) == CardQuery(q=(q or "").strip(), page=page or 1)
     if other != grid:
@@ -50,6 +49,6 @@ def test_a_link_opens_the_tab_it_was_made_from(script_page: ScriptPage, tab: str
     script_page.visit(before)
     was = script_page.query
 
-    assert script_page.call(dash_helpers._SYNC_TAB_URL_JS, tab) == NO_UPDATE
+    assert script_page.call(dash_helpers._SYNC_TAB_URL_JS.source, tab) == NO_UPDATE
 
     assert script_page.query == ({**was, "tab": tab} if tab else was)

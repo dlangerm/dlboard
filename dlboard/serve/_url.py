@@ -44,6 +44,11 @@ class UrlState(BaseModel):
             except ValidationError:
                 return handler({})
 
+    @classmethod
+    def url_params(cls) -> dict[str, str]:
+        """Each field's name, and the query param it is read from: what a script writing them is bound to (`bind`)."""
+        return {name: field.alias or name for name, field in cls.model_fields.items()}
+
 
 def relative_path(path: str) -> str:
     """

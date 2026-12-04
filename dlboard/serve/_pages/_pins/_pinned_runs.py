@@ -101,8 +101,6 @@ PINNED_COUNT_ID: DivId[_PinnedRunsPage] = DivId("pinned-runs-count")
 PINNED_NOTIFY_ID: DivId[_PinnedRunsPage] = DivId("pinned-runs-notify")
 """Where the project page says why a delete was refused."""
 
-_SYNC_URL_JS = ClientsideScript(Path(__file__).with_name("sync_pins_url.js"))
-
 
 class PinFilter(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     """Which runs the list shows and which page of them: the project page URL's `pins_*` query."""
@@ -131,6 +129,12 @@ class PinFilter(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     def is_set(self) -> bool:
         """Whether any filter narrows the list (the page does not)."""
         return bool(self.colors or self.pinned_by or self.experiment is not None or self.q.strip())
+
+
+_SYNC_URL: typing.Final = ClientsideScript(Path(__file__).with_name("sync_pins_url.js")).bind(
+    PinFilter.url_params()
+)
+"""Writes the list's filters to the address, under the params `PinFilter` reads them from."""
 
 
 def _fetch(store: DataStore[...], project_id: int, flt: PinFilter) -> tuple[PinnedRuns, int]:
@@ -421,7 +425,7 @@ def register(app: Dash) -> None:
         )
 
     app.clientside_callback(
-        _SYNC_URL_JS.source,
+        _SYNC_URL,
         Output(PINNED_COUNT_ID, "style"),
         Input(PINNED_COLORS_ID, "value", allow_optional=True),
         Input(PINNED_BY_ID, "value", allow_optional=True),
