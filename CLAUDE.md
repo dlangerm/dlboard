@@ -55,6 +55,7 @@ A hint over an element is `dlboard.serve.tooltip(target, label=...)` (or `**hint
 Every such `dlboard/**/*.js` file is linted/formatted by Biome (`biome.json`), wired into `prek`/pre-commit via the `biome-check` hook.
 It runs in an isolated Node environment pre-commit provisions itself, so no system Node/npm is required.
 These files target whatever JS the installed Dash/browser runtime supports, not a specific Node version — keep that in mind before accepting an autofix/suggestion that assumes newer syntax.
+A script changes the page's address only through `window.dlUrl` (`serve/url.js`, served on every page before any other script): `write` to mirror a page's state into it (its Python reader, a `UrlState`, reads it back), `go` to go somewhere as an in-app link does; never `history` itself (the `address-through-url-js` hook refuses it).
 A script's behavior is unit-tested in a blank page, with no app or server behind it: the `script_page` fixture (`dlboard/conftest.py`) calls a `ClientsideScript` as Dash would, and is fast enough for a Hypothesis property (a URL a script writes is the state its Python reader reads back, `_pages/_tests/url_sync_test.py`).
 Keep an app-driven browser test for what needs the app: the callback wiring, a layout, a round trip through the server.
 

@@ -713,7 +713,7 @@ def register_run_compare_callbacks(app: Dash) -> None:
             page_controls(page),
         )
 
-    # Side-effect only (it writes `history.replaceState`, never the prop): declared as both Input and
+    # Side-effect only (it writes the address through `dlUrl.write`, never the prop): declared as both Input and
     # Output of `opened` for the same reason `sync_view_url.js` is -- Dash has no prop for the address bar.
     app.clientside_callback(
         _SYNC_URL_JS.source,

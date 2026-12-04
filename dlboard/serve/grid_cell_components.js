@@ -175,8 +175,7 @@ window.dashAgGridComponentFunctions.DlboardRunLink = (props) => {
                     return;
                 }
                 event.preventDefault();
-                window.history.pushState({}, "", props.data._href);
-                window.dispatchEvent(new CustomEvent("_dashprivate_pushstate"));
+                window.dlUrl.go(props.data._href);
             },
         },
         props.value,
