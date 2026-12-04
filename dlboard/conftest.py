@@ -63,7 +63,6 @@ if TYPE_CHECKING:
 
     from dlboard.models import PluginProtocol
     from dlboard.plugins.data_stores._blob_store import BlobBackend
-    from dlboard.serve import ClientsideScript
 
 
 def closing_responses(app: WSGIApplication) -> WSGIApplication:
@@ -1261,9 +1260,13 @@ class ScriptPage:
         """Put the page at `search` (`?a=1`, or `""` for none), as a link to it would, without loading anything."""
         self.page.evaluate("(search) => history.replaceState(null, '', `/${search}`)", search)
 
-    def call(self, script: ClientsideScript, *args: object) -> object:
-        """Call `script` as Dash calls a clientside callback's body -- as a function expression -- with `args`."""
-        return self.page.evaluate(f"(args) => ({script.source})(...args)", list(args))
+    def call(self, body: str, *args: object) -> object:
+        """
+        Call `body` as Dash calls a clientside callback's -- as a function expression -- with `args`.
+
+        The body the app registers: a `ClientsideScript`'s `source`, or what its `bind` returns.
+        """
+        return self.page.evaluate(f"(args) => ({body})(...args)", list(args))
 
     @property
     def query(self) -> dict[str, str]:

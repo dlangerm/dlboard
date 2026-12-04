@@ -38,7 +38,7 @@ def test_a_link_opens_the_comparison_it_was_made_from(
     opened, runs, mode, search, page = sent
     script_page.visit(before)
 
-    assert script_page.call(run_compare._SYNC_URL_JS, *sent) == NO_UPDATE
+    assert script_page.call(run_compare._SYNC_URL, *sent) == NO_UPDATE
 
     shown = CompareQuery(runs=runs or [], mode=mode, search=search or "", page=page or 1)
     assert CompareQuery.from_query(script_page.query) == (shown if opened and runs else CompareQuery())
@@ -57,7 +57,7 @@ def test_a_branched_view_is_a_step_back_from_the_one_it_came_from(
     steps: int = script_page.page.evaluate("history.length")
     was = script_page.query
 
-    assert script_page.call(views._SYNC_VIEW_URL_JS, view) == NO_UPDATE
+    assert script_page.call(views._SYNC_VIEW_URL_JS.source, view) == NO_UPDATE
 
     assert script_page.query == {
         k: v for k, v in {**was, "view": view and str(view)}.items() if v is not None
