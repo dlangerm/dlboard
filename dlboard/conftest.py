@@ -17,10 +17,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from urllib.parse import parse_qsl
 
+import dash
 import pandas as pd
 import pendulum
 import pytest
 import sqlalchemy as sa
+from dash import _dash_renderer
 from flask import Flask
 from hypothesis import settings
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
@@ -54,7 +56,7 @@ from dlboard.serve._url import URL_JS
 from dlboard.serve.telemetry import LOGS, METRICS, _instrument
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, MutableMapping
+    from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, MutableMapping, Sequence
     from wsgiref.types import InputStream, StartResponse, WSGIApplication, WSGIEnvironment
 
     from dash import Dash
@@ -1242,6 +1244,29 @@ def set_liveupdate_interval() -> Generator[None, None, None]:
 NO_UPDATE: typing.Final = {"noUpdate": True}
 """What `ScriptPage` stubs `window.dash_clientside.no_update` as, and so what a script returning it returns to a test."""
 
+_DASH_STUB: typing.Final = """(noUpdate) => {
+    window.dlSetProps = [];
+    window.dash_clientside = {
+        no_update: noUpdate,
+        set_props: (id, props) => window.dlSetProps.push([id, props]),
+        callback_context: { triggered: [] },
+    };
+}"""
+"""Dash's `window.dash_clientside`, as far as a script reads it: `set_props` records what it was asked to set."""
+
+
+class _Builds(BaseModel, frozen=True):
+    dev: list[str]
+
+
+class _Dependency(BaseModel, frozen=True):
+    relative_package_path: _Builds
+
+
+_DASH_DEPENDENCIES: typing.Final = TypeAdapter(list[_Dependency]).validate_python(
+    _dash_renderer._js_dist_dependencies  # noqa: SLF001 -- the React Dash serves, which it says nowhere else
+)
+
 
 @dataclass(frozen=True)
 class ScriptPage:
@@ -1249,9 +1274,9 @@ class ScriptPage:
     A blank page to call a browser-side script in, without a server or an app: a unit test of a `.js` file.
 
     It is on an origin of its own, so a script can read and rewrite its address (`history`), and Dash's
-    `window.dash_clientside.no_update` is there for a clientside callback's body to return, as `url.js` is for one that
-    writes the address (it is on every page of the app). A test is a few calls
-    into the page, so a Hypothesis property can try many examples in the time one app-driven browser test takes.
+    `window.dash_clientside` is there as far as a script reads it (`no_update`, `set_props`, `callback_context`), as
+    `url.js` is (it is on every page of the app). A test is a few calls into the page, so a Hypothesis property can try
+    many examples in the time one app-driven browser test takes.
     """
 
     page: Page
@@ -1260,13 +1285,34 @@ class ScriptPage:
         """Put the page at `search` (`?a=1`, or `""` for none), as a link to it would, without loading anything."""
         self.page.evaluate("(search) => history.replaceState(null, '', `/${search}`)", search)
 
-    def call(self, body: str, *args: object) -> object:
+    def load(self, *scripts: Path) -> None:
+        """Run `scripts` in the page, in order, as the app serves them (one that puts what others use on `window`)."""
+        for script in scripts:
+            self.page.add_script_tag(path=script)
+
+    def load_react(self) -> None:
+        """Load the React and ReactDOM the app is served (their development builds, which say what went wrong)."""
+        for dependency in _DASH_DEPENDENCIES:
+            for path in dependency.relative_package_path.dev:
+                self.page.add_script_tag(path=Path(dash.__file__).parent / path)
+
+    def call(self, body: str, *args: object, triggered: Sequence[str] = ()) -> object:
         """
         Call `body` as Dash calls a clientside callback's -- as a function expression -- with `args`.
 
-        The body the app registers: a `ClientsideScript`'s `source`, or what its `bind` returns.
+        The body the app registers: a `ClientsideScript`'s `source`, or what its `bind` returns. `triggered` is
+        the props that fired it (`"<id>.<prop>"`), as `callback_context.triggered` names them.
         """
-        return self.page.evaluate(f"(args) => ({body})(...args)", list(args))
+        return self.page.evaluate(
+            "([args, fired]) => { window.dash_clientside.callback_context.triggered = fired.map((prop_id) => ({ prop_id }));"
+            f" return ({body})(...args); }}",
+            [list(args), list(triggered)],
+        )
+
+    @property
+    def set_props(self) -> list[tuple[str, dict[str, object]]]:
+        """What the page asked Dash to set (`dash_clientside.set_props`), in order: each an id, and its props."""
+        return [(id_, props) for id_, props in self.page.evaluate("window.dlSetProps")]
 
     @property
     def query(self) -> dict[str, str]:
@@ -1286,7 +1332,7 @@ def script_page(page: Page) -> ScriptPage:
     origin = "http://dlboard.test"
     page.route(f"{origin}/**", lambda route: route.fulfill(content_type="text/html", body="<!DOCTYPE html>"))
     page.goto(f"{origin}/")
-    page.evaluate("(noUpdate) => { window.dash_clientside = { no_update: noUpdate }; }", NO_UPDATE)
+    page.evaluate(_DASH_STUB, NO_UPDATE)
     page.add_script_tag(path=URL_JS)
     page.evaluate(
         "window.dlPushes = [];"

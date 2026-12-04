@@ -1,3 +1,4 @@
+// @ts-check
 // Shows one "reload" prompt when the server says this page is from an older version of the app
 // (a 409 on a callback request -- see `_stale_page.py`), instead of every poll failing quietly.
 //
@@ -44,7 +45,8 @@
 
     window.fetch = async (input, init) => {
         const response = await originalFetch(input, init);
-        const url = typeof input === "string" ? input : input.url;
+        // A string, a `URL` or a `Request`: only a `Request` keeps its address in `url`.
+        const url = input instanceof Request ? input.url : String(input);
         if (response.status === CONFLICT && url.includes("_dash-update-component")) {
             showBanner();
         }
