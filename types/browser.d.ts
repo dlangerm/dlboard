@@ -1,5 +1,6 @@
 // What a page's scripts find on `window`, for `tsc` to check the scripts that opt in (`// @ts-check`) against. Only a
-// type: nothing here is served. A script that puts something on `window` for others says what it is here.
+// type, outside the package: nothing here is served or shipped. A script that puts something on `window` for others says
+// what it is here.
 
 /** What a clientside callback returns for an output it leaves as it is. */
 interface DashNoUpdate {
