@@ -50,6 +50,7 @@ from dlboard.serve._backend._metric_frame import MetricFrame
 from dlboard.serve._custodian import TaskContext, get_system_task_store, registered_tasks
 from dlboard.serve._custodian._supervisor import CustodianSettings
 from dlboard.serve._pages._experiment._panel_data import PanelData, WideHistory
+from dlboard.serve._url import URL_JS
 from dlboard.serve.telemetry import LOGS, METRICS, _instrument
 
 if TYPE_CHECKING:
@@ -1249,7 +1250,8 @@ class ScriptPage:
     A blank page to call a browser-side script in, without a server or an app: a unit test of a `.js` file.
 
     It is on an origin of its own, so a script can read and rewrite its address (`history`), and Dash's
-    `window.dash_clientside.no_update` is there for a clientside callback's body to return. A test is a few calls
+    `window.dash_clientside.no_update` is there for a clientside callback's body to return, as `url.js` is for one that
+    writes the address (it is on every page of the app). A test is a few calls
     into the page, so a Hypothesis property can try many examples in the time one app-driven browser test takes.
     """
 
@@ -1269,6 +1271,11 @@ class ScriptPage:
         search: str = self.page.evaluate("location.search")
         return dict(parse_qsl(search.removeprefix("?"), keep_blank_values=True))
 
+    @property
+    def pushes(self) -> list[str]:
+        """Each address Dash's router was told the page went to (`_dashprivate_pushstate`), in order."""
+        return self.page.evaluate("window.dlPushes")
+
 
 @pytest.fixture
 def script_page(page: Page) -> ScriptPage:
@@ -1277,4 +1284,9 @@ def script_page(page: Page) -> ScriptPage:
     page.route(f"{origin}/**", lambda route: route.fulfill(content_type="text/html", body="<!DOCTYPE html>"))
     page.goto(f"{origin}/")
     page.evaluate("(noUpdate) => { window.dash_clientside = { no_update: noUpdate }; }", NO_UPDATE)
+    page.add_script_tag(path=URL_JS)
+    page.evaluate(
+        "window.dlPushes = [];"
+        "addEventListener('_dashprivate_pushstate', () => window.dlPushes.push(location.pathname + location.search))"
+    )
     return ScriptPage(page)

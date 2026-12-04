@@ -1,6 +1,6 @@
 // Clientside body for `_views.py`'s view-switching callback: picking a view in the header's picker
 // navigates to this page with `?view=<id>` (or without it, for the shared view) the way an in-app
-// link does -- push it onto the history, then tell Dash's page router -- which re-renders the page
+// link does (`dlUrl.go`), which re-renders the page
 // as that view (and sets `STATE_VIEW_ID` itself). Returns nothing: the navigation is the whole point.
 // The page's other state is the old view's (which panels are open, which chart page, a chart's link), so it
 // goes; but `?run=` is the run the viewer came to look at, whichever view draws it, so it stays.
@@ -33,7 +33,6 @@ function viewNavigate(value, currentViewId, suppress, routerSearch) {
         window.location.assign(url);
         return [window.dash_clientside.no_update, window.dash_clientside.no_update];
     }
-    window.history.pushState({}, "", url);
-    window.dispatchEvent(new CustomEvent("_dashprivate_pushstate"));
+    window.dlUrl.go(url);
     return [window.dash_clientside.no_update, window.dash_clientside.no_update];
 }
