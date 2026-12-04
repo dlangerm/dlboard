@@ -1,7 +1,12 @@
+// @ts-check
 // Clientside body for `_jump.py`'s results: Mantine takes a search's first option as the search changes, but the server's
 // results for it arrive after that keystroke, with none taken. Take the first of them as they arrive, so Enter goes to it.
 // They arrive before React has drawn them, and how many frames that takes varies: look each frame until they are drawn
 // (for about a second at most), rather than once, which left nothing taken whenever the drawing took longer (#661).
+/**
+ * @param {unknown[] | null | undefined} data The results that arrived.
+ * @param {string} inputId The search's input.
+ */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function jumpSelectFirst(data, inputId) {
     if (!data?.length) {
