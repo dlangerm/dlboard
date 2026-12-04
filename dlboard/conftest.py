@@ -1406,8 +1406,8 @@ class ScriptPage:
         )
 
     @property
-    def set_props(self) -> list[tuple[str, dict[str, object]]]:
-        """What the page asked Dash to set (`dash_clientside.set_props`), in order: each an id, and its props."""
+    def set_props(self) -> list[tuple[str | dict[str, object], dict[str, object]]]:
+        """What the page asked Dash to set (`dash_clientside.set_props`), in order: each an id (a pattern-matched one parsed), and its props."""
         return [(id_, props) for id_, props in self.page.evaluate("window.dlSetProps")]
 
     @property
