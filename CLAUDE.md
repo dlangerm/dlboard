@@ -35,6 +35,7 @@ uv run ruff check                   # lint
 uv run ruff format                  # format
 uv run pyrefly check              # type check (strict mode)
 uv run prek run --all-files         # run pre-commit hooks manually
+uv run prek run tsc --all-files     # type-check the JS that opts in with // @ts-check
 ```
 
 Tests live next to the code they test, not in one top-level directory: a `tests/` subfolder sits beside every source directory that has tests (e.g. `dlboard/plugins/charts/tests/table_chart_test.py` next to `dlboard/plugins/charts/table_chart.py`).
@@ -54,6 +55,8 @@ A hint over an element is `dlboard.serve.tooltip(target, label=...)` (or `**hint
 
 Every such `dlboard/**/*.js` file is linted/formatted by Biome (`biome.json`), wired into `prek`/pre-commit via the `biome-check` hook.
 It runs in an isolated Node environment pre-commit provisions itself, so no system Node/npm is required.
+A script that starts with `// @ts-check` is also type-checked, by the `tsc` hook (`tsconfig.json`, strict): its JSDoc says what each of its arguments is, and `dlboard/serve/browser.d.ts` says what is on `window` (Dash's `dash_clientside`, `dlUrl`, ...).
+A new script opts in, and so does one you change a good part of; a script that puts something on `window` for others declares it in `browser.d.ts`.
 These files target whatever JS the installed Dash/browser runtime supports, not a specific Node version — keep that in mind before accepting an autofix/suggestion that assumes newer syntax.
 A script changes the page's address only through `window.dlUrl` (`serve/url.js`, served on every page before any other script): `write` to mirror a page's state into it (its Python reader, a `UrlState`, reads it back), `go` to go somewhere as an in-app link does; never `history` itself (the `address-through-url-js` hook refuses it).
 What a clientside callback's script needs that Python owns is bound into it (`ClientsideScript.bind`): a `UrlState`'s query param names, from its `url_params`, so the script never spells one.

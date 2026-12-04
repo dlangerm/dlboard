@@ -1,3 +1,4 @@
+// @ts-check
 // The page's address, for the scripts that write it: served on every page (`app.py`), before any of them runs.
 // The browser-side half of `_url.py`: a page's state is in its URL (`UrlState` reads it back), and these are the only two
 // ways a script changes that URL.
@@ -12,7 +13,7 @@ window.dlUrl = {
             if (value === null || value === undefined || value === "") {
                 url.searchParams.delete(name);
             } else {
-                url.searchParams.set(name, value);
+                url.searchParams.set(name, String(value));
             }
         }
         // Compared as params, not as text: a link may spell the same params another way (`%20` for `+`).
