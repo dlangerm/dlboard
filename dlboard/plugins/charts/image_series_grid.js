@@ -1,3 +1,4 @@
+// @ts-check
 // Builds an image chart's thumbnails in the browser: a block a run (its name, its picture with what is drawn over it and the
 // legend, and its caption), a page of runs at a time, into the chart's grid. The chart sends what to show in its
 // `image-series-data` store, bounded by the server (one page of runs is all it draws, one window of steps all it has);
@@ -9,8 +10,19 @@
 // `_layer_legend.js` stops it first.
 window.dlImageSeriesGrid = (() => {
     // A pattern-matching id is the element's DOM id as JSON with its keys sorted.
+    /**
+     * @param {string} instance
+     * @param {string} type
+     */
     const domId = (instance, type) => JSON.stringify({ instance, type });
 
+    /**
+     * @template {keyof HTMLElementTagNameMap} K
+     * @param {K} tag
+     * @param {string} className
+     * @param {string} [text]
+     * @returns {HTMLElementTagNameMap[K]}
+     */
     const make = (tag, className, text) => {
         const element = document.createElement(tag);
         element.className = className;
@@ -21,6 +33,12 @@ window.dlImageSeriesGrid = (() => {
     };
 
     // One run's block, empty of its picture and caption, which `show` fills in for the slider's step.
+    /**
+     * @param {string} instance
+     * @param {ImageSeriesData} data
+     * @param {ImageGridLayout} layout
+     * @param {string} run
+     */
     const block = (instance, data, layout, run) => {
         const holder = make("div", "dl-image-series-run");
         const name = make("p", "dl-image-series-run-name", data.per_run_names?.[run] ?? `Run ${run}`);
@@ -51,16 +69,22 @@ window.dlImageSeriesGrid = (() => {
     //
     // It shows the picture's thumbnail, asked for by the picture's own URL (`thumbnail_query`): the server answers with the
     // picture itself if it has none (#783). What is drawn over it is the picture's, found by the picture's URL.
+    /**
+     * @param {Element} holder
+     * @param {ImageSeriesData} data
+     * @param {string} run
+     * @param {number} step
+     */
     const show = (holder, data, run, step) => {
-        const thumb = holder.querySelector(".dl-image-series-thumb");
-        const picture = thumb.querySelector("img");
+        const thumb = /** @type {HTMLElement} */ (holder.querySelector(".dl-image-series-thumb"));
+        const picture = /** @type {HTMLImageElement} */ (thumb.querySelector("img"));
         const chosen = window.dlPictureViewer.stepOf(data, run, step);
         const url = data.per_run_urls[run]?.[String(chosen)];
         if (url !== undefined) {
             picture.dataset.dlPicture = url;
         }
         const shown = picture.dataset.dlPicture;
-        const src = shown && `${shown}&${data.grid.thumbnail_query}`;
+        const src = shown ? `${shown}&${data.grid.thumbnail_query}` : "";
         // A picture that is about to change gets a spinner over its thumbnail until the new picture has loaded. Only the
         // picture the thumbnail shows when a load ends clears it, so a picture replaced in the meantime changes nothing.
         if (src && picture.getAttribute("src") !== src) {
@@ -76,18 +100,24 @@ window.dlImageSeriesGrid = (() => {
         }
         const caption = holder.querySelector(".dl-image-series-caption");
         if (caption && url !== undefined) {
-            caption.textContent = data.per_run_captions?.[run]?.[String(chosen)] ?? "";
+            caption.textContent = data.per_run_captions[run]?.[String(chosen)] ?? "";
         }
         window.dlLayerLegend.show(
-            thumb.querySelector(".dl-image-series-overlay"),
+            /** @type {HTMLElement} */ (thumb.querySelector(".dl-image-series-overlay")),
             picture,
             src,
-            data.overlays?.[shown] ?? [],
+            (shown && data.overlays[shown]) || [],
         );
     };
 
     // Draws chart `instance`'s page `page` (from 1) of runs at `step`: the blocks are built anew only when the page's runs
     // change, so moving the slider swaps pictures without rebuilding anything.
+    /**
+     * @param {string} instance
+     * @param {ImageSeriesData} data
+     * @param {number} step
+     * @param {number | null} page
+     */
     const draw = (instance, data, step, page) => {
         const grid = document.getElementById(domId(instance, "image-series-grid"));
         if (!grid) {
@@ -101,7 +131,7 @@ window.dlImageSeriesGrid = (() => {
             grid.dataset.dlRuns = runs.join(",");
             // No more columns than runs; the panel may have changed how many it has since the chart was drawn.
             const columns = Number(grid.dataset.dlColumns) || layout.columns;
-            grid.style.setProperty("--sg-cols", Math.max(Math.min(columns, runs.length), 1));
+            grid.style.setProperty("--sg-cols", String(Math.max(Math.min(columns, runs.length), 1)));
         }
         runs.forEach((run, i) => {
             show(grid.children[i], data, run, step);
@@ -111,11 +141,16 @@ window.dlImageSeriesGrid = (() => {
     };
 
     document.addEventListener("click", (event) => {
-        const thumb = event.target.closest?.(".dl-image-series-grid .dl-image-series-thumb");
+        const thumb =
+            event.target instanceof Element
+                ? /** @type {HTMLElement | null} */ (
+                      event.target.closest(".dl-image-series-grid .dl-image-series-thumb")
+                  )
+                : null;
         if (!thumb) {
             return;
         }
-        const { instance } = JSON.parse(thumb.closest(".dl-image-series-grid").id);
+        const { instance } = JSON.parse(/** @type {Element} */ (thumb.closest(".dl-image-series-grid")).id);
         window.dash_clientside.set_props(
             { instance, type: "image-series-modal-run" },
             { data: thumb.dataset.dlRun },

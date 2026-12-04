@@ -1,3 +1,4 @@
+// @ts-check
 // Draws the layers over a picture, each at its own opacity: an overlay of shapes (a `dlboard.client.artifacts.overlay.Overlay`,
 // logged as JSON, masks included) as an SVG, or an image as it is. Both are scaled `contain`, as the picture is, and the
 // shapes are fractions of the picture's size that are scaled by its pixel size here, so the layers line up with it at any
@@ -19,7 +20,13 @@ window.dlLayeredPicture = (() => {
     // this script, so a mask with no `colors` is drawn in the same palette as the Python that made it.
     const { DEFAULT_CLASS_COLORS, DEFAULT_MASK_OPACITY } = window.dlMaskDefaults;
 
-    // The color class `id` of `mask` is drawn in, or nothing if it is left see-through (`colors`, else the default palette of `overlay.py`).
+    /**
+     * The color class `id` of `mask` is drawn in, or nothing if it is left see-through (`colors`, else the default palette
+     * of `overlay.py`).
+     * @param {OverlayMask} mask
+     * @param {number} id
+     * @returns {string | undefined}
+     */
     const classColor = (mask, id) => {
         if (mask.colors) {
             // The colors are keyed by ID, which JSON keeps as a string key: indexing by the number finds it the same.
@@ -28,6 +35,10 @@ window.dlLayeredPicture = (() => {
         return id > 0 ? DEFAULT_CLASS_COLORS[(id - 1) % DEFAULT_CLASS_COLORS.length] : undefined;
     };
 
+    /**
+     * @param {string} name
+     * @param {Record<string, string | number>} attributes
+     */
     const element = (name, attributes) => {
         const el = document.createElementNS(SVG_NS, name);
         for (const [key, value] of Object.entries(attributes)) {
@@ -36,10 +47,25 @@ window.dlLayeredPicture = (() => {
         return el;
     };
 
-    // `points` (fractions) as pixels in a picture `width` by `height`.
+    /**
+     * A picture's size, and how many pixels a mask over it is made in (`maskPixels`).
+     * @typedef {{ width: number, height: number, drawn: { width: number, height: number } }} PictureSize
+     * How a shape is outlined: its SVG element, and the point its label goes at.
+     * @typedef {{ outline: SVGElement, anchor: number[] }} Outlined
+     */
+
+    /**
+     * `points` (fractions) as pixels in a picture `width` by `height`.
+     * @param {[number, number][]} points
+     * @param {PictureSize} size
+     */
     const toPixels = (points, { width, height }) => points.map(([x, y]) => [x * width, y * height]);
 
-    // A line through `points`, closed or not: an SVG `name` (`polyline`, `polygon`), labelled at its first point.
+    /**
+     * A line through `points`, closed or not: an SVG `name` (`polyline`, `polygon`), labelled at its first point.
+     * @param {string} name
+     * @returns {(shape: { points: [number, number][] }, size: PictureSize, style: Record<string, string | number>) => Outlined}
+     */
     const throughPoints = (name) => (shape, size, style) => {
         const points = toPixels(shape.points, size);
         const outline = element(name, { points: points.map(([x, y]) => `${x},${y}`).join(" "), ...style });
@@ -54,6 +80,7 @@ window.dlLayeredPicture = (() => {
     // How many pixels a mask over `picture` is made in: as many as the picture is drawn in on screen (fitted into its box as
     // the picture is, at the screen's resolution), or every one of the mask's over a picture that is zoomed into (marked
     // `data-dl-zoomable`), whose pixels are each seen at full size or larger.
+    /** @param {HTMLImageElement} picture */
     const maskPixels = (picture) => {
         if (picture.closest("[data-dl-zoomable]")) {
             return { width: Number.POSITIVE_INFINITY, height: Number.POSITIVE_INFINITY };
@@ -73,6 +100,12 @@ window.dlLayeredPicture = (() => {
     // mask's pixel at its centre, found by walking the runs once, so a mask over a thumbnail costs the thumbnail's pixels,
     // not the picture's (#868). The encoding is done off the main thread, so a page of masks never stops it, and the picture
     // is a blob that lives as long as its layer does (`revokeMasks`).
+    /**
+     * @param {OverlayMask} mask
+     * @param {PictureSize} size
+     * @param {{ width: number, height: number }} drawn
+     * @param {SVGElement} image
+     */
     const maskPicture = (mask, { width, height }, drawn, image) => {
         const [rows, cols] = mask.shape;
         if (Math.abs(rows * width - cols * height) > MASK_ASPECT_TOLERANCE * cols * height) {
@@ -97,6 +130,9 @@ window.dlLayeredPicture = (() => {
         canvas.width = across;
         canvas.height = down;
         const context = canvas.getContext("2d");
+        if (!context) {
+            throw new Error("the browser has no 2D canvas to draw a mask with");
+        }
         const picture = context.createImageData(across, down);
         const bytes = picture.data;
         const alpha = Math.round((mask.opacity ?? DEFAULT_MASK_OPACITY) * 255);
@@ -141,7 +177,10 @@ window.dlLayeredPicture = (() => {
         });
     };
 
-    // Frees the picture of every mask drawn under `root`, which is about to be drawn again.
+    /**
+     * Frees the picture of every mask drawn under `root`, which is about to be drawn again.
+     * @param {HTMLElement} root
+     */
     const revokeMasks = (root) => {
         for (const image of root.querySelectorAll("image")) {
             if (image.dlObjectUrl) {
@@ -151,6 +190,14 @@ window.dlLayeredPicture = (() => {
     };
 
     // How each kind of shape is outlined: its SVG element, and the point its label goes at.
+    /**
+     * @type {{
+     *     box: (shape: Extract<OverlayShape, { kind: "box" }>, size: PictureSize, style: Record<string, string | number>) => Outlined,
+     *     polyline: ReturnType<typeof throughPoints>,
+     *     polygon: ReturnType<typeof throughPoints>,
+     *     mask: (shape: OverlayMask, size: PictureSize) => Outlined,
+     * }}
+     */
     const SHAPE_OUTLINES = {
         box: (shape, { width, height }, style) => ({
             outline: element("rect", {
@@ -177,14 +224,22 @@ window.dlLayeredPicture = (() => {
         },
     };
 
+    /**
+     * @param {OverlayShape} shape
+     * @param {PictureSize} size
+     * @param {number} labelSize
+     */
     const shapeGroup = (shape, size, labelSize) => {
-        const outlineOf = SHAPE_OUTLINES[shape.kind];
+        const outlineOf =
+            /** @type {((shape: OverlayShape, size: PictureSize, style: Record<string, string | number>) => Outlined) | undefined} */ (
+                SHAPE_OUTLINES[shape.kind]
+            );
         if (!outlineOf) {
             throw new Error(`no outline for a shape of kind "${shape.kind}"`);
         }
         const style = {
             fill: "none",
-            stroke: shape.color,
+            stroke: shape.color ?? "",
             "stroke-width": 2,
             "vector-effect": "non-scaling-stroke",
         };
@@ -196,7 +251,7 @@ window.dlLayeredPicture = (() => {
                 x: anchor[0] + 2,
                 y: anchor[1] + labelSize,
                 "font-size": labelSize,
-                fill: shape.color,
+                fill: shape.color ?? "",
                 stroke: "#000000",
                 "stroke-width": labelSize / 8,
                 "paint-order": "stroke",
@@ -207,6 +262,10 @@ window.dlLayeredPicture = (() => {
         return group;
     };
 
+    /**
+     * @param {Overlay} overlay
+     * @param {PictureSize} size
+     */
     const overlaySvg = (overlay, size) => {
         const labelSize = Math.max(MIN_LABEL_SIZE, size.height / LABEL_SIZE_DIVISOR);
         const svg = element("svg", {
@@ -224,7 +283,11 @@ window.dlLayeredPicture = (() => {
         return svg;
     };
 
-    // A layer of `holder` that will not load, or cannot be drawn: logged, and marked for the legend, which hears of it.
+    /**
+     * A layer of `holder` that will not load, or cannot be drawn: logged, and marked for the legend, which hears of it.
+     * @param {HTMLElement} holder
+     * @param {...unknown} problem
+     */
     const fail = (holder, ...problem) => {
         console.error(...problem);
         holder.toggleAttribute("data-dl-failed", true);
@@ -233,6 +296,11 @@ window.dlLayeredPicture = (() => {
 
     // How each kind of layer is drawn into its `holder`, given the layer (`{url, kind, layer}`) and what the drawing
     // needs of the picture it goes over (`context`: its element and URL, and whether this request is still the latest).
+    /**
+     * What drawing a layer needs of the picture it goes over.
+     * @typedef {{ picture: HTMLImageElement, pictureUrl: string, isCurrent: () => boolean }} LayerContext
+     * @type {Record<string, (holder: HTMLElement, layer: DrawnLayer, context: LayerContext) => void>}
+     */
     const LAYER_DRAWERS = {
         picture: (holder, { url }) => {
             const img = document.createElement("img");
@@ -249,7 +317,10 @@ window.dlLayeredPicture = (() => {
                 height: picture.naturalHeight,
                 drawn: maskPixels(picture),
             });
-            // Draw once the picture is on screen, unless the request is overtaken first.
+            /**
+             * Draw once the picture is on screen, unless the request is overtaken first.
+             * @param {Overlay} overlay
+             */
             const draw = (overlay) => {
                 if (isShown()) {
                     holder.replaceChildren(overlaySvg(overlay, size()));
@@ -285,7 +356,12 @@ window.dlLayeredPicture = (() => {
 
     // What the layers in a file hold, for the legend: each class of a mask (named if it was, else "class N") and each
     // labelled shape, in its color. Kept apart by layer: a class of the same name in two layers is two classes.
+    /**
+     * @param {Overlay} overlay
+     * @returns {LayerClass[]}
+     */
     const classesOf = ({ shapes }) => {
+        /** @type {Map<string, string>} */
         const found = new Map();
         for (const shape of shapes) {
             if (shape.kind === "mask") {
@@ -305,6 +381,10 @@ window.dlLayeredPicture = (() => {
 
     // Shows or hides a layer's holder and sets its opacity. A layer that has never been shown is drawn when it first is, so
     // a hidden layer costs nothing until someone wants it.
+    /**
+     * @param {HTMLElement} holder
+     * @param {LayerStyle} style
+     */
     const applyStyle = (holder, style) => {
         holder.hidden = style.hidden;
         holder.style.opacity = String(style.opacity);
@@ -319,6 +399,13 @@ window.dlLayeredPicture = (() => {
     // layer element remembers the request it was last given, so a request that the slider (or another modal open) has
     // overtaken draws nothing, and the same one is not drawn twice. How each is drawn (`styleOf(name)`: hidden, opacity)
     // is not part of the request: it is applied after, and changing it never draws anything again (`applyStyle`).
+    /**
+     * @param {HTMLElement} layer
+     * @param {HTMLImageElement} picture
+     * @param {string} pictureUrl
+     * @param {DrawnLayer[]} layers
+     * @param {(name: string) => LayerStyle} styleOf
+     */
     const show = (layer, picture, pictureUrl, layers, styleOf) => {
         const request = `${pictureUrl} ${JSON.stringify(layers)}`;
         if (layer.dataset.request === request) {

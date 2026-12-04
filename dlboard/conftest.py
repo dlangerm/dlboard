@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
     from dash import Dash
     from opentelemetry.proto.trace.v1.trace_pb2 import Span as WireSpan
-    from playwright.sync_api import Page
+    from playwright.sync_api import Page, Route
 
     from dlboard.models import PluginProtocol
     from dlboard.plugins.data_stores._blob_store import BlobBackend
@@ -1421,13 +1421,40 @@ class ScriptPage:
         """Each address Dash's router was told the page went to (`_dashprivate_pushstate`), in order."""
         return self.page.evaluate("window.dlPushes")
 
+    def serve(self, folder: str, files: Mapping[str, object]) -> list[str]:
+        """
+        Answer a fetch of `<SCRIPT_ORIGIN>/<folder>/<name>` with `files[name]`: text as text, anything else as JSON.
+
+        A name `files` has no value for is not found. Returns the names the page asks for, in order, as it asks.
+        """
+        asked: list[str] = []
+
+        def answer(route: Route) -> None:
+            name = route.request.url.rsplit("/", 1)[-1]
+            asked.append(name)
+            match files.get(name):
+                case None:
+                    route.fulfill(status=404)
+                case str() as text:
+                    route.fulfill(body=text)
+                case body:
+                    route.fulfill(json=body)
+
+        self.page.route(f"{SCRIPT_ORIGIN}/{folder}/*", answer)
+        return asked
+
+
+SCRIPT_ORIGIN: typing.Final = "http://dlboard.test"
+"""The origin a `ScriptPage` is on, which nothing but the test answers."""
+
 
 @pytest.fixture
 def script_page(page: Page) -> ScriptPage:
     """A `ScriptPage`, on `page` (so a test using it is marked `browser`, see `pytest_collection_modifyitems`)."""
-    origin = "http://dlboard.test"
-    page.route(f"{origin}/**", lambda route: route.fulfill(content_type="text/html", body="<!DOCTYPE html>"))
-    page.goto(f"{origin}/")
+    page.route(
+        f"{SCRIPT_ORIGIN}/**", lambda route: route.fulfill(content_type="text/html", body="<!DOCTYPE html>")
+    )
+    page.goto(f"{SCRIPT_ORIGIN}/")
     page.evaluate(_DASH_STUB, NO_UPDATE)
     page.add_script_tag(path=URL_JS)
     page.evaluate(

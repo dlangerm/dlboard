@@ -1,3 +1,4 @@
+// @ts-check
 // The legend and the viewer's changes over a chart's pictures (an image chart's thumbnails, a table's, and the enlarged view
 // of either): which layers are shown, hidden or soloed from a legend on each picture, what each layer holds, and holding a
 // picture to peek at it without them. The layers themselves are drawn by `_layered_picture.js` (`window.dlLayeredPicture`),
@@ -11,6 +12,25 @@
 window.dlLayerLegend = (() => {
     const SVG_NS = "http://www.w3.org/2000/svg";
 
+    /**
+     * How a layer is drawn when the viewer has changed nothing, and what the legend calls it (`LayerDefault`).
+     * @typedef {LayerStyle & { label: string }} LayerDefault
+     * What a viewer has changed in a chart: each layer's style, as far as they changed it.
+     * @typedef {{ layers: Record<string, Partial<LayerStyle>> }} ViewerChanges
+     */
+
+    /**
+     * The element `target` is, or is in, that `selector` matches: none for a target that is not an element.
+     * @param {EventTarget | null} target
+     * @param {string} selector
+     */
+    const closest = (target, selector) =>
+        target instanceof Element ? /** @type {HTMLElement | null} */ (target.closest(selector)) : null;
+
+    /**
+     * @param {string} name
+     * @param {Record<string, string | number>} attributes
+     */
     const element = (name, attributes) => {
         const el = document.createElementNS(SVG_NS, name);
         for (const [key, value] of Object.entries(attributes)) {
@@ -22,63 +42,109 @@ window.dlLayerLegend = (() => {
     // A chart's own element, which holds what its layers are by default (`data-dl-defaults`, by the layer's name) and the
     // key its viewer's changes are kept under (`data-dl-view-key`). Found by the chart's instance, since its enlarged view
     // is not inside it.
+    /** @param {string | undefined} instance */
     const chartRoot = (instance) =>
-        document.querySelector(`.dl-layered-chart[data-dl-instance="${CSS.escape(instance)}"]`);
+        /** @type {HTMLElement | null} */ (
+            document.querySelector(`.dl-layered-chart[data-dl-instance="${CSS.escape(instance ?? "")}"]`)
+        );
 
-    // What a chart's viewer changes are kept under: its card's key, or for a chart with none (a preview) this one drawing.
+    /**
+     * What a chart's viewer changes are kept under: its card's key, or for a chart with none (a preview) this one drawing.
+     * @param {HTMLElement} root
+     */
     const viewKey = (root) => root.dataset.dlViewKey || `instance:${root.dataset.dlInstance}`;
 
-    const viewerState = (root) => window.dlChartViewState.read(viewKey(root)) ?? {};
+    /**
+     * @param {HTMLElement} root
+     * @returns {Partial<ViewerChanges>}
+     */
+    const viewerState = (root) =>
+        /** @type {Partial<ViewerChanges> | null} */ (window.dlChartViewState.read(viewKey(root))) ?? {};
 
     // How the viewer has chosen to look at a chart, which is no change to it: it never says "View changed", and it is not
     // saved with "Save as default". Whether every overlay is hidden (or peeked past), and whether the legend lists its
     // layers: it starts folded to its title, to leave the picture clear.
+    /** @param {HTMLElement} root */
     const looking = (root) => window.dlChartViewState.local(viewKey(root));
+    /** @param {HTMLElement} root */
     const overlaysHidden = (root) => looking(root).overlaysHidden === true;
+    /**
+     * @param {HTMLElement} root
+     * @param {boolean} hidden
+     */
     const setOverlaysHidden = (root, hidden) =>
         window.dlChartViewState.setLocal(viewKey(root), { overlaysHidden: hidden });
+    /** @param {HTMLElement} root */
     const legendOpen = (root) => looking(root).legendOpen === true;
+    /** @param {HTMLElement} root */
     const toggleLegend = (root) => {
         window.dlChartViewState.setLocal(viewKey(root), { legendOpen: !legendOpen(root) });
         restyle(root.dataset.dlInstance);
     };
 
     // What a chart's layers are by default, parsed once for as long as the chart keeps the same `data-dl-defaults`.
+    /** @type {WeakMap<HTMLElement, { raw: string, parsed: Record<string, LayerDefault | undefined> }>} */
     const parsedDefaults = new WeakMap();
+    /** @param {HTMLElement} root */
     const layerDefaults = (root) => {
         const raw = root.dataset.dlDefaults || "{}";
-        if (parsedDefaults.get(root)?.raw !== raw) {
-            parsedDefaults.set(root, { raw, parsed: JSON.parse(raw) });
+        let cached = parsedDefaults.get(root);
+        if (cached?.raw !== raw) {
+            cached = { raw, parsed: JSON.parse(raw) };
+            parsedDefaults.set(root, cached);
         }
-        return parsedDefaults.get(root).parsed;
+        return cached.parsed;
     };
 
-    // The keys of a chart's layers, bottom first: what their styles, and a viewer's changes to them, are kept under.
+    /**
+     * The keys of a chart's layers, bottom first: what their styles, and a viewer's changes to them, are kept under.
+     * @param {HTMLElement} root
+     */
     const layerNames = (root) => Object.keys(layerDefaults(root));
-    // What a layer is called in the legend.
+    /**
+     * What a layer is called in the legend.
+     * @param {HTMLElement} root
+     * @param {string} key
+     */
     const layerLabel = (root, key) => layerDefaults(root)[key]?.label ?? key;
 
-    // Changes what a chart's viewer has changed, and draws it.
+    /**
+     * Changes what a chart's viewer has changed, and draws it.
+     * @param {HTMLElement} root
+     * @param {(state: ViewerChanges) => void} change
+     */
     const changeViewerState = (root, change) => {
+        /** @type {ViewerChanges} */
         const state = { layers: {}, ...viewerState(root) };
         change(state);
         window.dlChartViewState.write(viewKey(root), state);
         restyle(root.dataset.dlInstance);
     };
 
-    // How layer `name` of the chart `root` is by itself: as the chart has it, over which the viewer's change.
+    /**
+     * How layer `name` of the chart `root` is by itself: as the chart has it, over which the viewer's change.
+     * @param {HTMLElement} root
+     * @param {string} name
+     * @returns {LayerStyle}
+     */
     const layerStyle = (root, name) => {
         const defaults = layerDefaults(root)[name] ?? { hidden: false, opacity: 1 };
         return { ...defaults, ...viewerState(root).layers?.[name] };
     };
 
-    // How it is drawn now: the same, but hidden if the viewer has hidden every overlay.
+    /**
+     * How it is drawn now: the same, but hidden if the viewer has hidden every overlay.
+     * @param {HTMLElement} root
+     * @param {string} name
+     * @returns {LayerStyle}
+     */
     const effectiveStyle = (root, name) => {
         const style = layerStyle(root, name);
         return { ...style, hidden: style.hidden || overlaysHidden(root) };
     };
 
     // The icons are drawn with DOM calls like everything else here, never by parsing markup.
+    /** @param {string[]} paths */
     const icon = (paths) => {
         const svg = element("svg", {
             viewBox: "0 0 24 24",
@@ -106,6 +172,13 @@ window.dlLayerLegend = (() => {
         "M3 3l18 18",
     ];
 
+    /**
+     * @template {keyof HTMLElementTagNameMap} K
+     * @param {K} tag
+     * @param {string} className
+     * @param {string} [text]
+     * @returns {HTMLElementTagNameMap[K]}
+     */
     const make = (tag, className, text) => {
         const el = document.createElement(tag);
         el.className = className;
@@ -115,7 +188,11 @@ window.dlLayerLegend = (() => {
         return el;
     };
 
-    // What a layer's toggle says when hovered: what it does, or that this picture's layer did not load.
+    /**
+     * What a layer's toggle says when hovered: what it does, or that this picture's layer did not load.
+     * @param {string} label
+     * @param {boolean} failed
+     */
     const toggleTitle = (label, failed) =>
         failed
             ? `${label} did not load for this picture.`
@@ -124,6 +201,11 @@ window.dlLayerLegend = (() => {
     // The legend of one picture, built once for its layers: the eye (every overlay, and peek), then a row for each layer with
     // a toggle and, beneath, the classes it holds. After that it is only updated, so a click is never on an element that
     // has been replaced since the press.
+    /**
+     * @param {HTMLElement} legend
+     * @param {HTMLElement} root
+     * @param {string[]} keys
+     */
     const buildLegend = (legend, root, keys) => {
         const eye = make("button", "dl-layer-eye");
         eye.type = "button";
@@ -149,37 +231,32 @@ window.dlLayerLegend = (() => {
         const title = make("button", "dl-layer-title", "Layers");
         title.type = "button";
         title.dataset.dlHint = "Show or hide the list of layers";
-        legend.replaceChildren(make("div", "dl-layer-head"), rows);
-        legend.firstChild.append(eye, title);
+        const head = make("div", "dl-layer-head");
+        head.append(eye, title);
+        legend.replaceChildren(head, rows);
     };
 
-    // Anchors the legend to the top-left of the picture itself, which is letterboxed (`contain`) inside its box, and keeps it
-    // inside the picture. On a picture too small for a list it shrinks to the eye alone.
-    const LEGEND_INSET = 6;
-    const COMPACT_BELOW = 152;
-    const fitLegend = (overlay, legend) => {
-        const picture = overlay.parentElement?.querySelector("img");
-        if (!picture?.naturalWidth) {
-            return;
-        }
-        const thumb = overlay.parentElement.getBoundingClientRect();
-        const box = picture.getBoundingClientRect();
-        const scale = Math.min(box.width / picture.naturalWidth, box.height / picture.naturalHeight);
-        const [width, height] = [picture.naturalWidth * scale, picture.naturalHeight * scale];
-        legend.style.left = `${Math.round(box.left - thumb.left + (box.width - width) / 2 + LEGEND_INSET)}px`;
-        legend.style.top = `${Math.round(box.top - thumb.top + (box.height - height) / 2 + LEGEND_INSET)}px`;
-        legend.style.maxWidth = `${Math.max(0, width - 2 * LEGEND_INSET)}px`;
-        legend.style.maxHeight = `${Math.max(0, height - 2 * LEGEND_INSET)}px`;
-        legend.toggleAttribute("data-dl-compact", width < COMPACT_BELOW);
-    };
     // The box a picture and its legend are laid out in: a thumbnail, or the enlarged view. The legend is anchored to the
     // corner of it (see the CSS), whatever the picture in it, which may be tiny, or zoomed out to its own size.
+    /** @param {HTMLElement} overlay */
     const frameOf = (overlay) => overlay.closest(".dl-image-series-thumb, .dl-image-series-viewer");
 
-    // Brings the legend over one picture up to date: what is shown, what this picture has nothing for or could not load, and
-    // what each layer holds.
+    /**
+     * The layers drawn into an overlay element, bottom first.
+     * @param {HTMLElement} overlay
+     */
+    const holdersOf = (overlay) =>
+        /** @type {NodeListOf<HTMLElement>} */ (overlay.querySelectorAll(":scope > .dl-image-series-layer"));
+
+    /**
+     * Brings the legend over one picture up to date: what is shown, what this picture has nothing for or could not load,
+     * and what each layer holds.
+     * @param {HTMLElement} overlay
+     */
     const updateLegend = (overlay) => {
-        const legend = frameOf(overlay)?.querySelector(":scope > .dl-layer-legend");
+        const legend = /** @type {HTMLElement | null | undefined} */ (
+            frameOf(overlay)?.querySelector(":scope > .dl-layer-legend")
+        );
         const root = chartRoot(overlay.dataset.dlInstance);
         if (!legend || !root) {
             return;
@@ -189,26 +266,21 @@ window.dlLayerLegend = (() => {
             buildLegend(legend, root, names);
             legend.dataset.layers = names.join("\n");
         }
-        legend.querySelector(".dl-layer-eye").setAttribute("aria-pressed", String(!overlaysHidden(root)));
+        legend.querySelector(".dl-layer-eye")?.setAttribute("aria-pressed", String(!overlaysHidden(root)));
         legend.toggleAttribute("data-dl-open", legendOpen(root));
-        const holders = new Map(
-            [...overlay.querySelectorAll(":scope > .dl-image-series-layer")].map((h) => [
-                h.dataset.dlLayer,
-                h,
-            ]),
-        );
-        for (const row of legend.querySelectorAll(".dl-layer-row")) {
-            const name = row.dataset.dlLayer;
+        const holders = new Map([...holdersOf(overlay)].map((h) => [h.dataset.dlLayer, h]));
+        for (const row of /** @type {NodeListOf<HTMLElement>} */ (legend.querySelectorAll(".dl-layer-row"))) {
+            const name = row.dataset.dlLayer ?? "";
             const holder = holders.get(name);
             const failed = holder?.hasAttribute("data-dl-failed") ?? false;
-            const toggle = row.querySelector(".dl-layer-toggle");
+            const toggle = /** @type {HTMLElement} */ (row.querySelector(".dl-layer-toggle"));
             toggle.setAttribute("aria-pressed", String(!layerStyle(root, name).hidden));
             toggle.dataset.dlHint = toggleTitle(layerLabel(root, name), failed);
             row.toggleAttribute("data-dl-absent", !holder);
             row.toggleAttribute("data-dl-failed", failed);
             // The classes of a layer that is not shown are not on the picture, so they are not listed.
             const classes = holder && !holder.hidden ? (holder.dlClasses ?? []) : [];
-            const target = row.querySelector(".dl-layer-classes");
+            const target = /** @type {HTMLElement} */ (row.querySelector(".dl-layer-classes"));
             const signature = JSON.stringify(classes);
             if (target.dataset.classes !== signature) {
                 target.dataset.classes = signature;
@@ -227,26 +299,32 @@ window.dlLayerLegend = (() => {
 
     // Applies the chart's styles to every layer of one overlay element (a thumbnail's, or the enlarged view's), and brings
     // the legend over it up to date.
+    /** @param {HTMLElement} overlay */
     const restyleOverlay = (overlay) => {
         const root = chartRoot(overlay.dataset.dlInstance);
         if (!root) {
             return;
         }
-        for (const holder of overlay.querySelectorAll(":scope > .dl-image-series-layer")) {
-            window.dlLayeredPicture.applyStyle(holder, effectiveStyle(root, holder.dataset.dlLayer));
+        for (const holder of holdersOf(overlay)) {
+            window.dlLayeredPicture.applyStyle(holder, effectiveStyle(root, holder.dataset.dlLayer ?? ""));
         }
         updateLegend(overlay);
     };
 
-    // Applies them to a whole chart: its thumbnails and its enlarged view. A chart that draws marks its card, which shows its
-    // "View changed" bar if the viewer has changed it.
+    /**
+     * Applies them to a whole chart: its thumbnails and its enlarged view. A chart that draws marks its card, which shows
+     * its "View changed" bar if the viewer has changed it.
+     * @param {string | undefined} instance
+     */
     const restyle = (instance) => {
         const root = chartRoot(instance);
         if (root?.dataset.dlViewKey) {
             window.dlChartViewState.mark(root.dataset.dlViewKey);
         }
-        for (const overlay of document.querySelectorAll(
-            `.dl-image-series-overlay[data-dl-instance="${CSS.escape(instance)}"]`,
+        for (const overlay of /** @type {NodeListOf<HTMLElement>} */ (
+            document.querySelectorAll(
+                `.dl-image-series-overlay[data-dl-instance="${CSS.escape(instance ?? "")}"]`,
+            )
         )) {
             restyleOverlay(overlay);
         }
@@ -255,6 +333,12 @@ window.dlLayerLegend = (() => {
     // Draws `layers` (bottom first) over `picture`, which is showing `pictureUrl`, into `layer` (see
     // `window.dlLayeredPicture.show`), each as this chart's defaults and its viewer's changes have it, and brings the legend
     // up to date.
+    /**
+     * @param {HTMLElement} layer
+     * @param {HTMLImageElement} picture
+     * @param {string} pictureUrl
+     * @param {DrawnLayer[]} layers
+     */
     const show = (layer, picture, pictureUrl, layers) => {
         const root = chartRoot(layer.dataset.dlInstance);
         window.dlLayeredPicture.show(layer, picture, pictureUrl, layers, (name) =>
@@ -265,13 +349,17 @@ window.dlLayerLegend = (() => {
 
     // A shapes layer has been drawn: what it holds is now known to the legend.
     document.addEventListener("dl-layer-drawn", ({ target }) => {
-        const overlay = target.closest?.(".dl-image-series-overlay");
+        const overlay = closest(target, ".dl-image-series-overlay");
         if (overlay) {
             updateLegend(overlay);
         }
     });
 
     // Shows `name` alone, or if it is the only one shown already, every layer again: for comparing one layer with the rest.
+    /**
+     * @param {HTMLElement} root
+     * @param {string} name
+     */
     const solo = (root, name) => {
         const names = layerNames(root);
         const alone = names.every((other) => (other === name) === !layerStyle(root, other).hidden);
@@ -287,12 +375,16 @@ window.dlLayerLegend = (() => {
     // what is under them. The click that ends a hold is not a click: it would open the picture, or toggle the eye.
     const PEEK_MS = 250;
     const SWALLOW_MS = 400;
+    /** @type {{ targets: Element[], active: boolean, timer: ReturnType<typeof setTimeout> } | null} */
     let peek = null;
     let swallowing = false;
 
-    // The chart a legend is about, which the enlarged view's is not inside: it says which by its instance.
+    /**
+     * The chart a legend is about, which the enlarged view's is not inside: it says which by its instance.
+     * @param {HTMLElement} element
+     */
     const rootOfLegend = (element) => {
-        const legend = element.closest(".dl-layer-legend");
+        const legend = closest(element, ".dl-layer-legend");
         return legend && chartRoot(legend.dataset.dlInstance);
     };
 
@@ -302,14 +394,14 @@ window.dlLayerLegend = (() => {
     document.addEventListener(
         "click",
         (event) => {
-            const held = event.target.closest?.(".dl-layer-eye, .dl-image-series-thumb");
+            const held = closest(event.target, ".dl-layer-eye, .dl-image-series-thumb");
             if (swallowing && held) {
                 swallowing = false;
                 event.stopPropagation();
                 event.preventDefault();
                 return;
             }
-            const button = event.target.closest?.(".dl-layer-legend button");
+            const button = closest(event.target, ".dl-layer-legend button");
             const root = button && rootOfLegend(button);
             if (!root) {
                 return;
@@ -324,7 +416,7 @@ window.dlLayerLegend = (() => {
                 toggleLegend(root);
                 return;
             }
-            const name = button.closest(".dl-layer-row").dataset.dlLayer;
+            const name = closest(button, ".dl-layer-row")?.dataset.dlLayer ?? "";
             if (event.shiftKey) {
                 solo(root, name);
                 return;
@@ -341,28 +433,32 @@ window.dlLayerLegend = (() => {
     );
 
     document.addEventListener("pointerdown", (event) => {
-        const eye = event.target.closest?.(".dl-layer-eye");
-        if (!eye && event.target.closest?.(".dl-layer-legend")) {
+        const eye = closest(event.target, ".dl-layer-eye");
+        if (!eye && closest(event.target, ".dl-layer-legend")) {
             return; // pressing a layer's row is not holding the picture
         }
-        const held = eye ?? event.target.closest?.(".dl-image-series-thumb");
-        const root = eye ? rootOfLegend(eye) : held?.closest(".dl-layered-chart");
+        const held = eye ?? closest(event.target, ".dl-image-series-thumb");
+        const root = eye ? rootOfLegend(eye) : closest(held, ".dl-layered-chart");
         if (!root) {
             return;
         }
         // The chart, and its enlarged view if it is open: the view is not inside the chart.
-        const instance = CSS.escape(root.dataset.dlInstance);
+        const instance = CSS.escape(root.dataset.dlInstance ?? "");
         const targets = [
             root,
             ...document.querySelectorAll(`.dl-image-series-viewer[data-dl-instance="${instance}"]`),
         ];
-        peek = { targets, active: false };
-        peek.timer = setTimeout(() => {
-            peek.active = true;
-            for (const target of targets) {
-                target.setAttribute("data-dl-peek", "");
-            }
-        }, PEEK_MS);
+        const pressed = {
+            targets,
+            active: false,
+            timer: setTimeout(() => {
+                pressed.active = true;
+                for (const target of targets) {
+                    target.setAttribute("data-dl-peek", "");
+                }
+            }, PEEK_MS),
+        };
+        peek = pressed;
     });
     const endPeek = () => {
         if (!peek) {
@@ -390,8 +486,11 @@ window.dlLayerLegend = (() => {
     });
 
     // The viewer's changes were dropped (Reset) or saved: every chart of that key draws what it has now.
-    document.addEventListener("dl-chart-view-state", ({ detail: { key } }) => {
-        for (const root of document.querySelectorAll(".dl-layered-chart")) {
+    document.addEventListener("dl-chart-view-state", (event) => {
+        const { key } = /** @type {CustomEvent<{ key: string }>} */ (event).detail;
+        for (const root of /** @type {NodeListOf<HTMLElement>} */ (
+            document.querySelectorAll(".dl-layered-chart")
+        )) {
             if (viewKey(root) === key) {
                 restyle(root.dataset.dlInstance);
             }
