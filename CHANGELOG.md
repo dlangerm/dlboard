@@ -11,6 +11,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-03
+
 ### Added
 
 * **A picture clicked in a table opens enlarged, with its overlays.**
