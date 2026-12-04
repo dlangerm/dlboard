@@ -1,9 +1,16 @@
+// @ts-check
 // Clientside body for `_views.py`'s view-switching callback: picking a view in the header's picker
 // navigates to this page with `?view=<id>` (or without it, for the shared view) the way an in-app
-// link does (`dlUrl.go`), which re-renders the page
-// as that view (and sets `STATE_VIEW_ID` itself). Returns nothing: the navigation is the whole point.
+// link does (`dlUrl.go`), which re-renders the page as that view (and sets `STATE_VIEW_ID` itself).
 // The page's other state is the old view's (which panels are open, which chart page, a chart's link), so it
 // goes; but `?run=` is the run the viewer came to look at, whichever view draws it, so it stays.
+/**
+ * @param {string | null} value The view picked: its id, or "shared".
+ * @param {number | null} currentViewId The view on screen (`STATE_VIEW_ID`).
+ * @param {boolean | null} suppress Whether this pick is an edit's, to skip (`VIEW_NAV_SUPPRESS_ID`).
+ * @param {string} routerSearch The address Dash's router holds.
+ * @returns {[DashNoUpdate, DashNoUpdate | boolean]} Nothing to write, or the suppress flag cleared.
+ */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function viewNavigate(value, currentViewId, suppress, routerSearch) {
     // `sync_view_after_edit` (an edit branching into a view of your own) writes this same
