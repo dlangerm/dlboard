@@ -1,4 +1,3 @@
-// @ts-check
 // Chart deep links, entirely client-side:
 // - A chart's "copy link" button (`data-dl-copy-chart-link`) copies this page's URL with
 //   `?chart=<chart id>` (keeping any `?view=`), built from the browser's own location so it's right

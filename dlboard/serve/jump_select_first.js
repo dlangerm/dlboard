@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `_jump.py`'s results: Mantine takes a search's first option as the search changes, but the server's
 // results for it arrive after that keystroke, with none taken. Take the first of them as they arrive, so Enter goes to it.
 // They arrive before React has drawn them, and how many frames that takes varies: look each frame until they are drawn

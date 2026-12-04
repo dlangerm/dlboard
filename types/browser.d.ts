@@ -1,6 +1,6 @@
-// What a page's scripts find on `window`, for `tsc` to check the scripts that opt in (`// @ts-check`) against. Only a
-// type, outside the package: nothing here is served or shipped. A script that puts something on `window` for others says
-// what it is here. React and ReactDOM are typed by their own `@types` (the `tsc` hook installs them).
+// What a page's scripts find on `window`, for `tsc` to check every script against. Only a type, outside the package:
+// nothing here is served or shipped. A script that puts something on `window` for others says what it is here. React
+// and ReactDOM are typed by their own `@types` (the `tsc` hook installs them).
 
 /** What a clientside callback returns for an output it leaves as it is. */
 interface DashNoUpdate {

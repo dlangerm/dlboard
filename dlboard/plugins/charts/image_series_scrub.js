@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {number} step The slider's.
  * @param {number | null} page The pager's.

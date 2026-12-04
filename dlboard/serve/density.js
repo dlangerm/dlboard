@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `_density.py`'s callback: the account menu's density control and the stored choice, kept as one.
 // A change of the control is stored and stamped onto <html> (`data-dl-density`, which `_shell.css` reads); anything
 // else (the page loading, the store reading what the browser kept) only shows the stored choice in the control, since

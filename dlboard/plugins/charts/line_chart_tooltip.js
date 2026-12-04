@@ -1,4 +1,3 @@
-// @ts-check
 // Registers dmc.LineChart's hover tooltip and its x-value formatters via DMC's "functions as props"
 // mechanism (https://www.dash-mantine-components.com/functions-as-props).
 //

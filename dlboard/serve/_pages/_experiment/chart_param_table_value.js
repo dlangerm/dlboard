@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {unknown} _rowsChanged
  * @param {unknown} _cellEdited

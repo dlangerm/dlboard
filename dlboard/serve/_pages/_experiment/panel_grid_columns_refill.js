@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {number | string | null | undefined} columns The column count field's value.
  * @param {unknown} _blurs

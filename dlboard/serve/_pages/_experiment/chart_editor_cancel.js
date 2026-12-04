@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {number | null | undefined} clicks
  * @param {unknown[]} draftIds Every card's draft.

@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {unknown} _add The add button's clicks.
  * @param {unknown} _remove The remove button's clicks.

@@ -1,4 +1,3 @@
-// @ts-check
 // The page's address, for the scripts that write it: served on every page (`app.py`), before any of them runs.
 // The browser-side half of `_url.py`: a page's state is in its URL (`UrlState` reads it back), and these are the only two
 // ways a script changes that URL.

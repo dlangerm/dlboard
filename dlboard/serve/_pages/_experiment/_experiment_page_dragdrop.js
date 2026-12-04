@@ -1,4 +1,3 @@
-// @ts-check
 // Drag-and-drop for panels (`.dl-panel-drag-handle`) and charts (`.dl-chart-drag-handle`): reorder
 // within a panel, move a chart to a different panel, or drop either onto a tab (`.dl-tab-target`).
 // Only the grip handle is `draggable`, not the whole row, so buttons/accordion controls still work.

@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `_jump.py`'s navigation callback: go to the picked path the way an in-app link does (`dlUrl.go`),
 // close the palette, and clear the pick so the same destination can be chosen again next time.
 /**

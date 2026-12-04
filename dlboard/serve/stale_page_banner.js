@@ -1,4 +1,3 @@
-// @ts-check
 // Shows one "reload" prompt when the server says this page is from an older version of the app
 // (a 409 on a callback request -- see `_stale_page.py`), instead of every poll failing quietly.
 //

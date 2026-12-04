@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `_views.py`'s view-switching callback: picking a view in the header's picker
 // navigates to this page with `?view=<id>` (or without it, for the shared view) the way an in-app
 // link does (`dlUrl.go`), which re-renders the page as that view (and sets `STATE_VIEW_ID` itself).

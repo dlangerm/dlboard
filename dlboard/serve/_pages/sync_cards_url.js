@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `_card_grid.py`'s URL-sync callback: mirror a project page grid's filter and page into the address
 // bar (`dlUrl.write`), so a link shows the same cards. Bound to `params`, the param each `CardQuery` field of this grid
 // is read back from (`CardGrid.url_params`). Only non-default state is written.

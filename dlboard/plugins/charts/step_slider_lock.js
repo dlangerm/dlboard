@@ -1,4 +1,3 @@
-// @ts-check
 // Moves every other step slider of a synced panel along with the one dragged, whatever chart each is of (`_step_slider.py`).
 /**
  * @param {number[]} values Each slider's.

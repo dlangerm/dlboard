@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {string | null | undefined} src The picture the enlarged view now shows.
  * @param {ImageSeriesData} data The chart's.

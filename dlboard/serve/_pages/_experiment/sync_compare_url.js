@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `_run_compare.py`'s URL-sync callback: mirror the compare modal's state into the address bar
 // (`dlUrl.write`), so the link can be shared. Bound to `params`, the param each `CompareQuery` field is read back from.
 // Only non-default state is written (the mode when "all", the page past the first), and every param goes away with the
