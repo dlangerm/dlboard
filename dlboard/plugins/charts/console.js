@@ -1,3 +1,4 @@
+// @ts-check
 // A run's console chunk (`console.py`): fetched from its artifact URL and drawn as a terminal would show it. A line that
 // is a JSON object (structlog's JSON renderer, say) is drawn with its time, level and message pulled out and the rest
 // after them; any other line in its colours (ANSI SGR escapes), as it was last drawn: a progress bar redraws its line
@@ -9,11 +10,45 @@
 // (or, set not to wrap, scrolls sideways): its text is monospace, so how many follows from its length, and which rows are
 // in view from how far the text is scrolled. The rows are drawn into the chart's element here, not returned to Dash,
 // which would make a component of each: the callback's output only records what was drawn.
+/**
+ * A line's style, from its SGR escapes: a colour is a palette index under 16, else CSS.
+ * @typedef {{
+ *     fg: number | string | null,
+ *     bg: number | string | null,
+ *     bold: boolean,
+ *     dim: boolean,
+ *     italic: boolean,
+ *     underline: boolean,
+ *     inverse: boolean,
+ * }} TextStyle
+ * A chart's list: its elements, its entries, the row each starts on, and which rows are drawn.
+ * @typedef {{
+ *     sizer: HTMLElement,
+ *     lines: HTMLElement,
+ *     pending: boolean,
+ *     entries: ConsoleEntry[],
+ *     url?: string,
+ *     wrap?: boolean,
+ *     charWidth?: number,
+ *     columns: number,
+ *     starts: number[],
+ *     first: number,
+ *     last: number,
+ * }} ConsoleList
+ */
+
+/**
+ * @param {ConsoleShown | null} shown
+ * @param {string | null} filter
+ * @returns {DashNoUpdate | Promise<string>}
+ */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function consoleChunk(shown, filter) {
     // Dash takes the callback's context away as soon as this returns its promise, so it is read first: one output's.
     const outputs = window.dash_clientside.callback_context.outputs_list;
-    const output = Array.isArray(outputs) ? outputs[0] : outputs;
+    const output = /** @type {{ id: { instance: string } } | undefined} */ (
+        Array.isArray(outputs) ? outputs[0] : outputs
+    );
     // On `window` because Dash takes this file as one function expression, with nothing outside it.
     window.dlConsole ??= (() => {
         const cachedChunks = 16;
@@ -24,7 +59,9 @@ function consoleChunk(shown, filter) {
         const timeKeys = ["timestamp", "time", "asctime", "ts"];
 
         // Fetched chunks by URL, the most recently used last: paging back and forth asks the server for nothing.
+        /** @type {Map<string, Promise<string>>} */
         const cache = new Map();
+        /** @param {string} url */
         const text = (url) => {
             let body = cache.get(url);
             if (body) {
@@ -39,8 +76,11 @@ function consoleChunk(shown, filter) {
                 body.catch(() => cache.delete(url));
             }
             cache.set(url, body);
-            while (cache.size > cachedChunks) {
-                cache.delete(cache.keys().next().value);
+            for (const oldest of cache.keys()) {
+                if (cache.size <= cachedChunks) {
+                    break;
+                }
+                cache.delete(oldest);
             }
             return body;
         };
@@ -52,15 +92,21 @@ function consoleChunk(shown, filter) {
             /\u001b\[([0-?]*)[ -/]*([@-~])|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-_]/g;
 
         // The line as a terminal leaves it: what was drawn after its last carriage return (a line ending `\r\n` is one).
+        /** @param {string} raw */
         const settled = (raw) => {
             const line = raw.endsWith("\r") ? raw.replace(/\r+$/, "") : raw;
             return line.slice(line.lastIndexOf("\r") + 1);
         };
+        /** @param {string} line */
         const plain = (line) => line.replace(escapes, "");
 
-        // The 256-colour palette past its first 16: a 6x6x6 cube, then 24 greys.
+        /**
+         * The 256-colour palette past its first 16: a 6x6x6 cube, then 24 greys.
+         * @param {number} n
+         */
         const indexed = (n) => {
             if (n < 232) {
+                /** @param {number} v */
                 const level = (v) => (v === 0 ? 0 : 55 + v * 40);
                 const at = n - 16;
                 return `rgb(${level(Math.floor(at / 36))}, ${level(Math.floor(at / 6) % 6)}, ${level(at % 6)})`;
@@ -70,6 +116,11 @@ function consoleChunk(shown, filter) {
         };
         // A colour an SGR sequence picks at `codes[at]` (38 or 48): `5;n` from the palette, `2;r;g;b` exactly.
         // Returns the colour (a palette index under 16, else CSS) and how many codes it took.
+        /**
+         * @param {number[]} codes
+         * @param {number} at
+         * @returns {[number | string | null, number]}
+         */
         const extended = (codes, at) => {
             if (codes[at + 1] === 5 && codes[at + 2] !== undefined) {
                 const n = codes[at + 2];
@@ -80,6 +131,7 @@ function consoleChunk(shown, filter) {
             }
             return [null, 0];
         };
+        /** @type {TextStyle} */
         const plainStyle = {
             fg: null,
             bg: null,
@@ -89,6 +141,11 @@ function consoleChunk(shown, filter) {
             underline: false,
             inverse: false,
         };
+        /**
+         * @param {TextStyle} style
+         * @param {string} params
+         * @returns {TextStyle}
+         */
         const restyled = (style, params) => {
             const next = { ...style };
             const codes = params === "" ? [0] : params.split(";").map((code) => Number(code || 0));
@@ -97,12 +154,21 @@ function consoleChunk(shown, filter) {
                 if (code === 0) {
                     Object.assign(next, plainStyle);
                 } else if (code === 1 || code === 2 || code === 3 || code === 4 || code === 7) {
-                    next[{ 1: "bold", 2: "dim", 3: "italic", 4: "underline", 7: "inverse" }[code]] = true;
+                    next[
+                        /** @type {const} */ ({
+                            1: "bold",
+                            2: "dim",
+                            3: "italic",
+                            4: "underline",
+                            7: "inverse",
+                        })[code]
+                    ] = true;
                 } else if (code === 22) {
                     next.bold = false;
                     next.dim = false;
                 } else if (code === 23 || code === 24 || code === 27) {
-                    next[{ 23: "italic", 24: "underline", 27: "inverse" }[code]] = false;
+                    next[/** @type {const} */ ({ 23: "italic", 24: "underline", 27: "inverse" })[code]] =
+                        false;
                 } else if (code >= 30 && code <= 37) {
                     next.fg = code - 30;
                 } else if (code >= 90 && code <= 97) {
@@ -124,6 +190,13 @@ function consoleChunk(shown, filter) {
             return next;
         };
 
+        /**
+         * @template {keyof HTMLElementTagNameMap} K
+         * @param {K} tag
+         * @param {string} className
+         * @param {string} [content]
+         * @returns {HTMLElementTagNameMap[K]}
+         */
         const element = (tag, className, content) => {
             const el = document.createElement(tag);
             el.className = className;
@@ -133,10 +206,14 @@ function consoleChunk(shown, filter) {
             return el;
         };
         // A run of text in `style`: a palette colour by class, so it follows the theme; any other inline.
+        /**
+         * @param {string} content
+         * @param {TextStyle} style
+         */
         const styled = (content, style) => {
             const [fg, bg] = style.inverse ? [style.bg, style.fg] : [style.fg, style.bg];
             const classes = [
-                ...["bold", "dim", "italic", "underline"]
+                .../** @type {const} */ (["bold", "dim", "italic", "underline"])
                     .filter((flag) => style[flag])
                     .map((flag) => `dl-ansi-${flag}`),
                 ...(typeof fg === "number" ? [`dl-ansi-fg-${fg}`] : []),
@@ -157,12 +234,23 @@ function consoleChunk(shown, filter) {
         };
         // A stretch of a line in one style: its characters (code points), and how to draw any part of them, as a row of
         // a wrapped line draws only part of each stretch it crosses.
+        /**
+         * @param {string} text
+         * @param {(part: string) => Node} make
+         */
         const run = (text, make) => ({ chars: Array.from(text), make });
+        /**
+         * @param {string} className
+         * @param {string} text
+         */
         const spanned = (className, text) => run(text, (part) => element("span", className, part));
+        /** @param {string} line */
         const terminalRuns = (line) => {
+            /** @type {ConsoleEntryView["runs"]} */
             const runs = [];
             let style = plainStyle;
             let from = 0;
+            /** @param {string} text */
             const push = (text) => {
                 const at = style;
                 runs.push(run(text, (part) => styled(part, at)));
@@ -182,10 +270,19 @@ function consoleChunk(shown, filter) {
             return runs;
         };
 
+        /**
+         * @param {Record<string, unknown>} record
+         * @param {string[]} keys
+         */
         const firstOf = (record, keys) =>
             keys.find((key) => record[key] !== undefined && record[key] !== null);
+        /** @param {unknown} value */
         const shownValue = (value) => (typeof value === "string" ? value : JSON.stringify(value));
-        // A JSON object's fields, or null for a line that is not one.
+        /**
+         * A JSON object's fields, or null for a line that is not one.
+         * @param {string} line
+         * @returns {Record<string, unknown> | null}
+         */
         const record = (line) => {
             if (!line.startsWith("{")) {
                 return null;
@@ -197,6 +294,11 @@ function consoleChunk(shown, filter) {
                 return null;
             }
         };
+        /**
+         * @param {Record<string, unknown>} fields
+         * @param {string} line
+         * @returns {ConsoleEntryView}
+         */
         const recordView = (fields, line) => {
             const [levelKey, messageKey, timeKey] = [levelKeys, messageKeys, timeKeys].map((keys) =>
                 firstOf(fields, keys),
@@ -219,23 +321,36 @@ function consoleChunk(shown, filter) {
         };
         // How an entry of the list is drawn (a line of the chunk, or a notice about it: output dropped, the run's cap
         // reached), and how many characters wide it is: worked out once, the first time it is drawn or laid out.
+        /**
+         * @param {ConsoleEntry} entry
+         * @returns {ConsoleEntryView & { width: number }}
+         */
         const viewOf = (entry) => {
-            if (!entry.view) {
-                const fields = entry.notice ? null : record(entry.line);
+            if (entry.view?.width === undefined) {
+                const line = entry.line ?? "";
+                const fields = entry.notice ? null : record(line);
+                /** @type {ConsoleEntryView} */
                 const view = entry.notice
                     ? {
                           className: "dl-console-line dl-console-notice",
                           runs: [run(entry.notice, (part) => document.createTextNode(part))],
                       }
                     : fields === null
-                      ? { className: "dl-console-line", runs: terminalRuns(entry.line) }
-                      : recordView(fields, entry.line);
-                view.width = view.runs.reduce((width, { chars }) => width + chars.length, 0);
-                entry.view = view;
+                      ? { className: "dl-console-line", runs: terminalRuns(line) }
+                      : recordView(fields, line);
+                entry.view = {
+                    ...view,
+                    width: view.runs.reduce((width, { chars }) => width + chars.length, 0),
+                };
             }
-            return entry.view;
+            return /** @type {ConsoleEntryView & { width: number }} */ (entry.view);
         };
-        // Row `row` of an entry, `columns` characters to a row (all of it on one, when nothing wraps).
+        /**
+         * Row `row` of an entry, `columns` characters to a row (all of it on one, when nothing wraps).
+         * @param {ConsoleEntryView} view
+         * @param {number} row
+         * @param {number} columns
+         */
         const drawnRow = (view, row, columns) => {
             const div = element("div", view.className);
             if (view.title) {
@@ -260,6 +375,11 @@ function consoleChunk(shown, filter) {
 
         // The chunk's entries in the order printed: what the client said of it at either end (output it dropped before
         // it, the run's cap reached at its end) around its lines.
+        /**
+         * @param {ConsoleShown["tags"]} tags
+         * @param {string[]} lines
+         * @returns {ConsoleEntry[]}
+         */
         const entries = (tags, lines) => [
             ...(tags?.dropped_chars
                 ? [{ notice: `${tags.dropped_chars} characters were dropped before this` }]
@@ -271,6 +391,7 @@ function consoleChunk(shown, filter) {
         ];
 
         // Where the chunk on show is among its run's: "Chunk 3 of 40", and which end it is at.
+        /** @param {ConsoleShown} shown */
         const position = (shown) => {
             const count = shown.last_step - shown.first_step + 1;
             const at = shown.step - shown.first_step + 1;
@@ -280,10 +401,15 @@ function consoleChunk(shown, filter) {
 
         // Each chart's list, by its element: the entries, the row each starts on (`starts`, one more than there are
         // entries: the last is how many rows there are), and which rows are drawn.
+        /** @type {WeakMap<HTMLElement, ConsoleList>} */
         const lists = new WeakMap();
         // How many characters fit across the chart: its text is monospace, so how many rows a line wraps onto follows
         // from how long it is, and a row is a line of its own, as tall as any. Unbounded when lines don't wrap, or the
         // chart is hidden (it is laid out again when it is shown).
+        /**
+         * @param {HTMLElement} root
+         * @param {ConsoleList} list
+         */
         const columnsOf = (root, list) => {
             if (!list.wrap || root.clientWidth === 0) {
                 return Number.POSITIVE_INFINITY;
@@ -300,17 +426,26 @@ function consoleChunk(shown, filter) {
                 ? Math.max(20, Math.floor((root.clientWidth - padding) / list.charWidth))
                 : Number.POSITIVE_INFINITY;
         };
+        /**
+         * @param {HTMLElement} root
+         * @param {ConsoleList} list
+         */
         const layout = (root, list) => {
             const columns = columnsOf(root, list);
-            const starts = [0];
+            let rows = 0;
+            const starts = [rows];
             for (const entry of list.entries) {
-                const rows = Number.isFinite(columns) ? Math.ceil(viewOf(entry).width / columns) : 1;
-                starts.push(starts.at(-1) + Math.max(1, rows));
+                rows += Math.max(1, Number.isFinite(columns) ? Math.ceil(viewOf(entry).width / columns) : 1);
+                starts.push(rows);
             }
             Object.assign(list, { columns, starts, first: -1, last: -1 });
-            list.sizer.style.height = `${starts.at(-1) * lineHeight}px`;
+            list.sizer.style.height = `${rows * lineHeight}px`;
         };
-        // The entry that row `row` is part of.
+        /**
+         * The entry that row `row` is part of.
+         * @param {number[]} starts
+         * @param {number} row
+         */
         const entryAt = (starts, row) => {
             let [low, high] = [0, Math.max(0, starts.length - 2)];
             while (low < high) {
@@ -319,11 +454,15 @@ function consoleChunk(shown, filter) {
             }
             return low;
         };
+        /** @param {HTMLElement} root */
         const drawWindow = (root) => {
             const list = lists.get(root);
+            if (!list) {
+                return;
+            }
             const first = Math.max(0, Math.floor(root.scrollTop / lineHeight) - overscan);
             const last = Math.min(
-                list.starts.at(-1),
+                list.starts[list.starts.length - 1],
                 Math.ceil((root.scrollTop + root.clientHeight) / lineHeight) + overscan,
             );
             if (first === list.first && last === list.last) {
@@ -345,6 +484,10 @@ function consoleChunk(shown, filter) {
             list.lines.replaceChildren(...rows);
         };
         // Draw `entries` from `url`: at the top, or at the end (`atEnd`) when it is a different chunk from the one drawn.
+        /**
+         * @param {HTMLElement} root
+         * @param {ConsoleEntry[]} entries
+         */
         const show = (root, entries, url = "", atEnd = false) => {
             let list = lists.get(root);
             if (!list) {
@@ -352,15 +495,26 @@ function consoleChunk(shown, filter) {
                 const lines = element("div", "dl-console-window");
                 sizer.append(lines);
                 root.replaceChildren(sizer);
-                list = { sizer, lines, pending: false };
-                lists.set(root, list);
+                /** @type {ConsoleList} */
+                const made = {
+                    sizer,
+                    lines,
+                    pending: false,
+                    entries: [],
+                    columns: 0,
+                    starts: [0],
+                    first: -1,
+                    last: -1,
+                };
+                list = made;
+                lists.set(root, made);
                 root.addEventListener(
                     "scroll",
                     () => {
-                        if (!list.pending) {
-                            list.pending = true;
+                        if (!made.pending) {
+                            made.pending = true;
                             requestAnimationFrame(() => {
-                                list.pending = false;
+                                made.pending = false;
                                 drawWindow(root);
                             });
                         }
@@ -370,12 +524,12 @@ function consoleChunk(shown, filter) {
                 // Narrowed or widened (the editor docked beside it, a grid's columns, a hidden tab shown): the lines
                 // wrap again, and the one at the top stays there.
                 new ResizeObserver(() => {
-                    if (!list.starts || columnsOf(root, list) === list.columns) {
+                    if (columnsOf(root, made) === made.columns) {
                         return;
                     }
-                    const top = entryAt(list.starts, Math.floor(root.scrollTop / lineHeight));
-                    layout(root, list);
-                    root.scrollTop = list.starts[top] * lineHeight;
+                    const top = entryAt(made.starts, Math.floor(root.scrollTop / lineHeight));
+                    layout(root, made);
+                    root.scrollTop = made.starts[top] * lineHeight;
                     drawWindow(root);
                 }).observe(root);
             }
@@ -389,7 +543,11 @@ function consoleChunk(shown, filter) {
         return { text, settled, plain, entries, position, show };
     })();
     const instance = output && CSS.escape(output.id.instance);
-    const root = instance && document.querySelector(`.dl-console[data-dl-instance="${instance}"]`);
+    const root =
+        instance &&
+        /** @type {HTMLElement | null} */ (
+            document.querySelector(`.dl-console[data-dl-instance="${instance}"]`)
+        );
     if (!shown?.url || !root) {
         return window.dash_clientside.no_update;
     }

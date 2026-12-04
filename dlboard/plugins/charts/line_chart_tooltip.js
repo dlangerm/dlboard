@@ -1,3 +1,4 @@
+// @ts-check
 // Registers dmc.LineChart's hover tooltip and its x-value formatters via DMC's "functions as props"
 // mechanism (https://www.dash-mantine-components.com/functions-as-props).
 //
@@ -12,6 +13,7 @@ window.dashMantineFunctions = window.dashMantineFunctions || {};
 // More rows than this and the tooltip outgrows the chart it describes; the rest are summarized.
 var DLBOARD_TOOLTIP_MAX_ROWS = 10;
 
+/** @param {number} totalSeconds */
 function dlboardFormatDuration(totalSeconds) {
     var seconds = Math.round(totalSeconds);
     var sign = seconds < 0 ? "-" : "";
@@ -19,12 +21,14 @@ function dlboardFormatDuration(totalSeconds) {
     var hours = Math.floor(seconds / 3600);
     var minutes = Math.floor((seconds % 3600) / 60);
     var secs = seconds % 60;
+    /** @param {number} n */
     var pad = (n) => String(n).padStart(2, "0");
     return hours > 0 ? `${sign}${hours}:${pad(minutes)}:${pad(secs)}` : `${sign}${minutes}:${pad(secs)}`;
 }
 
 // Five significant digits reads well for losses and accuracies alike; very large or very small
 // magnitudes switch to exponent form rather than growing a long run of zeros.
+/** @param {unknown} value */
 function dlboardFormatValue(value) {
     if (typeof value !== "number" || !Number.isFinite(value)) {
         return String(value);
@@ -44,14 +48,29 @@ function dlboardFormatValue(value) {
 // and "<run_id>__x" says where that value came from -- shown beside the run's name whenever it
 // differs, so a filled-in value never reads as if it were logged right at the cursor. A run with no
 // value here (the cursor is outside the range it logged over) is left out entirely.
+/**
+ * A line of the chart, as `line_chart.py` names it to the tooltip.
+ * @typedef {{ name: string, label: string, color: string, strokeDasharray?: string }} LineSeries
+ * What the tooltip is handed: Recharts' own props, and what `line_chart.py` passes beside them.
+ * @typedef {{
+ *     active?: boolean,
+ *     payload?: { payload: Record<string, unknown> }[],
+ *     labelFormatter?: (x: unknown, payload: unknown) => string,
+ *     series?: LineSeries[],
+ *     xAxisName: string,
+ *     chartTitle?: string,
+ * }} TooltipProps
+ */
+/** @param {TooltipProps} props */
 window.dashMantineFunctions.lineChartTooltip = (props) => {
     var h = window.React.createElement;
-    var row = props.active && props.payload && props.payload.length ? props.payload[0].payload : null;
+    const row = props.active && props.payload && props.payload.length ? props.payload[0].payload : null;
     if (!row) {
         return null;
     }
     var axisName = props.xAxisName;
     var hoveredX = row[axisName];
+    /** @param {unknown} x */
     var formatX = (x) => (props.labelFormatter ? props.labelFormatter(x, props.payload) : String(x));
     var runs = (props.series || [])
         .map((s) => ({
@@ -62,7 +81,7 @@ window.dashMantineFunctions.lineChartTooltip = (props) => {
             raw: row[`${s.name}__raw__y`],
         }))
         .filter((run) => run.value != null)
-        .sort((a, b) => b.value - a.value);
+        .sort((a, b) => Number(b.value) - Number(a.value));
     var shown = runs.slice(0, DLBOARD_TOOLTIP_MAX_ROWS);
     var hidden = runs.length - shown.length;
 
@@ -120,20 +139,23 @@ window.dashMantineFunctions.lineChartTooltip = (props) => {
     );
 };
 
-window.dashMantineFunctions.lineChartTooltipLabel = (label) =>
+window.dashMantineFunctions.lineChartTooltipLabel = (/** @type {unknown} */ label) =>
     typeof label === "number" ? label.toLocaleString() : String(label);
 
-window.dashMantineFunctions.lineChartTooltipLabelDate = (label) => new Date(label).toLocaleString();
+window.dashMantineFunctions.lineChartTooltipLabelDate = (/** @type {number} */ label) =>
+    new Date(label).toLocaleString();
 
-window.dashMantineFunctions.lineChartTooltipLabelTime = (label) => dlboardFormatDuration(label);
+window.dashMantineFunctions.lineChartTooltipLabelTime = (/** @type {number} */ label) =>
+    dlboardFormatDuration(label);
 
-window.dashMantineFunctions.lineChartDateTick = (value) => new Date(value).toLocaleString();
+window.dashMantineFunctions.lineChartDateTick = (/** @type {number} */ value) =>
+    new Date(value).toLocaleString();
 
-window.dashMantineFunctions.lineChartTimeTick = (value) => dlboardFormatDuration(value);
+window.dashMantineFunctions.lineChartTimeTick = (/** @type {number} */ value) => dlboardFormatDuration(value);
 
 // A y-axis tick: four significant digits at most (float noise like 0.30000000000000004 is what
 // made ticks wider than the axis), exponent form for the very small and very large.
-window.dashMantineFunctions.lineChartValueTick = (value) => {
+window.dashMantineFunctions.lineChartValueTick = (/** @type {unknown} */ value) => {
     if (typeof value !== "number" || !Number.isFinite(value)) {
         return String(value);
     }

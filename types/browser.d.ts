@@ -87,11 +87,29 @@ interface Window {
         open(instance: string, data: ImageSeriesData, run: string, step: number | null): void;
         show(instance: string, picture: ViewedPicture): void;
         close(instance: string): void;
-        drawLayers(instance: string, src: string, layers: unknown[]): void;
+        drawLayers(instance: string, src: string, layers: DrawnLayer[]): void;
+        /** The step `run` shows when the slider is at `step`: the latest it has at or before it, else its first. */
+        stepOf(data: ImageSeriesData, run: string, step: number): number;
     };
 
     /** An image chart's thumbnails (`plugins/charts/image_series_grid.js`). */
     dlImageSeriesGrid: { draw(instance: string, data: ImageSeriesData, step: number, page: number | null): void };
+
+    /** A Plotly chart's figures (`plugins/charts/plotly_chart.js`), made by its first call. */
+    dlPlotlyChart?: {
+        figureFor(id: { run: string }, payload: PlotlyChartData, step: number): Promise<unknown>;
+        prefetch(payload: PlotlyChartData, step: number): void;
+    };
+
+    /** A console chart's reading and drawing (`plugins/charts/console.js`), made by its first call. */
+    dlConsole?: {
+        text(url: string): Promise<string>;
+        settled(raw: string): string;
+        plain(line: string): string;
+        entries(tags: ConsoleShown["tags"], lines: string[]): ConsoleEntry[];
+        position(shown: ConsoleShown): string;
+        show(root: HTMLElement, entries: ConsoleEntry[], url?: string, atEnd?: boolean): void;
+    };
 
     /** The page's theme colours for a Plotly figure that names them as CSS variables (`plugins/charts/plotly_colors.js`). */
     dlPlotlyColors: { resolveColor(text: string): string; resolve<T>(node: T, key?: string): T };
@@ -109,6 +127,27 @@ interface Window {
     Plotly?: { react(graph: Element, data: unknown, layout: unknown): unknown };
 
     React: typeof React;
+
+    /** The mask defaults of `overlay.py`, served ahead of `plugins/charts/_layered_picture.js`. */
+    dlMaskDefaults: { DEFAULT_CLASS_COLORS: string[]; DEFAULT_MASK_OPACITY: number };
+
+    /** Draws the layers over a picture (`plugins/charts/_layered_picture.js`). */
+    dlLayeredPicture: {
+        show(
+            layer: HTMLElement,
+            picture: HTMLImageElement,
+            pictureUrl: string,
+            layers: DrawnLayer[],
+            styleOf: (name: string) => LayerStyle,
+        ): void;
+        applyStyle(holder: HTMLElement, style: LayerStyle): void;
+    };
+
+    /** A picture's layers with their legend (`plugins/charts/_layer_legend.js`). */
+    dlLayerLegend: {
+        show(layer: HTMLElement, picture: HTMLImageElement, pictureUrl: string, layers: DrawnLayer[]): void;
+        restyle(instance: string): void;
+    };
 
     /** What a viewer has changed in a chart, and how they look at it, kept for this tab (`_experiment/chart_view_state.js`). */
     dlChartViewState: ChartViewState;
@@ -194,21 +233,158 @@ interface ParamRow {
 
 /** What an image chart sends the browser (`plugins/charts/image_series.py`): each run's picture at each step, and what is drawn over it. */
 interface ImageSeriesData {
+    /** By run, then by step (as text): its picture's URL, the caption of its tags, and its tags by name. */
     per_run_urls: Record<string, Record<string, string>>;
-    overlays?: Record<string, unknown[]>;
-    [field: string]: unknown;
+    per_run_captions: Record<string, Record<string, string>>;
+    per_run_tags: Record<string, Record<string, Record<string, string>>>;
+    /** What is drawn over each picture, by the picture's URL. */
+    overlays: Record<string, DrawnLayer[]>;
+    /** Every step each run logged the picture's key at, in order. */
+    per_run_steps: Record<string, number[]>;
+    per_run_names: Record<string, string>;
+    /** The classes that mark a run in its color and dash (`series_swatch_class`). */
+    per_run_swatches: Record<string, string>;
+    /** The name of the slider's axis. */
+    x_axis: string;
+    grid: ImageGridLayout;
+}
+
+/** How an image chart's thumbnails are laid out (`_GridLayout` in `plugins/charts/image_series.py`). */
+interface ImageGridLayout {
+    runs: string[];
+    page_size: number;
+    columns: number;
+    height: number;
+    native_size: boolean;
+    layered: boolean;
+    tagged: boolean;
+    thumbnail_query: string;
 }
 
 /** A picture a table chart's cell links to (`_ArtifactLink` in `plugins/charts/table_chart.py`). */
 interface ViewedPicture {
     href: string;
+    /** The layers logged beside it at the same step, bottom first. */
+    layers: DrawnLayer[];
+    /** The key it was logged under, as its column is titled. */
     title: string;
-    layers: unknown[];
-    [field: string]: unknown;
+    run: string;
+    /** The run's color, as the class its name is marked with. */
+    swatch: string;
+    step: number | null;
+    tags: Record<string, string>;
 }
 
 /** A Plotly figure, as a chart sends it. */
 interface PlotlyFigure {
     data: unknown;
     layout: unknown;
+}
+
+/** A layer to draw over one picture (`DrawnLayer` in `plugins/charts/_layers.py`). */
+interface DrawnLayer {
+    url: string;
+    /** `LayerKind`: an overlay of shapes, or a picture. */
+    kind: string;
+    /** Its artifact key, which its style is looked up by. */
+    layer: string;
+}
+
+/** How a layer is drawn: shown or not, and at what opacity. */
+interface LayerStyle {
+    hidden: boolean;
+    opacity: number;
+}
+
+/** A class of a mask, or a labelled shape, as a layer's legend lists it. */
+interface LayerClass {
+    label: string;
+    color: string;
+}
+
+/** A shape of an overlay (`dlboard.client.artifacts.overlay`), its coordinates fractions of the picture's size. */
+type OverlayShape =
+    | { kind: "box"; x: number; y: number; width: number; height: number; label?: string | null; color: string }
+    | { kind: "polyline" | "polygon"; points: [number, number][]; label?: string | null; color: string }
+    | OverlayMask;
+
+/** A mask (`ImageMask`): runs of `N, I` pairs, `N` pixels of class `I`, over its `shape` (`[height, width]`). */
+interface OverlayMask {
+    kind: "mask";
+    shape: [number, number];
+    data: number[];
+    colors?: Record<number, string> | null;
+    classnames?: Record<number, string> | null;
+    opacity?: number;
+    label?: undefined;
+    color?: undefined;
+}
+
+/** An overlay's file, as it is fetched. */
+interface Overlay {
+    shapes: OverlayShape[];
+}
+
+/** What the layer scripts keep on the elements they draw. */
+interface HTMLElement {
+    /** A layer's holder: what it holds, once drawn (`_layered_picture.js`). */
+    dlClasses?: LayerClass[];
+    /** A layer's holder: draws it, the first time it is shown. */
+    dlDraw?: (() => void) | null;
+}
+
+interface SVGElement {
+    /** A mask's picture, freed when its layer is drawn again (`_layered_picture.js`). */
+    dlObjectUrl?: string;
+}
+
+/** The chunk a console chart shows (`Shown` in `plugins/charts/console.py`). */
+interface ConsoleShown {
+    url: string;
+    step: number;
+    first_step: number;
+    last_step: number;
+    /** What the client said of the chunk: output dropped before it, the run's cap reached. */
+    tags?: { dropped_chars?: number; capped?: boolean; [tag: string]: unknown };
+    way?: "oldest" | "older" | "newer" | "newest" | null;
+}
+
+/** How a console entry is drawn: its runs of text, each in one style, and how many characters wide it is. */
+interface ConsoleEntryView {
+    className: string;
+    title?: string;
+    runs: { chars: string[]; make: (part: string) => Node }[];
+    width?: number;
+}
+
+/** An entry of a console chart's list: a line of the chunk, or a notice about it (output dropped, the cap reached). */
+interface ConsoleEntry {
+    line?: string;
+    notice?: string;
+    view?: ConsoleEntryView;
+}
+
+/** What a Plotly chart draws from (`_Figures` in `plugins/charts/plotly_chart.py`). */
+interface PlotlyChartData {
+    /** What a figure may load from other servers (`RemoteResources`). */
+    remote: { remote_resources: boolean; map_tiles: string | null };
+    runs: Record<string, PlotlyRunFigures>;
+    order: number[];
+    steps: number[];
+    theme: Record<string, unknown> | null;
+    keep_view: boolean;
+    template?: string | null;
+    data_steps?: "accumulate" | "latest" | "scrub" | null;
+    thinned?: number;
+}
+
+/** One run's figures (`_RunFigures`): by step, its figure, or for a template the data it logged; and the metrics bound. */
+interface PlotlyRunFigures {
+    name: string;
+    swatch: string;
+    color: string;
+    dash: string;
+    urls: Record<string, string>;
+    metric_steps: number[];
+    metrics?: Record<string, (number | null)[]>;
 }
