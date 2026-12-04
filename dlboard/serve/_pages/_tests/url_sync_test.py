@@ -1,4 +1,4 @@
-"""The project and admin pages' scripts that write their state to the address: as the page reads it back."""
+"""The project and admin pages' scripts that write their state to the address (`sync_cards_url.js`, `sync_tab_url.js`): as the page reads it back."""
 
 from __future__ import annotations
 

@@ -1,3 +1,4 @@
+// @ts-check
 // Drag-and-drop for panels (`.dl-panel-drag-handle`) and charts (`.dl-chart-drag-handle`): reorder
 // within a panel, move a chart to a different panel, or drop either onto a tab (`.dl-tab-target`).
 // Only the grip handle is `draggable`, not the whole row, so buttons/accordion controls still work.
@@ -13,11 +14,29 @@
 // HTML5 drag/drop doesn't auto-scroll, so a target below the fold was unreachable -- `autoScrollTick`
 // nudges the page via `window.scrollBy` while the cursor sits near a viewport edge.
 (() => {
+    /**
+     * What is being dragged: a panel or a chart, which say alike what a drop over the page asks for.
+     * @typedef {{
+     *     tabDropPayload(tab: string): { store: string, data: Record<string, unknown> },
+     *     onDragOver(event: DragEvent): void,
+     *     onDrop(event: DragEvent): void,
+     * }} Drag
+     */
+    /** @type {Drag | null} */
     let activeDrag = null; // a makePanelDrag/makeChartDrag object, or null when nothing's being dragged
+    /** @type {number | null} */
     let pointerY = null; // latest dragover clientY, read by the auto-scroll loop below
 
     const EDGE_SCROLL_ZONE_PX = 72;
     const MAX_EDGE_SCROLL_PX_PER_FRAME = 18;
+
+    /**
+     * The element matching `selector` that `event` is on, if any.
+     * @param {Event} event
+     * @param {string} selector
+     */
+    const closest = (event, selector) =>
+        event.target instanceof Element ? event.target.closest(selector) : null;
 
     function autoScrollTick() {
         if (!activeDrag) {
@@ -36,6 +55,7 @@
         requestAnimationFrame(autoScrollTick);
     }
 
+    /** @param {string} className */
     function makeIndicator(className) {
         const el = document.createElement("div");
         el.className = className;
@@ -47,9 +67,11 @@
     const panelIndicator = makeIndicator("dl-panel-drop-indicator");
     const chartIndicator = makeIndicator("dl-chart-drop-indicator");
 
+    /** @param {string} className */
     function makeHighlightTracker(className) {
+        /** @type {Element | null} */
         let current = null;
-        return (el) => {
+        return (/** @type {Element | null} */ el) => {
             if (current === el) {
                 return;
             }
@@ -73,6 +95,10 @@
         setHighlightedPanelBody(null);
     }
 
+    /**
+     * @param {Element} header
+     * @param {boolean} after
+     */
     function showPanelIndicator(header, after) {
         const rect = header.getBoundingClientRect();
         panelIndicator.style.display = "block";
@@ -81,6 +107,10 @@
         panelIndicator.style.top = `${(after ? rect.bottom : rect.top) - 1}px`;
     }
 
+    /**
+     * @param {Element} item
+     * @param {boolean} after
+     */
     function showChartIndicator(item, after) {
         const rect = item.getBoundingClientRect();
         chartIndicator.style.display = "block";
@@ -89,13 +119,17 @@
         chartIndicator.style.left = `${(after ? rect.right : rect.left) - 1}px`;
     }
 
+    /**
+     * @param {string} name
+     * @returns {Drag}
+     */
     function makePanelDrag(name) {
         return {
             tabDropPayload(tab) {
                 return { store: "tab-drop-request", data: { panel: name, tab: tab } };
             },
             onDragOver(event) {
-                const header = event.target.closest(".dl-panel-item-header");
+                const header = closest(event, ".dl-panel-item-header");
                 if (!header) {
                     return;
                 }
@@ -104,7 +138,7 @@
                 showPanelIndicator(header, event.clientY - rect.top > rect.height / 2);
             },
             onDrop(event) {
-                const header = event.target.closest(".dl-panel-item-header");
+                const header = closest(event, ".dl-panel-item-header");
                 if (!header) {
                     return;
                 }
@@ -123,13 +157,18 @@
         };
     }
 
+    /**
+     * @param {string} panel
+     * @param {number} index
+     * @returns {Drag}
+     */
     function makeChartDrag(panel, index) {
         return {
             tabDropPayload(tab) {
                 return { store: "chart-tab-drop-request", data: { panel: panel, index: index, tab: tab } };
             },
             onDragOver(event) {
-                const item = event.target.closest(".dl-chart-item");
+                const item = closest(event, ".dl-chart-item");
                 if (item) {
                     event.preventDefault();
                     setHighlightedPanelBody(null);
@@ -138,7 +177,7 @@
                     return;
                 }
                 // A different panel's body appends rather than inserting next to a chart; your own panel isn't a target.
-                const body = event.target.closest(".dl-panel-body");
+                const body = closest(event, ".dl-panel-body");
                 if (body && body.getAttribute("data-panel-name") !== panel) {
                     event.preventDefault();
                     chartIndicator.style.display = "none";
@@ -148,12 +187,12 @@
                 setHighlightedPanelBody(null);
             },
             onDrop(event) {
-                const item = event.target.closest(".dl-chart-item");
+                const item = closest(event, ".dl-chart-item");
                 if (item) {
                     const chartHandle = item.querySelector(".dl-chart-drag-handle");
                     const targetPanel = chartHandle ? chartHandle.getAttribute("data-panel-name") : null;
                     const targetIndex = chartHandle
-                        ? parseInt(chartHandle.getAttribute("data-chart-index"), 10)
+                        ? parseInt(chartHandle.getAttribute("data-chart-index") ?? "", 10)
                         : null;
                     if (targetPanel === null || targetIndex === null) {
                         return;
@@ -181,7 +220,7 @@
                     }
                     return;
                 }
-                const body = event.target.closest(".dl-panel-body");
+                const body = closest(event, ".dl-panel-body");
                 const targetPanel = body ? body.getAttribute("data-panel-name") : null;
                 if (!targetPanel || targetPanel === panel) {
                     return;
@@ -201,27 +240,31 @@
     }
 
     document.addEventListener("dragstart", (event) => {
-        const panelHandle = event.target.closest(".dl-panel-drag-handle");
+        const panelHandle = closest(event, ".dl-panel-drag-handle");
         if (panelHandle) {
             const header = panelHandle.closest(".dl-panel-item-header");
-            activeDrag = makePanelDrag(panelHandle.getAttribute("data-panel-name"));
-            event.dataTransfer.effectAllowed = "move";
+            activeDrag = makePanelDrag(panelHandle.getAttribute("data-panel-name") ?? "");
+            if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = "move";
+            }
             if (header) {
-                event.dataTransfer.setDragImage(header, 10, 10);
+                event.dataTransfer?.setDragImage(header, 10, 10);
             }
             requestAnimationFrame(autoScrollTick);
             return;
         }
-        const chartHandle = event.target.closest(".dl-chart-drag-handle");
+        const chartHandle = closest(event, ".dl-chart-drag-handle");
         if (chartHandle) {
             const item = chartHandle.closest(".dl-chart-item");
             activeDrag = makeChartDrag(
-                chartHandle.getAttribute("data-panel-name"),
-                parseInt(chartHandle.getAttribute("data-chart-index"), 10),
+                chartHandle.getAttribute("data-panel-name") ?? "",
+                parseInt(chartHandle.getAttribute("data-chart-index") ?? "", 10),
             );
-            event.dataTransfer.effectAllowed = "move";
+            if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = "move";
+            }
             if (item) {
-                event.dataTransfer.setDragImage(item, 10, 10);
+                event.dataTransfer?.setDragImage(item, 10, 10);
             }
             requestAnimationFrame(autoScrollTick);
         }
@@ -232,7 +275,7 @@
         if (!activeDrag) {
             return;
         }
-        const tabTarget = event.target.closest(".dl-tab-target");
+        const tabTarget = closest(event, ".dl-tab-target");
         if (tabTarget) {
             event.preventDefault();
             panelIndicator.style.display = "none";
@@ -247,10 +290,10 @@
 
     document.addEventListener("drop", (event) => {
         if (activeDrag) {
-            const tabTarget = event.target.closest(".dl-tab-target");
+            const tabTarget = closest(event, ".dl-tab-target");
             if (tabTarget) {
                 event.preventDefault();
-                const request = activeDrag.tabDropPayload(tabTarget.getAttribute("data-tab"));
+                const request = activeDrag.tabDropPayload(tabTarget.getAttribute("data-tab") ?? "");
                 window.dash_clientside.set_props(request.store, { data: request.data });
             } else {
                 activeDrag.onDrop(event);

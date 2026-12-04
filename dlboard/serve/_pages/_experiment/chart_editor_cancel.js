@@ -1,3 +1,8 @@
+// @ts-check
+/**
+ * @param {number | null | undefined} clicks
+ * @param {unknown[]} draftIds Every card's draft.
+ */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function chartEditorCancel(clicks, draftIds) {
     if (!clicks) {

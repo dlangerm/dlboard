@@ -1,13 +1,22 @@
+// @ts-check
+/**
+ * @param {unknown} _add The add button's clicks.
+ * @param {unknown} _remove The remove button's clicks.
+ */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function chartParamTableRows(_add, _remove) {
     const noUpdate = window.dash_clientside.no_update;
-    const clicked = window.dash_clientside.callback_context.triggered_id;
+    const clicked = /** @type {{ field: string, type: string } | undefined} */ (
+        window.dash_clientside.callback_context.triggered_id
+    );
     if (!clicked) {
         return [noUpdate, noUpdate];
     }
     // A pattern-matching id is the component's id string as JSON with its keys sorted.
     const grid = { field: clicked.field, type: "chart-param-table" };
-    const api = window.dash_ag_grid.getApi(JSON.stringify(grid, Object.keys(grid).sort()));
+    const api = /** @type {AgGridApi<ParamRow> | undefined} */ (
+        window.dash_ag_grid.getApi(JSON.stringify(grid, Object.keys(grid).sort()))
+    );
     if (!api) {
         return [noUpdate, noUpdate];
     }
@@ -23,6 +32,8 @@ function chartParamTableRows(_add, _remove) {
     }
     // The new row's name is what is wanted next, so its cell opens for it at once.
     const [added] = api.applyTransaction({ add: [{}] }).add;
-    api.startEditingCell({ rowIndex: added.rowIndex, colKey: "key" });
+    if (added.rowIndex !== null) {
+        api.startEditingCell({ rowIndex: added.rowIndex, colKey: "key" });
+    }
     return [noUpdate, noUpdate];
 }
