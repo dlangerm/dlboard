@@ -1,3 +1,5 @@
+// @ts-check
+/** @param {boolean} checked */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function liveSwitchState(checked) {
     // Both effects of the "Live updates" switch, purely client-side, off one shared `checked`

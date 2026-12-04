@@ -1,3 +1,4 @@
+// @ts-check
 // Clientside body for `_panel_area_controls.py`'s one paging side-effect callback. Whenever the
 // serialized `Paging` (`data`) changes it does two things to the browser, neither of which has a Dash
 // prop to write:
@@ -16,8 +17,10 @@
 // One callback, not two: Dash derives a duplicate output's id from the callback's inputs and outputs,
 // so two callbacks of the same shape collide. Returns `no_update` always -- side-effect only, the same
 // pattern as `sync_compare_url.js`.
+/** @param {string} data The `Paging` shown, as JSON. */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function pagingSideEffects(data) {
+    /** @type {Paging} */
     const paging = JSON.parse(data);
 
     window.dlUrl.write(paging.query);
@@ -25,6 +28,7 @@ function pagingSideEffects(data) {
     const previous = window.dlboardLastPaging || null;
     window.dlboardLastPaging = paging;
     if (previous !== null) {
+        /** @type {Element | null} */
         let target = null;
         if (paging.panel_page !== previous.panel_page) {
             target = document.getElementById("panel-area");

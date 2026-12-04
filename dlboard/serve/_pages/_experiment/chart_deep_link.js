@@ -1,3 +1,4 @@
+// @ts-check
 // Chart deep links, entirely client-side:
 // - A chart's "copy link" button (`data-dl-copy-chart-link`) copies this page's URL with
 //   `?chart=<chart id>` (keeping any `?view=`), built from the browser's own location so it's right
@@ -11,6 +12,7 @@
 
     // `navigator.clipboard` only exists on secure origins; a self-hosted server on plain HTTP over a
     // LAN isn't one, so fall back to the legacy copy command there.
+    /** @param {string} text */
     const copy = (text) => {
         if (navigator.clipboard && window.isSecureContext) {
             return navigator.clipboard.writeText(text);
@@ -28,9 +30,10 @@
 
     document.addEventListener("click", (event) => {
         const button =
-            event.target instanceof Element &&
-            event.target.closest("[data-dl-copy-chart-link], [data-dl-copy-page-link]");
-        if (!button) {
+            event.target instanceof Element
+                ? event.target.closest("[data-dl-copy-chart-link], [data-dl-copy-page-link]")
+                : null;
+        if (!(button instanceof HTMLElement)) {
             return;
         }
         const url = new URL(window.location.href);
@@ -55,6 +58,7 @@
             return;
         }
         const find = () => document.querySelector(`[data-chart-id="${CSS.escape(chartId)}"]`);
+        /** @param {Element} chart */
         const focus = (chart) => {
             chart.scrollIntoView({ block: "center" });
             chart.classList.add(FOCUS_CLASS);

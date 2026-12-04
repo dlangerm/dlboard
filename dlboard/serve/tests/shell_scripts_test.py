@@ -136,7 +136,7 @@ def test_a_density_chosen_is_stored_and_shown_and_a_stored_one_is_only_shown(
     script_page: ScriptPage, by_control: bool, stored: Density, chosen: Density | None
 ) -> None:
     script_page.page.evaluate("document.documentElement.removeAttribute('data-dl-density')")
-    fired = ["dl-density-control.value" if by_control else f"{DENSITY_STORE_ID}.data"]
+    fired = {"dl-density-control.value" if by_control else f"{DENSITY_STORE_ID}.data": None}
 
     returned = script_page.call(_DENSITY_JS.source, stored, chosen, triggered=fired)
 

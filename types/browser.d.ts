@@ -35,12 +35,61 @@ interface PinCell {
     mine: boolean;
 }
 
+/** A run list's row, as the grid holds it (`_pages/_run_list/`): its fields, and what its cells draw from. */
+interface RunRow {
+    run_id: number;
+    _pins?: PinCell[];
+    [field: string]: unknown;
+}
+
+/** A grid's row, as ag-grid hands it over. */
+interface AgGridRowNode<D = RunRow> {
+    data: D;
+    rowIndex: number | null;
+    setDataValue(field: string, value: unknown): void;
+    setSelected(selected: boolean): void;
+}
+
+/** The part of ag-grid's grid API the page's scripts use. */
+interface AgGridApi<D = RunRow> {
+    getFilterModel(): Record<string, unknown>;
+    setFilterModel(model: Record<string, unknown>): void;
+    setGridOption(option: "rowData", value: D[]): void;
+    refreshCells(params: { force?: boolean; rowNodes?: AgGridRowNode<D>[] }): void;
+    getRowNode(id: string): AgGridRowNode<D> | undefined;
+    getColumn(field: string): unknown;
+    onFilterChanged(): void;
+    getSelectedRows(): D[];
+    getSelectedNodes(): AgGridRowNode<D>[];
+    forEachNode(visit: (node: AgGridRowNode<D>) => void): void;
+    applyTransaction(transaction: { add: Partial<D>[] }): { add: AgGridRowNode<D>[] };
+    startEditingCell(params: { rowIndex: number; colKey: string }): void;
+}
+
 interface Window {
+    /** dash-ag-grid's: a grid's API, by the grid's id (`getApiAsync` waits for the grid to be ready). */
+    dash_ag_grid: {
+        getApi<D = RunRow>(id: string): AgGridApi<D> | undefined;
+        getApiAsync<D = RunRow>(id: string): Promise<AgGridApi<D>>;
+    };
+
+    /** What a viewer has changed in a chart, and how they look at it, kept for this tab (`_experiment/chart_view_state.js`). */
+    dlChartViewState: ChartViewState;
+
+    /** The page of panels and charts shown last (`_experiment/paging_side_effects.js`). */
+    dlboardLastPaging?: Paging | null;
+
+    /** Says what the Unpin menu offers, for the selected rows (`_pages/_pins/unpin_colors.js`). */
+    dlSetUnpinColors?: (selectedRows: RunRow[] | { ids?: unknown[] } | null | undefined) => void;
+
+    /** Each grid's row updates, applied in the order they came (`_pages/_run_list/apply_row_updates.js`). */
+    dlRowUpdateQueues?: Record<string, Promise<void>>;
+
     /** Dash's own: what a clientside callback's body reads. */
     dash_clientside: {
         no_update: DashNoUpdate;
         set_props(id: string, props: Record<string, unknown>): void;
-        callback_context: { triggered: { prop_id: string; value: unknown }[] };
+        callback_context: { triggered: { prop_id: string; value: unknown }[]; /** The id of what fired, parsed if it is pattern-matched. */ triggered_id?: unknown };
     };
 
     /** dash-ag-grid's: the functions a column def names, by name, each saying what cell it takes. */
@@ -65,4 +114,34 @@ interface Window {
 
     /** How wide the navbar may be, in pixels: `app.py`'s `_NAVBAR_WIDTH`, served ahead of `navbar_resize.js`. */
     dlNavbarWidth: { min: number; max: number; default: number };
+}
+
+/** Which page of panels, and of each panel's charts, is shown (`_experiment/_paging.py`'s `Paging`, as JSON). */
+interface Paging {
+    query: Record<string, UrlParamValue>;
+    panel_page: number;
+    charts: Record<string, { page: number }>;
+}
+
+/** A chart's viewer state, by its card's `data-dl-view-key` (`_experiment/chart_view_state.js`). */
+interface ChartViewState {
+    /** What the viewer changed, or `null` for nothing. */
+    read(key: string): unknown;
+    write(key: string, state: unknown): void;
+    /** Forget what was changed, and tell the chart (by `event`) to draw what it has saved. */
+    clear(key: string): void;
+    /** Show the cards of `key` as changed, or not. */
+    mark(key: string): void;
+    /** How the viewer looks at the chart: never saved. */
+    local(key: string): Record<string, unknown>;
+    setLocal(key: string, change: Record<string, unknown>): void;
+    event: string;
+}
+
+/** A row of a chart setting's table (`_experiment/_chart_settings_form.py`): its key, its cells, and how a row the chart supplies is shown and held. */
+interface ParamRow {
+    key?: string;
+    label?: string;
+    fixed?: boolean;
+    [cell: string]: unknown;
 }

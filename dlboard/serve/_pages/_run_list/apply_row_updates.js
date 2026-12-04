@@ -1,3 +1,4 @@
+// @ts-check
 // Clientside body for a run list's row updates (`_rows.py`), in place in the grid that holds them, so the list is not drawn
 // again and keeps its scroll, sort, selection and filters: the grid's complete rows (`replace`, which ag-grid reconciles by
 // row id: rows added, changed and removed, in the order given) and/or the fields of some rows (`rows`) to set. Then the
@@ -8,6 +9,9 @@
 // than being dropped: the server has already recorded the list as up to date, so nothing would send it again (#880). Each
 // grid's updates are applied in the order they came, so an older one that waited never lands on a newer one.
 // Returns `no_update` always -- side-effect only, the same pattern as `sync_view_url.js`.
+/**
+ * @param {{ grid: string, replace?: RunRow[], rows: { run_id: number, values: Record<string, unknown> }[] } | null} update
+ */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function applyRowUpdates(update) {
     if (!update) {
@@ -25,6 +29,7 @@ function applyRowUpdates(update) {
                     // (the view it opens in): so they all are, whatever the rows changed in.
                     api.refreshCells({ force: true });
                 }
+                /** @type {AgGridRowNode[]} */
                 const redrawn = [];
                 for (const { run_id, values } of update.rows) {
                     const node = api.getRowNode(String(run_id));
