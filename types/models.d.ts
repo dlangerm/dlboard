@@ -57,6 +57,54 @@ type JsonValue = unknown;
 /** How a browser draws an artifact as a layer over a picture, for what a file's extension cannot say. */
 type LayerKind = "shapes" | "picture";
 
+/** What an overlay's file holds, as the image chart's browser side reads it: its shapes, and nothing else. */
+interface Overlay {
+    shapes: (OverlayBox | OverlayPolyline | OverlayPolygon | OverlayMask)[];
+}
+
+/** An axis-aligned rectangle, from its top-left corner, as `Fraction`s of the picture's size. */
+interface OverlayBox {
+    kind: "box";
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    label: string | null;
+    color: string;
+}
+
+/** A mask drawn over a picture: each pixel's class ID, run-length encoded, and the color of each class. */
+interface OverlayMask {
+    kind: "mask";
+    encoding: "rle";
+    /** The picture's height and width, which the mask covers pixel for pixel in C order (row by row). */
+    shape: [number, number];
+    /** List of alternating N,I where N is the number of elements and I is the ID common to them. */
+    data: number[];
+    /** The color each class ID is drawn in. An ID with none is left see-through, so a background class stays clear. Leave this out for the default: ID 0 is clear and every other ID takes a color of `DEFAULT_CLASS_COLORS`. */
+    colors: Record<string, string> | null;
+    /** The name of each class ID, for a legend. */
+    classnames: Record<string, string> | null;
+    /** How opaque the colored classes are, from 0 (invisible) to 1, so the picture shows through them. */
+    opacity: number;
+}
+
+/** A `Polyline` that is closed: the last point joins back to the first, so it outlines an area. */
+interface OverlayPolygon {
+    kind: "polygon";
+    points: Point[];
+    label: string | null;
+    color: string;
+}
+
+/** An open line through `points`, each a `Point` (`Fraction`s of the picture's size). */
+interface OverlayPolyline {
+    kind: "polyline";
+    points: Point[];
+    label: string | null;
+    color: string;
+}
+
 /** How many panels per page, and charts per panel page, one viewer has chosen. */
 interface PageSizes {
     panels: 5 | 10 | 20 | 50;
@@ -113,6 +161,8 @@ interface PlotlyRunFigures {
     metric_steps: number[];
     metrics: Record<string, (number | null)[]>;
 }
+
+type Point = [number, number];
 
 /** What a logged figure may load from other servers when it is drawn (#622): by default, nothing. */
 interface RemoteResources {

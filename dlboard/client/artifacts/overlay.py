@@ -132,6 +132,12 @@ Shape = Annotated[Box | Polyline | Polygon | ImageMask, Field(discriminator="kin
 """Any shape an overlay can hold."""
 
 
+class OverlayFile(BaseModel, frozen=True, extra="forbid"):
+    """What an overlay's file holds, as the image chart's browser side reads it: its shapes, and nothing else."""
+
+    shapes: list[Shape]
+
+
 class Overlay(BaseModel, frozen=True, extra="forbid"):
     """
     Shapes drawn over a picture, logged as a file at the same step as the picture.
@@ -172,7 +178,7 @@ class Overlay(BaseModel, frozen=True, extra="forbid"):
     def to_artifact(self, local_temp: Path, run_id: int, experiment_id: int) -> tuple[NewArtifact, Path]:
         """Write the shapes as JSON, and describe the file."""
         target = (local_temp / str(uuid.uuid4())).with_suffix(".json")
-        target.write_text(self.model_dump_json(include={"shapes"}))
+        target.write_text(OverlayFile(shapes=self.shapes).model_dump_json())
 
         obj = NewArtifact(
             key=self.key,

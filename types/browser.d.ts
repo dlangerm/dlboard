@@ -241,28 +241,8 @@ interface LayerClass {
     color: string;
 }
 
-/** A shape of an overlay (`dlboard.client.artifacts.overlay`), its coordinates fractions of the picture's size. */
-type OverlayShape =
-    | { kind: "box"; x: number; y: number; width: number; height: number; label?: string | null; color: string }
-    | { kind: "polyline" | "polygon"; points: [number, number][]; label?: string | null; color: string }
-    | OverlayMask;
-
-/** A mask (`ImageMask`): runs of `N, I` pairs, `N` pixels of class `I`, over its `shape` (`[height, width]`). */
-interface OverlayMask {
-    kind: "mask";
-    shape: [number, number];
-    data: number[];
-    colors?: Record<number, string> | null;
-    classnames?: Record<number, string> | null;
-    opacity?: number;
-    label?: undefined;
-    color?: undefined;
-}
-
-/** An overlay's file, as it is fetched. */
-interface Overlay {
-    shapes: OverlayShape[];
-}
+/** A shape of an overlay, as its file holds it (`models.d.ts`). */
+type OverlayShape = Overlay["shapes"][number];
 
 /** What the layer scripts keep on the elements they draw. */
 interface HTMLElement {
