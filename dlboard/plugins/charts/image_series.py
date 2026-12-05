@@ -269,16 +269,29 @@ the steps around where it is are read as it gets there. Scrubbing inside them as
 """
 
 
-def _pictures(
-    pictures: pd.DataFrame, parameters: ImageChartSettings, layers: list[str], x_col: str
-) -> dict[str, Any]:
+class _Pictures(BaseModel, frozen=True, extra="forbid"):
     """
-    What the browser draws each run's picture at a step from, for the steps of `pictures`: its URL, caption, tags, layers.
+    What the browser draws each run's picture at a step from: its URL, caption, tags and layers.
 
     The whole of it for a chart that read every step; for one that reads a window of them, what the window replaces.
     """
+
+    per_run_urls: dict[str, dict[str, str]] = {}
+    """By run, then by step (as text): its picture's URL."""
+    per_run_captions: dict[str, dict[str, str]] = {}
+    """By run, then by step: the caption of its picture's tags; no run, for a chart whose pictures have none."""
+    per_run_tags: dict[str, dict[str, dict[str, str]]] = {}
+    """By run, then by step: its picture's tags, by name, for the enlarged view's table."""
+    overlays: dict[str, list[DrawnLayer]] = {}
+    """What is drawn over each picture, by the picture's URL."""
+
+
+def _pictures(
+    pictures: pd.DataFrame, parameters: ImageChartSettings, layers: list[str], x_col: str
+) -> _Pictures:
+    """What the browser draws each run's picture at a step from, for the steps of `pictures`."""
     if pictures.empty:
-        return {"per_run_urls": {}, "per_run_captions": {}, "per_run_tags": {}, "overlays": {}}
+        return _Pictures()
     col, tag_col = artifact_column(parameters.key), artifact_tags_column(parameters.key)
     urls: dict[str, dict[str, str]] = {}
     captions: dict[str, dict[str, str]] = {}
@@ -296,15 +309,12 @@ def _pictures(
                 s: format_tags(raw, parameters.tag_defaults, parameters.tag_display)
                 for s, raw in zip(steps, g[tag_col], strict=True)
             }
-    return {
-        "per_run_urls": urls,
-        "per_run_captions": captions,
-        "per_run_tags": tags,
-        "overlays": {
-            url: [layer.model_dump(mode="json") for layer in drawn]
-            for url, drawn in _layers_by_picture(pictures, col, layers).items()
-        },
-    }
+    return _Pictures(
+        per_run_urls=urls,
+        per_run_captions=captions,
+        per_run_tags=tags,
+        overlays=_layers_by_picture(pictures, col, layers),
+    )
 
 
 def _window(parameters: ImageChartSettings) -> ArtifactWindow:
@@ -334,6 +344,19 @@ class _GridLayout(BaseModel, frozen=True, extra="forbid"):
     """Whether any picture has tags, and so whether each thumbnail has a caption."""
     thumbnail_query: str
     """What a picture's URL is asked with for its thumbnail, which the download route answers with the picture if none."""
+
+
+class _ImageSeriesData(_Pictures, frozen=True, extra="forbid"):
+    """What an image chart's browser side draws it from (`image_series_grid.js`, `_picture_viewer.js`)."""
+
+    per_run_steps: dict[str, list[int | float]]
+    """Every step each run logged the picture's key at, in order: steps, or a metric's values for another axis."""
+    per_run_names: dict[str, str]
+    per_run_swatches: dict[str, str]
+    """The classes that mark a run in its color and dash (`series_swatch_class`), as its thumbnail's name is."""
+    x_axis: str
+    """The name of the slider's axis."""
+    grid: _GridLayout
 
 
 class _LoadedWindow(LoadedSteps, frozen=True, extra="forbid"):
@@ -409,7 +432,7 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
         )
         pictures = df[df[col].notna()] if col in df.columns else df.iloc[:0]
         drawn = _pictures(pictures, parameters, layers, x_col)
-        has_tags = bool(drawn["per_run_captions"])
+        has_tags = bool(drawn.per_run_captions)
         # The steps whose pictures were read, and what reads the next ones, for a chart that reads a window of them.
         runs = runs_by_experiment(df)
         window = (
@@ -482,15 +505,14 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
                 dmc.Text(artifact_display_name(parameters.key), fw=700, style={"overflowWrap": "anywhere"}),
                 dcc.Store(
                     id={"type": "image-series-data", "instance": inst},
-                    data={
-                        "per_run_steps": per_run_steps,
-                        **drawn,
-                        "per_run_names": per_run_names,
-                        # How the enlarged view marks each run with its color, as its thumbnail's name is.
-                        "per_run_swatches": {str(rid): series_swatch_class(int(rid)) for rid in run_ids},
-                        "x_axis": x_col,
-                        "grid": layout.model_dump(mode="json"),
-                    },
+                    data=_ImageSeriesData(
+                        **dict(drawn),
+                        per_run_steps=per_run_steps,
+                        per_run_names=per_run_names,
+                        per_run_swatches={str(rid): series_swatch_class(int(rid)) for rid in run_ids},
+                        x_axis=x_col,
+                        grid=layout,
+                    ).model_dump(mode="json"),
                 ),
                 dmc.Slider(
                     id=step_slider(cls.name, inst),
@@ -593,7 +615,7 @@ def read_window(
     pictures = artifacts[artifacts[col].notna()] if col in artifacts.columns else pd.DataFrame()
     drawn = _pictures(pictures, settings, _layer_keys(settings, artifacts.columns), MetricColumn.STEP)
     patch = Patch()
-    for name, value in drawn.items():
+    for name, value in drawn.model_dump(mode="json").items():
         patch[name] = value
     return patch, window.model_copy(update={"first": shown.first, "last": shown.last})
 

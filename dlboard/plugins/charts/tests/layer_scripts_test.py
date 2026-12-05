@@ -18,7 +18,7 @@ from dlboard.client.artifacts.overlay import DEFAULT_CLASS_COLORS, DEFAULT_MASK_
 from dlboard.conftest import SCRIPT_ORIGIN
 from dlboard.plugins.charts import _layers
 from dlboard.plugins.charts._picture_viewer import _ASSETS as _VIEWER_ASSETS
-from dlboard.plugins.charts.image_series import _GRID_HELPER_PATH, _GridLayout
+from dlboard.plugins.charts.image_series import _GRID_HELPER_PATH, _GridLayout, _ImageSeriesData
 from dlboard.plugins.charts.table_chart import _CELLS_PATH
 from dlboard.serve._pages._experiment import _panel_area
 
@@ -305,20 +305,19 @@ _LAYOUT = _GridLayout(
     tagged=False,
     thumbnail_query="size=thumbnail",
 )
-_IMAGES: dict[str, object] = {
-    "per_run_steps": {"1": [0, 5, 10], "2": [5]},
-    "per_run_urls": {
+_IMAGES = _ImageSeriesData(
+    per_run_steps={"1": [0, 5, 10], "2": [5]},
+    per_run_urls={
         "1": {"0": f"{_PICTURE}#0", "5": f"{_PICTURE}#5", "10": f"{_PICTURE}#10"},
         "2": {"5": _PICTURE},
     },
-    "per_run_captions": {"1": {"5": "epoch 2"}},
-    "per_run_tags": {"1": {"5": {"epoch": "2"}}},
-    "overlays": {},
-    "per_run_names": {"1": "first", "2": "second"},
-    "per_run_swatches": {"1": "dl-swatch-1", "2": "dl-swatch-2"},
-    "x_axis": "step",
-    "grid": _LAYOUT.model_dump(mode="json"),
-}
+    per_run_captions={"1": {"5": "epoch 2"}},
+    per_run_tags={"1": {"5": {"epoch": "2"}}},
+    per_run_names={"1": "first", "2": "second"},
+    per_run_swatches={"1": "dl-swatch-1", "2": "dl-swatch-2"},
+    x_axis="step",
+    grid=_LAYOUT,
+).model_dump(mode="json")
 _SLIDER = {"type": "dl-step-slider", "chart": "image", "instance": "c1"}
 _VIEW = """() => ({
     title: [...document.querySelectorAll(".dl-view-title > span")].map((part) => [part.className, part.textContent]),

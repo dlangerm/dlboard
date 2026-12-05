@@ -22,7 +22,13 @@ from dlboard.plugins.charts._step_window import WINDOW_JS, LoadedSteps, WindowAs
 from dlboard.plugins.charts._themed_figure import _JS as _THEMED_FIGURE_JS
 from dlboard.plugins.charts.bar_chart import _TOOLTIP_JS_PATH
 from dlboard.plugins.charts.console import _RUN_OPTION_JS_PATH
-from dlboard.plugins.charts.image_series import _MODAL_OVERLAY_JS, _MODAL_PICTURE_JS, _SCRUB_JS
+from dlboard.plugins.charts.image_series import (
+    _MODAL_OVERLAY_JS,
+    _MODAL_PICTURE_JS,
+    _SCRUB_JS,
+    _GridLayout,
+    _ImageSeriesData,
+)
 from dlboard.plugins.charts.plotly_chart import _PAGE_JS as _IMAGE_SERIES_PAGE_JS
 from dlboard.plugins.charts.plotly_chart import _STEP_JS
 from dlboard.plugins.charts.table_chart import _PAGE_JS as _TABLE_PAGE_JS
@@ -217,8 +223,25 @@ _VIEWER = """(instance) => {
     window.dlImageSeriesGrid = { draw: record("draw") };
     window.dash_clientside.callback_context.inputs_list = [{ id: { type: "x", instance }, property: "value" }];
 }"""
-_DATA = {"per_run_urls": {"r": {"3": "/p.png"}}, "overlays": {"/p.png": [{"name": "boxes"}]}}
 _LAYER = DrawnLayer(url="/m.json", kind=LayerKind.SHAPES, layer="boxes")
+_DATA = _ImageSeriesData(
+    per_run_steps={"r": [3]},
+    per_run_urls={"r": {"3": "/p.png"}},
+    overlays={"/p.png": [_LAYER]},
+    per_run_names={"r": "r"},
+    per_run_swatches={"r": "dl-run-0"},
+    x_axis="step",
+    grid=_GridLayout(
+        runs=["r"],
+        page_size=1,
+        columns=1,
+        height=100,
+        native_size=False,
+        layered=True,
+        tagged=False,
+        thumbnail_query="",
+    ),
+).model_dump(mode="json")
 _PICTURE = _ShownPicture(
     href="/p.png", layers=[_LAYER], title="p", run="r", swatch="dl-run-0", step=3, tags={}
 ).model_dump(mode="json")
@@ -236,7 +259,7 @@ _PICTURE = _ShownPicture(
             _MODAL_OVERLAY_JS.source,
             ["/p.png", _DATA],
             NO_UPDATE,
-            [["drawLayers", "i1", "/p.png", [{"name": "boxes"}]]],
+            [["drawLayers", "i1", "/p.png", [_LAYER.model_dump(mode="json")]]],
         ),
         (_MODAL_OVERLAY_JS.source, ["/q.png", _DATA], NO_UPDATE, [["drawLayers", "i1", "/q.png", []]]),
         (_MODAL_OVERLAY_JS.source, [None, _DATA], NO_UPDATE, []),
