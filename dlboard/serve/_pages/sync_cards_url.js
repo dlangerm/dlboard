@@ -2,7 +2,7 @@
 // bar (`dlUrl.write`), so a link shows the same cards. Bound to `params`, the param each `CardQuery` field of this grid
 // is read back from (`CardGrid.url_params`). Only non-default state is written.
 /**
- * @param {Record<"q" | "page", string>} params `CardGrid.url_params`.
+ * @param {CardQueryParams} params `CardGrid.url_params`.
  * @param {string | null | undefined} search
  * @param {number | null | undefined} page
  * @returns {DashNoUpdate}

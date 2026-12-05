@@ -29,6 +29,7 @@ uv run pytest -m s3                 # run the S3 artifact store against a real S
 uv run pytest -m "not browser and not postgres and not s3"  # everything that needs neither a browser nor Docker
 uv run pytest --screenshots=check   # re-render the docs screenshots and fail if docs/images is stale
 uv run pytest --screenshots=update  # rewrite docs/images (dlboard serves its own font, so a local render matches CI's -- commit it)
+uv run pytest dlboard/tests/browser_types_test.py  # write types/models.d.ts again from the models a script reads (fails once when stale -- commit it)
 uv run pytest --record-durations    # re-measure test-durations.json and drop deleted tests (run the full suite, then commit it)
 uv run pytest path/to/new_test.py --record-durations  # add just new tests' durations; durations_test.py fails until every test has one
 uv run ruff check                   # lint
@@ -56,7 +57,9 @@ A hint over an element is `dlboard.serve.tooltip(target, label=...)` (or `**hint
 Every such `dlboard/**/*.js` file is linted/formatted by Biome (`biome.json`), wired into `prek`/pre-commit via the `biome-check` hook.
 It runs in an isolated Node environment pre-commit provisions itself, so no system Node/npm is required.
 Every script is also type-checked, by the `tsc` hook (`tsconfig.json`, strict): its JSDoc says what each of its arguments is, and `types/browser.d.ts` says what is on `window` (Dash's `dash_clientside`, `dlUrl`, ...).
-What a script reads from the server is a hand copy in `browser.d.ts` of the pydantic model that sends it, which `tsc` cannot hold to the model: the script's unit test builds that input from the model (`PinCell(...).model_dump(mode="json")`), so a renamed field fails the test.
+What a script reads from the server is typed in `types/models.d.ts`, generated from the pydantic model that sends it by `dlboard/tests/browser_types_test.py` (a model a script reads is listed there in `SENT`; a `UrlState` bound into one, in `URL_PARAMS`), so a renamed field fails `tsc`.
+That test rewrites the file when it is stale and fails: commit what it wrote.
+The script's unit test still builds its input from the model (`PinCell(...).model_dump(mode="json")`).
 A script that puts something on `window` for others declares it in `browser.d.ts`.
 These files target whatever JS the installed Dash/browser runtime supports, not a specific Node version — keep that in mind before accepting an autofix/suggestion that assumes newer syntax.
 A script changes the page's address only through `window.dlUrl` (`serve/url.js`, served on every page before any other script): `write` to mirror a page's state into it (its Python reader, a `UrlState`, reads it back), `go` to go somewhere as an in-app link does; never `history` itself (the `address-through-url-js` hook refuses it).

@@ -2,7 +2,7 @@
 // (`dlUrl.write`), so the link can be shared. Bound to `params`, the param each `PinFilter` field is read back from.
 // Only non-default state is written.
 /**
- * @param {Record<"colors" | "pinned_by" | "experiment" | "q" | "page", string>} params `PinFilter.url_params()`.
+ * @param {PinFilterParams} params `PinFilter.url_params()`.
  * @param {string[] | null | undefined} colors
  * @param {(string | number)[] | null | undefined} pinnedBy
  * @param {string | number | null | undefined} experiment

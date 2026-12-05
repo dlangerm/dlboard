@@ -3,7 +3,7 @@
 // Only non-default state is written (the mode when "all", the page past the first), and every param goes away with the
 // modal.
 /**
- * @param {Record<"runs" | "mode" | "search" | "page", string>} params `CompareQuery.url_params()`.
+ * @param {CompareQueryParams} params `CompareQuery.url_params()`.
  * @param {boolean | null | undefined} opened
  * @param {(string | number)[] | null | undefined} runs
  * @param {"diff" | "all" | null | undefined} mode A `CompareMode`.

@@ -1,6 +1,7 @@
 // What a page's scripts find on `window`, for `tsc` to check every script against. Only a type, outside the package:
 // nothing here is served or shipped. A script that puts something on `window` for others says what it is here. React
-// and ReactDOM are typed by their own `@types` (the `tsc` hook installs them).
+// and ReactDOM are typed by their own `@types` (the `tsc` hook installs them). What the server sends a script is in
+// `models.d.ts`, generated from the models that send it.
 
 /** What a clientside callback returns for an output it leaves as it is. */
 interface DashNoUpdate {
@@ -25,14 +26,6 @@ interface AgGridCellProps<V = unknown, D = Record<string, unknown>> {
     column: { getColId(): string };
     /** Reported by the grid as `cellRendererData`, for the page to act on. */
     setData(data: unknown): void;
-}
-
-/** A colour a run is pinned in, as a run list's row carries it (`_pages/_pins/`). */
-interface PinCell {
-    color: string;
-    css: string;
-    who: string[];
-    mine: boolean;
 }
 
 /** A run list's row, as the grid holds it (`_pages/_run_list/`): its fields, and what its cells draw from. */
@@ -207,13 +200,6 @@ interface Window {
     dlNavbarWidth: { min: number; max: number; default: number };
 }
 
-/** Which page of panels, and of each panel's charts, is shown (`_experiment/_paging.py`'s `Paging`, as JSON). */
-interface Paging {
-    query: Record<string, UrlParamValue>;
-    panel_page: number;
-    charts: Record<string, { page: number }>;
-}
-
 /** A chart's viewer state, by its card's `data-dl-view-key` (`_experiment/chart_view_state.js`). */
 interface ChartViewState {
     /** What the viewer changed, or `null` for nothing. */
@@ -237,63 +223,10 @@ interface ParamRow {
     [cell: string]: unknown;
 }
 
-/** What an image chart sends the browser (`plugins/charts/image_series.py`): each run's picture at each step, and what is drawn over it. */
-interface ImageSeriesData {
-    /** By run, then by step (as text): its picture's URL, the caption of its tags, and its tags by name. */
-    per_run_urls: Record<string, Record<string, string>>;
-    per_run_captions: Record<string, Record<string, string>>;
-    per_run_tags: Record<string, Record<string, Record<string, string>>>;
-    /** What is drawn over each picture, by the picture's URL. */
-    overlays: Record<string, DrawnLayer[]>;
-    /** Every step each run logged the picture's key at, in order. */
-    per_run_steps: Record<string, number[]>;
-    per_run_names: Record<string, string>;
-    /** The classes that mark a run in its color and dash (`series_swatch_class`). */
-    per_run_swatches: Record<string, string>;
-    /** The name of the slider's axis. */
-    x_axis: string;
-    grid: ImageGridLayout;
-}
-
-/** How an image chart's thumbnails are laid out (`_GridLayout` in `plugins/charts/image_series.py`). */
-interface ImageGridLayout {
-    runs: string[];
-    page_size: number;
-    columns: number;
-    height: number;
-    native_size: boolean;
-    layered: boolean;
-    tagged: boolean;
-    thumbnail_query: string;
-}
-
-/** A picture a table chart's cell links to (`_ArtifactLink` in `plugins/charts/table_chart.py`). */
-interface ViewedPicture {
-    href: string;
-    /** The layers logged beside it at the same step, bottom first. */
-    layers: DrawnLayer[];
-    /** The key it was logged under, as its column is titled. */
-    title: string;
-    run: string;
-    /** The run's color, as the class its name is marked with. */
-    swatch: string;
-    step: number | null;
-    tags: Record<string, string>;
-}
-
 /** A Plotly figure, as a chart sends it. */
 interface PlotlyFigure {
     data: unknown;
     layout: unknown;
-}
-
-/** A layer to draw over one picture (`DrawnLayer` in `plugins/charts/_layers.py`). */
-interface DrawnLayer {
-    url: string;
-    /** `LayerKind`: an overlay of shapes, or a picture. */
-    kind: string;
-    /** Its artifact key, which its style is looked up by. */
-    layer: string;
 }
 
 /** How a layer is drawn: shown or not, and at what opacity. */
@@ -344,17 +277,6 @@ interface SVGElement {
     dlObjectUrl?: string;
 }
 
-/** The chunk a console chart shows (`Shown` in `plugins/charts/console.py`). */
-interface ConsoleShown {
-    url: string;
-    step: number;
-    first_step: number;
-    last_step: number;
-    /** What the client said of the chunk: output dropped before it, the run's cap reached. */
-    tags?: { dropped_chars?: number; capped?: boolean; [tag: string]: unknown };
-    way?: "oldest" | "older" | "newer" | "newest" | null;
-}
-
 /** How a console entry is drawn: its runs of text, each in one style, and how many characters wide it is. */
 interface ConsoleEntryView {
     className: string;
@@ -368,29 +290,4 @@ interface ConsoleEntry {
     line?: string;
     notice?: string;
     view?: ConsoleEntryView;
-}
-
-/** What a Plotly chart draws from (`_Figures` in `plugins/charts/plotly_chart.py`). */
-interface PlotlyChartData {
-    /** What a figure may load from other servers (`RemoteResources`). */
-    remote: { remote_resources: boolean; map_tiles: string | null };
-    runs: Record<string, PlotlyRunFigures>;
-    order: number[];
-    steps: number[];
-    theme: Record<string, unknown> | null;
-    keep_view: boolean;
-    template?: string | null;
-    data_steps?: "accumulate" | "latest" | "scrub" | null;
-    thinned?: number;
-}
-
-/** One run's figures (`_RunFigures`): by step, its figure, or for a template the data it logged; and the metrics bound. */
-interface PlotlyRunFigures {
-    name: string;
-    swatch: string;
-    color: string;
-    dash: string;
-    urls: Record<string, string>;
-    metric_steps: number[];
-    metrics?: Record<string, (number | null)[]>;
 }

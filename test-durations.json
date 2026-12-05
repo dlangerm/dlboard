@@ -3107,6 +3107,7 @@
   "dlboard/tests/browser_test.py::test_the_enlarged_views_legend_and_controls_stay_usable_on_a_tiny_picture_at_its_own_size[chromium]": 6.755506722005521,
   "dlboard/tests/browser_test.py::test_the_legend_over_a_picture_lists_what_each_layer_holds_and_hides_peeks_and_solos_them[chromium]": 6.410994137000671,
   "dlboard/tests/browser_test.py::test_the_runs_table_shows_how_each_run_ended_and_for_how_long[chromium]": 2.8409730150051473,
+  "dlboard/tests/browser_types_test.py::test_types_models_dts_is_generated_from_the_models": 0.008603128999993714,
   "dlboard/tests/bulk_chart_browser_test.py::test_a_bulk_action_wants_a_chart_filter_since_without_one_it_would_reach_every_chart[chromium]": 5.257473821999156,
   "dlboard/tests/bulk_chart_browser_test.py::test_the_charts_a_filter_matches_are_deleted_together_after_saying_how_many[chromium]": 11.787925119995634,
   "dlboard/tests/bulk_chart_browser_test.py::test_the_x_axis_of_the_charts_a_filter_matches_is_set_together[chromium]": 9.457148007997603,
