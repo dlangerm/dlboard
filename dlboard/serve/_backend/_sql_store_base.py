@@ -3185,6 +3185,15 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             )
         return sql.construct(models.ScopedSetting, row)
 
+    def scoped_setting_keys(self) -> dict[str, int]:
+        """A count by key: a scan, of a table of a row a plugin setting a project or experiment has."""
+        settings = self._tables[models.ScopedSetting]
+        return dict(self._execute(sa.select(settings.c.key, sa.func.count()).group_by(settings.c.key)))
+
+    def drop_scoped_settings(self, key: str) -> int:
+        settings = self._tables[models.ScopedSetting]
+        return len(self._execute(sa.delete(settings).where(settings.c.key == key).returning(settings.c.id)))
+
     def get_users(
         self, user_ids: Collection[int] | None = None, *, name_contains: str = "", limit: int | None = None
     ) -> list[models.User]:

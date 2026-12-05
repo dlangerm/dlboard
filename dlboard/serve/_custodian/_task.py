@@ -57,6 +57,11 @@ class Task:
     run_once: Callable[[TaskContext], None]
     every: pendulum.Duration | None = None
     mode: TaskMode = TaskMode.SINGLETON
+    claims: frozenset[StrEnum] = frozenset()
+    """
+    The kinds of work item it claims (`TaskContext.claim`), and no other: what keeps a kind live. Work of a kind no
+    registered task claims is left over (a plugin removed since it was queued), shown to an admin to delete.
+    """
     timeout: pendulum.Duration = _DEFAULT_TIMEOUT
     """
     The longest one run may take. A run that passes it is hung: a thread cannot be stopped, so its custodian records
@@ -183,6 +188,9 @@ class TaskContext:
 
     def claim(self, kind: str, *, limit: int) -> list[WorkItem]:
         """Claim up to `limit` due items of `kind` for this custodian: another custodian claiming at once gets others."""
+        if kind not in self._task.claims:
+            msg = f"Task {self._task.name!r} claims no work of kind {kind!r}: name it in the task's `claims`"
+            raise ValueError(msg)
         return self._store.claim_work(
             kind, self.holder, limit=limit, until=pendulum.now(pendulum.UTC) + self._claim_for
         )

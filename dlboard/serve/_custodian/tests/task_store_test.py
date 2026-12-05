@@ -203,3 +203,21 @@ def test_racing_claimers_each_get_at_most_their_limit_and_never_the_same_item(
 
     assert max(len(claim) for claim in claims) == 1
     assert sorted(int(w.key) for claim in claims for w in claim) == list(range(items))
+
+
+def test_the_kinds_queued_are_listed_and_dropping_one_deletes_all_its_items_and_nothing_else(
+    store: SQLStoreBase[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("dlboard.serve._custodian._sql._DROP_CHUNK", 2)  # more items than one chunk
+    _queue(store, 5)
+    _queue(store, 3, kind="other")
+    _queue(store, 1, kind="third")
+    assert store.work_kinds() == {"blob", "other", "third"}
+    assert store.drop_work("blob") == 5
+    assert store.drop_work("blob") == 0
+    assert (store.work_kinds(), store.count_work("other")) == ({"other", "third"}, 3)
+
+
+def test_a_task_s_record_dropped_is_gone_and_the_others_kept(store: SQLStoreBase[Any]) -> None:
+    store.drop_task_state("sweep")
+    assert [state.name for state in store.task_states()] == ["other"]

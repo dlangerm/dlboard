@@ -26,7 +26,7 @@ from dlboard.plugins.retention._section import (
     render_retention_section,
 )
 from dlboard.plugins.retention._settings import RetentionSettings
-from dlboard.plugins.retention._tasks import RetentionTask, run_checks, schedule_checks
+from dlboard.plugins.retention._tasks import RetentionTask, RetentionWork, run_checks, schedule_checks
 from dlboard.serve import (
     ExperimentSection,
     ExperimentSlot,
@@ -97,7 +97,16 @@ def plug(app: Dash) -> None:
     register_run_guard(app, refuse_new_runs_while_locked)
     every = pendulum.duration(seconds=RetentionSettings().retention_interval_s)
     register_task(app, Task(name=RetentionTask.SCHEDULE, run_once=schedule_checks, every=every))
-    register_task(app, Task(name=RetentionTask.CHECK, run_once=run_checks, every=every, mode=TaskMode.SHARED))
+    register_task(
+        app,
+        Task(
+            name=RetentionTask.CHECK,
+            run_once=run_checks,
+            every=every,
+            mode=TaskMode.SHARED,
+            claims=frozenset({RetentionWork.CHECK}),
+        ),
+    )
     register_project_tab(
         app, ProjectTab(key=RETENTION_TAB, label="Retention", render=render_retention_section)
     )

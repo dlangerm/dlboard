@@ -15,7 +15,7 @@ import sqlalchemy as sa
 
 from dlboard._telemetry.traces import flush
 from dlboard.conftest import recorded_statements
-from dlboard.serve._custodian import Task, TaskContext, TaskMode, TaskOutcome
+from dlboard.serve._custodian import NewWorkItem, Task, TaskContext, TaskMode, TaskOutcome
 from dlboard.serve._custodian._models import TaskState
 from dlboard.serve._custodian._supervisor import CustodianSettings, ExitCode, Supervisor
 
@@ -32,6 +32,10 @@ if TYPE_CHECKING:
 
 class _Name(StrEnum):
     WORK = "work"
+
+
+class _Kind(StrEnum):
+    NAMED = "named"
 
 
 _FAST = CustodianSettings(tick_s=0.01, poll_s=0.05, beat_s=0.1, stall_s=5, duty_cycle=0.5, claim_s=60)
@@ -385,3 +389,21 @@ def test_a_run_is_told_to_stop_once_it_has_used_its_share_of_the_tasks_timeout(
     assert not ctx.should_stop()
     clock.now = 0.45  # past 80% of the half second
     assert ctx.should_stop()
+
+
+def test_a_task_claims_only_the_kinds_it_says_it_claims(store: SQLStoreBase[Any]) -> None:
+    """What it names is what keeps a kind from being shown as left over, so a kind it claims unnamed is refused."""
+    store.enqueue_work([NewWorkItem(kind="named", key="1"), NewWorkItem(kind="unnamed", key="1")])
+    ctx = TaskContext(
+        cast("Dash", object()),
+        _task(lambda _ctx: None, claims=frozenset({_Kind.NAMED})),
+        store,
+        "a",
+        threading.Event(),
+        duty_cycle=1.0,
+        claim_for=pendulum.duration(minutes=1),
+        backoff=CustodianSettings().backoff,
+    )
+    assert [item.kind for item in ctx.claim("named", limit=5)] == ["named"]
+    with pytest.raises(ValueError, match="claims no work of kind 'unnamed'"):
+        ctx.claim("unnamed", limit=5)

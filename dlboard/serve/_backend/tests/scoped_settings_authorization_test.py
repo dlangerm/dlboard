@@ -170,3 +170,24 @@ def test_a_request_reads_a_projects_settings_once_and_a_write_of_its_own_is_seen
         written = as_owner.get_scoped_settings(_Key.RULE, project).project
         assert written is not None
         assert written.value == {"n": 1}
+
+
+def test_an_admin_lists_every_key_and_drops_only_one_no_installed_plugin_has_a_rule_for(
+    store: SQLLiteStore,
+) -> None:
+    viewer, restorer, purger = (
+        _user(store, "viewer"),
+        _user(store, "r", Scope.RESTORE),
+        _user(store, "p", Scope.ALL),
+    )
+    project = store.create_project(models.NewProject(name="p", description="")).id
+    store.put_scoped_setting("gone.rule", project, None, {"n": 1}, purger)
+    store.put_scoped_setting(_Key.RULE, project, None, {"n": 2}, purger)
+    with pytest.raises(PermissionError):
+        _as(store, viewer).scoped_setting_keys()
+    assert _as(store, restorer).scoped_setting_keys() == {"gone.rule": 1, "plugin.rule": 1}
+    with pytest.raises(PermissionError):
+        _as(store, restorer).drop_scoped_settings("gone.rule")
+    with pytest.raises(PermissionError, match="an installed plugin uses"):
+        _as(store, purger).drop_scoped_settings(_Key.RULE)
+    assert _as(store, purger).drop_scoped_settings("gone.rule") == 1

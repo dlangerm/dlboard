@@ -52,7 +52,7 @@ from dlboard.serve import get_system_data_store
 from dlboard.serve._backend._artifact_download import artifact_url
 from dlboard.serve._backend._purge_work import PurgeWork
 from dlboard.serve._backend._sql import insert
-from dlboard.serve._custodian import get_system_task_store
+from dlboard.serve._custodian import NewWorkItem, get_system_task_store
 from dlboard.serve._jump import JUMP_LIMIT, JUMP_SELECT_ID
 from dlboard.serve._pages._experiment._chart_autogen import AUTO_OPEN_MAX_CHARTS
 from dlboard.serve._pages._experiment._chart_editor import CHART_EDITOR_SAVE_ID
@@ -2156,6 +2156,31 @@ def test_a_purge_returns_at_once_says_it_is_under_way_and_leaves_the_trash_when_
     page.reload()
     expect(row).to_have_count(0)
     assert [p.id for p in store.list_deleted_projects()] == []
+    assert console_errors == []
+
+
+def test_an_admin_deletes_what_a_removed_plugin_left_once_they_confirm_it(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """Work of a kind no installed task claims: listed, deleted only on the modal's confirm, and gone from the list (#813)."""
+    page.goto(
+        f"{live_server_url}/admin"
+    )  # first, so the browser's own user is there (the first user is the admin)
+    tasks = get_system_task_store()
+    tasks.enqueue_work(NewWorkItem(kind="removed.plugin", key=str(i)) for i in range(3))
+    page.goto(f"{live_server_url}/admin?tab=leftovers")
+    row = page.get_by_role("row", name=re.compile("removed.plugin"))
+    expect(row).to_contain_text("3")
+
+    row.get_by_role("button", name="Delete").click()
+    page.get_by_role("button", name="Cancel").click()
+    assert tasks.count_work("removed.plugin") == 3
+    row.get_by_role("button", name="Delete").click()
+    page.get_by_role("dialog").get_by_role("button", name="Delete").click()
+
+    expect(page.get_by_text("Deleted 3 of work items removed.plugin.")).to_be_visible()
+    expect(page.get_by_text("Nothing is left over.")).to_be_visible()
+    assert tasks.work_kinds() == set()
     assert console_errors == []
 
 

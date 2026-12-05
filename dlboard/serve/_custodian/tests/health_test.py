@@ -135,3 +135,25 @@ def test_work_a_request_queues_names_the_user_who_asked_whatever_it_says(store: 
     )
     (item,) = store.claim_work("sweep", "me", limit=5, until=pendulum.now("UTC").add(minutes=1))
     assert item.payload == {"asked_by": admin.id, "other": "kept"}
+
+
+def test_only_a_purger_drops_work_and_never_of_a_kind_a_request_may_queue(store: SQLLiteStore) -> None:
+    def user(name: str, *scopes: models.Scope) -> models.User:
+        made = store.get_or_create_user(models.Principal(issuer="test", subject=name, username=name))
+        return store.update_user(made.model_copy(update={"scopes": list(scopes)}))
+
+    rules = {"sweep": WorkRule(kind=_Name.SWEEP, scope=models.Scope.PURGE, task=_Name.SWEEP)}
+    store.enqueue_work([NewWorkItem(kind="gone", key="1"), NewWorkItem(kind="sweep", key="1")])
+    store.ensure_tasks(["gone"])
+    restorer = AuthorizingTaskStore(store, user("r", models.Scope.RESTORE), enforce_grants=True, rules=rules)
+    purger = AuthorizingTaskStore(store, user("p", models.Scope.PURGE), enforce_grants=True, rules=rules)
+    assert restorer.work_kinds() == {"gone", "sweep"}
+    with pytest.raises(PermissionError):
+        restorer.drop_work("gone")
+    with pytest.raises(PermissionError):
+        restorer.drop_task_state("gone")
+    with pytest.raises(PermissionError, match="an installed plugin's"):
+        purger.drop_work("sweep")
+    assert purger.drop_work("gone") == 1
+    purger.drop_task_state("gone")
+    assert (store.work_kinds(), store.task_states()) == ({"sweep"}, [])

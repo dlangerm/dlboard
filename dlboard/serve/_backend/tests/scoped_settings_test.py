@@ -92,3 +92,18 @@ def test_a_write_that_expects_what_it_read_is_refused_once_someone_else_changed_
         with pytest.raises(models.SettingConflictError):
             store.put_scoped_setting("plugin.rule", project, None, stale, admin, expected=read)
     assert _values(store, project) == ({"n": 2}, {})
+
+
+def test_each_key_is_counted_once_a_scope_and_dropping_one_deletes_it_from_every_project(
+    store: SQLStoreBase[Any], admin: models.User
+) -> None:
+    first, second = (store.create_project(models.NewProject(name=n, description="")).id for n in ("a", "b"))
+    experiment = store.create_experiment(models.NewExperiment(project_id=first)).id
+    store.put_scoped_setting("gone.rule", first, None, {"n": 1}, admin)
+    store.put_scoped_setting("gone.rule", first, experiment, {"n": 2}, admin)
+    store.put_scoped_setting("gone.rule", second, None, {"n": 3}, admin)
+    store.put_scoped_setting("plugin.rule", second, None, {"n": 4}, admin)
+    assert store.scoped_setting_keys() == {"gone.rule": 3, "plugin.rule": 1}
+    assert store.drop_scoped_settings("gone.rule") == 3
+    assert store.scoped_setting_keys() == {"plugin.rule": 1}
+    assert _values(store, second, "plugin.rule") == ({"n": 4}, {})

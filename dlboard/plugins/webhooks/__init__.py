@@ -51,8 +51,24 @@ def plug(app: Dash) -> None:
     every = pendulum.duration(seconds=settings.interval_s)
     register_run_end_work(app, WebhookWork.RUN_END)
     register_task(
-        app, Task(name=WebhookTask.FIND, run_once=find_ended_runs, every=every, mode=TaskMode.SHARED)
+        app,
+        Task(
+            name=WebhookTask.FIND,
+            run_once=find_ended_runs,
+            every=every,
+            mode=TaskMode.SHARED,
+            claims=frozenset({WebhookWork.RUN_END}),
+        ),
     )
-    register_task(app, Task(name=WebhookTask.DELIVER, run_once=deliver, every=every, mode=TaskMode.SHARED))
+    register_task(
+        app,
+        Task(
+            name=WebhookTask.DELIVER,
+            run_once=deliver,
+            every=every,
+            mode=TaskMode.SHARED,
+            claims=frozenset({WebhookWork.DELIVERY}),
+        ),
+    )
     register_project_tab(app, ProjectTab(key=WEBHOOKS_TAB, label="Webhooks", render=render_webhooks_tab))
     register_webhook_callbacks(app)

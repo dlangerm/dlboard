@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 _BATCH: Final = 500
 """How many rows or ids one statement binds."""
+_DROP_CHUNK: Final = 10_000
+"""How many items of a kind no task claims one transaction deletes: tens of milliseconds of the database, as a purge chunk is."""
 _FORGOTTEN_AFTER: Final = pendulum.duration(days=7)
 """How long a custodian that stopped beating is listed for."""
 
@@ -259,6 +261,30 @@ class SQLTaskStore:
                 sa.select(work.c.key, work.c.last_error).where(work.c.kind == kind, work.c.key.in_(batch))
             )
         }
+
+    def work_kinds(self) -> set[str]:
+        """A loose index scan of an index that leads with `kind`: hops from each kind to the next, never reading its items."""
+        work = self.tables[WorkItem]
+        kinds = sa.select(sa.func.min(work.c.kind).label("kind")).cte("kinds", recursive=True)
+        following = sa.select(sa.func.min(work.c.kind)).where(work.c.kind > kinds.c.kind).scalar_subquery()
+        kinds = kinds.union_all(sa.select(following).where(kinds.c.kind.is_not(None)))
+        return {kind for (kind,) in self._execute(sa.select(kinds.c.kind)) if kind is not None}
+
+    def drop_work(self, kind: str) -> int:
+        """A chunk at a time, each its own transaction, so a long queue never holds the database for its whole length."""
+        work = self.tables[WorkItem]
+        dropped = 0
+        while chunk := self._execute(
+            sa.delete(work)
+            .where(work.c.id.in_(sa.select(work.c.id).where(work.c.kind == kind).limit(_DROP_CHUNK)))
+            .returning(work.c.id)
+        ):
+            dropped += len(chunk)
+        return dropped
+
+    def drop_task_state(self, name: str) -> None:
+        states = self.tables[TaskState]
+        self._execute(sa.delete(states).where(states.c.name == name))
 
 
 TASK_TABLES: Final[tuple[type[BaseModel], ...]] = (TaskState, Custodian, WorkItem)
