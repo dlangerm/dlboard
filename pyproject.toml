@@ -284,6 +284,11 @@ ignore_names = [
   "link_text",
   # `plugins/charts/plotly_chart.py`'s `_Figures.keep_view` -- read by `plotly_chart.js`, never by Python.
   "keep_view",
+  # `plugins/charts/image_series.py`'s `_ImageSeriesData` -- read by `image_series_grid.js` and `_picture_viewer.js`,
+  # never by Python.
+  "per_run_urls",
+  "per_run_tags",
+  "per_run_swatches",
   # The stub OTLP/gRPC collector's services (`conftest.py`'s `_grpc_collector`, `tools/check_client_tracing.py`) --
   # called by grpcio under the name its generated service gives the RPC, never by Python.
   "Export",
