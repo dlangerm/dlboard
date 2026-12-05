@@ -60,6 +60,7 @@ What a script reads from the server is a hand copy in `browser.d.ts` of the pyda
 A script that puts something on `window` for others declares it in `browser.d.ts`.
 These files target whatever JS the installed Dash/browser runtime supports, not a specific Node version — keep that in mind before accepting an autofix/suggestion that assumes newer syntax.
 A script changes the page's address only through `window.dlUrl` (`serve/url.js`, served on every page before any other script): `write` to mirror a page's state into it (its Python reader, a `UrlState`, reads it back), `go` to go somewhere as an in-app link does; never `history` itself (the `address-through-url-js` hook refuses it).
+A script finds the element an event is on through `window.dlDom.closest` (`serve/dom.js`, served on every page like `url.js`), not an `instanceof Element` check of its own.
 What a clientside callback's script needs that Python owns is bound into it (`ClientsideScript.bind`): a `UrlState`'s query param names, from its `url_params`, so the script never spells one.
 The script still names the reader's fields (`params.search`), so a renamed field is caught by the `url_sync` round-trip test, not by the binding.
 A script's behavior is unit-tested in a blank page, with no app or server behind it: the `script_page` fixture (`dlboard/conftest.py`) calls a `ClientsideScript` as Dash would, and is fast enough for a Hypothesis property (a URL a script writes is the state its Python reader reads back, `_pages/_tests/url_sync_test.py`).

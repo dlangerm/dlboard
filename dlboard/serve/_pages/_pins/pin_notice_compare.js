@@ -3,8 +3,7 @@
 // store (named by the button) as the bar's own buttons write theirs.
 (() => {
     document.addEventListener("click", (event) => {
-        const button =
-            event.target instanceof Element ? event.target.closest("[data-dl-compare-pins]") : null;
+        const button = window.dlDom.closest(event.target, "[data-dl-compare-pins]");
         if (button instanceof HTMLElement && button.dataset.dlRequestStore) {
             window.dash_clientside.set_props(button.dataset.dlRequestStore, {
                 data: {

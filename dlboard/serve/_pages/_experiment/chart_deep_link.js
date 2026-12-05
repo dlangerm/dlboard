@@ -28,10 +28,10 @@
     };
 
     document.addEventListener("click", (event) => {
-        const button =
-            event.target instanceof Element
-                ? event.target.closest("[data-dl-copy-chart-link], [data-dl-copy-page-link]")
-                : null;
+        const button = window.dlDom.closest(
+            event.target,
+            "[data-dl-copy-chart-link], [data-dl-copy-page-link]",
+        );
         if (!(button instanceof HTMLElement)) {
             return;
         }

@@ -47,6 +47,7 @@ from dlboard.plugins.data_stores.s3 import S3DownloadMode, S3Settings
 from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 from dlboard.serve import SQLStoreBase, get_system_data_store
 from dlboard.serve import app as build_app
+from dlboard.serve._assets import DOM_JS
 from dlboard.serve._backend import _auth, _sql
 from dlboard.serve._backend._data_store import ARTIFACT_STORE
 from dlboard.serve._backend._metric_frame import MetricFrame
@@ -1337,11 +1338,21 @@ class ScriptPage:
 
     It is on an origin of its own, so a script can read and rewrite its address (`history`), and Dash's
     `window.dash_clientside` is there as far as a script reads it (`no_update`, `set_props`, `callback_context`), as
-    `url.js` is (it is on every page of the app). A test is a few calls into the page, so a Hypothesis property can try
-    many examples in the time one app-driven browser test takes.
+    `url.js` and `dom.js` are (they are on every page of the app). A test is a few calls into the page, so a Hypothesis
+    property can try many examples in the time one app-driven browser test takes.
     """
 
     page: Page
+
+    def reload(self) -> None:
+        """A blank page again, with nothing but what every page of the app has: one per example of a property."""
+        self.page.goto(f"{SCRIPT_ORIGIN}/")
+        self.page.evaluate(_DASH_STUB, NO_UPDATE)
+        self.load(URL_JS, DOM_JS)
+        self.page.evaluate(
+            "window.dlPushes = [];"
+            "addEventListener('_dashprivate_pushstate', () => window.dlPushes.push(location.pathname + location.search))"
+        )
 
     def visit(self, search: str) -> None:
         """Put the page at `search` (`?a=1`, or `""` for none), as a link to it would, without loading anything."""
@@ -1454,11 +1465,6 @@ def script_page(page: Page) -> ScriptPage:
     page.route(
         f"{SCRIPT_ORIGIN}/**", lambda route: route.fulfill(content_type="text/html", body="<!DOCTYPE html>")
     )
-    page.goto(f"{SCRIPT_ORIGIN}/")
-    page.evaluate(_DASH_STUB, NO_UPDATE)
-    page.add_script_tag(path=URL_JS)
-    page.evaluate(
-        "window.dlPushes = [];"
-        "addEventListener('_dashprivate_pushstate', () => window.dlPushes.push(location.pathname + location.search))"
-    )
-    return ScriptPage(page)
+    script_page = ScriptPage(page)
+    script_page.reload()
+    return script_page

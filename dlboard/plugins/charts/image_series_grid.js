@@ -140,12 +140,7 @@ window.dlImageSeriesGrid = (() => {
     };
 
     document.addEventListener("click", (event) => {
-        const thumb =
-            event.target instanceof Element
-                ? /** @type {HTMLElement | null} */ (
-                      event.target.closest(".dl-image-series-grid .dl-image-series-thumb")
-                  )
-                : null;
+        const thumb = window.dlDom.closest(event.target, ".dl-image-series-grid .dl-image-series-thumb");
         if (!thumb) {
             return;
         }

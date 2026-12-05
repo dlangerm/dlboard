@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import hashlib
 from enum import StrEnum
-from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Final
 
 from flask import Response
 
@@ -26,6 +26,9 @@ if TYPE_CHECKING:
 
 _IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 _HASH_LENGTH = 8
+
+DOM_JS: Final = Path(__file__).with_name("dom.js")
+"""What a page's scripts ask of its elements (`window.dlDom`), served on every page (`app.py`) before any of them runs."""
 
 
 class AssetKind(StrEnum):

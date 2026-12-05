@@ -107,8 +107,7 @@ window.dlChartViewState = (() => {
     };
 
     document.addEventListener("click", (event) => {
-        const button =
-            event.target instanceof Element ? event.target.closest(".dl-chart-view-bar button") : null;
+        const button = window.dlDom.closest(event.target, ".dl-chart-view-bar button");
         const key = button?.closest(".dl-chart-item[data-dl-view-key]")?.getAttribute("data-dl-view-key");
         if (!button || !key) {
             return;

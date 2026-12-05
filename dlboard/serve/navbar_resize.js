@@ -10,7 +10,7 @@
     const clamp = (width) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width));
 
     document.addEventListener("mousedown", (event) => {
-        const handle = event.target instanceof Element && event.target.closest("#navbar-resize-handle");
+        const handle = window.dlDom.closest(event.target, "#navbar-resize-handle");
         const navbar = document.getElementById("navbar");
         if (!handle || !navbar) {
             return;

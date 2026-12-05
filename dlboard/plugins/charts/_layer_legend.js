@@ -19,14 +19,6 @@ window.dlLayerLegend = (() => {
      */
 
     /**
-     * The element `target` is, or is in, that `selector` matches: none for a target that is not an element.
-     * @param {EventTarget | null} target
-     * @param {string} selector
-     */
-    const closest = (target, selector) =>
-        target instanceof Element ? /** @type {HTMLElement | null} */ (target.closest(selector)) : null;
-
-    /**
      * @param {string} name
      * @param {Record<string, string | number>} attributes
      */
@@ -348,7 +340,7 @@ window.dlLayerLegend = (() => {
 
     // A shapes layer has been drawn: what it holds is now known to the legend.
     document.addEventListener("dl-layer-drawn", ({ target }) => {
-        const overlay = closest(target, ".dl-image-series-overlay");
+        const overlay = window.dlDom.closest(target, ".dl-image-series-overlay");
         if (overlay) {
             updateLegend(overlay);
         }
@@ -383,7 +375,7 @@ window.dlLayerLegend = (() => {
      * @param {HTMLElement} element
      */
     const rootOfLegend = (element) => {
-        const legend = closest(element, ".dl-layer-legend");
+        const legend = window.dlDom.closest(element, ".dl-layer-legend");
         return legend && chartRoot(legend.dataset.dlInstance);
     };
 
@@ -393,14 +385,14 @@ window.dlLayerLegend = (() => {
     document.addEventListener(
         "click",
         (event) => {
-            const held = closest(event.target, ".dl-layer-eye, .dl-image-series-thumb");
+            const held = window.dlDom.closest(event.target, ".dl-layer-eye, .dl-image-series-thumb");
             if (swallowing && held) {
                 swallowing = false;
                 event.stopPropagation();
                 event.preventDefault();
                 return;
             }
-            const button = closest(event.target, ".dl-layer-legend button");
+            const button = window.dlDom.closest(event.target, ".dl-layer-legend button");
             const root = button && rootOfLegend(button);
             if (!root) {
                 return;
@@ -415,7 +407,7 @@ window.dlLayerLegend = (() => {
                 toggleLegend(root);
                 return;
             }
-            const name = closest(button, ".dl-layer-row")?.dataset.dlLayer ?? "";
+            const name = window.dlDom.closest(button, ".dl-layer-row")?.dataset.dlLayer ?? "";
             if (event.shiftKey) {
                 solo(root, name);
                 return;
@@ -432,12 +424,12 @@ window.dlLayerLegend = (() => {
     );
 
     document.addEventListener("pointerdown", (event) => {
-        const eye = closest(event.target, ".dl-layer-eye");
-        if (!eye && closest(event.target, ".dl-layer-legend")) {
+        const eye = window.dlDom.closest(event.target, ".dl-layer-eye");
+        if (!eye && window.dlDom.closest(event.target, ".dl-layer-legend")) {
             return; // pressing a layer's row is not holding the picture
         }
-        const held = eye ?? closest(event.target, ".dl-image-series-thumb");
-        const root = eye ? rootOfLegend(eye) : closest(held, ".dl-layered-chart");
+        const held = eye ?? window.dlDom.closest(event.target, ".dl-image-series-thumb");
+        const root = eye ? rootOfLegend(eye) : window.dlDom.closest(held, ".dl-layered-chart");
         if (!root) {
             return;
         }

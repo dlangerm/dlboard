@@ -39,14 +39,6 @@ window.dlPictureViewer = (() => {
     const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 
     /**
-     * The element `target` is, or is in, that `selector` matches: none for a target that is not an element.
-     * @param {EventTarget | null | undefined} target
-     * @param {string} selector
-     */
-    const closest = (target, selector) =>
-        target instanceof Element ? /** @type {HTMLElement | null} */ (target.closest(selector)) : null;
-
-    /**
      * The element under `root` that `selector` matches, which the view's layout always has: a layout without one is
      * broken, and says which part it lacks.
      * @param {ParentNode} root
@@ -573,7 +565,7 @@ window.dlPictureViewer = (() => {
             event.altKey ||
             event.ctrlKey ||
             event.metaKey ||
-            closest(event.target, "input")
+            window.dlDom.closest(event.target, "input")
         ) {
             return;
         }
@@ -583,8 +575,8 @@ window.dlPictureViewer = (() => {
 
     // The buttons on either side of the picture step it back and forward.
     document.addEventListener("click", (event) => {
-        const button = closest(event.target, ".dl-view-nav");
-        const instance = closest(button, VIEWER)?.dataset.dlInstance;
+        const button = window.dlDom.closest(event.target, ".dl-view-nav");
+        const instance = window.dlDom.closest(button, VIEWER)?.dataset.dlInstance;
         if (button && instance) {
             moveAlong(instance, "steps", button.classList.contains("dl-view-prev") ? -1 : 1);
         }
@@ -592,8 +584,10 @@ window.dlPictureViewer = (() => {
 
     // Dragging the timeline goes to the step under the hand.
     document.addEventListener("input", (event) => {
-        const range = /** @type {HTMLInputElement | null} */ (closest(event.target, ".dl-timeline-slider"));
-        const timeline = closest(range, ".dl-view-timeline");
+        const range = /** @type {HTMLInputElement | null} */ (
+            window.dlDom.closest(event.target, ".dl-timeline-slider")
+        );
+        const timeline = window.dlDom.closest(range, ".dl-view-timeline");
         const instance = timeline?.dataset.dlInstance;
         const now = instance && opened.get(instance);
         if (range && timeline && instance && now) {
@@ -619,8 +613,8 @@ window.dlPictureViewer = (() => {
     document.addEventListener(
         "wheel",
         (event) => {
-            const viewer = closest(event.target, VIEWER);
-            if (!viewer || closest(event.target, SHELF)) {
+            const viewer = window.dlDom.closest(event.target, VIEWER);
+            if (!viewer || window.dlDom.closest(event.target, SHELF)) {
                 return;
             }
             event.preventDefault();
@@ -639,8 +633,8 @@ window.dlPictureViewer = (() => {
     /** @type {{ viewer: Element, id: number, from: [number, number], x: number, y: number, moved: boolean } | null} */
     let drag = null;
     document.addEventListener("pointerdown", (event) => {
-        const viewer = closest(event.target, VIEWER);
-        if (!viewer || event.button !== 0 || closest(event.target, SHELF)) {
+        const viewer = window.dlDom.closest(event.target, VIEWER);
+        if (!viewer || event.button !== 0 || window.dlDom.closest(event.target, SHELF)) {
             return;
         }
         const { x, y } = viewOf(viewer);
@@ -681,14 +675,14 @@ window.dlPictureViewer = (() => {
 
     // The picture is not dragged as a file would be.
     document.addEventListener("dragstart", (event) => {
-        if (closest(event.target, VIEWER)) {
+        if (window.dlDom.closest(event.target, VIEWER)) {
             event.preventDefault();
         }
     });
 
     document.addEventListener("dblclick", (event) => {
-        const viewer = closest(event.target, VIEWER);
-        if (viewer && !closest(event.target, SHELF)) {
+        const viewer = window.dlDom.closest(event.target, VIEWER);
+        if (viewer && !window.dlDom.closest(event.target, SHELF)) {
             fit(viewer);
         }
     });
@@ -696,9 +690,9 @@ window.dlPictureViewer = (() => {
     // The controls.
     document.addEventListener("input", (event) => {
         const slider = /** @type {HTMLInputElement | null} */ (
-            closest(event.target, `${VIEWER} .dl-zoom-slider`)
+            window.dlDom.closest(event.target, `${VIEWER} .dl-zoom-slider`)
         );
-        const viewer = closest(slider, VIEWER);
+        const viewer = window.dlDom.closest(slider, VIEWER);
         const geo = viewer && geometry(viewer);
         if (slider && viewer && geo) {
             zoomTo(
@@ -708,8 +702,8 @@ window.dlPictureViewer = (() => {
         }
     });
     document.addEventListener("click", (event) => {
-        const target = closest(event.target, ".dl-zoom-controls button");
-        const viewer = closest(target, VIEWER);
+        const target = window.dlDom.closest(event.target, ".dl-zoom-controls button");
+        const viewer = window.dlDom.closest(target, VIEWER);
         if (!target || !viewer) {
             return;
         }
@@ -721,7 +715,7 @@ window.dlPictureViewer = (() => {
     });
     // A slider that keeps the focus after a drag would take the arrow keys that move through the steps.
     document.addEventListener("pointerup", (event) =>
-        closest(event.target, ".dl-zoom-slider, .dl-timeline-slider")?.blur(),
+        window.dlDom.closest(event.target, ".dl-zoom-slider, .dl-timeline-slider")?.blur(),
     );
 
     // Downloading the picture on show as a PNG, drawn onto a canvas: the picture, each layer that is shown over it as it is
@@ -1068,15 +1062,16 @@ window.dlPictureViewer = (() => {
             window.alert(`The picture could not be downloaded: ${error.message}`);
         });
     document.addEventListener("click", (event) => {
-        const choice = closest(event.target, ".dl-view-download [data-dl-download]");
+        const choice = window.dlDom.closest(event.target, ".dl-view-download [data-dl-download]");
         if (choice) {
-            downloadAt(closest(choice, ".dl-view-title"), choice.dataset.dlDownload ?? "");
+            downloadAt(window.dlDom.closest(choice, ".dl-view-title"), choice.dataset.dlDownload ?? "");
         }
     });
     document.addEventListener("keydown", (event) => {
-        const pixels = event.key === "Enter" && closest(event.target, ".dl-view-download-pixels");
+        const pixels =
+            event.key === "Enter" && window.dlDom.closest(event.target, ".dl-view-download-pixels");
         if (pixels) {
-            downloadAt(closest(pixels, ".dl-view-title"), FIT_CHOICE);
+            downloadAt(window.dlDom.closest(pixels, ".dl-view-title"), FIT_CHOICE);
         }
     });
 

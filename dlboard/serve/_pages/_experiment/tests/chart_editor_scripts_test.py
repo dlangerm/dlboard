@@ -169,7 +169,7 @@ def test_a_viewers_change_is_kept_for_the_tab_and_marks_its_cards(
     looks: list[tuple[str, dict[str, bool]]],
 ) -> None:
     page = script_page.page
-    page.reload()  # a tab of its own, so each example loads `chart_view_state.js` once
+    script_page.reload()  # a tab of its own, so each example loads `chart_view_state.js` once
     page.set_content(
         '<div class="dl-chart-item" data-dl-view-key="a"></div><div class="dl-chart-item" data-dl-view-key="b"></div>'
     )

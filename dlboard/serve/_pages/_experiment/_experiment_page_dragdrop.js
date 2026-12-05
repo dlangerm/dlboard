@@ -29,14 +29,6 @@
     const EDGE_SCROLL_ZONE_PX = 72;
     const MAX_EDGE_SCROLL_PX_PER_FRAME = 18;
 
-    /**
-     * The element matching `selector` that `event` is on, if any.
-     * @param {Event} event
-     * @param {string} selector
-     */
-    const closest = (event, selector) =>
-        event.target instanceof Element ? event.target.closest(selector) : null;
-
     function autoScrollTick() {
         if (!activeDrag) {
             return;
@@ -128,7 +120,7 @@
                 return { store: "tab-drop-request", data: { panel: name, tab: tab } };
             },
             onDragOver(event) {
-                const header = closest(event, ".dl-panel-item-header");
+                const header = window.dlDom.closest(event.target, ".dl-panel-item-header");
                 if (!header) {
                     return;
                 }
@@ -137,7 +129,7 @@
                 showPanelIndicator(header, event.clientY - rect.top > rect.height / 2);
             },
             onDrop(event) {
-                const header = closest(event, ".dl-panel-item-header");
+                const header = window.dlDom.closest(event.target, ".dl-panel-item-header");
                 if (!header) {
                     return;
                 }
@@ -167,7 +159,7 @@
                 return { store: "chart-tab-drop-request", data: { panel: panel, index: index, tab: tab } };
             },
             onDragOver(event) {
-                const item = closest(event, ".dl-chart-item");
+                const item = window.dlDom.closest(event.target, ".dl-chart-item");
                 if (item) {
                     event.preventDefault();
                     setHighlightedPanelBody(null);
@@ -176,7 +168,7 @@
                     return;
                 }
                 // A different panel's body appends rather than inserting next to a chart; your own panel isn't a target.
-                const body = closest(event, ".dl-panel-body");
+                const body = window.dlDom.closest(event.target, ".dl-panel-body");
                 if (body && body.getAttribute("data-panel-name") !== panel) {
                     event.preventDefault();
                     chartIndicator.style.display = "none";
@@ -186,7 +178,7 @@
                 setHighlightedPanelBody(null);
             },
             onDrop(event) {
-                const item = closest(event, ".dl-chart-item");
+                const item = window.dlDom.closest(event.target, ".dl-chart-item");
                 if (item) {
                     const chartHandle = item.querySelector(".dl-chart-drag-handle");
                     const targetPanel = chartHandle ? chartHandle.getAttribute("data-panel-name") : null;
@@ -219,7 +211,7 @@
                     }
                     return;
                 }
-                const body = closest(event, ".dl-panel-body");
+                const body = window.dlDom.closest(event.target, ".dl-panel-body");
                 const targetPanel = body ? body.getAttribute("data-panel-name") : null;
                 if (!targetPanel || targetPanel === panel) {
                     return;
@@ -239,7 +231,7 @@
     }
 
     document.addEventListener("dragstart", (event) => {
-        const panelHandle = closest(event, ".dl-panel-drag-handle");
+        const panelHandle = window.dlDom.closest(event.target, ".dl-panel-drag-handle");
         if (panelHandle) {
             const header = panelHandle.closest(".dl-panel-item-header");
             activeDrag = makePanelDrag(panelHandle.getAttribute("data-panel-name") ?? "");
@@ -252,7 +244,7 @@
             requestAnimationFrame(autoScrollTick);
             return;
         }
-        const chartHandle = closest(event, ".dl-chart-drag-handle");
+        const chartHandle = window.dlDom.closest(event.target, ".dl-chart-drag-handle");
         if (chartHandle) {
             const item = chartHandle.closest(".dl-chart-item");
             activeDrag = makeChartDrag(
@@ -274,7 +266,7 @@
         if (!activeDrag) {
             return;
         }
-        const tabTarget = closest(event, ".dl-tab-target");
+        const tabTarget = window.dlDom.closest(event.target, ".dl-tab-target");
         if (tabTarget) {
             event.preventDefault();
             panelIndicator.style.display = "none";
@@ -289,7 +281,7 @@
 
     document.addEventListener("drop", (event) => {
         if (activeDrag) {
-            const tabTarget = closest(event, ".dl-tab-target");
+            const tabTarget = window.dlDom.closest(event.target, ".dl-tab-target");
             if (tabTarget) {
                 event.preventDefault();
                 const request = activeDrag.tabDropPayload(tabTarget.getAttribute("data-tab") ?? "");

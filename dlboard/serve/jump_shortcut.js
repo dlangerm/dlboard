@@ -22,7 +22,7 @@
         }
     });
     document.addEventListener("click", (event) => {
-        if (event.target instanceof Element && event.target.closest("[data-dl-jump-modal]")) {
+        if (window.dlDom.closest(event.target, "[data-dl-jump-modal]")) {
             open();
         }
     });

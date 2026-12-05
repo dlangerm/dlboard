@@ -27,7 +27,7 @@ _PIXEL = 1 / 32  # how near a laid-out position is to the one asked for: layout 
 
 def _mark(script_page: ScriptPage, label: str, left: int, top: int) -> None:
     """A 40x20 button at (`left`, `top`) whose hint is `label`, shown with no delay."""
-    script_page.page.reload()  # a page of its own, so each example loads `hint.js` once
+    script_page.reload()  # a page of its own, so each example loads `hint.js` once
     script_page.page.set_viewport_size(_WINDOW)
     script_page.page.add_style_tag(path=_SHELL_CSS)
     script_page.load(HINT_JS)

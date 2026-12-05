@@ -186,6 +186,12 @@ interface Window {
     /** dash-mantine-components': the functions a prop names (`{"function": "<name>"}`), by name. */
     dashMantineFunctions: Record<string, unknown>;
 
+    /** What a page's scripts ask of its elements (`serve/dom.js`). */
+    dlDom: {
+        /** The element `target` is, or is in, that `selector` matches: none for a target that is not an element. */
+        closest(target: EventTarget | null | undefined, selector: string): HTMLElement | null;
+    };
+
     /** How a page's scripts write its address (`serve/url.js`). */
     dlUrl: {
         /**

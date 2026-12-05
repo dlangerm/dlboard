@@ -69,8 +69,7 @@
      * The marked element `event` is on, if any.
      * @param {Event} event
      */
-    const markedBy = (event) =>
-        event.target instanceof Element ? event.target.closest("[data-dl-hint]") : null;
+    const markedBy = (event) => window.dlDom.closest(event.target, "[data-dl-hint]");
 
     /**
      * Shows `marked`'s hint after its delay, unless something else is hovered or focused first.

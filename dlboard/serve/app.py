@@ -18,7 +18,7 @@ from dlboard._telemetry.traces import SpanKind, span
 from dlboard.models import InstalledPlugin
 from dlboard.serve import _constants as constants
 from dlboard.serve import telemetry
-from dlboard.serve._assets import AssetKind, serve_asset
+from dlboard.serve._assets import DOM_JS, AssetKind, serve_asset
 from dlboard.serve._backend import _artifact_download, _health, _request_logging
 from dlboard.serve._backend._app_slot import DASH_APP_EXTENSION
 from dlboard.serve._backend._auth import (
@@ -65,6 +65,8 @@ _ASSETS = [
     (AssetKind.STYLESHEET, Path(__file__).with_name("_shell.css")),
     # How every other script writes the page's address (`window.dlUrl`, `serve/_url.py`): first, so it is there for them.
     (AssetKind.SCRIPT, URL_JS),
+    # What every other script asks of the page's elements (`window.dlDom`, `serve/dom.js`): first, for the same reason.
+    (AssetKind.SCRIPT, DOM_JS),
     # The one floating hint every `tooltip` on a page shows its label in (`serve/_tooltip.py`).
     (AssetKind.SCRIPT, HINT_JS),
     # The value formatters every ag-grid column def names (`serve/_grid.py`).
