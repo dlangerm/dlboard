@@ -21,6 +21,9 @@ pulls that section's body into the GitHub release notes and publishes both distr
 * **A chart's tooltip stays inside the window.**
   Hovering a line or bar chart near the window's right edge drew its tooltip past the edge, cut off.
   It now turns to the left of the hovered point when there is no room on its right, and rises when there is no room below.
+* **An experiment's run table catches up with runs it missed.**
+  A run table read while runs were being created could list only some of them, and stay that way until something else changed.
+  It now notes what it read, and the next live update lists what it missed.
 
 ## [0.25.0] - 2026-12-03
 
