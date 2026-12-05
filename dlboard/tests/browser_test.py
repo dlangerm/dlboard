@@ -264,6 +264,7 @@ def test_a_hint_shows_its_label_beside_what_it_is_on_inside_the_window_and_goes_
     page.mouse.move(0, 0)
     expect(bubble).to_be_hidden()
 
+    page.keyboard.press("Shift")  # the keyboard's focus that follows (`:focus-visible`), not the card click's
     page.get_by_role("button", name="Edit description").focus()
     expect(bubble).to_have_text("Edit description")
     assert page.locator(".dl-hint-bubble").count() == 1  # one for the page, however many hints are on it

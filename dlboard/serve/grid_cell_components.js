@@ -1,3 +1,4 @@
+// @ts-check
 // Cell components for the ag-grid tables a chart's settings are edited in
 // (`serve/_pages/_experiment/_chart_settings_form.py`), registered through dash-ag-grid's component functions: a column def
 // names one as `"cellRenderer"` or `"cellEditor"` and gives it its `cellRendererParams` / `cellEditorParams`.
@@ -5,14 +6,17 @@ window.dashAgGridComponentFunctions = window.dashAgGridComponentFunctions || {};
 
 const h = React.createElement;
 
-// A slider across a number's whole range, always shown in its cell (`min`, `max`, `step`, and the `fallback` a blank cell
-// stands for): dragging it sets the cell's value, so there is no editing mode to enter.
+/**
+ * A slider across a number's whole range, always shown in its cell (`min`, `max`, `step`, and the `fallback` a blank cell
+ * stands for): dragging it sets the cell's value, so there is no editing mode to enter.
+ * @param {AgGridCellProps<number | null> & { min: number, max: number, step: number, fallback: number }} props
+ */
 window.dashAgGridComponentFunctions.DlboardSlider = (props) => {
     const { min, max, step, fallback } = props;
     const stored = props.value ?? fallback;
     // Where the thumb is while it is dragged, which leads the stored value by a render. Dropped once that catches up or
     // changes under the cell (a reused cell is handed another row's value), so the thumb is never left where it was.
-    const [dragged, setDragged] = React.useState(null);
+    const [dragged, setDragged] = React.useState(/** @type {number | null} */ (null));
     React.useEffect(() => setDragged(null), [stored]);
     const value = dragged ?? stored;
     return h(
@@ -35,8 +39,11 @@ window.dashAgGridComponentFunctions.DlboardSlider = (props) => {
     );
 };
 
-// A few choices shown side by side in the cell, the current one marked, always there: one click on another sets it, so there
-// is no editing mode to enter and no list to open (`choices`, and the `fallback` a blank cell stands for).
+/**
+ * A few choices shown side by side in the cell, the current one marked, always there: one click on another sets it, so
+ * there is no editing mode to enter and no list to open (`choices`, and the `fallback` a blank cell stands for).
+ * @param {AgGridCellProps<string | null> & { choices: string[], fallback: string }} props
+ */
 window.dashAgGridComponentFunctions.DlboardChoice = (props) => {
     const { choices, fallback } = props;
     const value = props.value ?? fallback;
@@ -62,13 +69,19 @@ window.dashAgGridComponentFunctions.DlboardChoice = (props) => {
 
 // A text cell that suggests as it is typed in (`options`): the names that contain what is typed, to pick with the mouse or
 // the arrow keys. Anything can still be typed, as a name that is not there yet is a name too.
-window.dashAgGridComponentFunctions.DlboardKeyPicker = React.forwardRef((props, ref) => {
+/**
+ * @param {{ value: string | null, options: string[], onValueChange?: (value: string) => void, stopEditing: () => void }} props
+ *     ag-grid's editor props, and the `options` to suggest.
+ * @param {React.ForwardedRef<{ getValue: () => string }>} ref What ag-grid reads the edited value from.
+ */
+const DlboardKeyPicker = (props, ref) => {
     const [text, setText] = React.useState(props.value ?? "");
     const [active, setActive] = React.useState(-1);
     const latest = React.useRef(text);
     const matches = props.options
         .filter((option) => option.toLowerCase().includes(text.toLowerCase()))
         .slice(0, 50);
+    /** @param {string} next */
     const choose = (next) => {
         latest.current = next;
         setText(next);
@@ -78,7 +91,7 @@ window.dashAgGridComponentFunctions.DlboardKeyPicker = React.forwardRef((props, 
         props.stopEditing();
     };
     React.useImperativeHandle(ref, () => ({ getValue: () => latest.current }));
-    const list = React.useRef(null);
+    const list = React.useRef(/** @type {HTMLDivElement | null} */ (null));
     React.useEffect(() => {
         // The arrow keys can move past what is in view.
         list.current?.querySelector("[data-active]")?.scrollIntoView({ block: "nearest" });
@@ -104,7 +117,9 @@ window.dashAgGridComponentFunctions.DlboardKeyPicker = React.forwardRef((props, 
                     event.preventDefault();
                     event.stopPropagation();
                     const step = event.key === "ArrowDown" ? 1 : -1;
-                    setActive((active + step + matches.length) % Math.max(matches.length, 1));
+                    // With none active, down takes the first and up the last.
+                    const from = active < 0 && step < 0 ? matches.length : active;
+                    setActive((from + step + matches.length) % Math.max(matches.length, 1));
                 } else if (event.key === "Enter" && matches[active] !== undefined) {
                     event.preventDefault();
                     event.stopPropagation();
@@ -124,7 +139,7 @@ window.dashAgGridComponentFunctions.DlboardKeyPicker = React.forwardRef((props, 
                               className: "dl-key-picker-option",
                               "data-active": index === active ? "" : undefined,
                               // `mousedown`, not `click`: the editor would lose focus, and stop, before a click landed.
-                              onMouseDown: (event) => {
+                              onMouseDown: (/** @type {React.MouseEvent} */ event) => {
                                   event.preventDefault();
                                   choose(option);
                               },
@@ -141,10 +156,14 @@ window.dashAgGridComponentFunctions.DlboardKeyPicker = React.forwardRef((props, 
                       "Nothing logged matches; this name is used as typed",
                   ),
     );
-});
+};
+window.dashAgGridComponentFunctions.DlboardKeyPicker = React.forwardRef(DlboardKeyPicker);
 
-// An eye for a run: open if the run is drawn in the charts (`value`), closed if not. A click hands the request to draw it, or to hide
-// it if it is drawn, to `setData`, which the grid reports as `cellRendererData` for the page to act on.
+/**
+ * An eye for a run: open if the run is drawn in the charts (`value`), closed if not. A click hands the request to draw it,
+ * or to hide it if it is drawn, to `setData`, which the grid reports as `cellRendererData` for the page to act on.
+ * @param {AgGridCellProps<boolean | null, { run_id: number }>} props
+ */
 window.dashAgGridComponentFunctions.DlboardEye = (props) => {
     const drawn = Boolean(props.value);
     return h("span", {
@@ -155,8 +174,11 @@ window.dashAgGridComponentFunctions.DlboardEye = (props) => {
     });
 };
 
-// A run's name as a link to the run (`_href` of its row): the experiment page with just that run drawn. A plain click goes
-// there without a page load, as the app's own links do; a click with a modifier key is left to the browser (a new tab).
+/**
+ * A run's name as a link to the run (`_href` of its row): the experiment page with just that run drawn. A plain click goes
+ * there without a page load, as the app's own links do; a click with a modifier key is left to the browser (a new tab).
+ * @param {AgGridCellProps<string, { _href: string, _experiment?: string, _tags?: string[], _kept?: boolean }>} props
+ */
 window.dashAgGridComponentFunctions.DlboardRunLink = (props) => {
     // A list of runs of several experiments (`_experiment` of a row) says whose each is after its name, dimmed.
     const experiment = props.data._experiment;
@@ -193,7 +215,11 @@ window.dashAgGridComponentFunctions.DlboardRunLink = (props) => {
     );
 };
 
-// What a run's pins are drawn on: one pin, filled with the colours the run is pinned in (a wheel of them if there are several).
+/**
+ * What a run's pins are drawn on: one pin, filled with the colours the run is pinned in (a wheel of them if there are
+ * several).
+ * @param {PinCell[]} pins
+ */
 const pinFill = (pins) =>
     pins.length === 1
         ? { backgroundColor: pins[0].css }
@@ -203,16 +229,28 @@ const pinFill = (pins) =>
                   .join(", ")})`,
           };
 
-// The colours a run can be pinned in, to toggle. A colour you pinned the run in is filled and one you did not is not; a
-// colour someone else pinned is marked, and its tooltip says who. Closes on a click outside it, or Escape.
+/**
+ * The colours a run can be pinned in, to toggle. A colour you pinned the run in is filled and one you did not is not; a
+ * colour someone else pinned is marked, and its tooltip says who. Closes on a click outside it, or Escape.
+ * @param {{
+ *     colors: { color: string, css: string }[],
+ *     pins: PinCell[],
+ *     anchor: HTMLElement,
+ *     onToggle: (color: string, pinned: boolean) => void,
+ *     onClose: () => void,
+ * }} props
+ */
 const DlboardPinEditor = (props) => {
     const { colors, pins, anchor, onToggle, onClose } = props;
     React.useEffect(() => {
+        /** @param {MouseEvent} event */
         const away = (event) => {
-            if (!event.target.closest?.(".dl-pin-editor") && !anchor.contains(event.target)) {
+            const on = event.target instanceof Element ? event.target : null;
+            if (!on?.closest(".dl-pin-editor") && !anchor.contains(on)) {
                 onClose();
             }
         };
+        /** @param {KeyboardEvent} event */
         const onEscape = (event) => event.key === "Escape" && onClose();
         document.addEventListener("mousedown", away);
         document.addEventListener("keydown", onEscape);
@@ -229,7 +267,7 @@ const DlboardPinEditor = (props) => {
                 className: "dl-pin-editor",
                 style: { top: box.bottom + 4, left: Math.max(box.left - 60, 4) },
                 // A portal's events bubble through the React tree, to the cell it opened from, which would toggle it shut again.
-                onClick: (event) => event.stopPropagation(),
+                onClick: (/** @type {React.MouseEvent} */ event) => event.stopPropagation(),
             },
             colors.map(({ color, css }) => {
                 const held = pins.find((pin) => pin.color === color);
@@ -258,14 +296,17 @@ const DlboardPinEditor = (props) => {
 // place to click.
 // Which run's editor is open. A change to a run's pins refreshes its cell, which draws the cell again from scratch, so the editor
 // being open cannot be the cell's own state: it would close at every pin.
+/** @type {number | null} */
 let pinEditorOpenFor = null;
 
+/** @param {AgGridCellProps<PinCell[] | null, { run_id: number }> & { colors: { color: string, css: string }[] }} props */
 window.dashAgGridComponentFunctions.DlboardPins = (props) => {
     const pins = props.value ?? [];
     const runId = props.data.run_id;
     const [open, setOpenState] = React.useState(pinEditorOpenFor === runId);
     const [, drawn] = React.useState(false);
-    const anchor = React.useRef(null);
+    const anchor = React.useRef(/** @type {HTMLDivElement | null} */ (null));
+    /** @param {boolean} next */
     const setOpen = (next) => {
         pinEditorOpenFor = next ? runId : pinEditorOpenFor === runId ? null : pinEditorOpenFor;
         setOpenState(next);
@@ -302,7 +343,10 @@ window.dashAgGridComponentFunctions.DlboardPins = (props) => {
     );
 };
 
-// A run's pins in its tooltip: a pin in each colour and who pinned it in that colour.
+/**
+ * A run's pins in its tooltip: a pin in each colour and who pinned it in that colour.
+ * @param {{ value: PinCell[] | null }} props
+ */
 window.dashAgGridComponentFunctions.DlboardPinsTooltip = (props) =>
     h(
         "div",

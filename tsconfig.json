@@ -11,7 +11,10 @@
     "skipLibCheck": true,
     "strict": true,
     "target": "es2022",
-    "types": []
+    "types": [
+      "react",
+      "react-dom"
+    ]
   },
   "include": [
     "dlboard/**/*.js",
