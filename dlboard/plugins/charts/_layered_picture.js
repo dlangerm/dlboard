@@ -236,26 +236,28 @@ window.dlLayeredPicture = (() => {
         if (!outlineOf) {
             throw new Error(`no outline for a shape of kind "${shape.kind}"`);
         }
+        // A mask is drawn in its classes' colors, with no outline color or label of its own.
+        const marked = shape.kind === "mask" ? null : shape;
         const style = {
             fill: "none",
-            stroke: shape.color ?? "",
+            stroke: marked?.color ?? "",
             "stroke-width": 2,
             "vector-effect": "non-scaling-stroke",
         };
         const { outline, anchor } = outlineOf(shape, size, style);
         const group = element("g", {});
         group.append(outline);
-        if (shape.label) {
+        if (marked?.label) {
             const label = element("text", {
                 x: anchor[0] + 2,
                 y: anchor[1] + labelSize,
                 "font-size": labelSize,
-                fill: shape.color ?? "",
+                fill: marked.color,
                 stroke: "#000000",
                 "stroke-width": labelSize / 8,
                 "paint-order": "stroke",
             });
-            label.textContent = shape.label;
+            label.textContent = marked.label;
             group.append(label);
         }
         return group;
