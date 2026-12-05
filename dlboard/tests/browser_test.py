@@ -433,6 +433,23 @@ def _wait_until[T](get_actual: Callable[[], list[T]], expected: list[T]) -> None
     assert actual == expected
 
 
+def _hover_until[T](page: Page, x: float, y: float, read: Callable[[], list[T]], expected: list[T]) -> None:
+    """
+    Hover (`x`, `y`) until `read()` is `expected`, moving onto it again before each read.
+
+    A chart shows its tooltip once the pointer moves over it, and only then: one that missed that move (drawn again
+    under the pointer, or not yet listening) shows none until the next, however long a test waits (#906). Two moves
+    each time, not one: Recharts recomputes the hovered point only on a real change of position.
+    """
+
+    def hovered() -> list[T]:
+        page.mouse.move(x - 1, y)
+        page.mouse.move(x, y)
+        return read()
+
+    _wait_until(hovered, expected)
+
+
 def test_drag_and_drop_reorders_panels(page: Page, live_server_url: str, console_errors: list[str]) -> None:
     """
     Drag the third panel's handle onto the first panel and drop it -- the only way to prove the
@@ -1335,16 +1352,14 @@ def test_chart_tooltip_shows_every_series_at_every_hovered_x_position(
         # becomes visible, which would put the cursor off the position this iteration means to test.
         box = svg.bounding_box()
         assert box is not None
-        x = box["x"] + box["width"] * frac
-        y = box["y"] + box["height"] * 0.5
-        # Two moves, not one -- Recharts only recomputes the hovered index on a real position
-        # change, and the cursor may already be sitting at this exact pixel from a previous frac.
-        page.mouse.move(x - 1, y)
-        page.mouse.move(x, y)
         # Polled, not read after a fixed sleep: the tooltip is drawn a render after the pointer moves, which a
         # slow runner can take longer than any sleep we would pick.
-        _wait_until(
-            lambda: sorted(page.locator(".dl-chart-tooltip-name").all_text_contents()), expected_series
+        _hover_until(
+            page,
+            box["x"] + box["width"] * frac,
+            box["y"] + box["height"] * 0.5,
+            lambda: sorted(page.locator(".dl-chart-tooltip-name").all_text_contents()),
+            expected_series,
         )
 
         # Run B only logged every third step, so most hovered positions show *its* value filled in
