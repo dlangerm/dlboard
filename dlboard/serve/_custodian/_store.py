@@ -119,6 +119,18 @@ class TaskStore(Protocol):
         """
         ...
 
+    def work_kinds(self) -> set[str]:
+        """Every kind of work queued, claimed or not: one index probe a kind, however many items each has."""
+        ...
+
+    def drop_work(self, kind: str) -> int:
+        """Take every item of `kind` off the queue, claimed or not, of a plugin no longer installed: how many there were."""
+        ...
+
+    def drop_task_state(self, name: str) -> None:
+        """Forget the task `name`'s record, of a plugin no longer installed: it is made again if the task comes back."""
+        ...
+
 
 @dataclass(frozen=True)
 class WorkRule:
@@ -281,6 +293,24 @@ class AuthorizingTaskStore(TaskStore):
     def queued_work(self, kind: str, keys: Collection[str]) -> dict[str, str | None]:
         self._require_read()
         return self._inner.queued_work(kind, keys)
+
+    def work_kinds(self) -> set[str]:
+        self._require_read()
+        return self._inner.work_kinds()
+
+    def drop_work(self, kind: str) -> int:
+        """A purge's, and never of a kind a request may queue: that is an installed plugin's work."""
+        if self._enforce:
+            require_scope(self._actor, Scope.PURGE)
+        if kind in self._rules:
+            msg = f"Not allowed: {kind} work is an installed plugin's"
+            raise PermissionError(msg)
+        return self._inner.drop_work(kind)
+
+    def drop_task_state(self, name: str) -> None:
+        if self._enforce:
+            require_scope(self._actor, Scope.PURGE)
+        self._inner.drop_task_state(name)
 
 
 def get_task_store() -> TaskStore:

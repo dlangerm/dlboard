@@ -171,9 +171,25 @@ def _purge_entities(ctx: TaskContext) -> None:
 
 def plug(app: Dash) -> None:
     """Register the two purge tasks, and let an admin's request queue an entity purge."""
-    register_task(app, Task(name=PurgeTask.BLOBS, run_once=_delete_blobs, every=_EVERY, mode=TaskMode.SHARED))
     register_task(
-        app, Task(name=PurgeTask.ENTITIES, run_once=_purge_entities, every=_EVERY, mode=TaskMode.SHARED)
+        app,
+        Task(
+            name=PurgeTask.BLOBS,
+            run_once=_delete_blobs,
+            every=_EVERY,
+            mode=TaskMode.SHARED,
+            claims=frozenset({PurgeWork.BLOB}),
+        ),
+    )
+    register_task(
+        app,
+        Task(
+            name=PurgeTask.ENTITIES,
+            run_once=_purge_entities,
+            every=_EVERY,
+            mode=TaskMode.SHARED,
+            claims=frozenset({PurgeWork.ENTITY}),
+        ),
     )
     register_work_kind(
         app,

@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from dlboard import models
 from dlboard.conftest import Statement, StoreBackend, recorded_statements
 from dlboard.models import MetricReduction, StepRange
+from dlboard.serve._custodian import NewWorkItem
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -321,3 +322,18 @@ def test_finding_what_has_been_in_the_trash_longest_reads_only_the_trash(
         assert {indexes[n["Index Name"]].split(" ON ")[0] for n in nodes if "Index Name" in n} <= {
             f'CREATE INDEX "idx_{kind}_deleted"' for kind in ("Project", "Experiment", "Run", "Artifact")
         }, statement
+
+
+def test_listing_the_kinds_of_work_queued_seeks_the_queue_by_kind(
+    store: PostgresStore, postgres_settings: PostgresSettings
+) -> None:
+    """The admin's Leftovers tab lists every kind queued: a hop per kind, not a read of a queue that may be millions long."""
+    store.enqueue_work(NewWorkItem(kind=kind, key=str(i)) for kind in ("a", "b") for i in range(3))
+
+    ((statement, parameters),) = _recorded(store, store.work_kinds)
+
+    nodes, indexes = _plan(store, postgres_settings, statement, parameters)
+    assert not [n for n in nodes if n["Node Type"] == "Seq Scan"], statement
+    used = [indexes[n["Index Name"]] for n in nodes if "Index Name" in n]
+    assert used, statement
+    assert all('"WorkItem" USING btree (kind,' in index for index in used), used
