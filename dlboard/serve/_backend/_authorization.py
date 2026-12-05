@@ -1133,6 +1133,18 @@ class AuthorizingDataStore(models.DataStore[[]]):
             key, project_id, experiment_id, value, self._bound(actor), expected=expected
         )
 
+    def scoped_setting_keys(self) -> dict[str, int]:
+        """Keys and counts, never values: an admin's, as what is in the Trash is."""
+        require_scope(self._actor, Scope.RESTORE)
+        return self._inner.scoped_setting_keys()
+
+    def drop_scoped_settings(self, key: str) -> int:
+        """A purge's to delete, and only a key no installed plugin has a rule for: one that has is that plugin's to change."""
+        require_scope(self._actor, Scope.PURGE)
+        if key in self._setting_rules:
+            _forbid(f"deleting the setting {key!r}, which an installed plugin uses")
+        return self._inner.drop_scoped_settings(key)
+
     # -- Soft-delete, restore, purge ------------------------------------------------------------------
     #
     # The `actor` every one of these takes must be the one this store is bound to (see `_bound`) --

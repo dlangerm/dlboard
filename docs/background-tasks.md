@@ -49,6 +49,7 @@ A task claims, deletes and writes a batch at a time, never a row at a time, and 
 | A task keeps failing | Its error is on the tab, and the task is tried again at its next interval, with each item backing off. `/healthz/custodian` goes red after three intervals. |
 | A backlog that grows | `dlboard.task.backlog` rises over several runs, and the tab shows it. Another server (on Postgres), or a higher duty cycle, drains it faster. |
 | The server is stopped | Tasks are asked to stop between batches, and given `DLBOARD_WORKERS_KILL_TIMEOUT_S` before the custodian is killed. What was claimed and not finished is claimed again later. |
+| A plugin is removed | What it left (work it queued, its settings, its tasks' records) stays, untouched, and the admin page's **Leftovers** tab lists it by name, for an admin to delete one name at a time. A server of the same deployment that still has the plugin still uses what the tab lists: delete only what you removed for good. |
 
 `DLBOARD_CUSTODIAN_ENABLED=false` starts no custodian on a server (another sharing the database may still run the tasks).
 Settings are in [configuration.md](configuration.md#background-tasks).
@@ -82,7 +83,7 @@ def plug(app: Dash) -> None:
 `every` counts from when the task's last run finished, on the wall clock, as the database records it: every server and the admin page's overdue check read the same row, so a machine that sleeps runs a task that came due within a poll of waking, and several servers run an hourly task once an hour between them.
 `every=None` is a task that runs only when asked for.
 A task that does not finish within its `timeout` is hung; one that checks `ctx.should_stop()` between batches is told to stop at 80% of it, and goes on in its next run.
-A `SHARED` task claims its work with `ctx.claim(kind, limit=...)`, then `ctx.done(items)` or `ctx.retry(item, error)`; work is queued with `get_system_task_store(app).enqueue_work([NewWorkItem(kind=..., key=...)])` (both from `dlboard.serve`), where a key is unique among queued items of its kind, so queueing twice queues once, and `request_task_run(name)` starts the task on the next poll instead of its next interval.
+A `SHARED` task names the kinds of work it claims (`Task(claims=frozenset({MyWork.TIDY}))`), claims it with `ctx.claim(kind, limit=...)`, then `ctx.done(items)` or `ctx.retry(item, error)`; work is queued with `get_system_task_store(app).enqueue_work([NewWorkItem(kind=..., key=...)])` (both from `dlboard.serve`), where a key is unique among queued items of its kind, so queueing twice queues once, and `request_task_run(name)` starts the task on the next poll instead of its next interval.
 A request (an admin clicking Purge) may queue only a kind a plugin lets it, as a user holding a scope (`register_work_kind(app, WorkRule(...))`); everything else about the task store is the custodian's.
 
 Tests never start a custodian: they call a task's `run_once` with a `TaskContext` (`run_task` in `dlboard/conftest.py`).

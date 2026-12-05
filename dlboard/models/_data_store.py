@@ -728,6 +728,14 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
+    def scoped_setting_keys(self) -> dict[str, int]:
+        """Every setting key stored, and how many settings (scopes) hold it: what an admin compares with the plugins installed."""
+        ...
+
+    def drop_scoped_settings(self, key: str) -> int:
+        """Delete every scope's setting `key`, of a plugin no longer installed: how many there were."""
+        ...
+
     def get_users(
         self, user_ids: Collection[int] | None = None, *, name_contains: str = "", limit: int | None = None
     ) -> list[models.User]:

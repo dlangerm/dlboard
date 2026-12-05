@@ -11,6 +11,18 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Added
+
+* **The admin page lists what removed plugins left behind, for an admin to delete.**
+  A plugin taken out of a deployment left its queued work, its settings and its tasks' records in the database, unseen, to be found again if it came back.
+  The new **Leftovers** tab lists each name no installed plugin uses, with how many rows hold it, and deletes one after the admin confirms it.
+
+### Changed
+
+* **A background task names the kinds of work it claims.**
+  `Task` takes `claims`, and `ctx.claim` refuses a kind not in it: a kind no installed task claims is what the Leftovers tab lists.
+  A plugin task that claims work needs `claims=frozenset({...})` added.
+
 ### Fixed
 
 * **The Up arrow in a cell's name picker goes to the last name.**

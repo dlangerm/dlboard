@@ -30,6 +30,7 @@ from dlboard.serve._backend._app_slot import current_dash_app
 from dlboard.serve._backend._purge_work import PurgeWork, entity_purge, entity_purge_key
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
 from dlboard.serve._custodian import TaskStore, get_task_store, registered_tasks
+from dlboard.serve._pages._admin_leftovers import LEFTOVERS_TAB, leftovers_panel, register_leftovers_tab
 from dlboard.serve._pages._admin_tasks import render_background_tasks
 from dlboard.serve._pages._dash_helpers import (
     NoticeColor,
@@ -558,6 +559,7 @@ def _admin_layout(tab: str) -> Component:
                             dmc.TabsTab("Audit Log", value="audit-log"),
                             dmc.TabsTab("Users", value="users"),
                             dmc.TabsTab("Background tasks", value="tasks"),
+                            dmc.TabsTab("Leftovers", value=LEFTOVERS_TAB),
                             dmc.TabsTab("About", value="about"),
                         ]
                     ),
@@ -565,6 +567,7 @@ def _admin_layout(tab: str) -> Component:
                     dmc.TabsPanel(html.Div(id=ADMIN_AUDIT_LOG_CONTENT_ID), value="audit-log", pt="md"),
                     dmc.TabsPanel(html.Div(id=ADMIN_USERS_CONTENT_ID), value="users", pt="md"),
                     dmc.TabsPanel(html.Div(id=ADMIN_TASKS_CONTENT_ID), value="tasks", pt="md"),
+                    dmc.TabsPanel(leftovers_panel(), value=LEFTOVERS_TAB, pt="md"),
                     dmc.TabsPanel(html.Div(id=ADMIN_ABOUT_CONTENT_ID), value="about", pt="md"),
                 ],
                 id=ADMIN_TABS_ID,
@@ -758,7 +761,7 @@ def _register_user_action_callback(app: Dash) -> None:
 
 
 def register(app: Dash) -> None:
-    """An admin page: Trash (restore/purge), Audit Log, Users, and About tabs."""
+    """An admin page: Trash (restore/purge), Audit Log, Users, Background tasks, Leftovers and About tabs."""
 
     @app.callback(
         Output(PAGE_ADMIN_ID, component_property="children"),
@@ -769,6 +772,7 @@ def register(app: Dash) -> None:
 
     _register_tab_callbacks(app)
     _register_tasks_tab(app)
+    register_leftovers_tab(app, ADMIN_TABS_ID)
     _register_restore_callback(app)
     _register_purge_callbacks(app)
     _register_user_action_callback(app)
