@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {number} page The pager's page, from 1.
  * @param {{ page: number }[]} ids Each page's ids, from 0.

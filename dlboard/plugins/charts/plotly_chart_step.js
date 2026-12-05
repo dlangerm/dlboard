@@ -1,4 +1,3 @@
-// @ts-check
 // The step a Plotly chart shows is its slider's (`plotly_chart.py`): kept apart from the slider, since a chart that logged
 // one step has no slider to read it from.
 /** @param {number | null | undefined} value The slider's. */

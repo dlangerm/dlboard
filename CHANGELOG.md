@@ -11,6 +11,14 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Fixed
+
+* **The Up arrow in a cell's name picker goes to the last name.**
+  With no name highlighted, Up highlighted the second-to-last name the picker suggested, not the last one.
+* **A hint at the window's edge stays inside it, and a click doesn't bring a hint back.**
+  A hint was placed by its width rounded to a whole pixel, so one at the edge could stick out of the window by a fraction of a pixel.
+  Clicking an element with a hint hid the hint, and then the focus the click gave brought it back; only focus from the keyboard shows a hint now.
+
 ## [0.25.0] - 2026-12-03
 
 ### Added

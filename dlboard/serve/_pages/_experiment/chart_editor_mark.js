@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {{ kind: "edit", chart_id: string } | { kind: string, chart_id?: string } | null | undefined} target What the editor is open on.
  * @param {unknown[]} _draftIds Every card's draft: fires when the cards are drawn again.

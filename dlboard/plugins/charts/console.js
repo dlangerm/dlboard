@@ -1,4 +1,3 @@
-// @ts-check
 // A run's console chunk (`console.py`): fetched from its artifact URL and drawn as a terminal would show it. A line that
 // is a JSON object (structlog's JSON renderer, say) is drawn with its time, level and message pulled out and the rest
 // after them; any other line in its colours (ANSI SGR escapes), as it was last drawn: a progress bar redraws its line

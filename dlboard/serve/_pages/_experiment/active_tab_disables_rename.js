@@ -1,4 +1,3 @@
-// @ts-check
 /** @param {string | null | undefined} value The tab shown. */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function activeTabDisablesRename(value) {

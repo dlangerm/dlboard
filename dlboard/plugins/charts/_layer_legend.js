@@ -1,4 +1,3 @@
-// @ts-check
 // The legend and the viewer's changes over a chart's pictures (an image chart's thumbnails, a table's, and the enlarged view
 // of either): which layers are shown, hidden or soloed from a legend on each picture, what each layer holds, and holding a
 // picture to peek at it without them. The layers themselves are drawn by `_layered_picture.js` (`window.dlLayeredPicture`),

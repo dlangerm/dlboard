@@ -1,4 +1,3 @@
-// @ts-check
 // Registers a labelFormatter for dmc.BarChart's hover tooltip via DMC's "functions as props"
 // mechanism (https://www.dash-mantine-components.com/functions-as-props). Recharts' default
 // tooltip shows only the raw x-axis value (e.g. "5") with no indication of what it is; this

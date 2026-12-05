@@ -1,4 +1,3 @@
-// @ts-check
 // Opens the jump palette (`_jump.py`) on Ctrl/Cmd+K anywhere, on "/" when not already typing, or on
 // a click of the header's trigger button -- all without a server round trip. The modal's id comes
 // from the trigger's `data-dl-jump-modal` attribute, so it's never duplicated here.

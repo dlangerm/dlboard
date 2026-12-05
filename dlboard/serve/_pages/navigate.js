@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `register_navigate`: go to the address a server callback stored, the way an in-app link does
 // (`dlUrl.go`). Returns `no_update` always -- side-effect only; the empty store a page is drawn with goes nowhere.
 /**

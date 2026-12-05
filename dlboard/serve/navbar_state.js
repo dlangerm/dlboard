@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `app.py`'s navbar-state callback: applies the persisted collapsed/width state
 // (from localStorage) and hides the navbar -- and its toggle -- entirely on pages that have nothing
 // to put in it (home, admin: anything outside a project). Decided from the URL alone, so it runs in

@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `_pinned_runs.py`'s URL-sync callback: mirror the pinned-runs filters and page into the address bar
 // (`dlUrl.write`), so the link can be shared. Bound to `params`, the param each `PinFilter` field is read back from.
 // Only non-default state is written.

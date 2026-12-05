@@ -1,4 +1,3 @@
-// @ts-check
 // The page's one floating hint (`dlboard/serve/_tooltip.py`): the label of whatever element marked `data-dl-hint` the pointer
 // rests on, or the keyboard has focused, drawn in a single element on the page's body. Placed above its target, or below it
 // when there is no room above, and kept inside the window, as Mantine's Tooltip places its portal; but it is no Dash

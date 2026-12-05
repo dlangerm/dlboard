@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * @param {unknown[]} _draftIds Every card's draft: fires when the cards are drawn again.
  * @param {unknown} target What the editor is open on, if anything.

@@ -1,4 +1,3 @@
-// @ts-check
 // Clientside body for `app.py`'s navbar-toggle callback: flips the persisted collapsed state.
 /**
  * @param {number | null | undefined} nClicks
