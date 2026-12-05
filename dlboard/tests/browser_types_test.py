@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue, models_json_schema
 from pydantic_core import core_schema
 
+from dlboard.client.artifacts.overlay import Box, ImageMask, OverlayFile, Polygon, Polyline
 from dlboard.plugins.charts._layers import DrawnLayer
 from dlboard.plugins.charts.console import Shown
 from dlboard.plugins.charts.image_series import _GridLayout, _ImageSeriesData
@@ -34,6 +35,11 @@ SENT: Final[dict[str, type[BaseModel]]] = {
     "DrawnLayer": DrawnLayer,
     "ImageGridLayout": _GridLayout,
     "ImageSeriesData": _ImageSeriesData,
+    "Overlay": OverlayFile,
+    "OverlayBox": Box,
+    "OverlayMask": ImageMask,
+    "OverlayPolygon": Polygon,
+    "OverlayPolyline": Polyline,
     "Paging": Paging,
     "PinCell": PinCell,
     "PlotlyChartData": _Figures,
@@ -75,17 +81,21 @@ def _type(schema: JsonSchemaValue, names: dict[str, str]) -> str:  # noqa: PLR09
     """
     The TypeScript type of the JSON `schema` describes, naming each definition it refers to as `names` does.
 
-    A schema of a type with no case here (a tuple's array, say) is a `KeyError`, to be given one: never a looser type.
+    A schema of a type with no case here (an array of no one type, say) is a `KeyError`, to be given one: never a looser type.
     """
     match schema:
         case {"$ref": str(ref)}:
             return names[ref.removeprefix("#/$defs/")]
-        case {"anyOf": list(options)}:
+        case {"anyOf": list(options)} | {"oneOf": list(options)}:
             return " | ".join(
                 dict.fromkeys(_type(option, names) for option in cast("list[JsonSchemaValue]", options))
             )
         case {"enum": list(values)}:
             return " | ".join(json.dumps(value) for value in cast("list[object]", values))
+        case {"const": value}:
+            return json.dumps(value)
+        case {"type": "array", "prefixItems": list(items)}:
+            return f"[{', '.join(_type(item, names) for item in cast('list[JsonSchemaValue]', items))}]"
         case {"type": "array", "items": dict(items)}:
             item = _type(items, names)
             return f"({item})[]" if "|" in item else f"{item}[]"
