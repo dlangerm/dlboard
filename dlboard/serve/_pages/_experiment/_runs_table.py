@@ -47,7 +47,11 @@ from dlboard.serve._pages._experiment._compare import (
     compare_pins_menu,
 )
 from dlboard.serve._pages._experiment._focus import experiment_href, unfocused_href
-from dlboard.serve._pages._experiment._live_updates import STATE_LAST_KNOWN_REVISION
+from dlboard.serve._pages._experiment._live_updates import (
+    STATE_LAST_KNOWN_REVISION,
+    STATE_RUN_TABLE_REVISION,
+    page_revision,
+)
 from dlboard.serve._pages._experiment._paging import Paging
 from dlboard.serve._pages._experiment._run_compare import COMPARE_MODAL_ID, COMPARE_RUNS_ID, diff_of
 from dlboard.serve._pages._experiment._shown_runs import ShownRunsSettings, shown_run_ids
@@ -561,6 +565,7 @@ def _register_hparam_table(app: Dash) -> None:
         Output(ROW_UPDATES.all(), "data", allow_duplicate=True),
         Output(NAVBAR_RUN_HEAD.all(), "children", allow_duplicate=True),
         Output(NAVBAR_HPARAM_SIGNATURE.all(), "data", allow_duplicate=True),
+        Output(STATE_RUN_TABLE_REVISION, "data"),
         _TableReads.states(),
         prevent_initial_call=True,
     )
@@ -593,6 +598,10 @@ def _register_hparam_table(app: Dash) -> None:
             else repo.ExperimentRef(experiment_id, view_id)
         )
         focus = Paging.model_validate_json(paging_json).focus if paging_json is not None else None
+        # Read before the runs, so the table never says it is newer than what it lists: a poll finding the experiment past this
+        # draws it again (`STATE_RUN_TABLE_REVISION`).
+        experiment = store.get_experiment(experiment_id)
+        read_at = page_revision([experiment]) if experiment is not None else None
         runs, selection, selected = _load_hparam_panel_settings(store, experiment_id, ref, focus)
         # `STATE_PAGE_STORAGE` changes on *every* page-settings write -- a tab switch, a panel
         # rename, a drag-reorder, none of which this table cares about -- so rebuilding on it
@@ -606,7 +615,7 @@ def _register_hparam_table(app: Dash) -> None:
         # this callback re-fires roughly as often as metrics get flushed during active training,
         # not just when a run/hparam/column-selection actually changes. `_load_hparam_view_data`'s
         # key reads and (if a metric column is selected) latest-value read would otherwise run on
-        # every one of those ticks only to almost always end in the `PreventUpdate` below anyway.
+        # every one of those ticks only to almost always find the signature unchanged below anyway.
         # The runs and their hyperparameters are enough to detect every case this table needs to
         # react to, so the rest only runs on the ticks that actually need a re-render.
         hparams = list(store.fetch_hyperparams(experiment_id, run_ids=None))
@@ -621,10 +630,23 @@ def _register_hparam_table(app: Dash) -> None:
         )
         pins = experiment_pin_cells(store, experiment_id, get_current_user().id)
         signature = _render_signature(experiment_id, listed, selected, pins)
+        _log.debug(
+            "Run table of experiment %s read %d runs at revision %s, on %s",
+            experiment_id,
+            len(runs),
+            read_at,
+            ctx.triggered_id,
+        )
+        matched_rows, matched_head, matched_signature = typing.cast("list[list[Any]]", ctx.outputs_list)[1:4]
         if signature == prev_signature:
-            raise PreventUpdate
+            return (
+                no_update,
+                [no_update] * len(matched_rows),
+                [no_update] * len(matched_head),
+                [no_update] * len(matched_signature),
+                read_at,
+            )
 
-        matched_rows, matched_head, matched_signature = typing.cast("list[list[Any]]", ctx.outputs_list)[1:]
         hparam_keys, metric_keys, rows = _load_hparam_view_data(store, experiment_id, listed, selected, pins)
         # The chips are what the grid is filtered to, kept across a change of what is above it.
         head = _run_head(store, experiment_id, selection, chips or [])
@@ -642,6 +664,7 @@ def _register_hparam_table(app: Dash) -> None:
                 [rows_in_place.dump()] * len(matched_rows),
                 [head] * len(matched_head),
                 [signature] * len(matched_signature),
+                read_at,
             )
         # Selecting runs is work in progress, and the table is drawn again when the columns change under it: what was selected
         # stays so.
@@ -665,6 +688,7 @@ def _register_hparam_table(app: Dash) -> None:
             [no_update] * len(matched_rows),
             [no_update] * len(matched_head),
             [no_update] * len(matched_signature),
+            read_at,
         )
 
     register_columns_picker(app, NAVBAR_COLUMNS_PICKER)
