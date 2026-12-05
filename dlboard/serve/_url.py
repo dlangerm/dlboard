@@ -7,9 +7,13 @@ The app's URLs, and the values in a page's query.
 from __future__ import annotations
 
 import typing
+from pathlib import Path
 
 import dash
 from pydantic import BaseModel, ModelWrapValidatorHandler, ValidationError, model_validator
+
+URL_JS: typing.Final = Path(__file__).with_name("url.js")
+"""How a page's scripts write its address (`window.dlUrl`), served on every page (`app.py`) before any of them runs."""
 
 
 class UrlState(BaseModel):

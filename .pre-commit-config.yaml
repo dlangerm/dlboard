@@ -131,3 +131,11 @@ repos:
         args: [--fix]
         types_or: [python, pyi]
         pass_filenames: true
+      - id: address-through-url-js
+        # A script changes the page's address through `window.dlUrl` (`serve/url.js`), which tells Dash's router of
+        # it, never `history` itself. Listening for the router's `_dashprivate_pushstate` is fine; dispatching it is not.
+        name: scripts change the address through url.js
+        language: pygrep
+        entry: (push|replace)State\(|dispatchEvent\(.*_dashprivate_pushstate
+        files: ^dlboard/.*\.js$
+        exclude: ^dlboard/serve/url\.js$

@@ -2649,6 +2649,8 @@
   "dlboard/serve/tests/startup_test.py::test_a_transient_failure_is_retried_with_a_growing_delay_until_it_clears": 0.0022212650037545245,
   "dlboard/serve/tests/startup_test.py::test_an_error_waiting_cannot_fix_is_raised_at_once": 0.0022030730069673155,
   "dlboard/serve/tests/startup_test.py::test_each_retry_is_an_event_on_the_wait_span": 0.013915725001425017,
+  "dlboard/serve/tests/url_js_test.py::test_go_is_a_step_forward_that_the_router_is_told_of[chromium]": 0.22744723200003136,
+  "dlboard/serve/tests/url_js_test.py::test_write_sets_what_has_a_value_and_removes_what_has_none[chromium]": 0.8012579569999616,
   "dlboard/tests/app_resolution_test.py::test_a_rest_request_uses_its_own_apps_store_even_after_another_app_is_built": 0.45328336899910937,
   "dlboard/tests/artifact_download_test.py::test_a_download_the_browser_hangs_up_on_leaves_no_file_open[filesystem]": 4.266213445996982,
   "dlboard/tests/artifact_download_test.py::test_a_presigned_downloads_redirect_is_never_cached_as_long_as_the_bytes_it_points_to[presign-s3]": 2.698839475000568,
