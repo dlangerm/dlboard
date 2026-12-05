@@ -33,6 +33,7 @@ from dlboard.plugins.charts._axis_label import (
     fit_axis_label,
 )
 from dlboard.plugins.charts._chart_title import titled
+from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._run_groups import grouped_traces, groups_of
 from dlboard.plugins.charts._sampling import DEFAULT_MAX_POINTS, MIN_MAX_POINTS, shared_sample_grid
@@ -457,23 +458,14 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
             # new points, not just the line growing by one point. `lineProps` passes straight
             # through to Recharts' `Line` component, which is where this is actually controlled.
             lineProps={"isAnimationActive": False},
-            # A wider tooltip offset keeps it from sitting directly on top of the cursor's
-            # point/line, which otherwise obscures the exact spot the reader is looking at --
-            # allowEscapeViewBox lets it actually render outside the plot area at that offset
-            # rather than getting clamped back inside it, which on a short chart otherwise means
-            # the tooltip covers most of the visible plot regardless of the offset. Once it can
-            # escape its own chart's bounds it can visually reach into a neighboring chart's area
-            # too -- wrapperStyle's zIndex keeps it painted above that neighbor rather than
-            # underneath it (later charts in the DOM otherwise paint on top by default).
+            # Placed as every chart places its tooltip (`TOOLTIP_PROPS`, `_chart_tooltip.py`).
             # `content` draws the tooltip (see `line_chart_tooltip.js`), formatting x-values -- the
             # hovered one, and any a series' nearest-filled value really came from -- with
             # labelFormatter. Recharts hands every tooltip prop on to `content`, which is how it
             # gets the axis name and the series: it lists every run with a value near the hovered
             # x (see `_nearest_fill_pivot`), not only those Recharts' own payload has a point for.
             tooltipProps={
-                "offset": 30,
-                "allowEscapeViewBox": {"x": True, "y": True},
-                "wrapperStyle": {"zIndex": 100},
+                **TOOLTIP_PROPS,
                 "content": {"function": _TOOLTIP_CONTENT},
                 "labelFormatter": {"function": label_formatter},
                 "xAxisName": parameters.x_axis,
@@ -523,3 +515,4 @@ def plug(app: Dash) -> None:
     register_themed_graphs(app, _GROUPED_KIND)
     serve_asset(app, AssetKind.SCRIPT, _TOOLTIP_JS_PATH.name, _TOOLTIP_JS_PATH.read_bytes())
     serve_asset(app, AssetKind.STYLESHEET, _TOOLTIP_CSS_PATH.name, _TOOLTIP_CSS_PATH.read_bytes())
+    serve_chart_tooltip(app)

@@ -29,6 +29,7 @@ from dlboard.plugins.charts._axis_label import (
     fit_axis_label,
 )
 from dlboard.plugins.charts._chart_title import titled
+from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._grouping import frame_column, latest_per_run
 from dlboard.plugins.charts.line_chart import LEGEND_MAX_HEIGHT, not_against_itself
@@ -272,20 +273,11 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
             # enter animation on every data-prop change, not just the first render, which reads as
             # the whole chart flashing on each live-update poll rather than just its values moving.
             barProps={"isAnimationActive": False},
-            # A wider tooltip offset keeps it from sitting directly on top of the hovered bar,
-            # which otherwise obscures the exact spot the reader is looking at --
-            # allowEscapeViewBox lets it actually render outside the plot area at that offset
-            # rather than getting clamped back inside it, which on a short chart otherwise means
-            # the tooltip covers most of the visible plot regardless of the offset. Once it can
-            # escape its own chart's bounds it can visually reach into a neighboring chart's area
-            # too -- wrapperStyle's zIndex keeps it painted above that neighbor rather than
-            # underneath it (later charts in the DOM otherwise paint on top by default).
+            # Placed as every chart places its tooltip (`TOOLTIP_PROPS`, `_chart_tooltip.py`).
             # labelFormatter prefixes the hovered x-value with the axis name -- see
             # `__x_axis_name__` above and `bar_chart_tooltip.js` (registered by `plug`, below).
             tooltipProps={
-                "offset": 30,
-                "allowEscapeViewBox": {"x": True, "y": True},
-                "wrapperStyle": {"zIndex": 100},
+                **TOOLTIP_PROPS,
                 "labelFormatter": {"function": "barChartTooltipLabel"},
             },
             # syncMethod="value" matches synced charts (e.g. accuracy-by-hidden-size next to
@@ -336,3 +328,4 @@ def plug(app: Dash) -> None:
     """
     BarChart.register(allow_override=True)
     serve_asset(app, AssetKind.SCRIPT, _TOOLTIP_JS_PATH.name, _TOOLTIP_JS_PATH.read_bytes())
+    serve_chart_tooltip(app)

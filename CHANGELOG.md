@@ -18,6 +18,9 @@ pulls that section's body into the GitHub release notes and publishes both distr
 * **A hint at the window's edge stays inside it, and a click doesn't bring a hint back.**
   A hint was placed by its width rounded to a whole pixel, so one at the edge could stick out of the window by a fraction of a pixel.
   Clicking an element with a hint hid the hint, and then the focus the click gave brought it back; only focus from the keyboard shows a hint now.
+* **A chart's tooltip stays inside the window.**
+  Hovering a line or bar chart near the window's right edge drew its tooltip past the edge, cut off.
+  It now turns to the left of the hovered point when there is no room on its right, and rises when there is no room below.
 
 ## [0.25.0] - 2026-12-03
 

@@ -44,6 +44,7 @@ from dlboard.client.histograms import ExponentialBinning
 from dlboard.conftest import run_task
 from dlboard.models import OVERLAY_KEY_SUFFIX, RUN_NAME_COLUMN, PanelInstance, overlay_key
 from dlboard.plugins.backend.artifact_purge_worker import PurgeTask
+from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET
 from dlboard.plugins.charts.image_series import IMAGE_WINDOW_STEPS, ImageChart
 from dlboard.plugins.charts.line_chart import LEGEND_MAX_HEIGHT
 from dlboard.plugins.charts.plotly_chart import PLOTLY_WINDOW_STEPS, PlotlyChart
@@ -1355,6 +1356,55 @@ def test_chart_tooltip_shows_every_series_at_every_hovered_x_position(
     assert saw_a_source_annotation, (
         "expected at least one hover position to annotate a filled-in value's source x"
     )
+    assert console_errors == []
+
+
+def test_a_chart_tooltip_near_the_windows_right_edge_turns_to_stay_in_it(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """A chart that reaches the window's right edge, hovered there: its tooltip is drawn left of the point, not past it."""
+    _create_project_and_experiment(page, live_server_url, "Tooltip Edge Experiment")
+    page.locator(".experiment-card").click()
+    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    api = BasicDlboardAPI(live_server_url)
+    run = api.create_run(models.NewRun(experiment_id=experiment_id))
+    api.log_metric_batch(
+        [
+            models.LoggedMetrics(
+                experiment_id=experiment_id,
+                run_id=run.id,
+                step=step,
+                metrics={"loss": 1.0 / (step + 1)},
+                timestamp_utc=pendulum.now("UTC"),
+            )
+            for step in range(10)
+        ]
+    )
+    # A window just wider than the page with its navbar and one chart: the chart reaches the window's right edge.
+    page.set_viewport_size({"width": 920, "height": 900})
+    page.reload()
+    _auto_generate_charts(page)
+    chart = page.locator(".dl-panel-body .recharts-wrapper").first
+    svg = chart.locator("svg.recharts-surface").first
+    expect(svg).to_be_visible()
+
+    box = svg.bounding_box()
+    assert box is not None
+    x, y = box["x"] + box["width"] * 0.9, box["y"] + box["height"] * 0.5
+    page.mouse.move(x - 1, y)
+    page.mouse.move(x, y)
+    expect(chart.locator(".dl-chart-tooltip")).to_be_visible()
+
+    window_width = page.evaluate("window.innerWidth")
+    drawn = chart.locator(".recharts-tooltip-wrapper").bounding_box()
+    point = chart.locator(".recharts-tooltip-cursor").bounding_box()  # the logged point nearest the pointer
+    assert drawn is not None
+    assert point is not None
+    assert point["x"] + TOOLTIP_OFFSET + drawn["width"] > window_width, (
+        "the tooltip would fit on the point's right"
+    )
+    assert drawn["x"] + drawn["width"] <= window_width, "the tooltip is drawn past the window's right edge"
+    assert drawn["x"] + drawn["width"] <= point["x"], "the tooltip is not on the point's left"
     assert console_errors == []
 
 
