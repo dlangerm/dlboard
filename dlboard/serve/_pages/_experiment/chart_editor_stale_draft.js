@@ -1,3 +1,9 @@
+// @ts-check
+/**
+ * @param {unknown[]} drafts Every card's draft.
+ * @param {unknown} target What the editor is open on, if anything.
+ * @param {unknown[]} draftIds
+ */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function chartEditorStaleDraft(drafts, target, draftIds) {
     // A draft is only ever drawn for a chart the editor is open on. One that lands once the editor has closed (a draw

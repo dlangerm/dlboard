@@ -1,4 +1,7 @@
-"""The experiment page's scripts that write its state to the address: as the page reads it back, other params left alone."""
+"""
+The experiment page's scripts that write its state to the address (`sync_compare_url.js`, `sync_view_url.js`): as the page
+reads it back, other params left alone.
+"""
 
 from __future__ import annotations
 

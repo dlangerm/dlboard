@@ -1,3 +1,8 @@
+// @ts-check
+/**
+ * @param {unknown} _nIntervals The ticks that redraw the label.
+ * @param {string | null | undefined} lastFetchAtIso When the page last fetched what was logged.
+ */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function liveLastFetchLabel(_nIntervals, lastFetchAtIso) {
     // No timestamp yet (page still loading) -- nothing to show.

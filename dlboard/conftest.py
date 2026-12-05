@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 import shutil
 import socket
 import subprocess
@@ -1244,6 +1245,12 @@ def set_liveupdate_interval() -> Generator[None, None, None]:
 NO_UPDATE: typing.Final = {"noUpdate": True}
 """What `ScriptPage` stubs `window.dash_clientside.no_update` as, and so what a script returning it returns to a test."""
 
+
+def dom_id(pattern_id: Mapping[str, object]) -> str:
+    """A pattern-matched id as Dash puts it in the page, and names it when it fires (`<it>.<prop>`): its JSON, keys sorted."""
+    return json.dumps(pattern_id, sort_keys=True, separators=(",", ":"))
+
+
 _DASH_STUB: typing.Final = """(noUpdate) => {
     window.dlSetProps = [];
     window.dash_clientside = {
@@ -1253,6 +1260,61 @@ _DASH_STUB: typing.Final = """(noUpdate) => {
     };
 }"""
 """Dash's `window.dash_clientside`, as far as a script reads it: `set_props` records what it was asked to set."""
+
+
+_SET_TRIGGERED: typing.Final = """
+    const context = window.dash_clientside.callback_context;
+    context.triggered = fired.map(([prop_id, value]) => ({ prop_id, value }));
+    const [first] = fired;
+    const id = first?.[0].slice(0, first[0].lastIndexOf("."));
+    context.triggered_id = id?.startsWith("{") ? JSON.parse(id) : id;
+"""
+
+
+_FAKE_GRID: typing.Final = """([id, rows, columns, selected, ready]) => {
+    window.dlGrids ??= {};
+    let loaded;
+    const grid = { rows, selected, filterModel: {}, refreshed: [], filtered: 0, editing: null };
+    const whenReady = new Promise((resolve) => { loaded = resolve; });
+    grid.ready = () => loaded(grid.api);
+    const node = (row) => ({
+        data: row,
+        rowIndex: grid.rows.indexOf(row),
+        setDataValue: (field, value) => { row[field] = value; },
+        setSelected: (on) => {
+            const at = grid.rows.indexOf(row);
+            grid.selected = [...grid.selected.filter((i) => i !== at), ...(on ? [at] : [])];
+        },
+    });
+    grid.api = {
+        getFilterModel: () => grid.filterModel,
+        setFilterModel: (model) => { grid.filterModel = model; },
+        setGridOption: (_option, value) => { grid.rows = value; },
+        refreshCells: ({ rowNodes }) => grid.refreshed.push(rowNodes ? rowNodes.map((n) => n.data.run_id) : "all"),
+        getRowNode: (rowId) => {
+            const row = grid.rows.find((r) => String(r.run_id) === rowId);
+            return row && node(row);
+        },
+        getColumn: (field) => (columns.includes(field) ? { field } : null),
+        onFilterChanged: () => { grid.filtered += 1; },
+        getSelectedRows: () => grid.selected.map((i) => grid.rows[i]),
+        getSelectedNodes: () => grid.selected.map((i) => node(grid.rows[i])),
+        forEachNode: (visit) => grid.rows.forEach((row) => visit(node(row))),
+        applyTransaction: ({ add }) => {
+            grid.rows.push(...add);
+            return { add: add.map(node) };
+        },
+        startEditingCell: (cell) => { grid.editing = cell; },
+    };
+    window.dlGrids[id] = grid;
+    if (ready) grid.ready();
+    window.dash_ag_grid = {
+        getApi: (gridId) => (window.dlGrids[gridId]?.loaded ? window.dlGrids[gridId].api : undefined),
+        getApiAsync: (gridId) =>
+            window.dlGrids[gridId] ? window.dlGrids[gridId].whenReady : Promise.reject(new Error(`no grid ${gridId}`)),
+    };
+    grid.whenReady = whenReady.then((api) => { grid.loaded = true; return api; });
+}"""
 
 
 class _Builds(BaseModel, frozen=True):
@@ -1296,17 +1358,51 @@ class ScriptPage:
             for path in dependency.relative_package_path.dev:
                 self.page.add_script_tag(path=Path(dash.__file__).parent / path)
 
-    def call(self, body: str, *args: object, triggered: Sequence[str] = ()) -> object:
+    def call(self, body: str, *args: object, triggered: Mapping[str, object] | None = None) -> object:
         """
         Call `body` as Dash calls a clientside callback's -- as a function expression -- with `args`.
 
-        The body the app registers: a `ClientsideScript`'s `source`, or what its `bind` returns. `triggered` is
-        the props that fired it (`"<id>.<prop>"`), as `callback_context.triggered` names them.
+        The body the app registers: a `ClientsideScript`'s `source`, or what its `bind` returns. `triggered` is what
+        fired it, each prop (`"<id>.<prop>"`, a pattern-matched id as its JSON) with its value, as
+        `callback_context.triggered` says; `triggered_id` is the first one's id, parsed if it is pattern-matched.
         """
         return self.page.evaluate(
-            "([args, fired]) => { window.dash_clientside.callback_context.triggered = fired.map((prop_id) => ({ prop_id }));"
-            f" return ({body})(...args); }}",
-            [list(args), list(triggered)],
+            f"([args, fired]) => {{ {_SET_TRIGGERED} return ({body})(...args); }}",
+            [list(args), list((triggered or {}).items())],
+        )
+
+    def grid(
+        self,
+        grid_id: str,
+        rows: Sequence[Mapping[str, object]],
+        *,
+        columns: Sequence[str] = (),
+        selected: Sequence[int] = (),
+        ready: bool = True,
+    ) -> None:
+        """
+        Put a grid of `rows` on the page, as far as a script reads it through dash-ag-grid (`window.dash_ag_grid`).
+
+        A row is found by its `run_id`, as a run list's grid finds its rows; `columns` are the fields that have a column,
+        and `selected` the rows (by position) that are. A grid that is not `ready` is still loading: `getApi` has none,
+        and `getApiAsync` waits for `ready_grid`. One never put on the page is gone, and `getApiAsync` refuses it.
+        """
+        self.page.evaluate(_FAKE_GRID, [grid_id, list(rows), list(columns), list(selected), ready])
+
+    def ready_grid(self, grid_id: str) -> None:
+        """Finish loading grid `grid_id`, as dash-ag-grid does once its code is in."""
+        self.page.evaluate("(id) => window.dlGrids[id].ready()", grid_id)
+
+    def grid_state(self, grid_id: str) -> dict[str, object]:
+        """
+        What scripts have done to grid `grid_id`.
+
+        Its `rows`, `selected`, `filterModel`, the rows each `refreshCells` drew (`refreshed`, `"all"` for every row), how
+        many times its filters ran (`filtered`) and the cell it is editing.
+        """
+        return self.page.evaluate(
+            "(id) => { const { api, ready, whenReady, loaded, ...state } = window.dlGrids[id]; return state; }",
+            grid_id,
         )
 
     @property
