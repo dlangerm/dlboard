@@ -1,7 +1,15 @@
+// @ts-check
+/**
+ * @param {boolean} opened Whether the enlarged view is open.
+ * @param {string | null} run The run it shows.
+ * @param {number | null} step The slider's step.
+ * @param {ImageSeriesData | null} data The chart's.
+ */
 // biome-ignore lint/correctness/noUnusedVariables: read as the body of a Dash clientside_callback
 function imageSeriesModalPicture(opened, run, step, data) {
     // The enlarged view's instance, shared by the chart's slider, thumbnails and the view itself.
-    const instance = window.dash_clientside.callback_context.inputs_list[0].id.instance;
+    const instance = /** @type {InstanceId} */ (window.dash_clientside.callback_context.inputs_list[0].id)
+        .instance;
     if (!opened || run === null || !data) {
         window.dlPictureViewer.close(instance);
     } else {

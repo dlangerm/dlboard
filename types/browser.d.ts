@@ -66,12 +66,49 @@ interface AgGridApi<D = RunRow> {
     startEditingCell(params: { rowIndex: number; colKey: string }): void;
 }
 
+/**
+ * The pattern-matched id of a chart's component, as `callback_context.inputs_list` gives it: `instance` is the chart it
+ * belongs to, which `dlPictureViewer` and `dlImageSeriesGrid` keep their state by. Cast to, not checked.
+ */
+interface InstanceId {
+    type: string;
+    instance: string;
+}
+
 interface Window {
     /** dash-ag-grid's: a grid's API, by the grid's id (`getApiAsync` waits for the grid to be ready). */
     dash_ag_grid: {
         getApi<D = RunRow>(id: string): AgGridApi<D> | undefined;
         getApiAsync<D = RunRow>(id: string): Promise<AgGridApi<D>>;
     };
+
+    /** The enlarged view of a picture (`plugins/charts/_picture_viewer.js`), by the chart instance it is of. */
+    dlPictureViewer: {
+        open(instance: string, data: ImageSeriesData, run: string, step: number | null): void;
+        show(instance: string, picture: ViewedPicture): void;
+        close(instance: string): void;
+        drawLayers(instance: string, src: string, layers: unknown[]): void;
+    };
+
+    /** An image chart's thumbnails (`plugins/charts/image_series_grid.js`). */
+    dlImageSeriesGrid: { draw(instance: string, data: ImageSeriesData, step: number, page: number | null): void };
+
+    /** The page's theme colours for a Plotly figure that names them as CSS variables (`plugins/charts/plotly_colors.js`). */
+    dlPlotlyColors: { resolveColor(text: string): string; resolve<T>(node: T, key?: string): T };
+
+    /** Each themed chart's figure as the server sent it, by its graph's DOM id (`plugins/charts/themed_figure.js`). */
+    dlThemedFigures?: { figures: Map<string, PlotlyFigure> };
+
+    /** The value a step slider was set to by its panel's lock, by its DOM id (`plugins/charts/step_slider_lock.js`). */
+    dlStepSliderLockedTo?: Record<string, number>;
+
+    /** The table charts' grids mounting, by their saved page's key (`plugins/charts/table_chart_page.js`). */
+    dlTablesMounting?: Set<string>;
+
+    /** Plotly's, where a chart has loaded it. */
+    Plotly?: { react(graph: Element, data: unknown, layout: unknown): unknown };
+
+    React: typeof React;
 
     /** What a viewer has changed in a chart, and how they look at it, kept for this tab (`_experiment/chart_view_state.js`). */
     dlChartViewState: ChartViewState;
@@ -88,8 +125,17 @@ interface Window {
     /** Dash's own: what a clientside callback's body reads. */
     dash_clientside: {
         no_update: DashNoUpdate;
-        set_props(id: string, props: Record<string, unknown>): void;
-        callback_context: { triggered: { prop_id: string; value: unknown }[]; /** The id of what fired, parsed if it is pattern-matched. */ triggered_id?: unknown };
+        /** Set `props` of the component `id` names (a pattern-matched one by its id). */
+        set_props(id: string | Record<string, unknown>, props: Record<string, unknown>): void;
+        callback_context: {
+            triggered: { prop_id: string; value: unknown }[];
+            /** The id of what fired, parsed if it is pattern-matched. */
+            triggered_id?: unknown;
+            /** Each input, in order: its id (parsed if pattern-matched), and a list of them for an `ALL` one. */
+            inputs_list: { id: unknown; property: string; value?: unknown }[];
+            /** The output, or each of them, as `inputs_list` says an input. */
+            outputs_list: { id: unknown; property: string };
+        };
     };
 
     /** dash-ag-grid's: the functions a column def names, by name, each saying what cell it takes. */
@@ -144,4 +190,25 @@ interface ParamRow {
     label?: string;
     fixed?: boolean;
     [cell: string]: unknown;
+}
+
+/** What an image chart sends the browser (`plugins/charts/image_series.py`): each run's picture at each step, and what is drawn over it. */
+interface ImageSeriesData {
+    per_run_urls: Record<string, Record<string, string>>;
+    overlays?: Record<string, unknown[]>;
+    [field: string]: unknown;
+}
+
+/** A picture a table chart's cell links to (`_ArtifactLink` in `plugins/charts/table_chart.py`). */
+interface ViewedPicture {
+    href: string;
+    title: string;
+    layers: unknown[];
+    [field: string]: unknown;
+}
+
+/** A Plotly figure, as a chart sends it. */
+interface PlotlyFigure {
+    data: unknown;
+    layout: unknown;
 }
