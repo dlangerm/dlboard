@@ -3026,6 +3026,7 @@
   "dlboard/tests/browser_test.py::test_a_plotly_template_is_drawn_with_the_data_each_run_logged_into_it[chromium]": 5.9703480699990905,
   "dlboard/tests/browser_test.py::test_a_purge_returns_at_once_says_it_is_under_way_and_leaves_the_trash_when_it_is_done[chromium]": 3.621923698025057,
   "dlboard/tests/browser_test.py::test_a_run_stays_in_the_url_as_its_page_is_edited_and_its_view_switched[chromium]": 6.93792013600023,
+  "dlboard/tests/browser_test.py::test_a_run_table_behind_its_experiment_catches_up_on_the_next_poll[chromium]": 5.146550872000262,
   "dlboard/tests/browser_test.py::test_a_scrubbed_thumbnail_shows_a_spinner_until_its_new_step_has_loaded[chromium]": 5.565373199999158,
   "dlboard/tests/browser_test.py::test_a_selection_past_the_run_cap_is_refused_and_the_charts_keep_the_last_one[chromium]": 5.064338162999775,
   "dlboard/tests/browser_test.py::test_a_series_band_is_drawn_in_its_runs_palette_colors_in_either_color_scheme[chromium]": 6.928160680003202,

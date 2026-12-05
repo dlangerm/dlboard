@@ -51,6 +51,7 @@ from dlboard.plugins.charts.plotly_chart import PLOTLY_WINDOW_STEPS, PlotlyChart
 from dlboard.serve import get_system_data_store
 from dlboard.serve._backend._artifact_download import artifact_url
 from dlboard.serve._backend._purge_work import PurgeWork
+from dlboard.serve._backend._sql import insert
 from dlboard.serve._custodian import get_system_task_store
 from dlboard.serve._jump import JUMP_LIMIT, JUMP_SELECT_ID
 from dlboard.serve._pages._experiment._chart_autogen import AUTO_OPEN_MAX_CHARTS
@@ -60,6 +61,7 @@ from dlboard.serve._pages._experiment._live_updates import (
     LIVE_PAUSED_BADGE_ID,
     LIVE_STATUS_ID,
     LIVE_UPDATES_ENABLED_ID,
+    STATE_RUN_TABLE_REVISION,
 )
 from dlboard.serve._pages._experiment._notes import NOTES_COUNT_ID, NOTES_THREAD_ID
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
@@ -102,6 +104,8 @@ if TYPE_CHECKING:
 
     from dash import Dash
     from playwright.sync_api import Locator, Page, Route
+
+    from dlboard.serve._backend._sql_store_base import SQLStoreBase
 
 pytestmark = pytest.mark.browser
 
@@ -1489,6 +1493,37 @@ def test_live_update_poll_shows_a_new_run_without_a_reload(
     expect(grid.locator(".ag-center-cols-container .ag-row")).to_have_count(2, timeout=8000)
     expect(page.locator(".dl-panel-body svg")).to_be_visible()
     assert panel_body.get_attribute("data-marker") == "untouched"
+    assert console_errors == []
+
+
+def test_a_run_table_behind_its_experiment_catches_up_on_the_next_poll(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """
+    A run table read while runs were being written is drawn again by the next poll, though the charts are up to date (#880).
+
+    A run written without moving the experiment's revision is one no poll would show: the table, told it read an older
+    revision than the experiment's (`STATE_RUN_TABLE_REVISION`), lists it on the next poll all the same.
+    """
+    _create_project_and_experiment(page, live_server_url, "Behind Table Experiment")
+    page.locator(".experiment-card").click()
+    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    BasicDlboardAPI(live_server_url).create_run(models.NewRun(experiment_id=experiment_id, name="seen"))
+    page.reload()
+    rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")
+    expect(rows).to_have_count(1)
+
+    store = cast("SQLStoreBase[Any]", get_system_data_store())
+    store._execute(
+        insert(store._tables[models.Run], models.NewRun(experiment_id=experiment_id, name="unseen"))
+    )
+    page.evaluate(
+        "id => window.dash_clientside.set_props(id, { data: 'an older revision' })",
+        str(STATE_RUN_TABLE_REVISION),
+    )
+
+    # Two polls of 2s (`DLBOARD_POLL_INTERVAL_MS`) and the redraw.
+    expect(rows.filter(has_text="unseen")).to_have_count(1, timeout=8000)
     assert console_errors == []
 
 

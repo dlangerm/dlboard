@@ -47,6 +47,11 @@ _LIVE_LAST_FETCH_LABEL_JS = ClientsideScript(Path(__file__).with_name("live_last
 # is healthy. See `poll_for_updates`. ---
 LIVE_POLL_INTERVAL_ID: IntervalId[ids.ExperimentPage] = IntervalId("live-poll-interval")
 STATE_LAST_KNOWN_REVISION: StoreId[ids.ExperimentPage] = StoreId("last-known-revision")
+STATE_RUN_TABLE_REVISION: StoreId[ids.ExperimentPage] = StoreId("run-table-revision")
+"""
+The revision the run table read its runs at (`_runs_table.py`), or `None` where none is drawn: a poll that finds the experiment
+past it draws the table again, though the charts are up to date, so a table read while runs were being written catches up (#880).
+"""
 LIVE_STATUS_ID: DivId[ids.ExperimentPage] = DivId("live-status")
 
 # --- enable/disable + "fetched Xs ago": both pure client-side concerns, deliberately kept off the
@@ -92,6 +97,7 @@ class _PollStates(edits.ChartsOnScreen):
 
     page_json: Annotated[str, State(ids.STATE_PAGE_STORAGE, "data")]
     last_known_revision: Annotated[str | None, State(STATE_LAST_KNOWN_REVISION, "data")]
+    run_table_revision: Annotated[str | None, State(STATE_RUN_TABLE_REVISION, "data")]
     last_notes_revision: Annotated[int | None, State(STATE_NOTES_REVISION, "data")]
     paging_json: Annotated[str, State(ids.PANEL_PAGING_ID, "data")]
 
@@ -176,8 +182,11 @@ def register_live_update_callbacks(app: Dash) -> None:
             else no_update
         )
         revision = page_revision(experiments)
+        # A run table behind the experiment is drawn again as a change would draw it: setting the revision it listens to,
+        # though to the one it already holds.
+        table_behind = polled.run_table_revision not in {None, revision}
 
-        if not ok or not experiments or revision == polled.last_known_revision:
+        if not ok or not experiments or (revision == polled.last_known_revision and not table_behind):
             return polled.unchanged(), no_update, fetched_at, live_status_badge(ok=ok), notes_revision
 
         try:
@@ -255,5 +264,6 @@ def live_timers(settings: LiveUpdateSettings, revision: str) -> list[Interval | 
         # stays enabled (and ticking, showing growing staleness) even while the poll above is off.
         Interval(id=LIVE_TICK_INTERVAL_ID, interval=settings.tick_interval_ms),
         Store(id=STATE_LAST_KNOWN_REVISION, data=revision),
+        Store(id=STATE_RUN_TABLE_REVISION, data=None),
         Store(id=STATE_LAST_FETCH_AT, data=pendulum.now("UTC").isoformat()),
     ]
