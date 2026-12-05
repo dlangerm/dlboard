@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "lib": [
+      "es2022",
+      "dom",
+      "dom.iterable"
+    ],
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "es2022",
+    "types": []
+  },
+  "include": [
+    "dlboard/**/*.js",
+    "types/*.d.ts"
+  ]
+}
