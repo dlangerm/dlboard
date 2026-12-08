@@ -16,7 +16,7 @@ from dlboard import models
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
-from dlboard.tests.browser_test import _auto_generate_charts, _is_inside
+from dlboard.tests.browser_test import _auto_generate_charts, _hover_names_runs, _is_inside
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -26,7 +26,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.browser
 
-_LEGEND = ".mantine-ChartLegend-legendItemName"
 _CHECKBOX = ".ag-selection-checkbox input"
 _EXPERIMENT_ROWS = f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row"
 _COMPARISON_ROWS = "#comparison-members-grid .ag-center-cols-container .ag-row"
@@ -37,6 +36,11 @@ def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
     """Read stores off `dlboard_app` in this module's helpers, as `browser_test.py` does."""
     with dlboard_app.server.app_context():
         yield
+
+
+def _named(experiment: str, number: int) -> str:
+    """The name of an experiment's run of `number`: too long for the run list to show whole."""
+    return f"{experiment}-{number}-with-a-name-too-long-for-the-list"
 
 
 def _project_of_two_experiments(name: str) -> tuple[int, dict[str, int]]:
@@ -53,7 +57,7 @@ def _project_of_two_experiments(name: str) -> tuple[int, dict[str, int]]:
             run = store.create_run(
                 models.NewRun(
                     experiment_id=experiment.id,
-                    name=f"{experiment_name}-{number}-with-a-name-too-long-for-the-list",
+                    name=_named(experiment_name, number),
                 )
             )
             store.log_metrics(
@@ -86,7 +90,9 @@ def test_check_runs_of_one_experiment_compare_them_then_add_runs_of_another(
     expect(page).to_have_url(re.compile(r"/comparison/\d+$"))
     comparison_url = page.url
     expect(page.locator(_COMPARISON_ROWS)).to_have_count(2)
-    expect(page.locator(_LEGEND)).to_have_count(2)
+    _hover_names_runs(
+        page, [_named("alpha", number) for number in (1, 2)]
+    )  # of one experiment: no need to say which
 
     # Then from another experiment, one of its runs joins it.
     page.goto(f"{live_server_url}/experiment/{experiments['beta']}")
@@ -97,9 +103,14 @@ def test_check_runs_of_one_experiment_compare_them_then_add_runs_of_another(
 
     expect(page).to_have_url(comparison_url)
     expect(page.locator(_COMPARISON_ROWS)).to_have_count(3)
-    # Whose each run is reads in the legend: its experiment, then its name.
-    expect(page.locator(_LEGEND).filter(has_text="alpha / ")).to_have_count(2)
-    expect(page.locator(_LEGEND).filter(has_text="beta / beta-1-")).to_have_count(1)
+    # Whose each run is reads in the hover: its experiment, then its name.
+    _hover_names_runs(
+        page,
+        [
+            f"{experiment} / {_named(experiment, number)}"
+            for experiment, number in (("alpha", 1), ("alpha", 2), ("beta", 1))
+        ],
+    )
     assert console_errors == []
 
 

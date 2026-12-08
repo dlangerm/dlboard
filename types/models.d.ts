@@ -57,6 +57,22 @@ type JsonValue = unknown;
 /** How a browser draws an artifact as a layer over a picture, for what a file's extension cannot say. */
 type LayerKind = "shapes" | "picture";
 
+/** What a line chart's hover reads (`line_chart.js`), carried in its figure's `layout.meta`. */
+interface LineHover {
+    title: string;
+    x_axis: string;
+    x_type: "number" | "category" | "date" | "time";
+    seconds_per_x: number;
+    sync: string | null;
+    runs: LineRun[];
+}
+
+/** A run's line, as the hover names it (`line_chart.js`): by its trace's index in the figure. */
+interface LineRun {
+    label: string;
+    dasharray: string;
+}
+
 /** What an overlay's file holds, as the image chart's browser side reads it: its shapes, and nothing else. */
 interface Overlay {
     shapes: (OverlayBox | OverlayPolyline | OverlayPolygon | OverlayMask)[];

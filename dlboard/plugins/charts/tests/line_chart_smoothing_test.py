@@ -8,17 +8,18 @@ import dash_mantine_components as dmc
 import pandas as pd
 import pytest
 
-from dlboard.conftest import props
+from dlboard.conftest import Figure, themed_figure
 from dlboard.plugins.charts.line_chart import LineChart, LineChartSettings
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-def _rendered(values: Sequence[float], **settings: Any) -> dict[str, Any]:  # noqa: ANN401
+def _rendered(values: Sequence[float], **settings: Any) -> Figure:  # noqa: ANN401
+    """The Plotly figure of run 7 logging `values` at steps 0, 1, ..."""
     frame = pd.DataFrame({"run_id": 7, "step": range(len(values)), "loss": list(values)})
     chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", **settings), frame)
-    return props(next(node for node in chart._traverse() if isinstance(node, dmc.LineChart)))
+    return themed_figure(chart)
 
 
 def _texts(values: Sequence[float], **settings: Any) -> list[str]:  # noqa: ANN401
@@ -41,23 +42,24 @@ def test_a_smoothed_line_is_tensorboards_and_the_tooltip_names_what_was_logged_b
 
     rendered = _rendered(values, smoothing=0.6, sample=False)
 
-    assert [row["7"] for row in rendered["data"]] == pytest.approx(_tensorboard(values, 0.6))
-    assert [row["7__raw__y"] for row in rendered["data"]] == values
-    assert [series["name"] for series in rendered["series"]] == ["7"]
+    [trace] = rendered.data
+    assert trace.y == pytest.approx(_tensorboard(values, 0.6))
+    assert trace.customdata == values
 
 
 def test_smoothing_is_off_by_default() -> None:
     rendered = _rendered([1.0, 2.0, 3.0])
 
-    assert [row["7"] for row in rendered["data"]] == [1.0, 2.0, 3.0]
-    assert "7__raw__y" not in rendered["data"][0]
+    [trace] = rendered.data
+    assert trace.y == [1.0, 2.0, 3.0]
+    assert trace.customdata is None
 
 
 def test_a_log_scale_leaves_out_what_it_cannot_place_and_says_how_much() -> None:
     rendered = _rendered([0.0, -1.0, 10.0, 100.0], y_scale="log", sample=False)
 
-    assert [row["step"] for row in rendered["data"]] == [2, 3]
-    assert rendered["yAxisProps"]["scale"] == "log"
+    assert rendered.data[0].x == [2, 3]
+    assert rendered.layout.yaxis.type == "log"
     assert any(
         "2 values at or below 0 left out" in text for text in _texts([0.0, -1.0, 10.0, 100.0], y_scale="log")
     )

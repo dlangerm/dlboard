@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.browser
 
 _CHECKBOX = ".ag-selection-checkbox input"
-_LEGEND = ".mantine-ChartLegend-legendItemName"
 _MEMBERS = "#comparison-members-grid .ag-center-cols-container .ag-row"
 
 
@@ -108,7 +107,7 @@ def test_selected_runs_start_a_comparison_that_keeps_the_experiments_charts(
     expect(page).to_have_url(re.compile(r"/comparison/\d+$"))
     expect(page.locator(_MEMBERS)).to_have_count(2)
     # Its panels came with it: the same loss chart, drawing the two runs and not the third.
-    expect(page.locator(".dl-panel-body .recharts-line-curve")).to_have_count(2)
+    expect(page.locator(".dl-panel-body .js-plotly-plot .scatterlayer .js-line")).to_have_count(2)
     assert console_errors == []
 
 

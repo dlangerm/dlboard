@@ -84,9 +84,12 @@ Settings are grouped into collapsible sections (Data, Display, and a chart type'
 ![The chart editor docked beside the panels, with the chart being edited drawn in its own card](../images/chart-editor.png)
 
 The built-in line charts, and the image series that steps through logged images.
+Line charts are drawn with Plotly: drag across a chart to zoom into a range (double-click to zoom back out), and the bar over its corner, shown while it is hovered, pans and saves it as a PNG; a zoom is kept as live updates draw the chart again.
+Hovering lists every run at the nearest logged x, highest first, and a panel that syncs its charts draws that x on each of its line charts along the same x axis.
+There is no legend under the plot unless the chart's `legend` setting asks for one: the hover names each run, and the run table shows each in its color.
 A line chart's `smoothing` (0 to 0.99) smooths each run as TensorBoard does, a debiased moving average computed over every point read before the line is thinned, so the curve is the same at any `max_points`; the tooltip names each logged value beside its smoothed one.
 Its `y_scale` of `log` spaces values by order of magnitude, leaving out (and saying how many) values at or below 0.
-Its `group_by` names a hyperparameter: a line per value of it (at most `max_groups`), the mean of its runs in a band from the lowest to the highest, over the runs the panel draws, in a color that comes from the value (unless another value on the chart has it first: no two groups are drawn alike, and past eight the colors come round again dashed); it groups by one key and exact values only, and draws with Plotly, which bands need:
+Its `group_by` names a hyperparameter: a line per value of it (at most `max_groups`), the mean of its runs in a band from the lowest to the highest, over the runs the panel draws, in a color that comes from the value (unless another value on the chart has it first: no two groups are drawn alike, and past eight the colors come round again dashed); it groups by one key and exact values only, and its groups are named by a legend:
 
 ![A line chart of validation loss on a log axis, smoothed, a line per batch size with a band from its lowest run to its highest](../images/grouped-line-chart.png)
 
@@ -215,7 +218,7 @@ Subclass `ChartType` and implement its abstract methods:
     Each cell is a stretch of steps ending at the one shown (the grid's cells run end to end), and a metric counts in it with its newest write there.
     `plugins/charts/series_band.py` is the reference chart (`_band_traces.nested_band` draws the five traces of a spread, as the histogram chart's bands view does), and autogen uses it for a family of metrics that share a template (`layer_0/grad_norm` to `layer_99/grad_norm`, once there are at least 12 of them).
 
-    Draw a run in `series_color(run_id)` and, for a line, dashed as `series_dash(run_id)` (its `dasharray` for an SVG or Recharts line, its `plotly` for Plotly's `line.dash`): the palette has eight colors, so runs eight apart share one and are told apart by their dash.
+    Draw a run in `series_color(run_id)` and, for a line, dashed as `series_dash(run_id)` (its `dasharray` for an SVG line, its `plotly` for Plotly's `line.dash`): the palette has eight colors, so runs eight apart share one and are told apart by their dash.
     Label a run where no line is, a caption or a table's header, with `series_swatch_class(run_id)`, a short line in the same color and dash.
 
     A chart drawn with Plotly cannot use the theme's colors as they are (`series_color` is a CSS variable, which Plotly drops).

@@ -89,28 +89,6 @@ def _render_chart_safely(
         )
 
 
-def _apply_panel_sync(rendered: Component, *, panel_name: str, sync: bool) -> Component:
-    """
-    Scope a rendered line chart's crosshair sync to its own panel, or drop it if sync is off.
-
-    A chart's own `syncId` is just its x-axis column name (e.g. "step"), shared by every line
-    chart on the page with that x-axis -- not just the ones in the same panel. Two panels that
-    both use "step" (e.g. train vs. val, whose step ranges don't correspond to each other) would
-    otherwise wrongly sync their tooltips together.
-    """
-    # A line chart sits under its own title, so it is found anywhere in what the chart rendered.
-    for node in (rendered, *rendered._traverse()):  # noqa: SLF001
-        if not isinstance(node, dmc.LineChart):
-            continue
-        untyped = cast("Any", node)
-        props: dict[str, Any] = dict(untyped.lineChartProps or {})
-        sync_id = props.pop("syncId", None)
-        if sync and sync_id is not None:
-            props["syncId"] = f"{panel_name}:{sync_id}"
-        untyped.lineChartProps = props
-    return rendered
-
-
 _NARROWER: Final = (
     "show their last value (a table of runs, a bar chart) or their spread (a series band) instead"
 )
@@ -211,16 +189,15 @@ def _draw_chart(
     dataframe: pd.DataFrame,
     page_size: int,
 ) -> Component:
-    """`chart`, rendered for `panel`'s layout under the ids that `chart_id` names, and with the panel's sync applied."""
+    """`chart`, rendered for `panel`'s layout under the ids that `chart_id` names, in the panel's sync group if it syncs."""
     context = models.RenderContext(
         columns=panel.grid_columns,
         page_size=page_size,
         chart_id=chart_id,
         viewer_state_key=chart_id if models.ChartTypeRegistry.keeps_viewer_state(chart) else "",
+        sync_group=panel.name if panel.sync else "",
     )
-    return _apply_panel_sync(
-        _render_chart_safely(chart, dataframe, panel.name, context), panel_name=panel.name, sync=panel.sync
-    )
+    return _render_chart_safely(chart, dataframe, panel.name, context)
 
 
 def _view_bar() -> Component:

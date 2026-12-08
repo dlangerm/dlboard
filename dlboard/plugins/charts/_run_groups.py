@@ -4,9 +4,9 @@ A line chart's runs grouped by a hyperparameter's value: a mean line per value, 
 Deliberately narrow (#699): one key, its values compared as they read, at most `max_groups` groups, over the runs the panel
 already draws -- a pandas reduction of the chart's own frame, with no read of its own. Each run counts at every x
 within the range it logged over, by its nearest logged value there (`_nearest_fill_pivot`'s `__y` columns), so runs
-that logged at different steps still share a mean. Drawn with Plotly (`_themed_figure`), since Mantine's line chart
-draws no band; a group's color comes from its value, the same on every chart and page, unless another value on the chart
-takes it first (`_slots`).
+that logged at different steps still share a mean. Drawn with Plotly (`_themed_figure`), as every line chart is; a
+group's color comes from its value, the same on every chart and page, unless another value on the chart takes it first
+(`_slots`).
 """
 
 from __future__ import annotations

@@ -28,7 +28,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.browser
 
-_LEGEND = ".mantine-ChartLegend-legendItemName"
+_LEGEND = ".legend .legendtext"
+"""A run the line chart names in its legend, which these comparisons turn on to read whose each run is."""
 _ROWS = "#comparison-members-grid .ag-center-cols-container .ag-row"
 _CHECKBOX = ".ag-selection-checkbox input"
 
@@ -71,7 +72,11 @@ def _a_shared_comparison_of_two_experiments(name: str) -> _Comparison:
     LineChart.register(allow_override=True)
     panel = PanelInstance[pd.DataFrame, object](
         name="loss",
-        charts=[ChartInstance(chart_type=LineChart.name, parameters={"column": "loss", "x_axis": "step"})],
+        charts=[
+            ChartInstance(
+                chart_type=LineChart.name, parameters={"column": "loss", "x_axis": "step", "legend": True}
+            )
+        ],
     )
     created = store.create_comparison(
         BasicExperimentPage,

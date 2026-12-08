@@ -19,11 +19,10 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from dlboard.conftest import OneFrame
+from dlboard.conftest import OneFrame, themed_figure
 from dlboard.conftest import find_props as _find_props
 from dlboard.models._view import ChartInstance, PanelInstance
-from dlboard.plugins.charts._chart_title import titled
-from dlboard.plugins.charts.line_chart import LineChart
+from dlboard.plugins.charts.line_chart import LineChart, LineHover
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _panel_view as panel_view
@@ -89,18 +88,26 @@ def test_reorder_panel_moves_it_before_or_after_the_target_and_nothing_else(
     assert [p.name for p in result] == _moved(names, at.get(moved, -1), at.get(target, -1), after=after)
 
 
-# ---- panel sync: _apply_panel_sync ----
+# ---- a sync group per panel ----
 
 
-def test_apply_panel_sync_drops_sync_id_when_disabled() -> None:
-    chart = dmc.LineChart(
-        data=[], dataKey="step", series=[], lineChartProps={"syncId": "step", "syncMethod": "value"}
+@pytest.mark.parametrize(
+    ("panel", "sync", "group"),
+    [("train", True, "train:step"), ("val", True, "val:step"), ("train", False, None)],
+)
+def test_a_panel_that_syncs_its_charts_draws_its_line_charts_in_a_sync_group_of_its_own(
+    panel: str, sync: bool, group: str | None
+) -> None:
+    """Two panels sharing an x axis (train and val, by "step") never follow each other's hover."""
+    LineChart.register(allow_override=True)
+    chart = ChartInstance[Any, Any](chart_type="line", parameters={"column": "loss", "x_axis": "step"})
+    frame = pd.DataFrame({"run_id": [1, 1], "step": [0, 1], "loss": [1.0, 0.5]})
+
+    drawn = chart_view._draw_chart(
+        PanelInstance[Any, Any](name=panel, sync=sync, charts=[chart]), chart, "c1", frame, 12
     )
 
-    result = chart_view._apply_panel_sync(chart, panel_name="train", sync=False)
-
-    assert "syncId" not in result.lineChartProps  # pyrefly: ignore [missing-attribute]
-    assert result.lineChartProps["syncMethod"] == "value"  # pyrefly: ignore [bad-index]
+    assert LineHover.model_validate(themed_figure(drawn).layout.meta).sync == group
 
 
 # ---- panel layout: segmented control, grid column count, update_panel ----
@@ -127,32 +134,6 @@ def test_a_grid_panel_renders_with_its_own_column_count() -> None:
 
     assert isinstance(rendered, dmc.SimpleGrid)
     assert rendered.cols == 2  # pyrefly: ignore [missing-attribute]
-
-
-def test_apply_panel_sync_scopes_sync_id_to_the_panel_when_enabled() -> None:
-    chart = dmc.LineChart(data=[], dataKey="step", series=[], lineChartProps={"syncId": "step"})
-
-    result = chart_view._apply_panel_sync(chart, panel_name="train", sync=True)
-
-    assert result.lineChartProps["syncId"] == "train:step"  # pyrefly: ignore [missing-attribute]
-
-
-def test_apply_panel_sync_scoping_keeps_different_panels_apart() -> None:
-    """The whole point: two panels sharing the same x-axis name (e.g. "step") must not sync."""
-    train_chart = dmc.LineChart(data=[], dataKey="step", series=[], lineChartProps={"syncId": "step"})
-    val_chart = dmc.LineChart(data=[], dataKey="step", series=[], lineChartProps={"syncId": "step"})
-
-    train_result = chart_view._apply_panel_sync(train_chart, panel_name="train", sync=True)
-    val_result = chart_view._apply_panel_sync(val_chart, panel_name="val", sync=True)
-
-    # pyrefly: ignore [missing-attribute]
-    assert train_result.lineChartProps["syncId"] != val_result.lineChartProps["syncId"]
-
-
-def test_apply_panel_sync_ignores_non_line_charts() -> None:
-    other = dmc.Text("not a line chart")
-
-    assert chart_view._apply_panel_sync(other, panel_name="train", sync=False) is other
 
 
 # ---- reorder_chart ----
@@ -405,11 +386,3 @@ def test_panel_header_says_how_many_charts_are_inside(n_charts: int, badges: lis
     rendered = panel_view.panel_header(PanelInstance[Any, Any](name="train", charts=charts))
 
     assert _badge_labels(json.loads(cast("str", to_json(rendered)))) == badges
-
-
-def test_apply_panel_sync_scopes_a_line_chart_under_its_title() -> None:
-    plot = dmc.LineChart(data=[], dataKey="step", series=[], lineChartProps={"syncId": "step"})
-
-    chart_view._apply_panel_sync(titled("loss", plot), panel_name="train", sync=True)
-
-    assert plot.lineChartProps["syncId"] == "train:step"  # pyrefly: ignore [missing-attribute]

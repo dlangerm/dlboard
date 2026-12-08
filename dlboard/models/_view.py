@@ -115,6 +115,12 @@ class RenderContext(BaseModel, frozen=True, extra="forbid"):
     page and the chart agree on where it is kept. Empty for a chart whose viewer state is not kept.
     """
 
+    sync_group: str = ""
+    """
+    Charts of one sync group follow one another's hover (a line chart draws the x hovered on another of the group): its
+    panel's name, when the panel syncs its charts. Empty for a chart that follows no other.
+    """
+
 
 DEFAULT_RENDER_CONTEXT: typing.Final = RenderContext()
 """For a chart rendered on its own, outside any panel or page (a test, a preview)."""

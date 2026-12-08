@@ -229,6 +229,36 @@ interface PlotlyFigure {
     layout: unknown;
 }
 
+/** An axis of a graph Plotly has laid out, as far as a script reads it: where its plot sits, and how it places values. */
+interface PlotlyAxis {
+    /** Where the plot starts along it, in px from the graph's edge. */
+    _offset: number;
+    /** How long the plot is along it, in px. */
+    _length: number;
+    /** A value as the axis places it (a category's index, a date's milliseconds), from px along the plot. */
+    p2l(px: number): number;
+    /** px along the plot, from a value as the axis places it. */
+    l2p(placed: number): number;
+    /** A value as the axis places it, from one as the figure gives it. */
+    d2l(value: number | string): number;
+}
+
+/** A trace of a graph Plotly drew, as far as a script reads it: as the figure gave it, its colours resolved. */
+interface PlotlyTrace {
+    x: (number | string)[];
+    y: number[];
+    customdata?: (number | null)[];
+    line?: { color?: string };
+    marker?: { color?: string };
+}
+
+/** A graph Plotly drew (`.js-plotly-plot`): what it was given, and its axes as it laid them out. */
+interface PlotlyGraph extends HTMLElement {
+    data: PlotlyTrace[];
+    layout?: { meta?: unknown };
+    _fullLayout: { xaxis: PlotlyAxis; yaxis: PlotlyAxis };
+}
+
 /** How a layer is drawn: shown or not, and at what opacity. */
 interface LayerStyle {
     hidden: boolean;

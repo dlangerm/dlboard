@@ -1,4 +1,4 @@
-/* The line chart's hover tooltip -- drawn by `lineChartTooltip` in `line_chart_tooltip.js`. */
+/* A line chart's hover tooltip and cursor, drawn by `line_chart.js`. */
 .dl-chart-tooltip {
   min-width: 11rem;
   max-width: 20rem;
@@ -79,4 +79,18 @@
 /* A smoothed run's logged value, beside its smoothed one. */
 .dl-chart-tooltip-raw {
     color: var(--mantine-color-dimmed);
+}
+
+/* Beside the pointer, over everything on the page: it may reach past its own chart. */
+.dl-line-tooltip {
+  position: fixed;
+  z-index: 300;
+}
+
+/* The hovered x, on the hovered chart and on every chart along the same x axis. */
+.dl-line-cursor {
+  position: absolute;
+  width: 0;
+  border-left: 1px dashed var(--mantine-color-dimmed);
+  pointer-events: none;
 }

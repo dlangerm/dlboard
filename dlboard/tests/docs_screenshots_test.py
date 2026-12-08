@@ -875,7 +875,7 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             ]
             _open_view(page, demo, dlboard_app, "System", charts)
             panel = page.locator(".dl-panel-body")
-            expect(panel.locator("svg .recharts-line")).to_have_count(2 * len(_SWEEP))
+            expect(panel.locator(".scatterlayer .js-line")).to_have_count(2 * len(_SWEEP))
             page.mouse.move(0, _VIEWPORT["height"] - 1)
             return panel
         case DocScreenshot.RUN_TAGS:
@@ -992,7 +992,7 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
         case DocScreenshot.COMPARISON:
             page.goto(f"{demo.url}/comparison/{demo.comparison_id}")
             # Every run of the sweep and the baseline, in one chart: five lines, named for their experiments.
-            expect(page.locator(".mantine-ChartLegend-legendItemName")).to_have_count(len(_SWEEP) + 1)
+            expect(page.locator(".scatterlayer .js-line")).to_have_count(len(_SWEEP) + 1)
             return page
         case DocScreenshot.RUN_COMPARE:
             page.goto(f"{demo.url}/experiment/{demo.experiment_id}")
