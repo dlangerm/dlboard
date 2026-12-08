@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import json
 import time
 import typing
 from dataclasses import dataclass, field, replace
@@ -16,7 +17,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
-from pydantic import PositiveInt
+from pydantic import BaseModel, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from structlog.stdlib import get_logger
 
@@ -28,7 +29,6 @@ from dlboard.models import (
     RUN_CONTEXT_COLUMN,
     RUN_NAME_COLUMN,
     ColumnKind,
-    Histogram,
     HyperParams,
     MetricColumn,
     artifact_column,
@@ -728,9 +728,19 @@ def any_lightning(data_store: DataStore[...], experiment_ids: Iterable[int]) -> 
     )
 
 
-def _histogram_contents(cell: Histogram | float | None) -> dict[str, Any] | None:
-    """What a histogram column's cell holds, as plain data (`None` where the key was not logged at the step: NaN)."""
-    return cell.model_dump() if isinstance(cell, Histogram) else None
+type _Cell = BaseModel | dict[str, Any] | list[Any] | tuple[Any, ...] | str | float | None
+"""What a cell of a chart's frame of no type of its own holds: a histogram's is a model, NaN where none was logged."""
+
+
+def _hashable(cell: _Cell) -> str | float | None:
+    """A cell as `hash_pandas_object` can hash it: a model (a histogram) or a container as its JSON, the rest as is."""
+    match cell:
+        case BaseModel():
+            return cell.model_dump_json()
+        case dict() | list() | tuple():
+            return json.dumps(cell, sort_keys=True, default=str)
+        case _:
+            return cell
 
 
 def chart_data_fingerprint(df: pd.DataFrame) -> str:
@@ -749,12 +759,9 @@ def chart_data_fingerprint(df: pd.DataFrame) -> str:
     The frame is the chart's metrics, the hyperparameters and artifact columns it asks for, and the
     run names, so editing a hyperparameter or renaming a run redraws the charts that show it.
 
-    Hashes the `to_json(orient="split", ...)` serialization the rest of this page relies on,
-    not `pandas.util.hash_pandas_object` -- that hashes cell values
-    directly and raises `TypeError: unhashable type` the moment any column holds something like a
-    list (nothing in this dataframe's own columns does today, but a hash used purely to detect "did
-    this change" has no business being pickier about content than the JSON serialization the rest of
-    this page already ships to the browser).
+    Hashes the cells with `pandas.util.hash_pandas_object`, which refuses a list, a dict or a model: a cell holding one
+    (a histogram's) is hashed as its JSON. Writing the whole frame as JSON to hash it cost twenty times as much, a
+    second for a page of charts.
 
     Only rows where the chart has data of its own count: a metric read alike for another chart of the
     panel shares its rows, so another metric logging a step the chart has nothing at adds a row to it --
@@ -770,17 +777,16 @@ def chart_data_fingerprint(df: pd.DataFrame) -> str:
     ]
     if data_cols:
         scoped = scoped.dropna(how="all", subset=data_cols)
-    # A histogram cell is a model, which `to_json` cannot be trusted to serialize: hash what it holds instead.
     scoped = scoped.assign(
         **{
-            column: scoped[column].map(_histogram_contents)
+            column: scoped[column].map(_hashable)
             for column in scoped.columns
-            if column_kind(column) is ColumnKind.HISTOGRAM
+            if scoped[column].dtype == object
         }
     )
-    return hashlib.blake2b(
-        scoped.reset_index(drop=True).to_json(orient="split", date_format="iso").encode(), digest_size=16
-    ).hexdigest()
+    digest = hashlib.blake2b(json.dumps(list(scoped.columns)).encode(), digest_size=16)
+    digest.update(pd.util.hash_pandas_object(scoped, index=False).to_numpy().tobytes())
+    return digest.hexdigest()
 
 
 def build_hyperparams_dataframe(

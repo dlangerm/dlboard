@@ -236,7 +236,7 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
     width: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None)
     """Overall chart width in px. Leave blank to size it automatically from height."""
     sample: typing.Annotated[bool, ADVANCED_SECTION] = Field(default=True)
-    """Downsample each run's series (LTTB) so huge series stay smooth to render."""
+    """Downsample each run's series, keeping its peaks and valleys, so huge series stay smooth to render."""
     max_points: typing.Annotated[int, ADVANCED_SECTION] = Field(default=DEFAULT_MAX_POINTS, ge=MIN_MAX_POINTS)
     """Target point count per run when sample is enabled."""
     max_axis_label_chars: typing.Annotated[
