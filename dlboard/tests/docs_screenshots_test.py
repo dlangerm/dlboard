@@ -905,14 +905,20 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             expect(page.get_by_role("option", name="best")).to_be_visible()
             return run_list
         case DocScreenshot.BAR_CHART:
-            # Each run's latest validation loss, a group of bars per batch size: the two runs at 64 stand side by side.
+            # Each run's latest validation loss, a group of bars per batch size: the two runs at 64 stand side by side, named by the legend.
             bars = models.ChartInstance[Any, Any](
                 chart_type="bar",
-                parameters={"column": "loss/val", "x_axis": "batch_size", "height": 300, "width": 560},
+                parameters={
+                    "column": "loss/val",
+                    "x_axis": "batch_size",
+                    "height": 300,
+                    "width": 560,
+                    "legend": True,
+                },
             )
             _open_view(page, demo, dlboard_app, "Bars", [bars])
             panel = page.locator(".dl-panel-body")
-            expect(panel.locator(".recharts-bar-rectangle path")).to_have_count(len(_SWEEP))
+            expect(panel.locator(".barlayer .point path")).to_have_count(len(_SWEEP))
             page.mouse.move(0, _VIEWPORT["height"] - 1)
             return panel
         case DocScreenshot.RUN_CONTEXT_CHART:

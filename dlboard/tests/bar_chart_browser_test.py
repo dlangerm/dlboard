@@ -21,7 +21,8 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.browser
 
 _HIDDEN_SIZES = (64, 64, 128, 256)
-_BAR = ".recharts-bar-rectangle path"
+_BAR = ".barlayer .point path"
+"""A bar: one drawn for each run in each group it has a value in."""
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +63,8 @@ def test_a_bar_chart_draws_each_run_as_a_bar_of_its_own_in_the_group_of_its_hype
                     name="Bars",
                     charts=[
                         models.ChartInstance(
-                            chart_type="bar", parameters={"column": "loss", "x_axis": "hidden"}
+                            chart_type="bar",
+                            parameters={"column": "loss", "x_axis": "hidden", "legend": True},
                         )
                     ],
                 )
@@ -74,7 +76,7 @@ def test_a_bar_chart_draws_each_run_as_a_bar_of_its_own_in_the_group_of_its_hype
 
     # Four groups' worth of runs, not three: the two runs that share a hidden size are two bars side by side.
     expect(page.locator(_BAR)).to_have_count(len(_HIDDEN_SIZES))
-    expect(page.locator(".mantine-ChartLegend-legendItemName")).to_have_text(
+    expect(page.locator(".legendtext")).to_have_text(
         [f"seed-{number}" for number in range(1, len(_HIDDEN_SIZES) + 1)]
     )
     assert console_errors == []

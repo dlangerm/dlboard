@@ -12,6 +12,7 @@ Both read a row per run (`MetricReduction.LATEST`, and the hyperparameters), so 
 `console.py` shows what a run printed (`models.CONSOLE_KEY`, a chunk per step): each run's newest chunk, read as a `WindowAt.LATEST` window, with Older/Newer reading the chunk beside it alone, and a filter over the lines of the one on show.
 `bar_chart.py` draws a group of bars for each value of its `x_axis` (a hyperparameter, a metric, the step, or the run), and in it a bar for each run that has that value, in the run's color: runs that share a hidden size stand side by side, rather than being merged into one bar.
 A bar's height is the run's last-logged value (`latest`, the default, which reads no more than that) or an `aggregation` (`mean`, `median`, `min`, `max`, `sum`, `count`) of every value it logged in that group, which reads every step as a line chart does.
+Bar charts are drawn with Plotly too, zoomed, panned and saved as line charts are (below); hovering a group lists each of its runs' bars, and there is no legend unless the chart's `legend` setting asks for one (bars that are the runs never have one, their groups naming them).
 
 ![A scatter of each run's validation loss against its learning rate on a log axis, beside parallel coordinates of the sweep's hyperparameters coloured by that loss](../images/hparam-charts.png)
 
@@ -274,6 +275,6 @@ Always pass `allow_override=True` — the composed app can get built more than o
 `line_chart.py`/`bar_chart.py`/`table_chart.py`/ `image_series.py` are all consistent about this; follow their lead.
 Register in `plug()` and nowhere else: a registration at module level would offer the chart in every deployment that merely imports your module, whether or not it lists your plugin.
 
-If your chart needs its own browser-side JS, keep the `.js` file next to the chart module and serve/register it from `plug()` yourself, the way `bar_chart.py`/`line_chart.py` do for their tooltip formatters — never drop it in a shared `assets/` folder or use Dash's global `hooks.route`/`hooks.script` registry, both of which leak across every `Dash` app built in the same process, not just the one that owns the file.
+If your chart needs its own browser-side JS, keep the `.js` file next to the chart module and serve/register it from `plug()` yourself, the way `line_chart.py` does for its hover — never drop it in a shared `assets/` folder or use Dash's global `hooks.route`/`hooks.script` registry, both of which leak across every `Dash` app built in the same process, not just the one that owns the file.
 
-`bar_chart.py` is a good mid-sized reference: one settings model, one JS tooltip asset, grouping logic shared from `_grouping.py`.
+`bar_chart.py` is a good mid-sized reference: one settings model, a Plotly figure drawn in the theme (`_themed_figure.py`), grouping logic shared from `_grouping.py`.

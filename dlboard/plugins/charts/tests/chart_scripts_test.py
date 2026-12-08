@@ -1,5 +1,5 @@
 """
-The charts' small scripts: `bar_chart_tooltip.js`, `console_run_option.js`, `plotly_colors.js`, `themed_figure.js`,
+The charts' small scripts: `console_run_option.js`, `plotly_colors.js`, `themed_figure.js`,
 `plotly_chart_step.js`, `step_window.js`, `step_slider_lock.js`, `image_series_page.js`, `image_series_scrub.js`,
 `image_series_modal_picture.js`, `image_series_modal_overlay.js`, `table_chart_page.js`, `table_chart_view_picture.js` and
 `table_chart_view_layers.js`.
@@ -20,7 +20,6 @@ from dlboard.plugins.charts._plotly_colors import _PATH as _PLOTLY_COLORS_JS
 from dlboard.plugins.charts._step_slider import _LOCK_JS, step_slider
 from dlboard.plugins.charts._step_window import WINDOW_JS, LoadedSteps, WindowAsked
 from dlboard.plugins.charts._themed_figure import _JS as _THEMED_FIGURE_JS
-from dlboard.plugins.charts.bar_chart import _TOOLTIP_JS_PATH
 from dlboard.plugins.charts.console import _RUN_OPTION_JS_PATH
 from dlboard.plugins.charts.image_series import (
     _MODAL_OVERLAY_JS,
@@ -38,31 +37,6 @@ if TYPE_CHECKING:
     from dlboard.conftest import ScriptPage
 
 _ONE_PAGE = settings(max_examples=30, suppress_health_check=[HealthCheck.function_scoped_fixture])
-
-
-@pytest.mark.parametrize(
-    ("function", "args", "shown"),
-    [
-        ("barChartTooltipLabel", [5, [{"payload": {"__x_axis_name__": "step"}}]], "step: 5"),
-        ("barChartTooltipLabel", [5, []], 5),
-        ("barChartTooltipLabel", ["a", None], "a"),
-        ("barChartValueTick", [0.123456], "0.1235"),
-        ("barChartValueTick", [123456], "1.2e5"),
-        ("barChartValueTick", [0.0001], "1.0e-4"),
-        ("barChartValueTick", [0], "0"),
-        ("barChartValueTick", ["n/a"], "n/a"),
-    ],
-)
-def test_a_bar_charts_tooltip_and_ticks_say_what_they_show(
-    script_page: ScriptPage, function: str, args: list[object], shown: object
-) -> None:
-    script_page.load(_TOOLTIP_JS_PATH)
-
-    said = script_page.page.evaluate(
-        "([name, args]) => window.dashMantineFunctions[name](...args)", [function, args]
-    )
-
-    assert said == shown
 
 
 def test_a_consoles_run_is_picked_by_how_it_looks(script_page: ScriptPage) -> None:

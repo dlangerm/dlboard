@@ -1,5 +1,5 @@
 """
-A Plotly figure drawn in the page's theme: series band's, scatter's, parallel coordinates'.
+A Plotly figure drawn in the page's theme: the line, bar, series band, scatter and parallel coordinates charts'.
 
 Plotly drops a color it can't parse, and a theme's colors are CSS variables (`series_color`), so the graph starts
 empty and its figure waits in a store: `themed_figure.js` hands Plotly the figure with the theme's colors put in place of
@@ -8,6 +8,8 @@ them, when it arrives, and again whenever the color scheme changes.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import typing
 from pathlib import Path
 
@@ -18,6 +20,7 @@ from dlboard.serve import ClientsideScript
 
 if typing.TYPE_CHECKING:
     from dash import Dash
+    from pydantic import BaseModel
 
 _JS: typing.Final = ClientsideScript(Path(__file__).with_name("themed_figure.js"))
 
@@ -37,6 +40,12 @@ Zoom (drag a range, double-click to reset), pan and save as PNG, in a bar over t
 A selection is left out: nothing on the page acts on one.
 So is sharing, which uploads the chart to Plotly Cloud: what a dlboard holds stays on its own server.
 """
+
+
+def graph_instance(chart_id: str, parameters: BaseModel) -> str:
+    """A graph's instance, one per chart and settings: the editor's preview of a chart must not share its ids."""
+    raw = json.dumps([chart_id, parameters.model_dump()], sort_keys=True)
+    return hashlib.shake_256(raw.encode()).hexdigest(8)
 
 
 def themed_graph(kind: str, instance: str, figure: Figure, height: int) -> html.Div:

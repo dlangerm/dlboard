@@ -12,12 +12,6 @@ Roughly what fits along a default-width chart's x-axis title. A longer one is dr
 over whatever is next to it.
 """
 
-VALUE_AXIS_WIDTH: Final = 56
-"""
-Width in px of a chart's value (y) axis: room for its tick labels, which the chart's title names.
-Recharts' default is narrower than a long tick (`-1.2e-5`), so it was drawn over the plot.
-"""
-
 MIN_MAX_AXIS_LABEL_CHARS: Final = 12
 """Room for a bar chart's `median(...)` wrapper around at least a few characters of the name."""
 
