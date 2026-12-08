@@ -24,6 +24,7 @@ from dlboard.plugins.charts.plotly_chart import _Figures, _RunFigures
 from dlboard.plugins.charts.table_chart import _ShownPicture
 from dlboard.serve._pages._card_grid import CardQuery
 from dlboard.serve._pages._experiment._paging import Paging
+from dlboard.serve._pages._experiment._panel_actions import PanelActions, PanelCommandRequest, PanelMenu
 from dlboard.serve._pages._experiment._run_compare import CompareQuery
 from dlboard.serve._pages._pins._pin_view import PinCell
 from dlboard.serve._pages._pins._pinned_runs import PinFilter
@@ -41,6 +42,9 @@ SENT: Final[dict[str, type[BaseModel]]] = {
     "OverlayPolygon": Polygon,
     "OverlayPolyline": Polyline,
     "Paging": Paging,
+    "PanelActions": PanelActions,
+    "PanelCommandRequest": PanelCommandRequest,
+    "PanelMenu": PanelMenu,
     "PinCell": PinCell,
     "PlotlyChartData": _Figures,
     "PlotlyRunFigures": _RunFigures,

@@ -72,6 +72,9 @@ MAX_GRID_COLUMNS: typing.Final = 6
 GridColumns = typing.Annotated[int, Field(ge=MIN_GRID_COLUMNS, le=MAX_GRID_COLUMNS)]
 """How many columns a panel's `"grid"` layout has -- the one range both the model and the UI use."""
 
+PanelLayout = typing.Literal["packed", "grid"]
+"""How a panel lays out its charts: see `PanelInstance.layout`."""
+
 
 class ColumnKind(StrEnum):
     """Registry of dataframe column kinds a chart parameter field can be populated from."""
@@ -734,7 +737,7 @@ class PanelInstance(BaseModel, typing.Generic[_Dataframe, _Chart], frozen=True, 
     sync: bool = True
     """Whether synced-capable charts in this panel move together: line charts share a hover/tooltip crosshair, image and Plotly charts their step slider."""
 
-    layout: typing.Literal["packed", "grid"] = "packed"
+    layout: PanelLayout = "packed"
     """`"packed"` sizes each chart to its own natural width and wraps them left-to-right;
     `"grid"` forces every chart onto an equal-width column instead."""
 

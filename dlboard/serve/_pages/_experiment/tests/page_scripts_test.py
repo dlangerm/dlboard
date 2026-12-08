@@ -1,7 +1,6 @@
 """
 The experiment page's panels and address: `active_tab_disables_rename.js`, `gate_view_sync.js`, `live_switch_state.js`,
-`live_last_fetch_label.js`, `open_on_click.js`, `panel_grid_columns.js`, `panel_grid_columns_refill.js`,
-`panel_grid_followers.js`, `paging_side_effects.js`, `view_navigate.js`, `chart_deep_link.js` and
+`live_last_fetch_label.js`, `open_on_click.js`, `paging_side_effects.js`, `view_navigate.js`, `chart_deep_link.js` and
 `_experiment_page_dragdrop.js`.
 """
 
@@ -14,7 +13,7 @@ from typing import TYPE_CHECKING
 import pendulum
 import pytest
 
-from dlboard.conftest import NO_UPDATE, dom_id
+from dlboard.conftest import NO_UPDATE
 from dlboard.serve._pages._experiment import _panel_area
 from dlboard.serve._pages._experiment._live_updates import _LIVE_LAST_FETCH_LABEL_JS, _LIVE_SWITCH_STATE_JS
 from dlboard.serve._pages._experiment._notes import _OPEN_ON_CLICK_JS
@@ -24,9 +23,6 @@ from dlboard.serve._pages._experiment._panel_area_controls import (
     _PAGING_SIDE_EFFECTS_JS,
 )
 from dlboard.serve._pages._experiment._panel_controls import (
-    _PANEL_GRID_COLUMNS_JS,
-    _PANEL_GRID_COLUMNS_REFILL_JS,
-    _PANEL_GRID_FOLLOWERS_JS,
     CHART_PANEL_MOVE_STORE_ID,
     CHART_REORDER_STORE_ID,
     PANEL_REORDER_STORE_ID,
@@ -34,7 +30,7 @@ from dlboard.serve._pages._experiment._panel_controls import (
     ChartReorderRequest,
     PanelReorderRequest,
 )
-from dlboard.serve._pages._experiment._panel_view import _UNGROUPED_TAB_VALUE, PANEL_GRID, PANEL_GRID_COLUMNS
+from dlboard.serve._pages._experiment._panel_view import _UNGROUPED_TAB_VALUE
 from dlboard.serve._pages._experiment._tab_controls import (
     CHART_TAB_DROP_STORE_ID,
     TAB_DROP_STORE_ID,
@@ -64,10 +60,6 @@ _HERE = Path(_panel_area.__file__).parent
         (_LIVE_SWITCH_STATE_JS.source, [False], [True, {"display": "none"}, {}]),
         (_OPEN_ON_CLICK_JS.source, [None], NO_UPDATE),
         (_OPEN_ON_CLICK_JS.source, [2], True),
-        (_PANEL_GRID_COLUMNS_JS.source, [3], 3),
-        (_PANEL_GRID_COLUMNS_JS.source, [None], NO_UPDATE),
-        (_PANEL_GRID_COLUMNS_JS.source, [""], NO_UPDATE),
-        (_PANEL_GRID_COLUMNS_JS.source, [2.5], NO_UPDATE),
     ],
     ids=[
         "ungrouped-tab-no-rename",
@@ -79,10 +71,6 @@ _HERE = Path(_panel_area.__file__).parent
         "live-off",
         "notes-unclicked",
         "notes-clicked",
-        "columns-whole",
-        "columns-cleared",
-        "columns-empty",
-        "columns-partial",
     ],
 )
 def test_a_small_page_script_answers_as_its_control_needs(
@@ -108,55 +96,6 @@ def test_the_live_label_says_how_long_ago_the_page_fetched(
 
     assert script_page.call(_LIVE_LAST_FETCH_LABEL_JS.source, 1, fetched) == label
     assert script_page.call(_LIVE_LAST_FETCH_LABEL_JS.source, 1, None) == NO_UPDATE
-
-
-_PAGE = json.dumps({"panels": [{"name": "p", "grid_columns": 3}, {"name": "q", "grid_columns": None}]})
-
-
-@pytest.mark.parametrize(
-    ("panel", "columns", "focused", "refilled"),
-    [
-        ("p", None, False, 3),  # cleared and left: the saved count again
-        ("p", "", True, NO_UPDATE),  # still being typed in
-        ("p", 4, False, NO_UPDATE),
-        ("q", None, False, NO_UPDATE),  # nothing saved to show
-    ],
-)
-def test_a_column_count_left_cleared_shows_the_saved_one_again(
-    script_page: ScriptPage, panel: str, columns: object, focused: bool, refilled: object
-) -> None:
-    field = PANEL_GRID_COLUMNS.of(panel)
-    script_page.page.evaluate(
-        "(id) => { document.body.innerHTML = '<input>'; document.body.firstChild.id = id; }", dom_id(field)
-    )
-    if focused:
-        script_page.page.focus("input")
-
-    fired = {f"{dom_id(field)}.n_blur": 1}
-    assert (
-        script_page.call(_PANEL_GRID_COLUMNS_REFILL_JS.source, columns, 1, _PAGE, triggered=fired) == refilled
-    )
-
-
-@pytest.mark.parametrize(("columns", "count", "cols"), [(3, "3", "2"), (1, "1", "1"), (None, None, None)])
-def test_a_chart_that_follows_its_panels_columns_follows_a_change_at_once(
-    script_page: ScriptPage, columns: int | None, count: str | None, cols: str | None
-) -> None:
-    page = script_page.page
-    page.evaluate(
-        "(id) => { document.body.innerHTML = '<div><div data-dl-follow-panel-columns><i></i><i></i></div></div>';"
-        " document.body.firstChild.id = id; }",
-        dom_id(PANEL_GRID.of("p")),
-    )
-    fired = {f"{dom_id(PANEL_GRID_COLUMNS.of('p'))}.value": columns}
-
-    script_page.call(
-        _PANEL_GRID_FOLLOWERS_JS.source, [2, columns], [{"panel": "o"}, {"panel": "p"}], triggered=fired
-    )
-
-    follower = page.locator("[data-dl-follow-panel-columns]")
-    assert follower.get_attribute("data-dl-columns") == count
-    assert (follower.evaluate("(f) => f.style.getPropertyValue('--sg-cols')") or None) == cols
 
 
 def _paging(panel_page: int, chart_pages: dict[str, int]) -> str:

@@ -1,0 +1,107 @@
+/* A panel's actions menu (`panel_actions.js`), drawn as Mantine draws a menu, in its variables. */
+.dl-panel-menu {
+  position: fixed;
+  z-index: 300;
+  width: 240px;
+  padding: 4px;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-text);
+  background-color: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-default);
+  box-shadow: var(--mantine-shadow-md);
+}
+
+.dl-panel-menu > * + * {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.dl-panel-menu-heading {
+  padding: 6px 10px 2px;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.dl-panel-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  cursor: pointer;
+}
+
+.dl-panel-menu-item:hover,
+.dl-panel-menu-item:focus-visible {
+  background-color: var(--mantine-color-default-hover);
+  outline: none;
+}
+
+.dl-panel-menu-danger {
+  color: var(--mantine-color-red-text);
+}
+
+.dl-panel-menu-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-inline: 10px;
+  padding-bottom: 4px;
+}
+
+.dl-panel-menu-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 4px;
+  font-size: var(--mantine-font-size-xs);
+  cursor: pointer;
+}
+
+.dl-panel-menu-switch input {
+  accent-color: var(--mantine-primary-color-filled);
+}
+
+.dl-panel-menu-layouts {
+  display: flex;
+  padding: 2px;
+  background-color: var(--mantine-color-default-hover);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.dl-panel-menu-layout {
+  flex: 1;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+  background: none;
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  cursor: pointer;
+}
+
+.dl-panel-menu-layout[aria-checked="true"] {
+  color: var(--mantine-color-text);
+  background-color: var(--mantine-color-body);
+  box-shadow: var(--mantine-shadow-xs);
+}
+
+.dl-panel-menu-columns {
+  width: 100%;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: var(--mantine-font-size-xs);
+  color: inherit;
+  background-color: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+}

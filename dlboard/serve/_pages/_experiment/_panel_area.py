@@ -29,6 +29,8 @@ from dlboard.serve._pages._experiment._chart_view_state import (
 )
 from dlboard.serve._pages._experiment._column_catalog import COMPARISON_CATALOGS, KEPT_CATALOGS
 from dlboard.serve._pages._experiment._kept_reads import KeptReads
+from dlboard.serve._pages._experiment._panel_actions import ASSETS as PANEL_ACTIONS_ASSETS
+from dlboard.serve._pages._experiment._panel_actions import panel_menu
 from dlboard.serve._pages._experiment._panel_area_controls import register_panel_area_callbacks
 from dlboard.serve._pages._experiment._views import VIEW_SYNC_REQUEST_ID
 
@@ -42,6 +44,7 @@ _ASSETS = [
     (AssetKind.SCRIPT, Path(__file__).with_name("_experiment_page_dragdrop.js")),
     (AssetKind.SCRIPT, Path(__file__).with_name("chart_deep_link.js")),
     (AssetKind.SCRIPT, Path(__file__).with_name("chart_view_state.js")),
+    *PANEL_ACTIONS_ASSETS,
 ]
 
 # One dcc.Store per drag-drop gesture a completed drag can report (`_experiment_page_dragdrop.js`,
@@ -102,10 +105,12 @@ def panel_area_stores() -> list[Component]:
     The stores the panel area writes to, in the page itself rather than in `accordion_view`'s render tree.
 
     One per drag-drop gesture a completed drag can report (`_experiment_page_dragdrop.js`, via `set_props`), so the
-    drop target always exists whatever is rendered underneath it; and what a chart's viewer state is saved with.
+    drop target always exists whatever is rendered underneath it; what each panel's actions menu holds, and the stores
+    its choices are sent to (`panel_actions.js`); and what a chart's viewer state is saved with.
     """
     return [
         *(Store(id=store_id) for store_id in _DRAG_DROP_STORE_IDS),
+        *panel_menu(),
         Store(id=VIEW_SYNC_REQUEST_ID),
         *chart_view_state_stores(),
     ]
