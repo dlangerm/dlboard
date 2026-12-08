@@ -11,6 +11,14 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Changed
+
+* **A page of line charts draws again in half the time: the server thins a long run's points in one pass, not one bucket at a time.**
+  Hiding a run on a page of twenty charts of eight runs took six seconds, over four of them on the server thinning each run's points; now it takes three.
+  Telling whether a chart's data changed, on every live update, also costs a twentieth of what it did.
+* **A panel's actions menu is built when it opens, so a page of many panels draws again faster.**
+  The menus of a page's panels were on it whether they were open or not, and each made every redraw of the page slower: at 30 panels, a redraw of their charts took half as long again.
+
 ## [0.26.0] - 2026-12-07
 
 ### Added

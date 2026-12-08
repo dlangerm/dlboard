@@ -19,7 +19,7 @@ from structlog.stdlib import get_logger
 from dlboard import models
 from dlboard.serve import Icon, icon
 from dlboard.serve._component_ids import ButtonId, DivId, PatternId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import TriggeredId, tooltipped_action_icon
+from dlboard.serve._pages._dash_helpers import tooltipped_action_icon
 from dlboard.serve._pages._experiment._page_model import (
     UNGROUPED_TAB,
     UNGROUPED_TAB_LABEL,
@@ -52,6 +52,7 @@ from dlboard.serve._pages._experiment._ids import (
     PANEL_PAGING_ID,
     ExperimentPage,
 )
+from dlboard.serve._pages._experiment._panel_actions import panel_actions_button
 
 _log = get_logger(__name__)
 
@@ -119,12 +120,6 @@ class PanelPattern(PatternId[ExperimentPage]):
         return {"type": self.type, "panel": panel_name}
 
 
-class PanelID(TriggeredId):
-    """The id of one of a `PanelPattern`'s components, as the browser sends it back."""
-
-    panel: str
-
-
 class TabPattern(PatternId[ExperimentPage]):
     """A family of components with one per tab, by its name (`""` for the ungrouped tab)."""
 
@@ -140,17 +135,10 @@ PANEL_ACCORDION: Final = TabPattern("panel-accordion")
 PANEL_HEADER: Final = PanelPattern("panel-header")
 PANEL_CONTENT: Final = PanelPattern("panel-content")
 PANEL_DRAG_HANDLE: Final = PanelPattern("panel-drag-handle")
-PANEL_SYNC_SWITCH: Final = PanelPattern("panel-sync")
-PANEL_LAYOUT_CONTROL: Final = PanelPattern("panel-layout")
-PANEL_GRID_COLUMNS: Final = PanelPattern("panel-grid-columns")
 PANEL_GRID: Final = PanelPattern("panel-grid")
 OPEN_CHART_BUTTON: Final = PanelPattern("open-add-chart")
-RENAME_PANEL_BUTTON: Final = PanelPattern("rename-panel")
-DELETE_PANEL_BUTTON: Final = PanelPattern("delete-panel")
-PANEL_CHART_SETTINGS_BUTTON: Final = PanelPattern("panel-chart-settings")
-"""A panel's "Chart settings…": what its charts are drawn with (`_chart_settings_layers.py`)."""
-BULK_DELETE_BUTTON: Final = PanelPattern("bulk-delete-charts")
-PANEL_SUGGEST_BUTTON: Final = PanelPattern("panel-suggest-charts")
+PANEL_ACTIONS_BUTTON: Final = PanelPattern("panel-actions")
+"""A panel's actions button, which carries its `PanelActions` for the menu it opens."""
 CHART_FILTER: Final = PanelPattern("chart-filter")
 CHART_PAGER: Final = PanelPattern("chart-pager")
 CHART_PAGER_SLOT: Final = PanelPattern("chart-pager-slot")
@@ -203,10 +191,8 @@ def panel_header_controls(panel: models.PanelInstance[Any, Any]) -> Component:
     """
     Drag, add and an actions menu for one panel, hover-revealed on the panel's own header.
 
-    The menu holds everything used less often (suggest, rename, sync, layout, delete): Mantine
-    mounts a menu's dropdown only once it opens, so a page of hundreds of panels pays for one
-    icon button apiece instead of ~30 components. The callbacks over those controls are
-    pattern-matched (`ALL`), so they simply see the controls appear when the menu opens.
+    The menu holds everything used less often (suggest, rename, sync, layout, delete), and is built in
+    the browser when it opens (`_panel_actions.py`), so a page of panels pays for one icon button apiece.
 
     Moving a panel to a tab is drag-and-drop (drag the same handle used to reorder panels onto a
     tab in the tab bar, see `_experiment_page_dragdrop.js`), not a control here.
@@ -222,94 +208,7 @@ def panel_header_controls(panel: models.PanelInstance[Any, Any]) -> Component:
             tooltipped_action_icon(
                 Icon.ADD, component_id=OPEN_CHART_BUTTON.of(panel_name), label="Add chart to this panel"
             ),
-            dmc.Menu(
-                [
-                    dmc.MenuTarget(
-                        dmc.ActionIcon(
-                            # Not the three dots: next to the drag handle's grip (also dots) that
-                            # read as one more handle, not as a menu.
-                            icon(Icon.OPTIONS),
-                            variant="subtle",
-                            size="sm",
-                            color="gray",
-                            **cast("dict[str, Any]", {"aria-label": "Panel actions"}),
-                        )
-                    ),
-                    dmc.MenuDropdown(
-                        [
-                            dmc.MenuItem(
-                                "Suggest charts",
-                                id=PANEL_SUGGEST_BUTTON.of(panel_name),
-                                leftSection=icon(Icon.SUGGEST),
-                            ),
-                            dmc.MenuItem(
-                                "Rename panel…",
-                                id=RENAME_PANEL_BUTTON.of(panel_name),
-                                leftSection=icon(Icon.EDIT),
-                            ),
-                            dmc.MenuItem(
-                                "Chart settings…",
-                                id=PANEL_CHART_SETTINGS_BUTTON.of(panel_name),
-                                leftSection=icon(Icon.ADMIN),
-                            ),
-                            dmc.MenuDivider(),
-                            dmc.MenuLabel("Charts matching the chart filter"),
-                            dmc.MenuItem(
-                                "Delete…",
-                                id=BULK_DELETE_BUTTON.of(panel_name),
-                                leftSection=icon(Icon.DELETE),
-                                color="red",
-                            ),
-                            dmc.MenuDivider(),
-                            dmc.Switch(
-                                id=PANEL_SYNC_SWITCH.of(panel_name),
-                                label="Sync crosshair and step across charts",
-                                checked=panel.sync,
-                                size="xs",
-                                px="sm",
-                                py="xs",
-                            ),
-                            dmc.SegmentedControl(
-                                id=PANEL_LAYOUT_CONTROL.of(panel_name),
-                                data=[
-                                    {"value": "packed", "label": "Packed"},
-                                    {"value": "grid", "label": "Grid"},
-                                ],
-                                value=panel.layout,
-                                size="xs",
-                                fullWidth=True,
-                            ),
-                            *(
-                                [
-                                    dmc.NumberInput(
-                                        id=PANEL_GRID_COLUMNS.of(panel_name),
-                                        value=panel.grid_columns,
-                                        min=models.MIN_GRID_COLUMNS,
-                                        max=models.MAX_GRID_COLUMNS,
-                                        allowDecimal=False,
-                                        allowNegative=False,
-                                        clampBehavior="strict",
-                                        size="xs",
-                                        mt="xs",
-                                        **cast("dict[str, Any]", {"aria-label": "Grid columns"}),
-                                    )
-                                ]
-                                if panel.layout == "grid"
-                                else []
-                            ),
-                            dmc.MenuDivider(),
-                            dmc.MenuItem(
-                                "Delete panel…",
-                                id=DELETE_PANEL_BUTTON.of(panel_name),
-                                leftSection=icon(Icon.DELETE),
-                                color="red",
-                            ),
-                        ],
-                        w=240,
-                    ),
-                ],
-                position="bottom-end",
-            ),
+            panel_actions_button(panel, PANEL_ACTIONS_BUTTON.of(panel_name)),
         ],
         className="dl-panel-controls",
         gap="xs",

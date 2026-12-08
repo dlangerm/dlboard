@@ -15,17 +15,15 @@ single function accumulates enough nested callbacks to trip ruff's complexity/st
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any
 
 import dash_mantine_components as dmc
-from dash import Dash, Input, NoUpdate, Output, State, ctx, html, no_update
+from dash import Dash, Input, NoUpdate, Output, State, html, no_update
 from dash.dcc import Store
 from dash.exceptions import PreventUpdate
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from dlboard.models import PanelInstance
-from dlboard.serve import ClientsideScript
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
 from dlboard.serve._pages._dash_helpers import busy_while_running, require_triggered_id
 from dlboard.serve._pages._experiment import _chart_view as chart_view
@@ -39,13 +37,18 @@ from dlboard.serve._pages._experiment._chart_settings_layers import (
     register_chart_settings,
 )
 from dlboard.serve._pages._experiment._paging import Paging
+from dlboard.serve._pages._experiment._panel_actions import (
+    PANEL_COMMAND,
+    PANEL_EDIT_STORE_ID,
+    PanelActions,
+    PanelCommand,
+    PanelCommandRequest,
+    PanelSettings,
+)
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
-_PANEL_GRID_COLUMNS_JS = ClientsideScript(Path(__file__).with_name("panel_grid_columns.js"))
-_PANEL_GRID_COLUMNS_REFILL_JS = ClientsideScript(Path(__file__).with_name("panel_grid_columns_refill.js"))
-_PANEL_GRID_FOLLOWERS_JS = ClientsideScript(Path(__file__).with_name("panel_grid_followers.js"))
 
 # --- rename-panel modal ---
 RENAME_PANEL_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("rename-panel-modal")
@@ -197,40 +200,6 @@ def panel_control_modals() -> list[Component]:
     ]
 
 
-def _validated_layout_change(page_json: str) -> tuple[str, dict[str, Any]]:
-    """
-    The panel a layout control just changed, and the validated edit that makes to it (`{field: value}`).
-
-    Raises `PreventUpdate` unless the value really differs: a control's `value` mounting for the first
-    time reports the panel's current value back as a "change" even though nothing was actually
-    touched (and a cleared number input reports nothing usable).
-    """
-    if not ctx.triggered_id:
-        raise PreventUpdate
-    triggered = panel_view.PanelID.model_validate(ctx.triggered_id)
-    panel_name = triggered.panel
-    value = cast("Any", ctx.triggered[0]["value"])  # pyrefly: ignore [unsupported-operation]
-    match triggered.type:
-        case panel_view.PANEL_LAYOUT_CONTROL.type:
-            edit = {"layout": value}
-        case panel_view.PANEL_GRID_COLUMNS.type:
-            edit = {"grid_columns": value}
-        case _:
-            raise PreventUpdate
-
-    current_page = page_model.BasicExperimentPage.model_validate_json(page_json)
-    panel = next((p for p in current_page.panels if p.name == panel_name), None)
-    if panel is None:
-        raise PreventUpdate
-    try:
-        changed = PanelInstance[Any, Any].model_validate({**panel.model_dump(), **edit})
-    except ValidationError:
-        raise PreventUpdate from None
-    if changed == panel:
-        raise PreventUpdate
-    return panel_name, changed.model_dump(include=set(edit))
-
-
 def _register_create_panel(app: Dash) -> None:
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
@@ -328,11 +297,11 @@ def _register_delete_panel(app: Dash) -> None:
     @app.callback(
         Output(DELETE_PANEL_MODAL_ID, "opened", allow_duplicate=True),
         Output(DELETE_PANEL_TARGET_ID, "data"),
-        Input(panel_view.DELETE_PANEL_BUTTON.all(), "n_clicks"),
+        Input(PANEL_COMMAND.of(PanelCommand.DELETE), "data"),
         prevent_initial_call=True,
     )
-    def open_delete_panel_modal(_n_clicks_list: list[int]) -> tuple[bool, str]:
-        return True, require_triggered_id(panel_view.PanelID).panel
+    def open_delete_panel_modal(data: dict[str, Any]) -> tuple[bool, str]:
+        return True, PanelCommandRequest.model_validate(data).panel
 
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
@@ -429,103 +398,46 @@ def _register_reorder(app: Dash) -> None:
         return container, page.model_dump_json()
 
 
-def _register_toggle(app: Dash) -> None:
+def _register_panel_settings(app: Dash) -> None:
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
         Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
-        Input(panel_view.PANEL_SYNC_SWITCH.all(), "checked"),
+        Input(PANEL_EDIT_STORE_ID, "data"),
         State(ids.STATE_PAGE_STORAGE, "data"),
         State(ids.PANEL_PAGING_ID, "data"),
         prevent_initial_call=True,
     )
-    def toggle_panel_sync(
-        _checked_list: list[bool],
-        page_json: str,
-        paging_json: str,
-    ) -> tuple[html.Div, str]:
-        # Unlike button clicks, a Switch's `checked` is a meaningful trigger value even when
-        # `False`, so this can't reuse `require_triggered_id`'s "falsy value means no real
-        # trigger" check.
-        if not ctx.triggered_id:
-            raise PreventUpdate
-        panel_name = panel_view.PanelID.model_validate(ctx.triggered_id).panel
-        sync = bool(cast("Any", ctx.triggered[0]["value"]))  # pyrefly: ignore [unsupported-operation]
+    def edit_panel_settings(
+        data: dict[str, Any], page_json: str, paging_json: str
+    ) -> tuple[html.Div | NoUpdate, str]:
+        """
+        Give a panel the settings its actions menu changed (`panel_actions.js`).
 
-        # Like `sync_run_selection` (`_runs_table.py`): this Switch's `checked` is *set
-        # from* the panel's current `sync` value on every render, so a panel-sync switch mounting
-        # for the first time (e.g. this page's very first render) reports that same value back as
-        # a "change" even though nothing was actually toggled -- `prevent_initial_call` doesn't
-        # catch it because this component isn't in the static layout. Skip the rebuild when
-        # nothing really changed.
-        current_page = page_model.BasicExperimentPage.model_validate_json(page_json)
-        current_sync = next((p.sync for p in current_page.panels if p.name == panel_name), None)
-        if sync == current_sync:
-            raise PreventUpdate
-
-        def toggle(panels: list[Any]) -> list[Any]:
-            return page_model.set_panel_sync(panels, panel_name, sync=sync)
-
-        page, container = edits.commit(page_json, paging_json, edits.PageEdit(panels=toggle))
-        return container, page.model_dump_json()
-
-    @app.callback(
-        Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
-        Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
-        Input(panel_view.PANEL_LAYOUT_CONTROL.all(), "value"),
-        State(ids.STATE_PAGE_STORAGE, "data"),
-        State(ids.PANEL_PAGING_ID, "data"),
-        prevent_initial_call=True,
-    )
-    def change_panel_layout(_layouts: list[str], page_json: str, paging_json: str) -> tuple[html.Div, str]:
-        """Apply a panel's Packed/Grid toggle -- every chart's width changes with it, so the page is rebuilt."""
-        panel_name, edit = _validated_layout_change(page_json)
-        page, container = edits.commit(
-            page_json,
-            paging_json,
-            edits.PageEdit(panels=lambda panels: page_model.update_panel(panels, panel_name, edit)),
+        Sync and layout change how every chart in it is drawn, so the page is drawn again; a grid's column count is only
+        CSS, which the browser has applied already, so it is saved and no more: drawing every chart of a big panel again
+        blanked the page for as long as that took, on every click of the counter.
+        """
+        request = PanelActions.model_validate(data)
+        panel = next(
+            (
+                p
+                for p in page_model.BasicExperimentPage.model_validate_json(page_json).panels
+                if p.name == request.panel
+            ),
+            None,
         )
-        return container, page.model_dump_json()
-
-    # A grid's column count is only CSS: the browser applies it the instant the number changes, and the
-    # server just saves it. Rebuilding every chart in a big panel for it (as the layout toggle above
-    # must) blanked the page for as long as that took, on every click of the counter.
-    app.clientside_callback(
-        _PANEL_GRID_COLUMNS_JS.source,
-        Output(panel_view.PANEL_GRID.match(), "cols"),
-        Input(panel_view.PANEL_GRID_COLUMNS.match(), "value"),
-        prevent_initial_call=True,
-    )
-
-    # A cleared field is not a column count: nothing is applied or saved, and once it loses focus it shows the count again.
-    app.clientside_callback(
-        _PANEL_GRID_COLUMNS_REFILL_JS.source,
-        Output(panel_view.PANEL_GRID_COLUMNS.match(), "value"),
-        Input(panel_view.PANEL_GRID_COLUMNS.match(), "value"),
-        Input(panel_view.PANEL_GRID_COLUMNS.match(), "n_blur"),
-        State(ids.STATE_PAGE_STORAGE, "data"),
-        prevent_initial_call=True,
-    )
-
-    app.clientside_callback(
-        _PANEL_GRID_FOLLOWERS_JS.source,
-        Input(panel_view.PANEL_GRID_COLUMNS.all(), "value"),
-        State(panel_view.PANEL_GRID_COLUMNS.all(), "id"),
-        prevent_initial_call=True,
-    )
-
-    @app.callback(
-        Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
-        Input(panel_view.PANEL_GRID_COLUMNS.all(), "value"),
-        State(ids.STATE_PAGE_STORAGE, "data"),
-        prevent_initial_call=True,
-    )
-    def save_panel_grid_columns(_grid_columns: list[int], page_json: str) -> str:
-        """Persist a column count the browser has already applied -- see `panel_grid_columns.js`."""
-        panel_name, edit = _validated_layout_change(page_json)
-        page = edits.save_edit(
-            page_json, edits.PageEdit(panels=lambda panels: page_model.update_panel(panels, panel_name, edit))
+        if panel is None:
+            raise PreventUpdate
+        shown = PanelSettings.of(panel)
+        page_edit = edits.PageEdit(
+            panels=lambda panels: page_model.update_panel(
+                panels, request.panel, request.settings.model_dump()
+            )
         )
-        return page.model_dump_json()
+        if request.settings.model_copy(update={"grid_columns": shown.grid_columns}) == shown:
+            return no_update, edits.save_edit(page_json, page_edit).model_dump_json()
+        page, container = edits.commit(page_json, paging_json, page_edit)
+        return container, page.model_dump_json()
 
 
 def _register_chart_panel_move(app: Dash) -> None:
@@ -579,11 +491,11 @@ def _register_rename(app: Dash) -> None:
         Output(RENAME_PANEL_TARGET_ID, "data"),
         Output(RENAME_PANEL_NAME_INPUT_ID, "value"),
         Output(RENAME_PANEL_ERROR_ID, "children", allow_duplicate=True),
-        Input(panel_view.RENAME_PANEL_BUTTON.all(), "n_clicks"),
+        Input(PANEL_COMMAND.of(PanelCommand.RENAME), "data"),
         prevent_initial_call=True,
     )
-    def open_rename_panel_modal(_n_clicks_list: list[int]) -> tuple[bool, str, str, str]:
-        panel_name = require_triggered_id(panel_view.PanelID).panel
+    def open_rename_panel_modal(data: dict[str, Any]) -> tuple[bool, str, str, str]:
+        panel_name = PanelCommandRequest.model_validate(data).panel
         return True, panel_name, panel_name, ""
 
     @app.callback(
@@ -642,7 +554,7 @@ def register_panel_controls_callbacks(app: Dash) -> None:
     _register_delete_chart(app)
     _register_delete_panel(app)
     _register_reorder(app)
-    _register_toggle(app)
+    _register_panel_settings(app)
     _register_chart_panel_move(app)
     _register_rename(app)
     register_bulk_chart_edits(app)

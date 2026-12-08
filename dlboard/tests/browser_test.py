@@ -191,10 +191,9 @@ def _auto_generate_charts(page: Page) -> None:
 
 def _open_panel_menu(page: Page, index: int = 0) -> None:
     """
-    Open the actions menu on the `index`th panel header (its controls only mount once it opens).
+    Open the actions menu on the `index`th panel header (built only once it opens: `panel_actions.js`).
 
-    Waits for a menu that is still closing (picking an item closes it, with a fade) to be gone first: a click on its
-    button while it fades would toggle it shut again, and the control the test reaches for would never appear.
+    Waits for any menu still open to be gone first: a click on its button would toggle it shut instead.
     """
     menu = page.get_by_role("menu")
     expect(menu).to_have_count(0)
@@ -2595,8 +2594,8 @@ def test_the_runs_table_shows_how_each_run_ended_and_for_how_long(page: Page, li
 
 def test_panel_menu_controls_mount_only_when_the_menu_opens(page: Page, live_server_url: str) -> None:
     """
-    A header's less-used controls cost the browser ~50 ms each to mount, which made a page of hundreds
-    of panels take seconds to appear -- so they live in a menu whose contents only exist once it opens.
+    A header's less-used controls cost every update of the page while they are on it, which made a page of many panels
+    seconds slower to draw again -- so they live in a menu built in the browser once it opens (`panel_actions.js`).
     """
     _create_project_and_experiment(page, live_server_url, "Lazy Panel Menu Experiment")
     page.locator(".experiment-card").click()

@@ -1,7 +1,7 @@
 """Tests for the panel accordion header (hover controls) and the panel-mutation helpers.
 
-Sync/layout/rename/drag/delete all render as hover-revealed controls on each panel's own accordion
-header (`panel_header`/`panel_header_controls`) -- true DOM siblings of `AccordionControl` there,
+Drag, add and an actions menu (sync, layout, rename, delete: `_panel_actions.py`) render as hover-revealed controls on
+each panel's own accordion header (`panel_header`/`panel_header_controls`) -- true DOM siblings of `AccordionControl` there,
 not nested inside its native `<button>`. There's no separate "Manage panels" drawer/list anymore.
 Reordering is drag-and-drop (`_experiment_page_dragdrop.js`), not up/down buttons.
 """
@@ -27,6 +27,7 @@ from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _panel_view as panel_view
+from dlboard.serve._pages._experiment._panel_actions import PanelActions, PanelSettings
 
 if TYPE_CHECKING:
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
@@ -36,24 +37,19 @@ LineChart.register(allow_override=True)
 # ---- panel header: hover-revealed sync/layout/rename/drag/delete, siblings of AccordionControl ----
 
 
-def test_panel_header_contains_accordion_control_and_hover_controls() -> None:
-    panel = PanelInstance[Any, Any](name="train")
+@given(sync=st.booleans(), layout=st.sampled_from(["packed", "grid"]), columns=st.integers(1, 6))
+def test_a_panel_header_carries_the_panels_settings_to_its_actions_menu(
+    sync: bool, layout: Literal["packed", "grid"], columns: int
+) -> None:
+    """The menu (`panel_actions.js`) is drawn from what its button carries: the panel, and its settings as they are."""
+    panel = PanelInstance[Any, Any](name="train", sync=sync, layout=layout, grid_columns=columns)
 
-    rendered = panel_view.panel_header(panel)
+    button = _find_props(panel_view.panel_header(panel), panel_view.PANEL_ACTIONS_BUTTON.of("train"))
 
-    assert _find_props(rendered, panel_view.DELETE_PANEL_BUTTON.of("train")) is not None
-    assert _find_props(rendered, panel_view.PANEL_DRAG_HANDLE.of("train")) is not None
-    assert _find_props(rendered, panel_view.RENAME_PANEL_BUTTON.of("train")) is not None
-    assert _find_props(rendered, panel_view.PANEL_SYNC_SWITCH.of("train")) is not None
-    assert _find_props(rendered, panel_view.PANEL_LAYOUT_CONTROL.of("train")) is not None
-
-
-def test_panel_header_controls_delete_is_always_enabled() -> None:
-    controls = panel_view.panel_header_controls(PanelInstance[Any, Any](name="train"))
-
-    delete_button = _find_props(controls, panel_view.DELETE_PANEL_BUTTON.of("train"))
-    assert delete_button is not None
-    assert delete_button.get("disabled") is not True
+    assert button is not None
+    assert PanelActions.model_validate_json(button["data-dl-panel-actions"]) == PanelActions(
+        panel="train", settings=PanelSettings(sync=sync, layout=layout, grid_columns=columns)
+    )
 
 
 def test_panel_header_controls_drag_handle_carries_the_panel_name() -> None:
@@ -63,26 +59,6 @@ def test_panel_header_controls_drag_handle_carries_the_panel_name() -> None:
     assert handle is not None
     assert handle["draggable"] == "true"
     assert handle["data-panel-name"] == "train"
-
-
-def test_panel_header_controls_shows_sync_and_layout_state() -> None:
-    synced = panel_view.panel_header_controls(PanelInstance[Any, Any](name="p", sync=True, layout="grid"))
-    unsynced = panel_view.panel_header_controls(
-        PanelInstance[Any, Any](name="p", sync=False, layout="packed")
-    )
-
-    synced_switch = _find_props(synced, panel_view.PANEL_SYNC_SWITCH.of("p"))
-    synced_layout = _find_props(synced, panel_view.PANEL_LAYOUT_CONTROL.of("p"))
-    unsynced_switch = _find_props(unsynced, panel_view.PANEL_SYNC_SWITCH.of("p"))
-    unsynced_layout = _find_props(unsynced, panel_view.PANEL_LAYOUT_CONTROL.of("p"))
-    assert synced_switch is not None
-    assert synced_switch["checked"] is True
-    assert synced_layout is not None
-    assert synced_layout["value"] == "grid"
-    assert unsynced_switch is not None
-    assert unsynced_switch["checked"] is False
-    assert unsynced_layout is not None
-    assert unsynced_layout["value"] == "packed"
 
 
 # ---- reorder_panel ----
@@ -113,16 +89,7 @@ def test_reorder_panel_moves_it_before_or_after_the_target_and_nothing_else(
     assert [p.name for p in result] == _moved(names, at.get(moved, -1), at.get(target, -1), after=after)
 
 
-# ---- panel sync: switch + set_panel_sync + _apply_panel_sync ----
-
-
-def test_set_panel_sync_updates_only_the_named_panel() -> None:
-    panels = [PanelInstance[Any, Any](name=n) for n in ("a", "b")]
-
-    result = page_model.set_panel_sync(panels, "a", sync=False)
-
-    by_name = {p.name: p.sync for p in result}
-    assert by_name == {"a": False, "b": True}
+# ---- panel sync: _apply_panel_sync ----
 
 
 def test_apply_panel_sync_drops_sync_id_when_disabled() -> None:
@@ -160,20 +127,6 @@ def test_a_grid_panel_renders_with_its_own_column_count() -> None:
 
     assert isinstance(rendered, dmc.SimpleGrid)
     assert rendered.cols == 2  # pyrefly: ignore [missing-attribute]
-
-
-@pytest.mark.parametrize(("layout", "shows_columns"), [("grid", True), ("packed", False)])
-def test_the_grid_column_input_is_only_offered_for_a_grid_panel(
-    layout: Literal["packed", "grid"], *, shows_columns: bool
-) -> None:
-    controls = panel_view.panel_header_controls(
-        PanelInstance[Any, Any](name="a", layout=layout, grid_columns=4)
-    )
-
-    columns = _find_props(controls, panel_view.PANEL_GRID_COLUMNS.of("a"))
-    assert (columns is not None) is shows_columns
-    if columns is not None:
-        assert columns["value"] == 4
 
 
 def test_apply_panel_sync_scopes_sync_id_to_the_panel_when_enabled() -> None:
