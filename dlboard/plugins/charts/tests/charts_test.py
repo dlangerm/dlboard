@@ -14,7 +14,7 @@ from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 from pydantic import ValidationError
 
-from dlboard.conftest import props
+from dlboard.conftest import FigureTrace, props, themed_figure
 from dlboard.models import RUN_NAME_COLUMN, ChartInstance, MetricReduction
 from dlboard.plugins.charts import line_chart
 from dlboard.plugins.charts._axis_label import (
@@ -29,14 +29,8 @@ from dlboard.plugins.charts._sampling import (
     shared_sample_grid,
 )
 from dlboard.plugins.charts.bar_chart import BarChart, BarChartSettings
-from dlboard.plugins.charts.line_chart import (
-    _TICK_FORMATTER,
-    _TOOLTIP_CONTENT,
-    _TOOLTIP_LABEL_FORMATTER,
-    LineChart,
-    LineChartSettings,
-)
-from dlboard.serve import series_color
+from dlboard.plugins.charts.line_chart import VALUE_TICKS, LineChart, LineChartSettings, LineHover, XAxisType
+from dlboard.serve import series_color, series_dash
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -45,12 +39,21 @@ if TYPE_CHECKING:
 
 
 def _plot(chart: dmc.Stack) -> Component:
-    """The plot a line or bar chart renders under its title."""
-    return next(node for node in chart._traverse() if isinstance(node, (dmc.LineChart, dmc.BarChart)))
+    """The plot a bar chart renders under its title."""
+    return next(node for node in chart._traverse() if isinstance(node, dmc.BarChart))
 
 
 def _props(chart: dmc.Stack) -> dict[str, Any]:
     return props(_plot(chart))
+
+
+def _traces(chart: dmc.Stack) -> list[FigureTrace]:
+    return themed_figure(chart).data
+
+
+def _hover(chart: dmc.Stack) -> LineHover:
+    """What a line chart of runs tells its hover (`line_chart.js`)."""
+    return LineHover.model_validate(themed_figure(chart).layout.meta)
 
 
 _YS = st.floats(-1e6, 1e6)
@@ -173,7 +176,7 @@ def _metrics_df(points_per_run: int, n_runs: int = 2) -> pd.DataFrame:
 def test_line_chart_render_sample_bounds_points() -> None:
     df = _metrics_df(2000)
     chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", sample=True, max_points=50), df)
-    assert len(_props(chart)["data"]) <= 50
+    assert all(len(trace.x) <= 50 for trace in _traces(chart))
 
 
 @pytest.mark.parametrize(
@@ -198,40 +201,40 @@ def test_a_line_chart_that_read_far_more_points_than_it_draws_says_how_many(
 def test_line_chart_render_no_sample_keeps_all_points() -> None:
     df = _metrics_df(2000)
     chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", sample=False), df)
-    assert len(_props(chart)["data"]) == 2000
+    assert [len(trace.x) for trace in _traces(chart)] == [2000, 2000]
 
 
-def test_line_chart_render_series_and_datakey() -> None:
-    df = _metrics_df(20, n_runs=3)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
-    props = _props(chart)
-    assert props["dataKey"] == "step"
-    assert {s["name"] for s in props["series"]} == {"1", "2", "3"}
-
-
-def test_line_chart_series_label_defaults_to_run_id_without_a_run_name_column() -> None:
+@pytest.mark.parametrize(
+    ("names", "labels"),
+    [
+        pytest.param(None, ["Run 1", "Run 2"], id="by-id-without-a-run-name-column"),
+        pytest.param(
+            {1: "uptight-yak", 2: "abstract-goldfish"}, ["uptight-yak", "abstract-goldfish"], id="by-name"
+        ),
+    ],
+)
+def test_a_line_chart_draws_and_names_a_line_per_run_in_its_colour_and_dash(
+    names: dict[int, str] | None, labels: list[str]
+) -> None:
+    """`fetch_panel_dataframe` merges a `run_name` column onto the dataframe: the chart names each run by it."""
     df = _metrics_df(5, n_runs=2)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
-    labels = {s["name"]: s["label"] for s in _props(chart)["series"]}
-    assert labels == {"1": "Run 1", "2": "Run 2"}
+    if names:
+        df[RUN_NAME_COLUMN] = df["run_id"].map(names)
 
-
-def test_line_chart_series_label_uses_the_run_name_column_when_present() -> None:
-    """`fetch_panel_dataframe` merges a `run_name` column onto the dataframe for charts that want
-    to label by name instead of bare id -- `line_chart.py` must read it, not just carry it along."""
-    df = _metrics_df(5, n_runs=2)
-    df[RUN_NAME_COLUMN] = df["run_id"].map({1: "uptight-yak", 2: "abstract-goldfish"})
     chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
-    labels = {s["name"]: s["label"] for s in _props(chart)["series"]}
-    assert labels == {"1": "uptight-yak", "2": "abstract-goldfish"}
+
+    traces, hover = _traces(chart), _hover(chart)
+    assert [trace.name for trace in traces] == labels
+    assert [run.label for run in hover.runs] == labels
+    assert [trace.line["color"] for trace in traces] == [series_color(1), series_color(2)]
+    assert [run.dasharray for run in hover.runs] == [series_dash(1).dasharray, series_dash(2).dasharray]
 
 
 @given(st.dictionaries(st.integers(1, 4), st.sets(st.integers(0, 20), min_size=1), min_size=1))
-def test_line_chart_never_shows_a_run_where_it_did_not_log(logged: dict[int, set[int]]) -> None:
+def test_line_chart_draws_a_run_only_where_it_logged(logged: dict[int, set[int]]) -> None:
     """
-    A run's line goes only through the steps it logged (not a staircase of nearest values), and stops at its last.
+    A run's line goes only through the steps it logged, not through values filled in from another run's steps.
 
-    Its tooltip, at any step of its own range, names its nearest logged value (the earlier on a tie) and none past it.
     Each logged value is `10 * step + run`, so a value says where it came from.
     """
     df = pd.DataFrame(
@@ -243,45 +246,38 @@ def test_line_chart_never_shows_a_run_where_it_did_not_log(logged: dict[int, set
     )
     chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", sample=False), df)
 
-    rows: list[dict[str, float]] = _props(chart)["data"]
-    assert [row["step"] for row in rows] == sorted(set().union(*logged.values()))
-    for row, (run, steps) in ((row, run_steps) for row in rows for run_steps in logged.items()):
-        step = row["step"]
-        nearest = min(steps, key=lambda at: (abs(at - step), at))
-        line, tooltip, tooltip_step = row[str(run)], row[f"{run}__y"], row[f"{run}__x"]
-        assert line == 10 * step + run if step in steps else np.isnan(line)
-        if min(steps) <= step <= max(steps):
-            assert (tooltip, tooltip_step) == (10 * nearest + run, nearest)
-        else:
-            assert np.isnan([tooltip, tooltip_step]).all()
+    drawn = {trace.name: (trace.x, trace.y) for trace in _traces(chart)}
+    assert drawn == {
+        f"Run {run}": (sorted(steps), [10.0 * step + run for step in sorted(steps)])
+        for run, steps in sorted(logged.items())
+    }
 
 
-def test_line_chart_syncs_by_value_not_index() -> None:
-    """Charts with the same syncId but different sampling rates must sync by x-value.
+def test_a_line_chart_hovers_itself_and_every_chart_along_its_x_axis() -> None:
+    """Plotly's own hover is off: `line_chart.js` lists every run, and follows the pointer on charts of the same x axis."""
+    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), _metrics_df(20))
 
-    Recharts' default syncMethod ("index") lines up points by row position, so two
-    synced charts with different row counts (e.g. one sampled, one not) show the
-    tooltip/crosshair at mismatched x-values. syncMethod="value" fixes that.
-    """
-    df = _metrics_df(20)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
-    props = _props(chart)
-    assert props["lineChartProps"]["syncMethod"] == "value"
-    assert props["lineChartProps"]["syncId"] == "step"
+    layout = themed_figure(chart).layout
+    assert layout.hovermode is False
+    assert (_hover(chart).title, _hover(chart).x_axis) == ("loss", "step")
 
 
 @pytest.mark.parametrize(
     ("lrs", "dots"),
     [
-        pytest.param({1: [0.1] * 3, 2: [0.1] * 3, 3: [0.01] * 3}, True, id="every-run-keeps-one-lr"),
         pytest.param(
-            {1: [0.1, 0.05, 0.01], 2: [0.1, 0.05, 0.01]}, False, id="runs-sharing-an-lr-at-every-step"
+            {1: [0.1] * 3, 2: [0.1] * 3, 3: [0.01] * 3}, [True, True, True], id="every-run-keeps-one-lr"
         ),
-        pytest.param({1: [0.1, 0.05, 0.01], 2: [0.1] * 3}, True, id="one-run-keeps-its-lr"),
+        pytest.param(
+            {1: [0.1, 0.05, 0.01], 2: [0.1, 0.05, 0.01]},
+            [False, False],
+            id="runs-sharing-an-lr-at-every-step",
+        ),
+        pytest.param({1: [0.1, 0.05, 0.01], 2: [0.1] * 3}, [False, True], id="one-run-keeps-its-lr"),
     ],
 )
 def test_line_chart_over_a_shared_x_value_keeps_every_run_and_draws_a_run_of_one_point_as_a_dot(
-    lrs: dict[int, list[float]], dots: bool
+    lrs: dict[int, list[float]], dots: list[bool]
 ) -> None:
     """
     Runs with the same x (a learning rate) at the same step each have their own value there, and a run whose x never
@@ -295,31 +291,37 @@ def test_line_chart_over_a_shared_x_value_keeps_every_run_and_draws_a_run_of_one
         ]
     )
     chart = LineChart.render(LineChartSettings(column="grad_norm", x_axis="lr"), df)
-    plot = _props(chart)
-    assert [series["name"] for series in plot["series"]] == [str(run_id) for run_id in lrs]
-    for run_id, run_lrs in lrs.items():
-        mine = [row[str(run_id)] for row in plot["data"] if row[str(run_id)] == row[str(run_id)]]  # not NaN
-        assert len(mine) == len(
-            set(run_lrs)
-        )  # a value for each of the x's it logged, whoever else logged them
-    assert plot["withDots"] is dots
+
+    traces = _traces(chart)
+    assert [len(trace.x) for trace in traces] == [len(set(run_lrs)) for run_lrs in lrs.values()]
+    assert [trace.mode == "markers" for trace in traces] == dots
 
 
-def test_line_chart_x_axis_defaults_to_numeric_scale() -> None:
-    """Regression: Recharts' default XAxis type is "category" (equal pixel spacing per distinct
-    x value, regardless of its numeric size), which makes irregularly-spaced steps look like
-    they're nonlinearly compressing. A numeric x column like step/epoch should be spaced by its
-    actual value by default.
-    """
+@pytest.mark.parametrize(
+    ("x_axis_type", "plotly_type"), [("number", "linear"), ("category", "category"), ("time", "linear")]
+)
+def test_line_chart_x_axis_spaces_points_as_its_type_says(x_axis_type: XAxisType, plotly_type: str) -> None:
+    """Regression: an x axis of steps or epochs is spaced by value by default, not a category's equal spacing per x."""
     df = _metrics_df(20)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
-    assert _props(chart)["xAxisProps"] == {"type": "number"}
+    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", x_axis_type=x_axis_type), df)
+    assert themed_figure(chart).layout.xaxis.type == plotly_type
+    assert _hover(chart).x_type == x_axis_type
 
 
-def test_line_chart_x_axis_type_is_configurable() -> None:
-    df = _metrics_df(20)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", x_axis_type="category"), df)
-    assert _props(chart)["xAxisProps"] == {"type": "category"}
+@pytest.mark.parametrize(
+    ("legend", "group_by", "shown"), [(False, "", False), (True, "", True), (False, "hidden_size", True)]
+)
+def test_a_line_chart_shows_a_legend_only_when_asked_or_of_groups(
+    legend: bool, group_by: str, shown: bool
+) -> None:
+    """The plot keeps the chart's height: a run is named by the hover and the run table, a group only by a legend."""
+    df = _hparam_grouped_df({1: 128, 2: 256}, {1: [0.8, 0.9], 2: [0.7, 0.75]})
+
+    chart = LineChart.render(
+        LineChartSettings(column="accuracy", x_axis="step", legend=legend, group_by=group_by), df
+    )
+
+    assert themed_figure(chart).layout.showlegend is shown
 
 
 @pytest.mark.parametrize(
@@ -358,72 +360,41 @@ def test_a_bar_chart_on_a_date_axis_groups_only_the_values_that_are_dates_in_dat
     ]
 
 
-def test_line_chart_x_axis_type_date_converts_timestamps_to_epoch_millis() -> None:
-    """
-    Regression: a timestamp x-axis (e.g. timestamp_utc) previously only offered "number"/
-    "category" -- neither sensible for a real calendar timestamp. Recharts has no native time
-    scale, so "date" renders as a numeric axis (epoch ms) with a date-formatting tick/tooltip.
-    The domain must be the data's own range: Recharts' default `[0, "auto"]` would drag an epoch-ms
-    axis back to 1970 and squeeze every real point into a sliver at the right edge.
-    """
+def test_line_chart_x_axis_type_date_places_timestamps_as_dates() -> None:
+    """A timestamp x-axis (e.g. timestamp_utc) is a date axis, its values the epoch milliseconds Plotly places as dates."""
     df = _metrics_df(3).assign(
         timestamp_utc=["2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z"] * 2
     )
     chart = LineChart.render(
         LineChartSettings(column="loss", x_axis="timestamp_utc", x_axis_type="date", sample=False), df
     )
-    props = _props(chart)
 
-    assert props["xAxisProps"] == {
-        "type": "number",
-        "tickFormatter": {"function": "lineChartDateTick"},
-        "domain": ["dataMin", "dataMax"],
-    }
-    assert props["tooltipProps"]["labelFormatter"] == {"function": "lineChartTooltipLabelDate"}
+    assert themed_figure(chart).layout.xaxis.type == "date"
     epoch_start = pd.Timestamp("2026-01-01T00:00:00Z").value // 10**6
-    assert sorted(row["timestamp_utc"] for row in props["data"]) == [
-        epoch_start,
-        epoch_start + 1000,
-        epoch_start + 2000,
-    ]
+    assert _traces(chart)[0].x == [epoch_start, epoch_start + 1000, epoch_start + 2000]
 
 
-def test_line_chart_js_function_names_are_defined_in_the_tooltip_js() -> None:
-    """
-    Every `{"function": "..."}` name `render` can hand to `xAxisProps`/`tooltipProps` must actually
-    be registered on `window.dashMantineFunctions` in `line_chart_tooltip.js`, or the browser fails
-    at render time with "No match for [name] in window.dashMantineFunctions" -- a typo/rename on
-    either side breaks this silently at the Python level (nothing here calls the JS), so check the
-    two files agree directly instead.
-    """
-    js_source = Path(line_chart.__file__).with_name("line_chart_tooltip.js").read_text()
-    referenced_names = {
-        *_TICK_FORMATTER.values(),
-        *_TOOLTIP_LABEL_FORMATTER.values(),
-        "lineChartTooltipLabel",
-        _TOOLTIP_CONTENT,
-    }
-    for name in referenced_names:
-        assert f"window.dashMantineFunctions.{name} =" in js_source, f"{name} is not defined in the JS"
-
-
-def test_line_chart_x_axis_type_time_formats_as_a_duration() -> None:
-    """A "time" x-axis (elapsed seconds, e.g. a run's training time) keeps its raw numeric values
-    but formats ticks/tooltip as h:mm:ss instead of a bare number.
-    """
-    df = _metrics_df(3).assign(elapsed_seconds=[0, 65, 130] * 2)
+@pytest.mark.parametrize(
+    ("elapsed", "unit", "seconds_per_x"),
+    [
+        ([0, 65, 110], "s", 1),
+        ([0, 65, 130], "min", 60),
+        ([0, 3600, 7200], "h", 3600),
+        ([0, 86400, 3 * 86400], "d", 86400),
+    ],
+)
+def test_line_chart_x_axis_type_time_counts_in_the_largest_unit_it_spans_two_of(
+    elapsed: list[int], unit: str, seconds_per_x: int
+) -> None:
+    """A "time" x-axis (elapsed seconds, e.g. a run's training time) is counted in a unit it names; the hover says h:mm:ss."""
+    df = _metrics_df(3).assign(elapsed_seconds=elapsed * 2)
     chart = LineChart.render(
         LineChartSettings(column="loss", x_axis="elapsed_seconds", x_axis_type="time", sample=False), df
     )
-    props = _props(chart)
 
-    assert props["xAxisProps"] == {
-        "type": "number",
-        "tickFormatter": {"function": "lineChartTimeTick"},
-        "domain": ["dataMin", "dataMax"],
-    }
-    assert props["tooltipProps"]["labelFormatter"] == {"function": "lineChartTooltipLabelTime"}
-    assert sorted(row["elapsed_seconds"] for row in props["data"]) == [0, 65, 130]
+    assert themed_figure(chart).layout.xaxis.title["text"] == f"elapsed_seconds ({unit})"
+    assert _traces(chart)[0].x == [seconds / seconds_per_x for seconds in elapsed]
+    assert _hover(chart).seconds_per_x == seconds_per_x
 
 
 def test_line_chart_render_does_not_mutate_input_dataframe() -> None:
@@ -457,14 +428,13 @@ def test_line_chart_date_x_axis_does_not_corrupt_a_later_chart_sharing_the_dataf
     LineChart.render(LineChartSettings(column="loss", x_axis="timestamp_utc", x_axis_type="date"), df)
     actual = LineChart.render(LineChartSettings(column="epoch", x_axis="step"), df)
 
-    assert _props(actual)["data"] == _props(expected)["data"]
-    assert _props(actual)["series"] == _props(expected)["series"]
+    assert themed_figure(actual) == themed_figure(expected)
 
 
 def test_line_chart_sampled_siblings_share_x_values_for_syncing() -> None:
     """Two charts in the same panel (same shared dataframe), plotting different metrics, must
-    sample the same x-values -- otherwise a synced tooltip only lines up where their independently
-    picked sample sets happen to intersect.
+    sample the same x-values -- otherwise the hover, which follows the pointer on both, lines up only where their
+    independently picked sample sets happen to intersect.
     """
     n = 2000
     df = _metrics_df(n).assign(acc=lambda d: (d["loss"] * -1 + 3).round(2))
@@ -472,9 +442,7 @@ def test_line_chart_sampled_siblings_share_x_values_for_syncing() -> None:
     loss_chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", max_points=50), df)
     acc_chart = LineChart.render(LineChartSettings(column="acc", x_axis="step", max_points=50), df)
 
-    loss_steps = {row["step"] for row in _props(loss_chart)["data"]}
-    acc_steps = {row["step"] for row in _props(acc_chart)["data"]}
-    assert loss_steps == acc_steps
+    assert [trace.x for trace in _traces(loss_chart)] == [trace.x for trace in _traces(acc_chart)]
 
 
 def test_line_chart_averages_a_sampled_x_axis_that_repeats_within_a_run() -> None:
@@ -484,9 +452,9 @@ def test_line_chart_averages_a_sampled_x_axis_that_repeats_within_a_run() -> Non
 
     chart = LineChart.render(LineChartSettings(column="loss", x_axis="epoch", max_points=20), df)
 
-    data = _props(chart)["data"]
-    assert 3 <= len(data) <= 20
-    assert {row["1"] for row in data} == {4.5}
+    (trace,) = _traces(chart)
+    assert 3 <= len(trace.y) <= 20
+    assert set(trace.y) == {4.5}
 
 
 def _hparam_grouped_df(hidden_sizes: dict[int, int], accuracies: dict[int, list[float]]) -> pd.DataFrame:
@@ -769,10 +737,10 @@ def test_line_chart_shortens_a_long_x_axis_name_to_the_chosen_axis_title_length(
         LineChartSettings(column="loss", x_axis=LONG_METRIC, max_axis_label_chars=limit), df
     )
 
-    label = _props(chart)["xAxisLabel"]
+    label = themed_figure(chart).layout.xaxis.title["text"]
     assert label.startswith("…")
     assert len(label) == limit
-    assert LONG_METRIC.endswith(label.removeprefix("…"))  # pyrefly: ignore [unknown-argument-type]
+    assert LONG_METRIC.endswith(label.removeprefix("…"))
 
 
 @pytest.mark.parametrize("limit", [MIN_MAX_AXIS_LABEL_CHARS, 20, DEFAULT_MAX_AXIS_LABEL_CHARS])
@@ -818,14 +786,12 @@ def test_a_chart_of_its_own_x_axis_is_refused_so_a_page_drawing_by_epoch_leaves_
     assert loss.drawn_with(page).parameters["x_axis"] == "epoch"
 
 
-def test_line_chart_gives_its_value_axis_room_for_ticks_and_no_title_of_its_own() -> None:
+def test_line_chart_value_axis_has_compact_ticks_and_no_title_of_its_own() -> None:
     chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), _metrics_df(5))
 
-    assert "yAxisLabel" not in _props(chart)
-    y_axis = _props(chart)["yAxisProps"]
-    assert y_axis["width"] == VALUE_AXIS_WIDTH
-    js_source = Path(line_chart.__file__).with_name("line_chart_tooltip.js").read_text()
-    assert f"window.dashMantineFunctions.{y_axis['tickFormatter']['function']} =" in js_source
+    y_axis = themed_figure(chart).layout.yaxis
+    assert y_axis.title == {}
+    assert y_axis.tickformat == VALUE_TICKS
 
 
 def test_line_chart_tooltip_is_titled_with_the_whole_metric_name() -> None:
@@ -833,7 +799,7 @@ def test_line_chart_tooltip_is_titled_with_the_whole_metric_name() -> None:
 
     chart = LineChart.render(LineChartSettings(column=LONG_METRIC, x_axis="step"), df)
 
-    assert _props(chart)["tooltipProps"]["chartTitle"] == LONG_METRIC
+    assert _hover(chart).title == LONG_METRIC
 
 
 @pytest.mark.parametrize(("orientation", "gets_room_for_ticks"), [("horizontal", True), ("vertical", False)])

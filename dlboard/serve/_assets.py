@@ -48,8 +48,8 @@ def serve_asset(app: Dash, kind: AssetKind, name: str, content: bytes) -> str:
     """
     Serve `content` from `app` under a content-hashed URL derived from `name`, and return that URL.
 
-    `name` is only the human-readable part of the URL (`line_chart_tooltip.js` is served as
-    `.../line_chart_tooltip.<hash>.js`); two assets may share a name as long as their content
+    `name` is only the human-readable part of the URL (`line_chart.js` is served as
+    `.../line_chart.<hash>.js`); two assets may share a name as long as their content
     differs.
     """
     digest = hashlib.sha256(content).hexdigest()[:_HASH_LENGTH]

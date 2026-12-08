@@ -23,7 +23,7 @@ import json
 import re
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 from urllib.parse import parse_qs, urlparse
 
 import numpy as np
@@ -44,9 +44,7 @@ from dlboard.client.histograms import ExponentialBinning
 from dlboard.conftest import run_task
 from dlboard.models import OVERLAY_KEY_SUFFIX, RUN_NAME_COLUMN, PanelInstance, overlay_key
 from dlboard.plugins.backend.artifact_purge_worker import PurgeTask
-from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET
 from dlboard.plugins.charts.image_series import IMAGE_WINDOW_STEPS, ImageChart
-from dlboard.plugins.charts.line_chart import LEGEND_MAX_HEIGHT
 from dlboard.plugins.charts.plotly_chart import PLOTLY_WINDOW_STEPS, PlotlyChart
 from dlboard.serve import get_system_data_store
 from dlboard.serve._backend._artifact_download import artifact_url
@@ -224,7 +222,7 @@ def test_logged_metrics_render_as_a_real_chart(
                 experiment_id=experiment_id,
                 run_id=run.id,
                 step=step,
-                metrics={"loss": 1.0},
+                metrics={"loss": 1.0 / (step + 1)},  # a line with height: a flat one is no box to see
                 timestamp_utc=pendulum.now("UTC"),
             )
             for step in range(3)
@@ -237,10 +235,10 @@ def test_logged_metrics_render_as_a_real_chart(
     # `Paging.opened`'s own fallback opens the first (and here, only) panel by
     # default -- no click needed to see it render.
 
-    # Scoped to the panel's own content area, not the whole page -- the panel header's own hover
-    # controls (the tab-move `Select`'s dropdown chevron, the accordion chevron, ...) are also
-    # `<svg>` elements, and would make this locator ambiguous if it searched the whole container.
-    expect(page.locator(".dl-panel-body svg")).to_be_visible()
+    expect(page.locator(_LINES)).to_be_visible()
+    # Its bar zooms, pans and saves, but never uploads the chart to Plotly Cloud.
+    expect(page.get_by_role("button", name="Download plot as a PNG")).to_have_count(1)
+    expect(page.get_by_role("button", name="Share chart...")).to_have_count(0)
     assert console_errors == []
 
 
@@ -436,13 +434,20 @@ def _wait_until[T](get_actual: Callable[[], list[T]], expected: list[T]) -> None
     assert actual == expected
 
 
+_LINES: Final = ".dl-panel-body .js-plotly-plot .scatterlayer .js-line"
+"""Every line a panel's charts draw: a run's, in a line chart."""
+
+_PLOT_AREA: Final = ".js-plotly-plot .nsewdrag"
+"""A Plotly chart's plot, inside its axes: what is hovered and dragged to zoom."""
+
+
 def _hover_until[T](page: Page, x: float, y: float, read: Callable[[], list[T]], expected: list[T]) -> None:
     """
     Hover (`x`, `y`) until `read()` is `expected`, moving onto it again before each read.
 
     A chart shows its tooltip once the pointer moves over it, and only then: one that missed that move (drawn again
     under the pointer, or not yet listening) shows none until the next, however long a test waits (#906). Two moves
-    each time, not one: Recharts recomputes the hovered point only on a real change of position.
+    each time, not one: a move to where the pointer already is is no move.
     """
 
     def hovered() -> list[T]:
@@ -451,6 +456,21 @@ def _hover_until[T](page: Page, x: float, y: float, read: Callable[[], list[T]],
         return read()
 
     _wait_until(hovered, expected)
+
+
+def _hover_names_runs(page: Page, expected: list[str]) -> None:
+    """Hover the middle of a panel's first line chart until its tooltip names the `expected` runs, in any order."""
+    plot = page.locator(f".dl-panel-body {_PLOT_AREA}").first
+    expect(plot).to_be_visible()
+    box = plot.bounding_box()
+    assert box is not None
+    _hover_until(
+        page,
+        box["x"] + box["width"] / 2,
+        box["y"] + box["height"] / 2,
+        lambda: sorted(page.locator(".dl-chart-tooltip-name").all_text_contents()),
+        sorted(expected),
+    )
 
 
 def test_drag_and_drop_reorders_panels(page: Page, live_server_url: str, console_errors: list[str]) -> None:
@@ -1037,7 +1057,7 @@ def test_each_run_is_drawn_in_its_own_palette_color_and_dash_matching_its_run_ta
 ) -> None:
     """
     Runs are colored by `series_color` -- CSS variables, not literal colors -- so this checks the
-    part a Python test can't: that the variables actually resolve through Recharts' SVG to real
+    part a Python test can't: that the variables actually resolve through Plotly's SVG to real
     stroke colors -- and that the navbar run table labels each run with the very same color and
     dash, so it reads as the charts' legend. Nine runs are more than the palette's colors, so two
     share one and are told apart by a dash (#500).
@@ -1064,7 +1084,7 @@ def test_each_run_is_drawn_in_its_own_palette_color_and_dash_matching_its_run_ta
     page.reload()
     _auto_generate_charts(page)
 
-    curves = page.locator(".dl-panel-body .recharts-line-curve")
+    curves = page.locator(_LINES)
     expect(curves).to_have_count(runs)
     # Each line as (its color, its dash).
     lines = curves.evaluate_all(
@@ -1112,7 +1132,7 @@ def test_the_charts_draw_the_newest_runs_until_the_run_table_selects_others(
     page.reload()
     _auto_generate_charts(page)
 
-    curves = page.locator(".dl-panel-body .recharts-line-curve")
+    curves = page.locator(_LINES)
     expect(curves).to_have_count(20)
 
     oldest = runs[0].name or f"Run {runs[0].id}"
@@ -1167,10 +1187,10 @@ def _log_runs(
     return runs
 
 
-def test_a_line_charts_legend_of_many_runs_leaves_its_plot_a_usable_height(
+def test_a_line_chart_of_many_runs_keeps_its_plot_the_charts_height(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    """Twelve runs' legend wraps over many rows: it is capped, and scrolls to the rest, instead of squashing the plot."""
+    """Twelve runs draw no legend under the plot unless asked to (a chart setting): the hover names them instead."""
     _create_project_and_experiment(page, live_server_url, "Many Runs Legend Experiment")
     page.locator(".experiment-card").click()
     experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
@@ -1179,15 +1199,11 @@ def test_a_line_charts_legend_of_many_runs_leaves_its_plot_a_usable_height(
     _auto_generate_charts(page)
 
     chart = page.locator(".dl-chart-item").first
-    legend = chart.locator(".recharts-legend-wrapper")
-    expect(legend.locator(".mantine-ChartLegend-legendItem")).to_have_count(12)
-    expect(legend).to_have_js_property("clientHeight", LEGEND_MAX_HEIGHT)
-    assert legend.evaluate(
-        "(el) => el.scrollHeight > el.clientHeight"
-    )  # every run is still there to scroll to
-    plot = chart.locator(".recharts-cartesian-grid").bounding_box()
+    expect(chart.locator(".scatterlayer .js-line")).to_have_count(12)
+    expect(chart.locator(".legend")).to_have_count(0)
+    plot = chart.locator(_PLOT_AREA).bounding_box()
     assert plot is not None
-    assert plot["height"] > 150  # of the chart's 300, the rest being its title, legend and axis
+    assert plot["height"] > 230  # of the chart's 300, the rest being its axis
     assert console_errors == []
 
 
@@ -1203,7 +1219,7 @@ def test_a_selection_past_the_run_cap_is_refused_and_the_charts_keep_the_last_on
     page.reload()
     _auto_generate_charts(page)
 
-    curves = page.locator(".dl-panel-body .recharts-line-curve")
+    curves = page.locator(_LINES)
     expect(curves).to_have_count(3)
     rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")
     expect(rows).to_have_count(3)
@@ -1244,10 +1260,10 @@ def test_runs_logged_after_a_selection_are_counted_as_not_drawn(
     assert console_errors == []
 
 
-def test_chart_legend_labels_each_run_by_name_matching_its_run_table_row(
+def test_chart_hover_names_each_run_by_name_matching_its_run_table_row(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    """The line chart's legend reads a run's auto-generated name, not its bare id -- same name the
+    """The line chart's hover reads a run's auto-generated name, not its bare id -- same name the
     navbar run table already shows for that run."""
     _create_project_and_experiment(page, live_server_url, "Chart Legend Names Experiment")
     page.locator(".experiment-card").click()
@@ -1270,14 +1286,11 @@ def test_chart_legend_labels_each_run_by_name_matching_its_run_table_row(
     page.reload()
     _auto_generate_charts(page)
 
-    legend_items = page.locator(".mantine-ChartLegend-legendItemName")
-    expect(legend_items).to_have_count(3)
-    legend_names = set(legend_items.all_text_contents())
-    table_names = set(
+    table_names = sorted(
         page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-cell[col-id='run_name']").all_text_contents()
     )
-    assert legend_names == table_names
-    assert not any(name.startswith("Run ") for name in legend_names), legend_names
+    _hover_names_runs(page, table_names)
+    assert not any(name.startswith("Run ") for name in table_names), table_names
     assert console_errors == []
 
 
@@ -1285,15 +1298,9 @@ def test_chart_tooltip_shows_every_series_at_every_hovered_x_position(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """
-    Regression test for inconsistent hover tooltips.
-
-    `LineChart.render()` pivots each run's logged points into its own column, indexed by x-value
-    (`line_chart.py`'s `df.pivot(index=x_axis, columns="run_id", ...)`); any (x, run) combination a
-    run never logged at -- routine the moment two runs have different step counts or get sampled
-    differently, not a contrived edge case -- becomes `NaN` in that pivoted table. Recharts' default
-    tooltip only lists a series whose value at the *exact* hovered row is non-`NaN`, so which runs
-    show up depends entirely on which exact x happens to get hovered -- series visibly pop in and
-    out as the cursor moves, even though every run has real data spanning the whole visible range.
+    Regression test for inconsistent hover tooltips: runs routinely log at different x's (different step counts,
+    different sampling), and a tooltip that listed only the runs logged at exactly the hovered x had series visibly pop
+    in and out as the cursor moved, even though every run has real data spanning the whole visible range.
 
     Expected behavior: hovering any x position within a series' own logged range shows that
     series' *closest* value, consistently, not "whichever run happened to log exactly this x" --
@@ -1339,8 +1346,8 @@ def test_chart_tooltip_shows_every_series_at_every_hovered_x_position(
     # `Paging.opened`'s own fallback opens the first (and here, only) panel by
     # default -- no click needed to see it render.
 
-    svg = page.locator(".dl-panel-body svg").first
-    expect(svg).to_be_visible()
+    plot = page.locator(f".dl-panel-body {_PLOT_AREA}").first
+    expect(plot).to_be_visible()
 
     # Auto-generated -- never actually None here, just typed that way.
     assert run_a.name is not None
@@ -1353,7 +1360,7 @@ def test_chart_tooltip_shows_every_series_at_every_hovered_x_position(
     for frac in (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8):
         # Measured at each hover, not once up front: the chart may still be settling its size when it first
         # becomes visible, which would put the cursor off the position this iteration means to test.
-        box = svg.bounding_box()
+        box = plot.bounding_box()
         assert box is not None
         # Polled, not read after a fixed sleep: the tooltip is drawn a render after the pointer moves, which a
         # slow runner can take longer than any sleep we would pick.
@@ -1374,55 +1381,6 @@ def test_chart_tooltip_shows_every_series_at_every_hovered_x_position(
     assert saw_a_source_annotation, (
         "expected at least one hover position to annotate a filled-in value's source x"
     )
-    assert console_errors == []
-
-
-def test_a_chart_tooltip_near_the_windows_right_edge_turns_to_stay_in_it(
-    page: Page, live_server_url: str, console_errors: list[str]
-) -> None:
-    """A chart that reaches the window's right edge, hovered there: its tooltip is drawn left of the point, not past it."""
-    _create_project_and_experiment(page, live_server_url, "Tooltip Edge Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
-    api = BasicDlboardAPI(live_server_url)
-    run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"loss": 1.0 / (step + 1)},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(10)
-        ]
-    )
-    # A window just wider than the page with its navbar and one chart: the chart reaches the window's right edge.
-    page.set_viewport_size({"width": 920, "height": 900})
-    page.reload()
-    _auto_generate_charts(page)
-    chart = page.locator(".dl-panel-body .recharts-wrapper").first
-    svg = chart.locator("svg.recharts-surface").first
-    expect(svg).to_be_visible()
-
-    box = svg.bounding_box()
-    assert box is not None
-    x, y = box["x"] + box["width"] * 0.9, box["y"] + box["height"] * 0.5
-    page.mouse.move(x - 1, y)
-    page.mouse.move(x, y)
-    expect(chart.locator(".dl-chart-tooltip")).to_be_visible()
-
-    window_width = page.evaluate("window.innerWidth")
-    drawn = chart.locator(".recharts-tooltip-wrapper").bounding_box()
-    point = chart.locator(".recharts-tooltip-cursor").bounding_box()  # the logged point nearest the pointer
-    assert drawn is not None
-    assert point is not None
-    assert point["x"] + TOOLTIP_OFFSET + drawn["width"] > window_width, (
-        "the tooltip would fit on the point's right"
-    )
-    assert drawn["x"] + drawn["width"] <= window_width, "the tooltip is drawn past the window's right edge"
-    assert drawn["x"] + drawn["width"] <= point["x"], "the tooltip is not on the point's left"
     assert console_errors == []
 
 
@@ -2468,7 +2426,7 @@ def test_auto_generate_leaves_a_huge_panel_closed_and_opens_a_small_one(
     _auto_generate_charts(page)
 
     expect(page.get_by_text(f"{AUTO_OPEN_MAX_CHARTS + 1} charts", exact=True)).to_be_visible()
-    expect(page.locator(".dl-panel-body .recharts-surface")).to_have_count(1)
+    expect(page.locator(".dl-panel-body .js-plotly-plot")).to_have_count(1)
 
 
 def test_suggest_charts_filters_selects_and_adds_many_at_once(page: Page, live_server_url: str) -> None:
@@ -4252,8 +4210,8 @@ def test_a_chart_being_edited_is_drawn_in_its_own_card_beside_the_page_and_cance
     charts = page.locator(".dl-chart-item")
     expect(charts).to_have_count(2)
     edited, other = charts.nth(0), charts.nth(1)
-    saved = edited.locator(".dl-chart-body .mantine-LineChart-root")
-    drawn = edited.locator(".dl-chart-draft .mantine-LineChart-root")
+    saved = edited.locator(".dl-chart-body .js-plotly-plot")
+    drawn = edited.locator(".dl-chart-draft .js-plotly-plot")
     expect(saved).to_have_css("height", "300px")
     dock = page.get_by_role("complementary", name="Chart settings")
     expect(dock).to_be_hidden()
@@ -4262,7 +4220,7 @@ def test_a_chart_being_edited_is_drawn_in_its_own_card_beside_the_page_and_cance
     edited.get_by_role("button", name="Edit chart").click()
     expect(edited).to_have_attribute("data-dl-editing", "")  # outlined as it opens
     dock.get_by_role("button", name="Display").click()
-    dock.get_by_label("Height").fill("500")
+    dock.get_by_label("Height", exact=True).fill("500")
 
     expect(drawn).to_have_css("height", "500px")  # the card shows the draft...
     expect(saved).to_be_hidden()  # ...and not the saved chart, which is still there under it
@@ -4307,8 +4265,8 @@ def test_switching_the_editor_to_a_chart_in_another_panel_moves_the_outline_and_
     first.hover()
     first.get_by_role("button", name="Edit chart").click()
     dock.get_by_role("button", name="Display").click()
-    dock.get_by_label("Height").fill("500")
-    expect(first.locator(".dl-chart-draft .mantine-LineChart-root")).to_have_css("height", "500px")
+    dock.get_by_label("Height", exact=True).fill("500")
+    expect(first.locator(".dl-chart-draft .js-plotly-plot")).to_have_css("height", "500px")
 
     second.hover()
     second.get_by_role("button", name="Edit chart").click()
@@ -4316,10 +4274,10 @@ def test_switching_the_editor_to_a_chart_in_another_panel_moves_the_outline_and_
     expect(second).to_have_attribute("data-dl-editing", "")
     expect(first).not_to_have_attribute("data-dl-editing", "")
     expect(first.locator(".dl-chart-draft")).to_be_empty()  # the first chart is as it was saved
-    expect(first.locator(".dl-chart-body .mantine-LineChart-root")).to_have_css("height", "300px")
+    expect(first.locator(".dl-chart-body .js-plotly-plot")).to_have_css("height", "300px")
     expect(dock.get_by_label("Column *")).to_have_value("b/loss")
     # The second is drawn from its own form, not the first's (which had a height of 500).
-    expect(second.locator(".dl-chart-draft .mantine-LineChart-root")).to_have_css("height", "300px")
+    expect(second.locator(".dl-chart-draft .js-plotly-plot")).to_have_css("height", "300px")
     assert console_errors == []
 
 
@@ -4384,7 +4342,7 @@ def test_a_chart_is_added_from_the_dock_with_its_preview_there_and_lands_at_the_
     dock.get_by_label("X axis *").click()
     page.get_by_role("option", name="step", exact=True).click()
 
-    expect(dock.locator(".mantine-LineChart-root")).to_be_visible()  # the preview is in the dock
+    expect(dock.locator(".js-plotly-plot")).to_be_visible()  # the preview is in the dock
     dock.get_by_role("button", name="Add chart").click()
 
     expect(dock).to_be_hidden()

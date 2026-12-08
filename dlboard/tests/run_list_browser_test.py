@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.browser
 
-_CURVES = ".dl-panel-body .recharts-line-curve"
+_CURVES = ".dl-panel-body .js-plotly-plot .scatterlayer .js-line"
 _CHECKBOX = ".ag-selection-checkbox input"
 
 

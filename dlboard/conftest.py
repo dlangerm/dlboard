@@ -1050,6 +1050,51 @@ def props(component: object) -> dict[str, Any]:
     return cast("Any", component).to_plotly_json()["props"]
 
 
+class FigureAxis(BaseModel, frozen=True):
+    """An axis of a Plotly figure a chart draws, as far as a test reads it."""
+
+    type: str = "-"
+    title: dict[str, str] = {}
+    tickformat: str = ""
+
+
+class FigureTrace(BaseModel, frozen=True):
+    """A trace of a Plotly figure a chart draws, as far as a test reads it."""
+
+    name: str = ""
+    mode: str = ""
+    x: list[Any] = []
+    y: list[Any] = []
+    customdata: list[Any] | None = None
+    line: dict[str, str | float] = {}
+
+
+class FigureLayout(BaseModel, frozen=True):
+    """The layout of a Plotly figure a chart draws, as far as a test reads it."""
+
+    xaxis: FigureAxis = FigureAxis()
+    yaxis: FigureAxis = FigureAxis()
+    showlegend: bool = True
+    hovermode: str | bool = "closest"
+    meta: dict[str, Any] = {}
+
+
+class Figure(BaseModel, frozen=True):
+    """A Plotly figure a chart draws, as far as a test reads it: what is not read is ignored."""
+
+    data: list[FigureTrace]
+    layout: FigureLayout
+    raw: dict[str, Any] = {}
+    """The whole figure, as the server sends it."""
+
+
+def themed_figure(chart: Any) -> Figure:  # noqa: ANN401 -- any rendered Dash component
+    """The Plotly figure a chart draws in the theme (`themed_graph`): the first in `chart`."""
+    stores = (node for node in chart._traverse() if isinstance(node, dash.dcc.Store))  # noqa: SLF001 -- Dash has no public walk
+    sent = props(next(stores))["data"]
+    return Figure.model_validate({**sent, "raw": sent})
+
+
 def find_props(component: Any, target_id: object) -> dict[str, Any] | None:  # noqa: ANN401
     """Depth-first search a dash component tree for the props of a node with `target_id`."""
     if isinstance(component, list):

@@ -20,6 +20,7 @@ from dlboard.client.artifacts.overlay import Box, ImageMask, OverlayFile, Polygo
 from dlboard.plugins.charts._layers import DrawnLayer
 from dlboard.plugins.charts.console import Shown
 from dlboard.plugins.charts.image_series import _GridLayout, _ImageSeriesData
+from dlboard.plugins.charts.line_chart import LineHover
 from dlboard.plugins.charts.plotly_chart import _Figures, _RunFigures
 from dlboard.plugins.charts.table_chart import _ShownPicture
 from dlboard.serve._pages._card_grid import CardQuery
@@ -36,6 +37,7 @@ SENT: Final[dict[str, type[BaseModel]]] = {
     "DrawnLayer": DrawnLayer,
     "ImageGridLayout": _GridLayout,
     "ImageSeriesData": _ImageSeriesData,
+    "LineHover": LineHover,
     "Overlay": OverlayFile,
     "OverlayBox": Box,
     "OverlayMask": ImageMask,

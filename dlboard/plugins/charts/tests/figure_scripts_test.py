@@ -1,4 +1,4 @@
-"""What draws a run's logged output and figures: `console.js`, `plotly_chart.js` and `line_chart_tooltip.js`."""
+"""What draws a run's logged output and figures: `console.js` and `plotly_chart.js`."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from dlboard.conftest import NO_UPDATE, SCRIPT_ORIGIN
 from dlboard.plugins.charts import console as console_chart
 from dlboard.plugins.charts._plotly_colors import _PATH as _PLOTLY_COLORS_JS
 from dlboard.plugins.charts.console import _JS as _CONSOLE_JS
-from dlboard.plugins.charts.line_chart import _TOOLTIP_JS_PATH
 from dlboard.plugins.charts.plotly_chart import _FIGURES_JS, _Figures
 
 if TYPE_CHECKING:
@@ -310,63 +309,3 @@ def test_a_figure_that_does_not_load_says_so_and_the_steps_beside_are_fetched_ah
     assert "This figure could not be loaded." in json.dumps(figure)
     assert sorted(asked) == ["a0", "a5", "a9"]
     assert plotly.call(_FIGURES_JS.source, None, payload) == NO_UPDATE
-
-
-@pytest.fixture
-def tooltip(script_page: ScriptPage) -> ScriptPage:
-    script_page.load_react()
-    script_page.load(_TOOLTIP_JS_PATH)
-    return script_page
-
-
-@_ONE_PAGE
-@given(seconds=st.integers(-3 * 86400, 3 * 86400))
-def test_an_elapsed_time_reads_back_as_the_seconds_it_is(tooltip: ScriptPage, seconds: int) -> None:
-    shown: str = tooltip.page.evaluate("(s) => window.dashMantineFunctions.lineChartTimeTick(s)", seconds)
-
-    sign = -1 if shown.startswith("-") else 1
-    *hours, minutes, secs = (int(part) for part in shown.removeprefix("-").split(":"))
-    assert all(len(part) == 2 for part in shown.split(":")[1:])
-    assert sign * (sum(hours) * 3600 + minutes * 60 + secs) == seconds
-
-
-@pytest.mark.parametrize(
-    ("value", "tick"),
-    [(0.30000000000000004, "0.3"), (123456, "1.2e5"), (0.0001, "1.0e-4"), (0, "0"), ("n/a", "n/a")],
-)
-def test_a_y_tick_is_short(tooltip: ScriptPage, value: object, tick: str) -> None:
-    assert tooltip.page.evaluate("(v) => window.dashMantineFunctions.lineChartValueTick(v)", value) == tick
-
-
-_RENDER_TOOLTIP = """(props) => {
-    const host = document.createElement("div");
-    document.body.replaceChildren(host);
-    const formatter = (x) => `x=${x}`;
-    const tip = window.dashMantineFunctions.lineChartTooltip({ ...props, labelFormatter: formatter });
-    ReactDOM.flushSync(() => ReactDOM.createRoot(host).render(tip));
-    return [...host.querySelectorAll(".dl-chart-tooltip > div")].map((row) => row.textContent);
-}"""
-
-
-def test_the_tooltip_lists_every_runs_nearest_value_highest_first_and_says_how_many_more(
-    tooltip: ScriptPage,
-) -> None:
-    series = [{"name": f"r{i}", "label": f"run {i}", "color": "#000"} for i in range(12)]
-    row: dict[str, object] = {"step": 10}
-    for i in range(12):
-        row |= {f"r{i}__y": i / 100, f"r{i}__x": 10 if i % 2 else 8}
-    row |= {"r11__raw__y": 0.5}
-    props = {
-        "active": True,
-        "payload": [{"payload": row}],
-        "series": series,
-        "xAxisName": "step",
-        "chartTitle": "loss",
-    }
-
-    rows = tooltip.page.evaluate(_RENDER_TOOLTIP, props)
-
-    assert rows[:4] == ["loss", "stepx=10", "run 110.11 (0.5)", "run 10@ x=80.1"]
-    assert len(rows) == 2 + 10 + 1
-    assert rows[-1] == "+2 more"
-    assert tooltip.page.evaluate(_RENDER_TOOLTIP, {**props, "active": False}) == []

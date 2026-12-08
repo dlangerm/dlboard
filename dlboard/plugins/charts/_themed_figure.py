@@ -25,6 +25,20 @@ Figure = dict[str, typing.Any]
 """A Plotly figure as JSON, its colors named as theme variables (`var(--dl-series-3)`) wherever it likes."""
 
 
+_CONFIG: typing.Final[dcc.Graph.Config] = {
+    "displayModeBar": "hover",
+    "displaylogo": False,
+    "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d", "sendChartToCloud"],
+    "responsive": True,
+}
+"""
+Zoom (drag a range, double-click to reset), pan and save as PNG, in a bar over the chart's corner while it is hovered.
+
+A selection is left out: nothing on the page acts on one.
+So is sharing, which uploads the chart to Plotly Cloud: what a dlboard holds stays on its own server.
+"""
+
+
 def themed_graph(kind: str, instance: str, figure: Figure, height: int) -> html.Div:
     """A graph of `kind` (a chart type's own) drawing `figure` in the theme; register `kind` with `register_themed_graphs`."""
     return html.Div(
@@ -33,7 +47,7 @@ def themed_graph(kind: str, instance: str, figure: Figure, height: int) -> html.
             dcc.Graph(
                 id={"type": f"{kind}-graph", "instance": instance},
                 figure={"data": [], "layout": {"height": height}},
-                config={"displayModeBar": False, "responsive": True},
+                config=_CONFIG,
                 style={"height": f"{height}px", "width": "100%"},
             ),
         ]
@@ -50,16 +64,21 @@ def register_themed_graphs(app: Dash, kind: str) -> None:
     )
 
 
-def plotly_layout(height: int, **layout: typing.Any) -> Figure:  # noqa: ANN401 -- Plotly's own layout JSON
-    """A layout in the page's colors on a clear background, as every themed chart has; `layout` adds to it."""
+def plotly_layout(
+    height: int,
+    xaxis: Figure | None = None,
+    yaxis: Figure | None = None,
+    **layout: typing.Any,  # noqa: ANN401 -- Plotly's own layout JSON
+) -> Figure:
+    """A layout in the page's colors on a clear background, as every themed chart has; each axis and `layout` add to it."""
     text, grid = "var(--mantine-color-text)", "var(--mantine-color-default-border)"
-    axis = {"gridcolor": grid, "linecolor": grid, "zeroline": False}
+    axis = {"gridcolor": grid, "linecolor": grid, "zeroline": False, "automargin": True}
     return {
         "height": height,
-        "margin": {"l": 60, "r": 20, "t": 20, "b": 50},
+        "margin": {"l": 10, "r": 10, "t": 10, "b": 10},
         "font": {"color": text},
-        "xaxis": dict(axis),
-        "yaxis": dict(axis),
+        "xaxis": axis | (xaxis or {}),
+        "yaxis": axis | (yaxis or {}),
         "paper_bgcolor": "rgba(0,0,0,0)",
         "plot_bgcolor": "rgba(0,0,0,0)",
         **layout,

@@ -11,7 +11,7 @@ from structlog.testing import capture_logs
 
 from dlboard import models
 from dlboard._telemetry.traces import flush
-from dlboard.conftest import props as _to_props
+from dlboard.conftest import themed_figure
 from dlboard.plugins.charts.bar_chart import BarChart
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.plugins.charts.table_chart import TableChart
@@ -78,8 +78,7 @@ def test_render_chart_preview_draws_the_selected_runs_like_the_real_panel(
     preview, error = render_chart_preview(form, store=store, reads=EditorReads(kept=8))
 
     assert error == ""
-    _title, plot = _to_props(preview)["children"]
-    assert [s["name"] for s in _to_props(plot)["series"]] == [str(kept.id)]
+    assert [trace.name for trace in themed_figure(preview).data] == [kept.name]
 
 
 def _form(**changes: Any) -> _FormValues:  # noqa: ANN401 -- the values of a form read by a callback
@@ -131,8 +130,7 @@ def test_an_edited_chart_is_drawn_in_its_own_card_under_ids_of_its_own_and_the_o
 
     assert error == ""
     assert drafts[1] is None
-    _title, plot = _to_props(drafts[0])["children"]
-    assert _to_props(plot)["data"][0]["1"] == 0.5  # the form's loss, not the saved chart's acc (0.9)
+    assert themed_figure(drafts[0]).data[0].y == [0.5]  # the form's loss, not the saved chart's acc (0.9)
 
 
 def test_a_form_that_makes_no_valid_chart_leaves_the_draft_as_it_was_and_says_why(

@@ -32,13 +32,15 @@ from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._grouping import frame_column, latest_per_run
-from dlboard.plugins.charts.line_chart import LEGEND_MAX_HEIGHT, not_against_itself
+from dlboard.plugins.charts.line_chart import not_against_itself
 from dlboard.serve import AssetKind, series_color, serve_asset
 
 if typing.TYPE_CHECKING:
     from dash import Dash
 
 _TOOLTIP_JS_PATH = Path(__file__).with_name("bar_chart_tooltip.js")
+_LEGEND_MAX_HEIGHT: typing.Final = 64
+"""The most of a bar chart's height, in px, its legend of runs takes: two rows of it, scrolling past them."""
 _GROUP: typing.Final = "__group__"
 """The column of the x values the bars are grouped by, whatever they are the values of."""
 
@@ -265,7 +267,7 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
             # Told apart by colour where the groups do not say which run each bar is of. As many rows as there are
             # runs would take the plot's height, so it is capped as the line chart's is.
             withLegend=not by_run_name,
-            legendProps={"wrapperStyle": {"maxHeight": LEGEND_MAX_HEIGHT, "overflowY": "auto"}},
+            legendProps={"wrapperStyle": {"maxHeight": _LEGEND_MAX_HEIGHT, "overflowY": "auto"}},
             withXAxis=True,
             withYAxis=True,
             tickLine="xy",
