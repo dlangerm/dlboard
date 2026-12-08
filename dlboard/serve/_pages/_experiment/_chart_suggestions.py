@@ -44,6 +44,7 @@ from dlboard.serve._pages._experiment._chart_autogen import (
     visible_suggestions,
 )
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog, single_value_metrics
+from dlboard.serve._pages._experiment._panel_actions import PANEL_COMMAND, PanelCommand, PanelCommandRequest
 from dlboard.serve._pages._experiment._shown_runs import page_experiments
 
 if TYPE_CHECKING:
@@ -633,12 +634,13 @@ def _register_auto_populate(app: Dash) -> None:
 
 
 def _resolve_suggestion_trigger(
-    n_clicks: int, current_scope: str | None
+    n_clicks: int, panel_request: dict[str, Any] | None, current_scope: str | None
 ) -> tuple[str | None, bool | NoUpdate]:
     """
     The suggestion scope (`None` = whole experiment) and whether to open the drawer.
 
-    Raises `PreventUpdate` for a freshly-mounted button's own spurious "triggered" report (see
+    A panel's "Suggest charts" (`panel_actions.js`) scopes it to the panel. Raises `PreventUpdate` for a freshly-mounted
+    button's own spurious "triggered" report (see
     `refresh_suggestions`); otherwise falls back to `current_scope`/leaving `opened` alone for any
     other trigger (the drawer's own delimiter/mode inputs, which only need suggestions recomputed).
     """
@@ -652,8 +654,8 @@ def _resolve_suggestion_trigger(
         if not n_clicks:
             raise PreventUpdate
         return None, True
-    if isinstance(triggered_id, dict):  # the one pattern-matched input: a panel's own Suggest button
-        return require_triggered_id(panel_view.PanelID).panel, True
+    if triggered_id == PANEL_COMMAND.of(PanelCommand.SUGGEST):  # a panel's own "Suggest charts"
+        return PanelCommandRequest.model_validate(panel_request).panel, True
     return current_scope, no_update
 
 
@@ -696,22 +698,20 @@ def _register_suggestions(app: Dash) -> None:
         Output(SUGGEST_EXCLUDE_ID, "value", allow_duplicate=True),
         Output(SUGGEST_PAGE_ID, "data", allow_duplicate=True),
         Input(panel_view.SUGGEST_CHARTS_BUTTON_ID, "n_clicks", allow_optional=True),
-        Input(panel_view.PANEL_SUGGEST_BUTTON.all(), "n_clicks"),
+        Input(PANEL_COMMAND.of(PanelCommand.SUGGEST), "data"),
         _SuggestCtx.states(),
         prevent_initial_call=True,
     )
     def refresh_suggestions(
-        n_clicks: int, _panel_clicks: list[int], states: dict[str, Any]
+        n_clicks: int, panel_request: dict[str, Any] | None, states: dict[str, Any]
     ) -> tuple[
         bool | NoUpdate, str | NoUpdate, Component, str | None, list[str], str | NoUpdate, str | NoUpdate, int
     ]:
         suggest_ctx = _SuggestCtx.model_validate(states)
-        # Either button mounting for the first time reports itself as "triggered" with `n_clicks`
-        # still 0 -- each is rendered into its own container (the panel controls row / a panel's
-        # own `panel_header_controls`), separate from the delimiter/mode inputs below, so
-        # `ctx.triggered_id` unambiguously resolves to the button on that mount even though
-        # nothing was clicked.
-        scope, opened = _resolve_suggestion_trigger(n_clicks, suggest_ctx.current_scope)
+        # The page's Suggest button mounting for the first time reports itself as "triggered" with `n_clicks` still 0:
+        # it is rendered into a container of its own (the panel controls row), separate from the delimiter/mode inputs
+        # below, so `ctx.triggered_id` resolves to the button on that mount even though nothing was clicked.
+        scope, opened = _resolve_suggestion_trigger(n_clicks, panel_request, suggest_ctx.current_scope)
         # The drawer outlives each opening, filter and exclude boxes included: a fresh opening starts unfiltered,
         # while regrouping (delimiter/mode) keeps whatever is typed. Either way it is a new list, from its first page.
         fresh = opened is True

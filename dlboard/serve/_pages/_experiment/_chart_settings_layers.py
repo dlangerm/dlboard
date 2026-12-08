@@ -44,6 +44,7 @@ from dlboard.serve._pages._experiment._chart_settings_form import (
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog
 from dlboard.serve._pages._experiment._page_repository import load_page, ref_of
 from dlboard.serve._pages._experiment._paging import Paging, chart_matches, fuzzy_match
+from dlboard.serve._pages._experiment._panel_actions import PANEL_COMMAND, PanelCommand, PanelCommandRequest
 from dlboard.serve._pages._experiment._views import VIEW_NOTIFY_ID
 
 if TYPE_CHECKING:
@@ -470,13 +471,13 @@ def _register_open(app: Dash) -> None:
 
     @app.callback(
         *opened_outputs,
-        Input(panel_view.PANEL_CHART_SETTINGS_BUTTON.all(), "n_clicks"),
+        Input(PANEL_COMMAND.of(PanelCommand.CHART_SETTINGS), "data"),
         State(ids.STATE_PAGE_STORAGE, "data"),
         State(ids.PANEL_PAGING_ID, "data"),
         prevent_initial_call=True,
     )
-    def open_panel_settings(_clicks: list[int | None], page_json: str, paging_json: str) -> tuple[Any, ...]:
-        panel = require_triggered_id(panel_view.PanelID).panel
+    def open_panel_settings(data: dict[str, Any], page_json: str, paging_json: str) -> tuple[Any, ...]:
+        panel = PanelCommandRequest.model_validate(data).panel
         paging = Paging.model_validate_json(paging_json)
         tab = paging.shown_tab(page_model.BasicExperimentPage.model_validate_json(page_json).panels)
         return _opened(

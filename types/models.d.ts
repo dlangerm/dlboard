@@ -128,6 +128,51 @@ interface Paging {
     query: Record<string, string>;
 }
 
+/** What a panel's actions button carries for its menu: the panel, and its settings. */
+interface PanelActions {
+    panel: string;
+    settings: PanelSettings;
+}
+
+/** What a panel's actions menu asks of the page, other than a change to the panel's settings. */
+type PanelCommand = "suggest" | "rename" | "chart-settings" | "bulk-delete" | "delete";
+
+/** A command picked from a panel's actions menu: which panel it is of (its store says which command). */
+interface PanelCommandRequest {
+    panel: string;
+}
+
+/** Every panel's actions menu, but for the panel itself: its commands a group at a time, and how its settings read. */
+interface PanelMenu {
+    groups: PanelMenuGroup[];
+    sync_label: string;
+    layouts: Record<string, string>;
+    columns_label: string;
+    min_columns: number;
+    max_columns: number;
+}
+
+/** Commands drawn together, between dividers, under a heading if they have one. */
+interface PanelMenuGroup {
+    heading: string | null;
+    items: PanelMenuItem[];
+}
+
+/** A command in every panel's actions menu. */
+interface PanelMenuItem {
+    command: PanelCommand;
+    label: string;
+    icon: string;
+    danger: boolean;
+}
+
+/** A panel's settings, as its actions menu shows and changes them. */
+interface PanelSettings {
+    sync: boolean;
+    layout: "packed" | "grid";
+    grid_columns: number;
+}
+
 /** One colour a run is pinned in, as a grid cell draws it (`DlboardPins` in `grid_cell_components.js`). */
 interface PinCell {
     color: PinColor;

@@ -245,12 +245,6 @@ def reorder_panel(
     return remaining
 
 
-def set_panel_sync(
-    panels: list[models.PanelInstance[Any, Any]], panel_name: str, *, sync: bool
-) -> list[models.PanelInstance[Any, Any]]:
-    return [p.model_copy(update={"sync": sync}) if p.name == panel_name else p for p in panels]
-
-
 def update_panel(
     panels: list[models.PanelInstance[Any, Any]], panel_name: str, changes: dict[str, Any]
 ) -> list[models.PanelInstance[Any, Any]]:

@@ -55,17 +55,17 @@ def test_accordion_view_offers_auto_populate_only_for_an_empty_view(
 def test_accordion_view_delete_panel_reachable_without_opening_a_panel(
     store: SQLLiteStore, experiment_id: int
 ) -> None:
-    """The whole point: delete/rename/reorder must be usable without opening (fetching) the panel."""
+    """The whole point: delete/rename/reorder must be usable without opening (fetching) the panel: its actions menu is."""
     page = store.get_or_create_page(page_model.BasicExperimentPage, experiment_id=experiment_id)
     store.update_page(page.model_copy(update={"panels": [PanelInstance[Any, Any](name="p")]}))
 
     loaded = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
     container = panel_view.accordion_view({}, loaded, Paging())
 
-    delete_button = _find_props(
+    actions = _find_props(
         # pyrefly: ignore [unknown-argument-type]
         cast("Any", container).children,
-        panel_view.DELETE_PANEL_BUTTON.of("p"),
+        panel_view.PANEL_ACTIONS_BUTTON.of("p"),
     )
-    assert delete_button is not None
-    assert delete_button.get("disabled") is not True
+    assert actions is not None
+    assert actions.get("disabled") is not True

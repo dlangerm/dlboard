@@ -19,12 +19,12 @@ from dash.exceptions import PreventUpdate
 from pydantic import BaseModel
 
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId
-from dlboard.serve._pages._dash_helpers import busy_while_running, notice, require_triggered_id
+from dlboard.serve._pages._dash_helpers import busy_while_running, notice
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
-from dlboard.serve._pages._experiment import _panel_view as panel_view
 from dlboard.serve._pages._experiment._paging import Paging, chart_matches
+from dlboard.serve._pages._experiment._panel_actions import PANEL_COMMAND, PanelCommand, PanelCommandRequest
 from dlboard.serve._pages._experiment._views import VIEW_NOTIFY_ID
 
 if TYPE_CHECKING:
@@ -114,15 +114,15 @@ def register_bulk_chart_edits(app: Dash) -> None:
         Output(BULK_DELETE_TARGET_ID, "data"),
         Output(BULK_DELETE_BODY_ID, "children"),
         Output(VIEW_NOTIFY_ID, "sendNotifications", allow_duplicate=True),
-        Input(panel_view.BULK_DELETE_BUTTON.all(), "n_clicks"),
+        Input(PANEL_COMMAND.of(PanelCommand.BULK_DELETE), "data"),
         State(ids.STATE_PAGE_STORAGE, "data"),
         State(ids.PANEL_PAGING_ID, "data"),
         prevent_initial_call=True,
     )
     def open_bulk_delete(
-        _clicks: list[int | None], page_json: str, paging_json: str
+        data: dict[str, Any], page_json: str, paging_json: str
     ) -> tuple[bool | NoUpdate, Any, Any, Any]:
-        panel = require_triggered_id(panel_view.PanelID).panel
+        panel = PanelCommandRequest.model_validate(data).panel
         target = BulkTarget(panel=panel, query=Paging.model_validate_json(paging_json).chart_paging(panel).q)
         matching = _matching(page_model.BasicExperimentPage.model_validate_json(page_json).panels, target)
         if not target.query.strip():
