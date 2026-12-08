@@ -11,6 +11,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-07
+
 ### Added
 
 * **The admin page lists what removed plugins left behind, for an admin to delete.**
