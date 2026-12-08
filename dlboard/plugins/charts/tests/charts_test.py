@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import dash_mantine_components as dmc
@@ -16,11 +15,9 @@ from pydantic import ValidationError
 
 from dlboard.conftest import FigureTrace, props, themed_figure
 from dlboard.models import RUN_NAME_COLUMN, ChartInstance, MetricReduction
-from dlboard.plugins.charts import line_chart
 from dlboard.plugins.charts._axis_label import (
     DEFAULT_MAX_AXIS_LABEL_CHARS,
     MIN_MAX_AXIS_LABEL_CHARS,
-    VALUE_AXIS_WIDTH,
 )
 from dlboard.plugins.charts._sampling import (
     MIN_MAX_POINTS,
@@ -34,17 +31,6 @@ from dlboard.serve import series_color, series_dash
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from dash.development.base_component import Component
-
-
-def _plot(chart: dmc.Stack) -> Component:
-    """The plot a bar chart renders under its title."""
-    return next(node for node in chart._traverse() if isinstance(node, dmc.BarChart))
-
-
-def _props(chart: dmc.Stack) -> dict[str, Any]:
-    return props(_plot(chart))
 
 
 def _traces(chart: dmc.Stack) -> list[FigureTrace]:
@@ -354,7 +340,7 @@ def test_a_bar_chart_on_a_date_axis_groups_only_the_values_that_are_dates_in_dat
         BarChartSettings(column="loss", x_axis="when", x_axis_type="date", aggregation="mean"), df
     )
 
-    assert list(_bars(chart, "when")) == [
+    assert list(_bars(chart)) == [
         pd.Timestamp("2026-01-09", tz="UTC"),
         pd.Timestamp("2026-01-10", tz="UTC"),
     ]
@@ -475,34 +461,38 @@ def _hparam_grouped_df(hidden_sizes: dict[int, int], accuracies: dict[int, list[
     return pd.concat(frames, ignore_index=True)
 
 
-def _bars(chart: dmc.Stack, x_axis: str) -> dict[object, dict[str, float]]:
-    """A bar chart's groups, each as the runs' bars in it (by run id): what was drawn, less what labels it."""
-    rows: list[dict[str, Any]] = _props(chart)["data"]
-    return {
-        row[x_axis]: {key: value for key, value in row.items() if key not in (x_axis, "__x_axis_name__")}
-        for row in rows
-    }
+def _bars(chart: dmc.Stack) -> dict[object, dict[str, float]]:
+    """A bar chart's groups, in the order its axis lays them out, each as the runs' bars in it (by the run's name)."""
+    figure = themed_figure(chart)
+    upright = figure.data[0].orientation == "v"
+    order = (figure.layout.xaxis if upright else figure.layout.yaxis).categoryarray
+    bars: dict[object, dict[str, float]] = {group: {} for group in order}
+    for trace in figure.data:
+        groups, values = (trace.x, trace.y) if upright else (trace.y, trace.x)
+        for group, value in zip(groups, values, strict=True):
+            bars[group][trace.name] = value
+    return bars
 
 
 def test_bar_chart_draws_a_bar_for_each_run_in_the_group_it_shares() -> None:
     """Runs with one hidden_size are bars side by side in its group, each in its own colour (#493)."""
     df = _hparam_grouped_df({1: 128, 2: 128, 3: 256}, {1: [0.8], 2: [0.9], 3: [0.7]})
     chart = BarChart.render(BarChartSettings(column="accuracy", x_axis="hidden_size"), df)
-    props = _props(chart)
-    assert _bars(chart, "hidden_size") == {128: {"1": 0.8, "2": 0.9}, 256: {"3": 0.7}}
-    assert [(s["name"], s["color"]) for s in props["series"]] == [
-        ("1", series_color(1)),
-        ("2", series_color(2)),
-        ("3", series_color(3)),
+
+    assert _bars(chart) == {128: {"Run 1": 0.8, "Run 2": 0.9}, 256: {"Run 3": 0.7}}
+    assert [(trace.name, trace.marker["color"]) for trace in _traces(chart)] == [
+        ("Run 1", series_color(1)),
+        ("Run 2", series_color(2)),
+        ("Run 3", series_color(3)),
     ]
-    assert props["type"] == "default"
+    assert themed_figure(chart).layout.barmode == "group"
 
 
 def test_bar_chart_fills_each_group_with_its_bar_when_no_group_has_more_than_one() -> None:
     """Side by side, a lone bar would sit in a slot of its own, among the slots of runs that are not in its group."""
     df = _hparam_grouped_df({1: 128, 2: 256}, {1: [0.8], 2: [0.9]})
     chart = BarChart.render(BarChartSettings(column="accuracy", x_axis="hidden_size"), df)
-    assert _props(chart)["type"] == "stacked"
+    assert themed_figure(chart).layout.barmode == "stack"
 
 
 @pytest.mark.parametrize(
@@ -538,23 +528,22 @@ def test_bar_chart_of_runs_labels_each_bar_with_its_run_name(
             RUN_NAME_COLUMN: [names[1], names[1], names[2]],
         }
     )
-    chart = BarChart.render(BarChartSettings(column="accuracy", x_axis="run_id", x_axis_type=x_axis_type), df)
-    props = _props(chart)
-    assert [row["run_id"] for row in props["data"]] == labels
-    assert [row[run] for row, run in zip(props["data"], ["1", "2"], strict=True)] == [
-        pytest.approx(0.8),
-        pytest.approx(0.6),
-    ]
-    assert {row["__x_axis_name__"] for row in props["data"]} == {"run"}  # what the tooltip prefixes it with
-    assert props["xAxisLabel"] == "run"
-    assert props["type"] == "stacked"  # each run's bar fills its own group
-    assert props["withLegend"] is False  # the groups say which run each bar is of
+    settings = BarChartSettings(column="accuracy", x_axis="run_id", x_axis_type=x_axis_type, legend=True)
+    chart = BarChart.render(settings, df)
+
+    first, second = labels
+    assert _bars(chart) == {first: {first: 0.8}, second: {second: 0.6}}
+    layout = themed_figure(chart).layout
+    assert layout.xaxis.title == {"text": "run"}
+    assert layout.xaxis.unifiedhovertitle == {"text": "run: %{x}"}  # what the hover names a group by
+    assert layout.barmode == "stack"  # each run's bar fills its own group
+    assert layout.showlegend is False  # the groups say which run each bar is of
 
 
 def test_bar_chart_of_runs_without_names_keeps_the_run_ids() -> None:
     df = pd.DataFrame({"run_id": [1, 2], "step": [0, 0], "accuracy": [0.1, 0.6]})
     chart = BarChart.render(BarChartSettings(column="accuracy", x_axis="run_id"), df)
-    assert [row["run_id"] for row in _props(chart)["data"]] == [1, 2]
+    assert list(_bars(chart)) == [1, 2]
 
 
 def test_bar_chart_render_does_not_mutate_input_dataframe() -> None:
@@ -569,9 +558,7 @@ def test_bar_chart_render_does_not_mutate_input_dataframe() -> None:
         logged_at=["2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z"]
     )
     before = df.copy()
-
     BarChart.render(BarChartSettings(column="accuracy", x_axis="logged_at"), df)
-
     pd.testing.assert_frame_equal(df, before)
 
 
@@ -579,7 +566,7 @@ def test_bar_chart_draws_the_last_logged_value_of_a_run_unless_told_to_aggregate
     """A run that logs the metric at every step draws its final value, not every step: and so reads no more."""
     df = _hparam_grouped_df({1: 128, 2: 128}, {1: [0.1, 0.2, 0.9], 2: [0.5]})
     settings = BarChartSettings(column="accuracy", x_axis="hidden_size")
-    assert _bars(BarChart.render(settings, df), "hidden_size") == {128: {"1": 0.9, "2": 0.5}}
+    assert _bars(BarChart.render(settings, df)) == {128: {"Run 1": 0.9, "Run 2": 0.5}}
     assert BarChart.data_request(settings).reductions.default is MetricReduction.LATEST
 
 
@@ -592,8 +579,8 @@ def test_bar_chart_aggregates_what_a_run_logged_in_a_group(
 ) -> None:
     df = _hparam_grouped_df({1: 128, 2: 128}, {1: [0.1, 0.2, 0.9], 2: [0.5]})
     settings = BarChartSettings(column="accuracy", x_axis="hidden_size", aggregation=aggregation)
-    bars = _bars(BarChart.render(settings, df), "hidden_size")[128]
-    assert bars["1"] == pytest.approx(expected)
+    bars = _bars(BarChart.render(settings, df))[128]
+    assert bars["Run 1"] == pytest.approx(expected)
     assert BarChart.data_request(settings).reductions.default is MetricReduction.HISTORY
 
 
@@ -608,7 +595,7 @@ def test_bar_chart_groups_the_steps_a_run_logged_by_an_x_axis_of_a_metric() -> N
         }
     )
     chart = BarChart.render(BarChartSettings(column="loss", x_axis="epoch", aggregation="mean"), df)
-    assert _bars(chart, "epoch") == {0: {"1": 3.0, "2": 6.0}, 1: {"1": 0.75, "2": 1.5}}
+    assert _bars(chart) == {0: {"Run 1": 3.0, "Run 2": 6.0}, 1: {"Run 1": 0.75, "Run 2": 1.5}}
 
 
 @pytest.mark.parametrize(
@@ -624,7 +611,7 @@ def test_bar_chart_orders_its_groups_as_its_sort_setting_says(
 ) -> None:
     df = _hparam_grouped_df({1: 256, 2: 32, 3: 128}, {1: [0.1], 2: [0.2], 3: [0.3]})
     chart = BarChart.render(BarChartSettings(column="accuracy", x_axis="hidden_size", sort=sort), df)
-    assert [row["hidden_size"] for row in _props(chart)["data"]] == expected
+    assert list(_bars(chart)) == expected
 
 
 def test_bar_chart_x_axis_type_category_forces_text_sort_over_numeric() -> None:
@@ -633,7 +620,7 @@ def test_bar_chart_x_axis_type_category_forces_text_sort_over_numeric() -> None:
         {"run_id": [1, 2, 3], "step": [0, 0, 0], "version": ["v2", "v10", "v1"], "accuracy": [0.1, 0.2, 0.3]}
     )
     chart = BarChart.render(BarChartSettings(column="accuracy", x_axis="version", x_axis_type="category"), df)
-    assert list(_bars(chart, "version")) == ["v1", "v10", "v2"]
+    assert list(_bars(chart)) == ["v1", "v10", "v2"]
 
 
 def test_bar_chart_over_a_metric_draws_each_run_at_its_own_latest_value() -> None:
@@ -647,8 +634,8 @@ def test_bar_chart_over_a_metric_draws_each_run_at_its_own_latest_value() -> Non
         ignore_index=True,
     )
     chart = BarChart.render(BarChartSettings(column="loss", x_axis="step"), df)
-    assert _props(chart)["dataKey"] == "step"
-    assert _bars(chart, "step") == {1: {"2": 0.3}, 2: {"1": 0.1}}
+    assert themed_figure(chart).layout.xaxis.title == {"text": "step"}
+    assert _bars(chart) == {1: {"Run 2": 0.3}, 2: {"Run 1": 0.1}}
 
 
 def test_bar_chart_over_a_metric_keeps_runs_that_end_on_one_value_apart() -> None:
@@ -663,46 +650,47 @@ def test_bar_chart_over_a_metric_keeps_runs_that_end_on_one_value_apart() -> Non
         }
     )
     chart = BarChart.render(BarChartSettings(column="grad_norm", x_axis="lr"), df)
-
-    assert _bars(chart, "lr") == {0.001: {"1": 0.5, "2": 0.7}}
-    assert [(s["name"], s["label"]) for s in _props(chart)["series"]] == [("1", "one"), ("2", "two")]
+    assert _bars(chart) == {0.001: {"one": 0.5, "two": 0.7}}
 
 
-def test_bar_chart_series_and_labels() -> None:
-    df = _hparam_grouped_df({1: 128}, {1: [0.8]})
+def test_bar_chart_hover_names_each_bar_by_its_run() -> None:
+    df = _hparam_grouped_df({1: 128}, {1: [0.8]}).assign(**{RUN_NAME_COLUMN: "<b>bold</b>"})
     chart = BarChart.render(BarChartSettings(column="accuracy", x_axis="hidden_size"), df)
-    props = _props(chart)
-    assert props["series"] == [{"name": "1", "label": "Run 1", "color": series_color(1)}]
-    assert "yAxisLabel" not in props
+    (trace,) = _traces(chart)
+    assert trace.hovertemplate == "&lt;b&gt;bold&lt;/b&gt;: %{y:.5~g}<extra></extra>"
 
 
-def test_bar_chart_x_axis_is_categorical() -> None:
-    """Bars are inherently discrete, unlike a line chart's optionally-numeric x-axis."""
-    df = _hparam_grouped_df({1: 128}, {1: [0.8]})
-    chart = BarChart.render(BarChartSettings(column="accuracy", x_axis="hidden_size"), df)
-    assert _props(chart)["xAxisProps"] == {"type": "category"}
-
-
-def test_bar_chart_vertical_orientation_flips_category_axis_and_labels() -> None:
+@pytest.mark.parametrize(
+    ("orientation", "groups", "titles"),
+    [("horizontal", "x", ("hidden_size", None)), ("vertical", "y", ("latest(accuracy)", None))],
+)
+def test_bar_chart_lays_its_groups_along_one_axis_and_hovers_a_group_s_bars_together(
+    orientation: Literal["horizontal", "vertical"], groups: Literal["x", "y"], titles: tuple[str, None]
+) -> None:
+    """Upright bars stand over groups along the x axis, sideways ones beside groups down the y; only the x axis is titled."""
     df = _hparam_grouped_df({1: 128}, {1: [0.8]})
     chart = BarChart.render(
-        BarChartSettings(column="accuracy", x_axis="hidden_size", orientation="vertical"), df
+        BarChartSettings(column="accuracy", x_axis="hidden_size", orientation=orientation), df
     )
-    props = _props(chart)
-    assert props["orientation"] == "vertical"
-    assert props["xAxisProps"] == {}
-    assert props["yAxisProps"] == {"type": "category"}
-    assert props["xAxisLabel"] == "latest(accuracy)"
-    assert "yAxisLabel" not in props
+
+    figure = themed_figure(chart)
+    axes = {"x": figure.layout.xaxis, "y": figure.layout.yaxis}
+    group_axis = axes.pop(groups)
+    (value_axis,) = axes.values()
+    assert figure.data[0].orientation == ("v" if groups == "x" else "h")
+    assert group_axis.type == "category"
+    assert group_axis.autorange == (True if groups == "x" else "reversed")  # first group at the top, sideways
+    assert value_axis.tickformat == VALUE_TICKS
+    assert figure.layout.hovermode == f"{groups} unified"
+    assert group_axis.unifiedhovertitle == {"text": f"hidden_size: %{{{groups}}}"}
+    assert (figure.layout.xaxis.title.get("text"), figure.layout.yaxis.title.get("text")) == titles
 
 
-def test_bar_chart_syncs_by_value_not_index() -> None:
-    df = _hparam_grouped_df({1: 128}, {1: [0.8]})
-    chart = BarChart.render(BarChartSettings(column="accuracy", x_axis="hidden_size"), df)
-    props = _props(chart)
-    assert props["barChartProps"]["syncMethod"] == "value"
-
-    assert props["barChartProps"]["syncId"] == "hidden_size"
+@pytest.mark.parametrize("legend", [False, True])
+def test_bar_chart_shows_a_legend_only_when_asked(legend: bool) -> None:
+    df = _hparam_grouped_df({1: 128, 2: 128}, {1: [0.8], 2: [0.9]})
+    chart = BarChart.render(BarChartSettings(column="accuracy", x_axis="hidden_size", legend=legend), df)
+    assert themed_figure(chart).layout.showlegend is legend
 
 
 def test_line_chart_natural_width_derives_from_height() -> None:
@@ -754,7 +742,7 @@ def test_bar_chart_shortens_a_long_metric_name_inside_its_aggregation_label(limi
         df,
     )
 
-    label = _props(chart)["xAxisLabel"]
+    label = themed_figure(chart).layout.xaxis.title["text"]
     assert label.startswith("latest(…")
     assert label.endswith(")")
     assert len(label) == limit
@@ -800,23 +788,6 @@ def test_line_chart_tooltip_is_titled_with_the_whole_metric_name() -> None:
     chart = LineChart.render(LineChartSettings(column=LONG_METRIC, x_axis="step"), df)
 
     assert _hover(chart).title == LONG_METRIC
-
-
-@pytest.mark.parametrize(("orientation", "gets_room_for_ticks"), [("horizontal", True), ("vertical", False)])
-def test_bar_chart_gives_its_value_axis_room_for_ticks_only_when_the_values_are_on_it(
-    orientation: Literal["horizontal", "vertical"], gets_room_for_ticks: bool
-) -> None:
-    df = _hparam_grouped_df({1: 128}, {1: [0.8]})
-
-    chart = BarChart.render(
-        BarChartSettings(column="accuracy", x_axis="hidden_size", orientation=orientation), df
-    )
-
-    y_axis = _props(chart)["yAxisProps"]
-    assert (y_axis.get("width") == VALUE_AXIS_WIDTH) is gets_room_for_ticks
-    if gets_room_for_ticks:
-        js_source = Path(line_chart.__file__).with_name("bar_chart_tooltip.js").read_text()
-        assert f"window.dashMantineFunctions.{y_axis['tickFormatter']['function']} =" in js_source
 
 
 def _line(df: pd.DataFrame) -> dmc.Stack:

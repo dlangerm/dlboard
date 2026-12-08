@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+import html
 import typing
 from collections import Counter
-from pathlib import Path
 
 import dash_mantine_components as dmc
 import pandas as pd
@@ -21,26 +21,26 @@ from dlboard.models import (
     MetricColumn,
     MetricReduction,
     MetricReductions,
+    RenderContext,
 )
-from dlboard.plugins.charts._axis_label import (
-    DEFAULT_MAX_AXIS_LABEL_CHARS,
-    VALUE_AXIS_WIDTH,
-    MaxAxisLabelChars,
-    fit_axis_label,
-)
+from dlboard.plugins.charts._axis_label import DEFAULT_MAX_AXIS_LABEL_CHARS, MaxAxisLabelChars, fit_axis_label
 from dlboard.plugins.charts._chart_title import titled
-from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._grouping import frame_column, latest_per_run
-from dlboard.plugins.charts.line_chart import not_against_itself
-from dlboard.serve import AssetKind, series_color, serve_asset
+from dlboard.plugins.charts._themed_figure import (
+    graph_instance,
+    plotly_layout,
+    register_themed_graphs,
+    themed_graph,
+)
+from dlboard.plugins.charts.line_chart import LEGEND, VALUE_TICKS, not_against_itself
+from dlboard.serve import series_color
 
 if typing.TYPE_CHECKING:
     from dash import Dash
 
-_TOOLTIP_JS_PATH = Path(__file__).with_name("bar_chart_tooltip.js")
-_LEGEND_MAX_HEIGHT: typing.Final = 64
-"""The most of a bar chart's height, in px, its legend of runs takes: two rows of it, scrolling past them."""
+_KIND: typing.Final = "bar"
+"""The kind of a bar chart's graph (`themed_graph`)."""
 _GROUP: typing.Final = "__group__"
 """The column of the x values the bars are grouped by, whatever they are the values of."""
 
@@ -75,6 +75,8 @@ class BarChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_doc
         MaxAxisLabelChars, DISPLAY_SECTION, Field(title="Max axis label characters")
     ] = DEFAULT_MAX_AXIS_LABEL_CHARS
     """Longest axis title, in characters. A longer metric name is shortened to its last characters behind an ellipsis, so it stays inside the chart; raise it for a taller or wider chart."""
+    legend: typing.Annotated[bool, DISPLAY_SECTION] = False
+    """A legend of the runs under the plot. Off, hovering a group names each bar's run, and the run table shows each in its color; bars that are the runs never have one."""
 
     @model_validator(mode="after")
     def _distinct_axes(self) -> typing.Self:
@@ -169,6 +171,90 @@ def _coerce_x_axis(dataframe: pd.DataFrame, x_col: str, x_axis_type: str) -> Non
                     dataframe[x_col] = pd.to_datetime(dataframe[x_col], utc=True, format="ISO8601")
 
 
+def _drawn(parameters: BarChartSettings, dataframe: pd.DataFrame, chart_id: str) -> dmc.Stack:
+    """A bar per run in each group it has a value in, with Plotly: hovering a group lists each of its runs' bars."""
+    # `dataframe` is the caller's (a chart's own frame, but a test or a plugin may share one): mutating it in
+    # place (the coercion loop below does) would corrupt it for whatever reads it next.
+    if dataframe.empty:
+        return nothing_logged(parameters.column)
+    dataframe = dataframe.copy()
+    x_col = frame_column(dataframe, parameters.x_axis)
+
+    if str(dataframe[parameters.column].dtype) in ("object", "str"):
+        with contextlib.suppress(ValueError, TypeError):
+            dataframe[parameters.column] = pd.to_datetime(
+                dataframe[parameters.column], utc=True, format="ISO8601"
+            )
+
+    _coerce_x_axis(dataframe, x_col, parameters.x_axis_type)
+    if dataframe[x_col].isna().all():  # rows, but no x the axis can place (no date, for a date axis): say so
+        return nothing_to_place(parameters.column, x_col)
+
+    # Every run is its own bar in each group it has a value in (#493) -- two runs that end on one learning rate, or
+    # share a hidden size, sit side by side in its group, rather than being merged into one bar or hidden by it.
+    per_run = _per_run_values(dataframe, x_col, parameters)
+    if per_run.empty:
+        return nothing_logged(parameters.column)
+    wide = _groups(per_run, x_col, parameters)
+    run_ids: list[int | str] = [run_id for run_id in wide.columns if run_id != _GROUP]
+    by_run_name = _is_named_run_axis(x_col, dataframe)
+    # A group that is a run is told by its name, not its id.
+    ticks = pd.Series(_run_labels(wide[_GROUP], dataframe) if by_run_name else wide[_GROUP], index=wide.index)
+    x_title = "run" if by_run_name else parameters.x_axis
+
+    # "horizontal" (the default) stands the bars up over groups along the x axis; "vertical" lays them along the y.
+    upright = parameters.orientation == "horizontal"
+    groups, values = ("x", "y") if upright else ("y", "x")
+    traces = [
+        {
+            "type": "bar",
+            "name": label,
+            "orientation": "v" if upright else "h",
+            # Only the run's own bars: an empty one is still a shape for Plotly to draw.
+            groups: ticks[wide[run_id].notna()].tolist(),
+            values: wide[run_id].dropna().tolist(),
+            "marker": {"color": series_color(int(run_id))},
+            "hovertemplate": f"{html.escape(label)}: %{{{values}:.5~g}}<extra></extra>",
+        }
+        for run_id, label in zip(run_ids, _run_labels(pd.Series(run_ids), dataframe), strict=True)
+    ]
+    value_title = (
+        f"{parameters.aggregation}("
+        f"{fit_axis_label(parameters.column, parameters.max_axis_label_chars - len(parameters.aggregation) - 2)})"
+    )
+    group_axis = {
+        "type": "category",
+        "showgrid": False,  # a line between groups says nothing a gap does not
+        # In the order the groups were sorted in, not the order the runs' bars first name them.
+        "categoryorder": "array",
+        "categoryarray": ticks.tolist(),
+        "unifiedhovertitle": {"text": f"{html.escape(x_title)}: %{{{groups}}}"},
+        **(
+            {"title": {"text": fit_axis_label(x_title, parameters.max_axis_label_chars)}}
+            if upright
+            # Read from the top down, as the groups were sorted, where Plotly would start a y axis at its foot.
+            else {"autorange": "reversed"}
+        ),
+    }
+    value_axis = {"tickformat": VALUE_TICKS, **({} if upright else {"title": {"text": value_title}})}
+    instance = graph_instance(chart_id, parameters)
+    layout = plotly_layout(
+        parameters.height,
+        xaxis=group_axis if upright else value_axis,
+        yaxis=value_axis if upright else group_axis,
+        # A group holding one run's bar (every one of them, when the groups are the runs) is stacked so that the bar
+        # fills it, where side by side it would sit in a slot of its own, among slots left empty by the other runs.
+        barmode="group" if bool((wide[run_ids].notna().sum(axis=1) > 1).any()) else "stack",
+        hovermode=f"{groups} unified",
+        # Groups that are the runs name each bar's run: there is nothing for a legend to add.
+        showlegend=parameters.legend and not by_run_name,
+        legend=LEGEND,
+        uirevision=instance,
+    )
+    graph = themed_graph(_KIND, instance, {"data": traces, "layout": layout}, parameters.height)
+    return titled(f"{parameters.aggregation}({parameters.column})", graph)
+
+
 class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
     """A bar chart comparing an aggregated metric across groups of a metric or hyperparameter."""
 
@@ -181,120 +267,15 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
 
     @classmethod
     @typing.override
+    def render_in(
+        cls, parameters: BarChartSettings, dataframe: pd.DataFrame, context: RenderContext
+    ) -> dmc.Stack:
+        return _drawn(parameters, dataframe, context.chart_id)
+
+    @classmethod
+    @typing.override
     def render(cls, parameters: BarChartSettings, dataframe: pd.DataFrame) -> dmc.Stack:
-        # `dataframe` is the caller's (a chart's own frame, but a test or a plugin may share one): mutating it in
-        # place (the coercion loop below does) would corrupt it for whatever reads it next.
-        if dataframe.empty:
-            return nothing_logged(parameters.column)
-        dataframe = dataframe.copy()
-        x_col = frame_column(dataframe, parameters.x_axis)
-
-        if str(dataframe[parameters.column].dtype) in ("object", "str"):
-            with contextlib.suppress(ValueError, TypeError):
-                dataframe[parameters.column] = pd.to_datetime(
-                    dataframe[parameters.column], utc=True, format="ISO8601"
-                )
-
-        _coerce_x_axis(dataframe, x_col, parameters.x_axis_type)
-        if (
-            dataframe[x_col].isna().all()
-        ):  # rows, but no x the axis can place (no date, for a date axis): say so
-            return nothing_to_place(parameters.column, x_col)
-
-        # Every run is its own bar in each group it has a value in (#493) -- two runs that end on one learning rate, or
-        # share a hidden size, sit side by side in its group, rather than being merged into one bar or hidden by it.
-        per_run = _per_run_values(dataframe, x_col, parameters)
-        if per_run.empty:
-            return nothing_logged(parameters.column)
-        wide = _groups(per_run, x_col, parameters)
-        run_ids: list[typing.Any] = [run_id for run_id in wide.columns if run_id != _GROUP]
-        by_run_name = _is_named_run_axis(x_col, dataframe)
-        # A group that is a run is told by its name, not its id.
-        ticks = _run_labels(wide[_GROUP], dataframe) if by_run_name else wide[_GROUP].tolist()
-        x_title = "run" if by_run_name else parameters.x_axis
-
-        # Carried on each row (not a real plotted column) so the tooltip's labelFormatter --
-        # `bar_chart_tooltip.js` -- can prefix the hovered x-value with what it actually is,
-        # e.g. "hidden_size: 128" instead of a bare "128".
-        data = [
-            {
-                parameters.x_axis: tick,
-                "__x_axis_name__": x_title,
-                **{str(run_id): value for run_id, value in bars.items() if pd.notna(value)},
-            }
-            for tick, bars in zip(ticks, wide[run_ids].to_dict(orient="records"), strict=True)
-        ]
-        # A group holding one run's bar (every one of them, when the groups are the runs) is stacked so that the bar
-        # fills it, where side by side it would sit in a slot of its own, among slots left empty by the other runs.
-        shares_a_group = bool((wide[run_ids].notna().sum(axis=1) > 1).any())
-        series = [
-            {"name": str(run_id), "label": label, "color": series_color(int(run_id))}
-            for run_id, label in zip(run_ids, _run_labels(pd.Series(run_ids), dataframe), strict=True)
-        ]
-
-        # Recharts' `layout` (what mantine's `orientation` controls) decides which axis is the
-        # category axis -- x for the default `horizontal` orientation, y for `vertical` -- so the
-        # `type: "category"` override and the axis labels have to follow it too, or the flipped
-        # chart ends up with a numeric category axis and swapped labels.
-        value_label = (
-            f"{parameters.aggregation}("
-            f"{fit_axis_label(parameters.column, parameters.max_axis_label_chars - len(parameters.aggregation) - 2)})"
-        )
-        x_axis_props: dict[str, typing.Any] = (
-            {"type": "category"} if parameters.orientation == "horizontal" else {}
-        )
-        y_axis_props: dict[str, typing.Any] = (
-            {"type": "category"}
-            if parameters.orientation == "vertical"
-            else {"width": VALUE_AXIS_WIDTH, "tickFormatter": {"function": "barChartValueTick"}}
-        )
-        x_axis_label = (
-            fit_axis_label(x_title, parameters.max_axis_label_chars)
-            if parameters.orientation == "horizontal"
-            else value_label
-        )
-
-        plot = dmc.BarChart(
-            h=parameters.height,
-            data=data,  # pyrefly: ignore [bad-argument-type]
-            dataKey=parameters.x_axis,
-            series=series,  # pyrefly: ignore [bad-argument-type]
-            type="default" if shares_a_group else "stacked",
-            orientation=parameters.orientation,
-            xAxisLabel=x_axis_label,
-            xAxisProps=x_axis_props,
-            yAxisProps=y_axis_props,
-            # Told apart by colour where the groups do not say which run each bar is of. As many rows as there are
-            # runs would take the plot's height, so it is capped as the line chart's is.
-            withLegend=not by_run_name,
-            legendProps={"wrapperStyle": {"maxHeight": _LEGEND_MAX_HEIGHT, "overflowY": "auto"}},
-            withXAxis=True,
-            withYAxis=True,
-            tickLine="xy",
-            # See `line_chart.py`'s matching `lineProps` -- Recharts otherwise replays a `<Bar>`'s
-            # enter animation on every data-prop change, not just the first render, which reads as
-            # the whole chart flashing on each live-update poll rather than just its values moving.
-            barProps={"isAnimationActive": False},
-            # Placed as every chart places its tooltip (`TOOLTIP_PROPS`, `_chart_tooltip.py`).
-            # labelFormatter prefixes the hovered x-value with the axis name -- see
-            # `__x_axis_name__` above and `bar_chart_tooltip.js` (registered by `plug`, below).
-            tooltipProps={
-                **TOOLTIP_PROPS,
-                "labelFormatter": {"function": "barChartTooltipLabel"},
-            },
-            # syncMethod="value" matches synced charts (e.g. accuracy-by-hidden-size next to
-            # loss-by-hidden-size) by x-axis value rather than array index, so their tooltips
-            # line up even if one chart is missing a group the other has.
-            #
-            # Recharts' default margins are too tight for the ticks at the edges, which crowd the plot area
-            # (and the next chart over, once several sit side by side); give every edge breathing room.
-            barChartProps={
-                "syncId": parameters.x_axis,
-                "syncMethod": "value",
-                "margin": {"left": 10, "right": 20, "top": 10, "bottom": 10},
-            },
-        )
-        return titled(f"{parameters.aggregation}({parameters.column})", plot)
+        return _drawn(parameters, dataframe, "")
 
     @classmethod
     @typing.override
@@ -325,9 +306,7 @@ def plug(app: Dash) -> None:
     """
     Plugin.
 
-    Registers this chart type, plus the `labelFormatter` its tooltip needs (see `render` and
-    `bar_chart_tooltip.js`), served from this app instance only via `serve_asset`.
+    Registers this chart type and its graphs' theming.
     """
     BarChart.register(allow_override=True)
-    serve_asset(app, AssetKind.SCRIPT, _TOOLTIP_JS_PATH.name, _TOOLTIP_JS_PATH.read_bytes())
-    serve_chart_tooltip(app)
+    register_themed_graphs(app, _KIND)

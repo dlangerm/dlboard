@@ -440,6 +440,9 @@ _LINES: Final = ".dl-panel-body .js-plotly-plot .scatterlayer .js-line"
 _PLOT_AREA: Final = ".js-plotly-plot .nsewdrag"
 """A Plotly chart's plot, inside its axes: what is hovered and dragged to zoom."""
 
+_BARS: Final = ".dl-panel-body .js-plotly-plot .barlayer .point path"
+"""Every bar a panel's charts draw: one per run in each group it has a value in, in a bar chart."""
+
 
 def _hover_until[T](page: Page, x: float, y: float, read: Callable[[], list[T]], expected: list[T]) -> None:
     """
@@ -1424,7 +1427,7 @@ def test_live_update_poll_shows_a_new_run_without_a_reload(
 
     grid = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID}")
     expect(grid.locator(".ag-center-cols-container .ag-row")).to_have_count(1)
-    expect(page.locator(".dl-panel-body svg")).to_be_visible()
+    expect(page.locator(_BARS)).to_have_count(1)  # a run that logged one step is a bar
 
     panel_body = page.locator(".dl-panel-body")
     panel_body.evaluate("el => el.setAttribute('data-marker', 'untouched')")
@@ -1448,7 +1451,7 @@ def test_live_update_poll_shows_a_new_run_without_a_reload(
     # give it comfortably more than one full cycle rather than racing Playwright's default 5s
     # timeout.
     expect(grid.locator(".ag-center-cols-container .ag-row")).to_have_count(2, timeout=8000)
-    expect(page.locator(".dl-panel-body svg")).to_be_visible()
+    expect(page.locator(_BARS)).to_have_count(2)
     assert panel_body.get_attribute("data-marker") == "untouched"
     assert console_errors == []
 

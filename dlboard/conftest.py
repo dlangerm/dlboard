@@ -1056,6 +1056,9 @@ class FigureAxis(BaseModel, frozen=True):
     type: str = "-"
     title: dict[str, str] = {}
     tickformat: str = ""
+    unifiedhovertitle: dict[str, str] = {}
+    categoryarray: list[Any] = []
+    autorange: str | bool = True
 
 
 class FigureTrace(BaseModel, frozen=True):
@@ -1067,6 +1070,9 @@ class FigureTrace(BaseModel, frozen=True):
     y: list[Any] = []
     customdata: list[Any] | None = None
     line: dict[str, str | float] = {}
+    orientation: str = "v"
+    marker: dict[str, str | float] = {}
+    hovertemplate: str = ""
 
 
 class FigureLayout(BaseModel, frozen=True):
@@ -1076,6 +1082,7 @@ class FigureLayout(BaseModel, frozen=True):
     yaxis: FigureAxis = FigureAxis()
     showlegend: bool = True
     hovermode: str | bool = "closest"
+    barmode: str = "group"
     meta: dict[str, Any] = {}
 
 

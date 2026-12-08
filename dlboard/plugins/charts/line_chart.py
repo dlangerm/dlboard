@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import hashlib
-import json
 import typing
 from pathlib import Path
 
@@ -32,7 +30,13 @@ from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._run_groups import grouped_traces, groups_of
 from dlboard.plugins.charts._sampling import DEFAULT_MAX_POINTS, MIN_MAX_POINTS, shared_sample_grid
-from dlboard.plugins.charts._themed_figure import Figure, plotly_layout, register_themed_graphs, themed_graph
+from dlboard.plugins.charts._themed_figure import (
+    Figure,
+    graph_instance,
+    plotly_layout,
+    register_themed_graphs,
+    themed_graph,
+)
 from dlboard.serve import AssetKind, series_color, series_dash, serve_asset
 
 if typing.TYPE_CHECKING:
@@ -424,8 +428,7 @@ def _drawn(parameters: LineChartSettings, dataframe: pd.DataFrame, context: Rend
             sync=f"{context.sync_group}:{x_axis}" if context.sync_group else None,
         )
         hover = {"hovermode": False, "meta": meta.model_dump(mode="json")}
-    raw = json.dumps([context.chart_id, parameters.model_dump()], sort_keys=True)
-    instance = hashlib.shake_256(raw.encode()).hexdigest(8)
+    instance = graph_instance(context.chart_id, parameters)
     layout = plotly_layout(
         parameters.height,
         xaxis={"type": _PLOTLY_X_TYPE[x_type], "title": {"text": f"{x_title} ({unit})" if unit else x_title}},
