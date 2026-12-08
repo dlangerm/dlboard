@@ -500,7 +500,7 @@
   "dlboard/plugins/charts/tests/charts_test.py::test_a_chart_of_its_own_x_axis_is_refused_so_a_page_drawing_by_epoch_leaves_its_epoch_chart_alone[LineChart]": 0.00193443600073806,
   "dlboard/plugins/charts/tests/charts_test.py::test_a_date_axis_over_values_that_are_no_dates_says_so_rather_than_drawing_nothing[bar]": 0.0024989279991132207,
   "dlboard/plugins/charts/tests/charts_test.py::test_a_date_axis_over_values_that_are_no_dates_says_so_rather_than_drawing_nothing[line]": 0.0036183579977659974,
-  "dlboard/plugins/charts/tests/charts_test.py::test_a_line_chart_samples_to_no_fewer_points_than_lttb_can_pick": 0.0017787489996408112,
+  "dlboard/plugins/charts/tests/charts_test.py::test_a_line_chart_samples_to_no_fewer_points_than_sampling_can_pick": 0.0017787489996408112,
   "dlboard/plugins/charts/tests/charts_test.py::test_a_line_chart_that_read_far_more_points_than_it_draws_says_how_many[read-about-what-it-draws]": 0.048560053000983316,
   "dlboard/plugins/charts/tests/charts_test.py::test_a_line_chart_that_read_far_more_points_than_it_draws_says_how_many[read-far-more-than-drawn]": 0.02587595600198256,
   "dlboard/plugins/charts/tests/charts_test.py::test_a_metric_chart_is_titled_with_its_full_metric_name[bar]": 0.013100977001158753,

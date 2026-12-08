@@ -1,4 +1,4 @@
-"""Tests for LTTB downsampling and the line chart that relies on it."""
+"""Tests for downsampling and the line chart that relies on it."""
 
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ def test_downsample_grouped_downsamples_each_group_on_its_own(sizes: list[int], 
     }
 
 
-def test_a_line_chart_samples_to_no_fewer_points_than_lttb_can_pick() -> None:
+def test_a_line_chart_samples_to_no_fewer_points_than_sampling_can_pick() -> None:
     """Fewer than the first, the last and one between left a series unsampled, the opposite of what it asked for."""
     with pytest.raises(ValidationError):
         LineChartSettings(column="loss", x_axis="step", max_points=MIN_MAX_POINTS - 1)
