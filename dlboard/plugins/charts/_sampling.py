@@ -88,11 +88,8 @@ def shared_sample_grid(
     """
     Pick one shared set of x-values per group, from the union of each value column's own picks.
 
-    Two line charts showing different metrics but the same x-axis/grouping (e.g. two charts in the
-    same panel) that each downsample independently pick different x-values, so a synced tooltip
-    only lines up where their sample sets happen to intersect. Sampling every relevant column
-    together and taking the union of their picks means every chart built from this grid shares
-    the same x-values, so synced tooltips always land on a real point in every chart.
+    For a chart drawing several columns as one row-aligned series (a Plotly figure's template bindings): every
+    column has a value at each x kept, so none is left without a point where another has one.
 
     Returns a `[group_col, x_col]` frame -- inner-join it against a chart's own (x, y) frame to
     apply the shared grid.

@@ -417,18 +417,19 @@ def test_line_chart_date_x_axis_does_not_corrupt_a_later_chart_sharing_the_dataf
     assert themed_figure(actual) == themed_figure(expected)
 
 
-def test_line_chart_sampled_siblings_share_x_values_for_syncing() -> None:
-    """Two charts in the same panel (same shared dataframe), plotting different metrics, must
-    sample the same x-values -- otherwise the hover, which follows the pointer on both, lines up only where their
-    independently picked sample sets happen to intersect.
+def test_a_sampled_line_chart_draws_each_runs_own_sample_whatever_else_its_frame_holds() -> None:
     """
-    n = 2000
-    df = _metrics_df(n).assign(acc=lambda d: (d["loss"] * -1 + 3).round(2))
+    Another metric, or the experiment's id, adds no point to it: a synced chart's cursor needs no point where it sits.
 
-    loss_chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", max_points=50), df)
-    acc_chart = LineChart.render(LineChartSettings(column="acc", x_axis="step", max_points=50), df)
+    Sampled at the x's of every number in its frame too, a chart kept nearly all of each run's points.
+    """
+    df = _metrics_df(2000).assign(acc=lambda d: (d["loss"] * -1 + 3).round(2), experiment_id=1)
 
-    assert [trace.x for trace in _traces(loss_chart)] == [trace.x for trace in _traces(acc_chart)]
+    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", max_points=50), df)
+
+    assert [trace.x for trace in _traces(chart)] == [
+        downsample_series(run, "step", "loss", 50)["step"].tolist() for _, run in df.groupby("run_id")
+    ]
 
 
 def test_line_chart_averages_a_sampled_x_axis_that_repeats_within_a_run() -> None:

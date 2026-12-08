@@ -18,6 +18,11 @@ pulls that section's body into the GitHub release notes and publishes both distr
   Telling whether a chart's data changed, on every live update, also costs a twentieth of what it did.
 * **A panel's actions menu is built when it opens, so a page of many panels draws again faster.**
   The menus of a page's panels were on it whether they were open or not, and each made every redraw of the page slower: at 30 panels, a redraw of their charts took half as long again.
+* **Line and bar charts are drawn with Plotly: they zoom, pan and save.**
+  Drag across a chart to zoom into a range (double-click to zoom back out); the bar over its corner, shown while the chart is hovered, pans it and saves it as a PNG.
+  A line or bar chart has no legend over its plot unless its new `legend` setting asks for one: hovering names each run, and the run table shows each in its color.
+  A panel that syncs its charts still draws the hovered step on each of its line charts, but its bar charts no longer follow each other's hover.
+  A line chart thins each run's own series: it kept nearly every point before, as it also kept one wherever another number in its data (the experiment's id) was picked.
 
 ## [0.26.0] - 2026-12-07
 

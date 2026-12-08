@@ -21,7 +21,6 @@ from dlboard.models import (
     ChartType,
     ColumnKind,
     DataRequest,
-    MetricColumn,
     RenderContext,
     Slider,
 )
@@ -29,7 +28,7 @@ from dlboard.plugins.charts._axis_label import DEFAULT_MAX_AXIS_LABEL_CHARS, Max
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._run_groups import grouped_traces, groups_of
-from dlboard.plugins.charts._sampling import DEFAULT_MAX_POINTS, MIN_MAX_POINTS, shared_sample_grid
+from dlboard.plugins.charts._sampling import DEFAULT_MAX_POINTS, MIN_MAX_POINTS, downsample_grouped
 from dlboard.plugins.charts._themed_figure import (
     Figure,
     graph_instance,
@@ -41,8 +40,6 @@ from dlboard.serve import AssetKind, series_color, series_dash, serve_asset
 
 if typing.TYPE_CHECKING:
     from dash import Dash
-
-_BOOKKEEPING_COLS = frozenset({MetricColumn.RUN_ID, MetricColumn.TIMESTAMP_UTC})
 
 READ_NOTE_FACTOR: typing.Final = 4
 """A chart that read more than this many times the points it can draw (`max_points`) says how many it read."""
@@ -238,7 +235,7 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
     width: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None)
     """Overall chart width in px. Leave blank to size it automatically from height."""
     sample: typing.Annotated[bool, ADVANCED_SECTION] = Field(default=True)
-    """Downsample each run's series, keeping its peaks and valleys, so huge series stay smooth to render."""
+    """Thin each run's series to `max_points`, keeping its peaks and valleys, so a long one stays quick to draw."""
     max_points: typing.Annotated[int, ADVANCED_SECTION] = Field(default=DEFAULT_MAX_POINTS, ge=MIN_MAX_POINTS)
     """Target point count per run when sample is enabled."""
     max_axis_label_chars: typing.Annotated[
@@ -298,24 +295,9 @@ def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | d
     df, notes = _placeable(df, parameters.column, parameters.y_scale)
     df = _smoothed(df, x_col, parameters.column, parameters.smoothing)
     if parameters.sample:
-        # Sample against every sibling metric column sharing this x-axis, not just this
-        # chart's own -- so every chart in the panel picks the same x-values and stays
-        # aligned when synced, regardless of which metric each one plots.
-        value_cols = sorted(
-            {
-                str(c)
-                for c, dtype in dataframe.dtypes.items()
-                if c not in _BOOKKEEPING_COLS and c != x_col and pd.api.types.is_numeric_dtype(dtype)
-            }
-            | {parameters.column}
-        )
-        wide = dataframe.loc[has_x, ["run_id", *value_cols]].assign(**{x_col: x_values[has_x]})
-        if wide.duplicated(["run_id", x_col]).any():
-            wide = wide.groupby(["run_id", x_col], as_index=False).mean()
-        grid = shared_sample_grid(
-            wide, x_col=x_col, group_col="run_id", value_cols=value_cols, max_points=parameters.max_points
-        )
-        df = df.merge(grid, on=["run_id", parameters.x_axis], how="inner")
+        # Each run on its own, as drawn: a chart synced with others needs no point at the x they have one at, since
+        # the hover takes each run's nearest (`line_chart.js`).
+        df = downsample_grouped(df, x_col, parameters.column, "run_id", parameters.max_points)
     if df.empty:  # every value was one a log scale can't place
         return titled(parameters.column, nothing_to_place(parameters.column, x_col), *notes)
     if read > READ_NOTE_FACTOR * parameters.max_points:
