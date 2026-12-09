@@ -13,6 +13,7 @@ from dlboard.serve._pages._experiment import _page_repository as repo
 from dlboard.serve._pages._experiment._header import (
     EXPERIMENT_DELETE_IDS,
     EXPERIMENT_HEADER_IDS,
+    EXPERIMENT_MERGE_IDS,
     experiment_header,
 )
 from dlboard.serve._pages._experiment._live_updates import LIVE_UPDATES_ENABLED_ID
@@ -62,3 +63,18 @@ def test_only_a_view_of_your_own_offers_its_owner_actions(
     header = experiment_header(store, experiment, page, None if shown == "shared" else page.id)
 
     assert ((find_props(header, VIEW_MENU_ID) or {})["className"] == "dl-view-owned") is owned
+
+
+def test_the_header_offers_to_merge_into_the_projects_other_experiments(
+    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], User]
+) -> None:
+    sign_in_as("alice")
+    experiment = store.get_experiment(experiment_id)
+    assert experiment is not None
+    other = store.create_experiment(models.NewExperiment(project_id=experiment.project_id, name="other"))
+    page = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
+
+    header = experiment_header(store, experiment, page, None)
+
+    targets = (find_props(header, EXPERIMENT_MERGE_IDS.target) or {})["data"]
+    assert [option["value"] for option in targets] == [str(other.id)]

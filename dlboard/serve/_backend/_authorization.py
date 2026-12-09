@@ -109,6 +109,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
             self._project_rows[project_id] = self._inner.get_project(project_id)
         return self._project_rows[project_id]
 
+    def _forget_projects(self) -> None:
+        """Drop what this request read of the projects and the actor's grants, after a write that changed them."""
+        self._projects, self._granted = None, None
+        self._project_rows.clear()
+        self._experiment_projects.clear()
+
     def _granted_roles(self) -> dict[int, ProjectRole]:
         if self._granted is None:
             self._granted = {}
@@ -362,8 +368,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         """
         del owner_id
         created = self._inner.create_project(self._as_new(project), owner_id=self._actor.id)
-        self._projects, self._granted = None, None
-        self._project_rows.clear()
+        self._forget_projects()
         return created
 
     def get_or_create_owned_project(self, project: models.NewProject, owner_id: int) -> models.Project:
@@ -371,8 +376,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         if owner_id != self._actor.id:
             _forbid("a project is only made for the actor making it")
         created = self._inner.get_or_create_owned_project(self._as_new(project), self._actor.id)
-        self._projects, self._granted = None, None
-        self._project_rows.clear()
+        self._forget_projects()
         return created
 
     def get_or_create_project(
@@ -1183,6 +1187,22 @@ class AuthorizingDataStore(models.DataStore[[]]):
     ) -> None:
         require_scope(self._actor, Scope.PURGE)
         self._inner.purge_experiment(experiment_id, self._bound(actor), pace=pace)
+
+    def merge_projects(self, source_id: int, target_id: int, actor: models.User) -> None:
+        """An owner's of both: the source goes, and its members are given roles on the target."""
+        for project_id in (source_id, target_id):
+            self._require_owner(project_id)
+        self._inner.merge_projects(source_id, target_id, self._bound(actor))
+        self._forget_projects()
+
+    def merge_experiments(self, source_id: int, target_id: int, actor: models.User) -> None:
+        """Whoever may delete the source, as it goes; no run is deleted, so a kept one needs no owner."""
+        for experiment_id in (source_id, target_id):
+            self._require_scope_or_role(
+                Scope.EXPERIMENT_DELETE, self._experiment_project(experiment_id), ProjectRole.EDITOR
+            )
+        self._inner.merge_experiments(source_id, target_id, self._bound(actor))
+        self._forget_projects()
 
     def delete_run(self, run_id: int, actor: models.User) -> None:
         """A kept run is an owner's to delete."""

@@ -11,7 +11,7 @@ import typing
 from typing import TYPE_CHECKING
 
 import dash_mantine_components as dmc
-from dash import Input, Output, State
+from dash import Input, Output, State, ctx
 from dash.exceptions import PreventUpdate
 
 from dlboard.serve import Icon
@@ -74,6 +74,21 @@ def render_delete_control(
     return [trigger, delete_confirm_modal(ids, entity_noun=entity_noun)]
 
 
+def register_modal_toggle(app: Dash, modal: str, *, opener: str, closer: str) -> None:
+    """Open `modal` when `opener` is clicked, and close it when `closer` is."""
+
+    @app.callback(
+        Output(modal, "opened", allow_duplicate=True),
+        Input(opener, "n_clicks"),
+        Input(closer, "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def toggle_modal(opened: int | None, closed: int | None) -> bool:
+        if not opened and not closed:
+            raise PreventUpdate
+        return ctx.triggered_id == opener
+
+
 def register_delete_callbacks(
     app: Dash,
     ids: DeleteConfirmIds,
@@ -95,26 +110,7 @@ def register_delete_callbacks(
     instead of depending on `dcc.Location`'s client-side pathname routing picking up a bare `href`
     update.
     """
-
-    @app.callback(
-        Output(ids.modal, "opened", allow_duplicate=True),
-        Input(ids.button, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def open_modal(n_clicks: int | None) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return True
-
-    @app.callback(
-        Output(ids.modal, "opened", allow_duplicate=True),
-        Input(ids.cancel, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_delete(n_clicks: int) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    register_modal_toggle(app, ids.modal, opener=ids.button, closer=ids.cancel)
 
     @app.callback(
         Output(constants.LOCATION_ID, "href", allow_duplicate=True),

@@ -1,5 +1,5 @@
 """
-Audit log: a record of every destructive/admin action (soft-delete, restore, purge).
+Audit log: a record of every destructive/admin action (soft-delete, restore, purge, merge).
 
 Routine "who created this" provenance lives directly on the entity tables (`created_by`/
 `created_at` -- see `Project`, `Experiment`, `Run`, `Artifact`) rather than here, to keep this
@@ -21,6 +21,8 @@ class AuditAction(StrEnum):
     SOFT_DELETE = "soft_delete"
     RESTORE = "restore"
     PURGE = "purge"
+    MERGE = "merge"
+    """Everything of the entity moved into another (`details` names it, `into`), and the entity, empty, deleted for good."""
 
 
 class EntityType(StrEnum):

@@ -116,3 +116,11 @@ class EntityGoneError(ValueError):
 
 class NotInTrashError(ValueError):
     """A purge of what isn't in the Trash (restored since it was asked for, say): there is nothing to purge."""
+
+
+class MergeRefusedError(ValueError):
+    """
+    A merge that can't be done as asked: into itself, across projects, or of an experiment with a run still running.
+
+    A run still running would have its next batch refused, as it names the experiment it started in.
+    """

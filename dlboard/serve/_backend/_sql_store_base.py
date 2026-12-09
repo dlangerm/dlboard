@@ -281,6 +281,34 @@ def _cascade_targets(
     return results
 
 
+def _referencing(model: type[BaseModel]) -> list[tuple[type[BaseModel], str]]:
+    """
+    Every `(table, column)` of `FOREIGN_KEYS` pointing at `model`'s rows, of either kind: what a merge moves.
+
+    Read from `FOREIGN_KEYS`, as the cascades are, so a table added there that names an experiment or a project moves with
+    a merge, with no other code to update.
+    """
+    return [
+        (child, column)
+        for child, columns in FOREIGN_KEYS.items()
+        for column, fk in columns.items()
+        if fk.references is model
+    ]
+
+
+_MERGEABLE: Final[Mapping[type[BaseModel], models.EntityType]] = {
+    models.Project: models.EntityType.PROJECT,
+    models.Experiment: models.EntityType.EXPERIMENT,
+}
+"""What can be merged into another of its kind, and what the audit log calls it."""
+
+
+def _greater(held: str | None, other: str | None) -> str | None:
+    """Of two stored roles (`ProjectRole` values, `None` for none), the one that grants more."""
+    roles = [models.ProjectRole(role) for role in (held, other) if role is not None]
+    return max(roles, key=list(models.ProjectRole).index).value if roles else None
+
+
 type PageScopeField = Literal["run_id", "experiment_id", "project_id"]
 """The column a `Page` is scoped by -- typed, not a bare `str`, so only these three ever reach a query."""
 
@@ -3704,6 +3732,210 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         self._purge(
             models.Experiment, experiment_id, actor, entity_type=models.EntityType.EXPERIMENT, pace=pace
         )
+
+    # -- Merging -----------------------------------------------------------------------------------
+    #
+    # A merge moves every row that references the source (`_referencing`) to the target, in one transaction, then deletes
+    # the emptied source. What a unique index would let only one of the two keep (a grant to one person, a tag's name, an
+    # experiment's shared layout) is settled first: the source's role is carried up, its tag folded into the target's,
+    # its layout and plugin settings dropped. It rewrites every row logged to the source: one statement a table, so a very
+    # large experiment holds the database for as long as that takes.
+
+    def merge_projects(self, source_id: int, target_id: int, actor: models.User) -> None:
+        """See `DataStore.merge_projects`."""
+        experiments, settings = self._tables[models.Experiment], self._tables[models.ScopedSetting]
+        live = experiments.c.deleted_at.is_(None)
+        with self._begin() as conn:
+            self._lock_for_merge(conn, models.Project, source_id, target_id)
+            # The target's experiment a name finds is its first (as `get_or_create_experiment` finds it).
+            named: dict[str, int] = {}
+            for experiment_id, name in conn.execute(
+                sa.select(experiments.c.id, experiments.c.name)
+                .where(experiments.c.project_id == target_id, live)
+                .order_by(experiments.c.id)
+            ):
+                named.setdefault(name, experiment_id)
+            clashes = [
+                (experiment_id, named[name])
+                for experiment_id, name in conn.execute(
+                    sa.select(experiments.c.id, experiments.c.name).where(
+                        experiments.c.project_id == source_id, live
+                    )
+                )
+                if name in named
+            ]
+            self._carry_access(conn, source_id, target_id)
+            self._fold_tags(conn, source_id, target_id)
+            conn.execute(
+                sa.delete(settings).where(
+                    settings.c.project_id == source_id, settings.c.experiment_id.is_(None)
+                )
+            )
+            moved = self._move_references(conn, models.Project, source_id, target_id)
+            for source_experiment, target_experiment in clashes:
+                self._merge_experiment_on(conn, source_experiment, target_experiment, actor)
+            self._delete_merged(
+                conn, models.Project, source_id, actor, {"into": target_id, "merged": len(clashes), **moved}
+            )
+        self._touch_merged({target for _, target in clashes})
+
+    def merge_experiments(self, source_id: int, target_id: int, actor: models.User) -> None:
+        """See `DataStore.merge_experiments`."""
+        experiments = self._tables[models.Experiment]
+        with self._begin() as conn:
+            self._lock_for_merge(conn, models.Experiment, source_id, target_id)
+            projects = set(
+                conn.execute(
+                    sa.select(experiments.c.project_id).where(experiments.c.id.in_((source_id, target_id)))
+                ).scalars()
+            )
+            if len(projects) != 1:
+                msg = f"Experiments {source_id} and {target_id} are of different projects: merge the projects"
+                raise models.MergeRefusedError(msg)
+            self._merge_experiment_on(conn, source_id, target_id, actor)
+        self._touch_merged({target_id})
+
+    def _lock_for_merge(
+        self, conn: sa.Connection, model: type[BaseModel], source_id: int, target_id: int
+    ) -> None:
+        """Lock both rows of a merge (`_lock_live`), the lower id first so two merges of one pair never deadlock."""
+        if source_id == target_id:
+            msg = f"{model.__name__} {source_id} can't be merged into itself"
+            raise models.MergeRefusedError(msg)
+        for entity_id in sorted((source_id, target_id)):
+            self._lock_live(conn, model, entity_id)
+        self._hold_for_delete(conn, model, source_id)
+
+    def _hold_for_delete(self, conn: sa.Connection, model: type[BaseModel], entity_id: int) -> None:
+        """
+        Take the lock on `entity_id` its delete needs, now: what is created under it meanwhile then waits, and finds it gone.
+
+        On Postgres, an insert that references a row shares a lock with `_lock_live`'s write, which changes no key: one let
+        through would be deleted with the row it names. SQLite's first write already locked the whole database.
+        """
+        table = self._tables[model]
+        conn.execute(sa.select(table.c.id).where(table.c.id == entity_id).with_for_update())
+
+    def _merge_experiment_on(
+        self, conn: sa.Connection, source_id: int, target_id: int, actor: models.User
+    ) -> None:
+        """
+        Merge experiment `source_id` into `target_id`, in `conn`'s transaction: the work of `merge_experiments`.
+
+        The target is locked live (again, for `merge_experiments`), so runs never move into one trashed meanwhile.
+        """
+        self._lock_live(conn, models.Experiment, target_id)
+        self._hold_for_delete(conn, models.Experiment, source_id)
+        runs, pages, settings = (self._tables[m] for m in (models.Run, models.Page, models.ScopedSetting))
+        if conn.execute(
+            sa.select(runs.c.id)
+            .where(
+                runs.c.experiment_id == source_id,
+                runs.c.status == models.RunStatus.RUNNING.value,
+                runs.c.deleted_at.is_(None),
+            )
+            .limit(1)
+        ).first():
+            msg = f"Experiment {source_id} has a run still running: merge it once its runs have ended"
+            raise models.MergeRefusedError(msg)
+        if conn.execute(
+            sa.select(pages.c.id).where(pages.c.experiment_id == target_id, pages.c.owner_id.is_(None))
+        ).first():
+            conn.execute(
+                sa.delete(pages).where(pages.c.experiment_id == source_id, pages.c.owner_id.is_(None))
+            )
+        conn.execute(sa.delete(settings).where(settings.c.experiment_id == source_id))
+        moved = self._move_references(conn, models.Experiment, source_id, target_id)
+        self._delete_merged(conn, models.Experiment, source_id, actor, {"into": target_id, **moved})
+
+    def _carry_access(self, conn: sa.Connection, source_id: int, target_id: int) -> None:
+        """
+        Give whoever has a role on project `source_id` at least that role on `target_id`: grants, invites, and everyone.
+
+        A grantee of both keeps the target's grant, raised to the source's role if that is more; the rest of the source's
+        grants and invites move over with everything else (`_move_references`).
+        """
+        projects, grants, invites = (
+            self._tables[m] for m in (models.Project, models.ProjectGrant, models.ProjectInvite)
+        )
+        for table, grantee in ((grants, (grants.c.user_id, grants.c.group)), (invites, (invites.c.email,))):
+            held = {
+                tuple(key): (row_id, role)
+                for row_id, *key, role in conn.execute(
+                    sa.select(table.c.id, *grantee, table.c.role).where(table.c.project_id == target_id)
+                )
+            }
+            for source_row_id, *key, role in conn.execute(
+                sa.select(table.c.id, *grantee, table.c.role).where(table.c.project_id == source_id)
+            ):
+                if (both := held.get(tuple(key))) is None:
+                    continue
+                target_row_id, target_role = both
+                conn.execute(
+                    sa.update(table)
+                    .where(table.c.id == int(target_row_id))
+                    .values(role=_greater(target_role, role))
+                )
+                conn.execute(sa.delete(table).where(table.c.id == int(source_row_id)))
+        source_role, target_role = (
+            conn.execute(sa.select(projects.c.everyone_role).where(projects.c.id == project_id)).scalar_one()
+            for project_id in (source_id, target_id)
+        )
+        conn.execute(
+            sa.update(projects)
+            .where(projects.c.id == target_id)
+            .values(everyone_role=_greater(target_role, source_role))
+        )
+
+    def _fold_tags(self, conn: sa.Connection, source_id: int, target_id: int) -> None:
+        """Retag the runs of each tag of project `source_id` the target has one of that name of with the target's."""
+        tags, run_tags = self._tables[models.Tag], self._tables[models.RunTag]
+        theirs = tags.alias("theirs")
+        for source_tag, target_tag in conn.execute(
+            sa.select(tags.c.id, theirs.c.id)
+            .join(theirs, sa.and_(theirs.c.name == tags.c.name, theirs.c.project_id == target_id))
+            .where(tags.c.project_id == source_id)
+        ):
+            conn.execute(
+                sa.update(run_tags).where(run_tags.c.tag_id == int(source_tag)).values(tag_id=target_tag)
+            )
+            conn.execute(sa.delete(tags).where(tags.c.id == int(source_tag)))
+
+    def _move_references(
+        self, conn: sa.Connection, model: type[BaseModel], source_id: int, target_id: int
+    ) -> dict[str, int]:
+        """Point every row referencing `model`'s `source_id` (`_referencing`) at `target_id`: how many of each table moved."""
+        moved: dict[str, int] = {}
+        for child, column in _referencing(model):
+            table = self._tables[child]
+            count = conn.execute(
+                sa.update(table).where(table.c[column] == source_id).values({column: target_id})
+            ).rowcount
+            if count:
+                moved[table.name] = moved.get(table.name, 0) + count
+        return moved
+
+    def _delete_merged(
+        self,
+        conn: sa.Connection,
+        model: type[BaseModel],
+        source_id: int,
+        actor: models.User,
+        details: dict[str, int],
+    ) -> None:
+        """Delete the source of a merge, emptied, for good, and record the merge in the audit log."""
+        table = self._tables[model]
+        conn.execute(sa.delete(table).where(table.c.id == source_id))
+        conn.execute(
+            self._audit_log_insert(
+                actor.id, models.AuditAction.MERGE, _MERGEABLE[model], {source_id: details}
+            )
+        )
+
+    def _touch_merged(self, experiment_ids: set[int]) -> None:
+        """Tell the live pages of the experiments merged into that their runs and notes changed."""
+        self._touch(experiment_ids, _Touch.ACTIVITY)
+        self._touch(experiment_ids, _Touch.NOTES)
 
     def delete_run(self, run_id: int, actor: models.User) -> None:
         """Soft-delete a run and cascade to its artifacts. Requires `Scope.RUN_DELETE`."""

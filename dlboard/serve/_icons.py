@@ -80,6 +80,7 @@ class Icon(StrEnum):
     LIGHT_MODE = "sun"
     LINK = "link"
     LOGO = "chart-line"
+    MERGE = "git-merge"
     MORE = "dots"
     MOVE_TO = "arrow-right"
     NOTES = "message-circle"
