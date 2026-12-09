@@ -848,6 +848,27 @@ class DataStore(typing.Protocol[_P]):
         """Permanently delete an already soft-deleted experiment, in chunks as `purge_project` does. Requires `Scope.PURGE`."""
         ...
 
+    def merge_projects(self, source_id: int, target_id: int, actor: models.User) -> None:
+        """
+        Move everything of project `source_id` into `target_id`, then delete the emptied source for good.
+
+        Its experiments move over, and a live one named as one of the target's is merged into the target's
+        (`merge_experiments`). Its members and pending invites keep at least the role they had, on the target; so does
+        everyone (`everyone_role`). Its tags and comparisons move over; its own plugin settings are dropped, the target's
+        standing. One transaction, recorded in the audit log. Raises `MergeRefusedError` before changing anything if a
+        merging experiment has a run still running.
+        """
+        ...
+
+    def merge_experiments(self, source_id: int, target_id: int, actor: models.User) -> None:
+        """
+        Move every run, note and view of experiment `source_id` into `target_id`, then delete the emptied source for good.
+
+        The two must be of one project. Trashed runs move too. The target's shared layout and plugin settings stand; the source's are dropped. One transaction, recorded in the
+        audit log. Raises `MergeRefusedError` if a run of the source is still running, or the two aren't of one project.
+        """
+        ...
+
     def delete_run(self, run_id: int, actor: models.User) -> None:
         """Soft-delete a run and cascade to its artifacts. Requires `Scope.RUN_DELETE`."""
         ...

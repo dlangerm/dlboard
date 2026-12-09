@@ -9,10 +9,10 @@ import dash_mantine_components as dmc
 from dash import Dash, Input, Output, State, no_update
 from dash.exceptions import PreventUpdate
 
-from dlboard.models import ActivityStats, NewExperiment
-from dlboard.serve import Icon, get_current_user, get_data_store, icon
+from dlboard.models import ActivityStats, NewExperiment, ProjectRole, Scope, has_scope
+from dlboard.serve import Icon, get_current_user, get_data_store, get_project_role, icon
 from dlboard.serve import _constants as constants
-from dlboard.serve._component_ids import ButtonId, ModalId, ValueId
+from dlboard.serve._component_ids import ButtonId, DivId, ModalId, ValueId
 from dlboard.serve._pages._card_grid import (
     PAGE_SIZE,
     CardGrid,
@@ -31,6 +31,7 @@ from dlboard.serve._pages._delete_confirm import (
     register_delete_callbacks,
     render_delete_control,
 )
+from dlboard.serve._pages._merge_into import MergeIds, register_merge_callbacks, render_merge_control
 from dlboard.serve._pages._onboarding import first_experiment_snippet, onboarding_card
 from dlboard.serve._pages._page_header import PageHeaderIds, page_header, register_page_header
 from dlboard.serve._pages._page_sections import ProjectPageTab, project_tabs
@@ -62,6 +63,15 @@ PROJECT_DELETE_IDS = DeleteConfirmIds(
     modal=ModalId[_ProjectPage]("delete-project-modal"),
     confirm=ButtonId[_ProjectPage]("delete-project-confirm"),
     cancel=ButtonId[_ProjectPage]("delete-project-cancel"),
+)
+
+PROJECT_MERGE_IDS = MergeIds(
+    button=ButtonId[_ProjectPage]("merge-project-button"),
+    modal=ModalId[_ProjectPage]("merge-project-modal"),
+    target=ValueId[_ProjectPage]("merge-project-target"),
+    error=DivId[_ProjectPage]("merge-project-error"),
+    confirm=ButtonId[_ProjectPage]("merge-project-confirm"),
+    cancel=ButtonId[_ProjectPage]("merge-project-cancel"),
 )
 
 
@@ -96,6 +106,22 @@ EXPERIMENT_CARDS = CardSource(
     grid=CardGrid.EXPERIMENTS, label="Experiments", read=_read_experiments, empty=_no_experiments
 )
 """The project page's experiments, the newest first."""
+
+
+_MERGE_BODY: typing.Final = (
+    "Every experiment of this project moves into the one you pick, and one named as one of its own is merged into it. "
+    "This project's members keep their role there. Then this project is gone: a merge can't be undone."
+)
+
+
+def _merge_targets(store: DataStore[...], project_id: int) -> list[dict[str, str]]:
+    """The projects this one can be merged into: the other ones the viewer owns, as `merge_projects` asks."""
+    admin = has_scope(get_current_user(), Scope.ALL)
+    return [
+        {"value": str(p.id), "label": f"{p.name} (#{p.id})"}
+        for p in store.get_projects()
+        if p.id != project_id and (admin or get_project_role(p.id) is ProjectRole.OWNER)
+    ]
 
 
 def _visible_project(project_id: int) -> Project:
@@ -145,9 +171,17 @@ def render_project_page(project_id: int, query: Mapping[str, str]) -> list[Compo
                     PROJECT_HEADER_IDS,
                     title=project.name,
                     description=project.description,
-                    actions=render_delete_control(
-                        PROJECT_DELETE_IDS, label="Delete project", entity_noun="project", icon_only=True
-                    ),
+                    actions=[
+                        *render_merge_control(
+                            PROJECT_MERGE_IDS,
+                            entity_noun="project",
+                            targets=_merge_targets(store, project_id),
+                            body=_MERGE_BODY,
+                        ),
+                        *render_delete_control(
+                            PROJECT_DELETE_IDS, label="Delete project", entity_noun="project", icon_only=True
+                        ),
+                    ],
                     aside=[
                         dmc.Group(
                             [
@@ -251,6 +285,14 @@ def register(app: Dash) -> None:
         PROJECT_DELETE_IDS,
         State(constants.STATE_PROJECT_ID, "data"),
         on_confirm=_delete_project,
+    )
+
+    def _merge_project(project_id: int, target_id: int) -> str:
+        get_data_store().merge_projects(project_id, target_id, get_current_user())
+        return relative_path(f"/project/{target_id}")
+
+    register_merge_callbacks(
+        app, PROJECT_MERGE_IDS, State(constants.STATE_PROJECT_ID, "data"), on_confirm=_merge_project
     )
     register_members_callbacks(app)
     register_pinned_runs(app)

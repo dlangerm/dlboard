@@ -11,6 +11,16 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Added
+
+* **A project or an experiment can be merged into another.**
+  Two people logging to one project name, who couldn't write to each other's, each got a project of their own.
+  The merge icon beside a project's name moves its experiments into another project its owner also owns, and merges the ones of the same name.
+  Its members keep their roles on the target.
+  The one beside an experiment's name moves its runs, notes and views into another experiment of the project.
+  An experiment with a run still running isn't merged until the run ends.
+  See [docs/merging.md](docs/merging.md).
+
 ### Changed
 
 * **A page of line charts draws again in half the time: the server thins a long run's points in one pass, not one bucket at a time.**

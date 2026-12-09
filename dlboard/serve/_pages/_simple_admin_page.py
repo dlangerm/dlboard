@@ -275,6 +275,7 @@ _AUDIT_ACTION_COLORS: dict[models.AuditAction, str] = {
     models.AuditAction.SOFT_DELETE: "orange",
     models.AuditAction.RESTORE: "teal",
     models.AuditAction.PURGE: "red",
+    models.AuditAction.MERGE: "blue",
 }
 
 
