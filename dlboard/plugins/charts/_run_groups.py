@@ -6,7 +6,7 @@ already draws -- a pandas reduction of the chart's own frame, with no read of it
 within the range it logged over, by its nearest logged value there (`_nearest_fill_pivot`'s `__y` columns), so runs
 that logged at different steps still share a mean. Drawn with Plotly (`_themed_figure`), since Mantine's line chart
 draws no band; a group's color comes from its value, the same on every chart and page, unless another value on the chart
-takes it first (`_slots`).
+takes it first (`group_slots`).
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def groups_of(dataframe: pd.DataFrame, key: str) -> dict[int, str]:
     }
 
 
-def _slots(groups: list[str]) -> dict[str, int]:
+def group_slots(groups: list[str]) -> dict[str, int]:
     """
     Each group's series slot (`series_color`, then `series_dash`), no two alike, in the order given.
 
@@ -72,7 +72,7 @@ def grouped_traces(
     drawn = sorted(members)[:max_groups]
     x = pivot[x_axis].tolist()
     traces: list[dict[str, typing.Any]] = []
-    for group, slot in _slots(drawn).items():
+    for group, slot in group_slots(drawn).items():
         values = pivot[members[group]]
         color = series_color(slot)
         hidden = {"type": "scatter", "mode": "lines", "x": x, "line": {"width": 0}, "hoverinfo": "skip"}

@@ -73,7 +73,6 @@ def _read_note(read: int, drawn: int) -> dmc.Text:
 
 
 _TOOLTIP_JS_PATH = Path(__file__).with_name("line_chart_tooltip.js")
-_TOOLTIP_CSS_PATH = Path(__file__).with_name("line_chart_tooltip.css")
 
 _TOOLTIP_CONTENT: typing.Final = "lineChartTooltip"
 """Draws the hover tooltip itself (`line_chart_tooltip.js`), in place of Mantine's default."""
@@ -508,11 +507,10 @@ def plug(app: Dash) -> None:
     """
     Plugin.
 
-    Registers this chart type, plus the script and styles its tooltip needs (see `render` and
+    Registers this chart type, plus the script its tooltip needs (see `render` and
     `line_chart_tooltip.js`), served from this app instance only via `serve_asset`.
     """
     LineChart.register(allow_override=True)
     register_themed_graphs(app, _GROUPED_KIND)
     serve_asset(app, AssetKind.SCRIPT, _TOOLTIP_JS_PATH.name, _TOOLTIP_JS_PATH.read_bytes())
-    serve_asset(app, AssetKind.STYLESHEET, _TOOLTIP_CSS_PATH.name, _TOOLTIP_CSS_PATH.read_bytes())
     serve_chart_tooltip(app)

@@ -1,0 +1,60 @@
+/* A series band's cursor line and the parts of its tooltip only it has (`series_band_tooltip.js`): the card itself is
+   every chart's (`_chart_tooltip.css`). */
+.dl-series-band {
+  position: relative;
+}
+
+/* The step under the cursor, as Recharts' cursor marks it on the line chart beside it. */
+.dl-series-band-cursor {
+  position: absolute;
+  width: 1px;
+  background: var(--mantine-color-dimmed);
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.dl-series-band-tooltip {
+  position: fixed;
+  z-index: 100;
+}
+
+.dl-series-band-focused .dl-chart-tooltip-name {
+  font-weight: 700;
+}
+
+/* The line nearest the cursor: how many metrics it spreads, and which are at its extremes. */
+.dl-series-band-detail {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 0.5rem;
+  row-gap: 0.125rem;
+  padding-top: 0.375rem;
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.dl-series-band-detail-title {
+  grid-column: 1 / 3;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-series-band-detail-count {
+  color: var(--mantine-color-dimmed);
+  text-align: right;
+}
+
+.dl-series-band-detail .dl-chart-tooltip-value {
+  padding-left: 0;
+  text-align: left;
+}
+
+.dl-series-band-detail-key {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mantine-color-dimmed);
+}

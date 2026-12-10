@@ -1,6 +1,26 @@
 // Generated from the models the server sends the browser by `dlboard/tests/browser_types_test.py`: run that
 // test to write it again, never edit it.
 
+/** One median line of the chart, as its tooltip reads it: the spread at each of its steps, and which traces draw it. */
+interface BandLine {
+    label: string;
+    color: string;
+    dash: string;
+    steps: number[];
+    count: number[];
+    minimum: number[];
+    p25: number[];
+    median: number[];
+    p75: number[];
+    maximum: number[];
+    mean: number[] | null;
+    minimum_key: string[];
+    maximum_key: string[];
+    outer: number;
+    inner: number;
+    strokes: number[];
+}
+
 /** One panel's chart filter and which page of the filtered charts is showing. */
 interface ChartPaging {
     q: string;
@@ -213,6 +233,15 @@ type Point = [number, number];
 interface RemoteResources {
     remote_resources: boolean;
     map_tiles: string | null;
+}
+
+/** What a series band's tooltip (`series_band_tooltip.js`) reads, from its figure's `layout.meta`. */
+interface SeriesBandHover {
+    title: string;
+    offset: number;
+    fill_opacity: number;
+    quartiles_at_rest: boolean;
+    lines: BandLine[];
 }
 
 /** Which steps of the data streamed into a template a chart draws. */
