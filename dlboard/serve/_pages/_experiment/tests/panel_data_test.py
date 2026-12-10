@@ -5,10 +5,10 @@ from __future__ import annotations
 import typing
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import dash_mantine_components as dmc
 import pandas as pd
 import pendulum
 import pytest
-from dash import html
 from pydantic import BaseModel
 
 from dlboard import models
@@ -512,7 +512,7 @@ def test_a_series_band_panel_reads_the_spread_of_the_matched_metrics_on_the_newe
     assert bands[1] == models.SeriesBand(
         newer.id, "", 1, 2, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0, "layer_1/grad_norm", "layer_2/grad_norm"
     )
-    assert isinstance(chart.render(df), html.Div)
+    assert isinstance(chart.render(df), dmc.Stack)
     assert panel_data.chart_data_fingerprint(later) != before
 
 
