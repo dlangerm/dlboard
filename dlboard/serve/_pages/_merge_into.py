@@ -11,12 +11,11 @@ import typing
 from typing import TYPE_CHECKING, Any
 
 import dash_mantine_components as dmc
-from dash import Input, Output, State, no_update
+from dash import Input, Output, State, dcc, no_update
 from dash.exceptions import PreventUpdate
 
 from dlboard import models
 from dlboard.serve import Icon
-from dlboard.serve import _constants as constants
 from dlboard.serve._pages._dash_helpers import tooltipped_action_icon
 from dlboard.serve._pages._delete_confirm import register_modal_toggle
 
@@ -36,6 +35,11 @@ class MergeIds(typing.NamedTuple):
     error: str
     confirm: str
     cancel: str
+
+    @property
+    def location(self) -> str:
+        """The control's own `dcc.Location`, which a merge navigates with (see `register_merge_callbacks`)."""
+        return f"{self.modal}-location"
 
 
 def render_merge_control(
@@ -62,6 +66,7 @@ def render_merge_control(
                     **typing.cast("dict[str, Any]", {"aria-label": f"The {entity_noun} to merge into"}),
                 ),
                 dmc.Text(id=ids.error, c="red", size="sm", mt="xs"),
+                dcc.Location(id=ids.location, refresh=True),
                 dmc.Group(
                     [
                         dmc.Button("Cancel", id=ids.cancel, variant="default"),
@@ -83,12 +88,14 @@ def register_merge_callbacks(
 
     `on_confirm` merges the entity (its id first) into the target picked, and returns the target's href. A merge the store
     refuses (`MergeRefusedError`: a run still running, say) leaves the modal open, saying why.
+
+    It navigates with the control's own `dcc.Location` (a hard reload, `refresh=True`), not the app shell's: every output
+    is then drawn with the page, so Dash honours `prevent_initial_call`, and the page's load costs no round trip for it.
     """
     register_modal_toggle(app, ids.modal, opener=ids.button, closer=ids.cancel)
 
     @app.callback(
-        Output(constants.LOCATION_ID, "href", allow_duplicate=True),
-        Output(constants.LOCATION_ID, "refresh", allow_duplicate=True),
+        Output(ids.location, "href"),
         Output(ids.modal, "opened", allow_duplicate=True),
         Output(ids.error, "children"),
         Input(ids.confirm, "n_clicks"),
@@ -100,9 +107,9 @@ def register_merge_callbacks(
         if not n_clicks or entity_id is None:
             raise PreventUpdate
         if not target:
-            return no_update, no_update, no_update, "Pick one to merge into."
+            return no_update, no_update, "Pick one to merge into."
         try:
             href = on_confirm(entity_id, int(target))
         except models.MergeRefusedError as refused:
-            return no_update, no_update, no_update, str(refused)
-        return href, True, False, ""
+            return no_update, no_update, str(refused)
+        return href, False, ""
