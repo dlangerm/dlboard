@@ -153,7 +153,8 @@ The files a run logged under a prefix, each with its run and step:
 
 ![A file list of each run's checkpoints](../images/file-list.png)
 
-A band over a family of metrics (every class's accuracy), its median and spread for each run:
+A band over a family of metrics (every class's accuracy), its median and spread for each run.
+With many lines (a band per group, or per run) each is drawn as its median alone, and hovering one fills in its bands and fades the rest:
 
 ![A series band of each run's per-class accuracy over the steps](../images/series-band.png)
 
@@ -220,7 +221,8 @@ Subclass `ChartType` and implement its abstract methods:
 
     A chart drawn with Plotly cannot use the theme's colors as they are (`series_color` is a CSS variable, which Plotly drops).
     Name them in the figure as `series_color(...)`, or `series_color(...)/0.12` for one at an opacity, and the figure's colors (any `color`, `fillcolor`, `gridcolor` or `linecolor`, which may also be a variable such as `var(--mantine-color-text)`) are resolved in the browser, in the theme's current color scheme and again when it changes, so a run is the color it is in every other chart.
-    `plotly_colors.js` resolves them, served once per app by `_plotly_colors.serve_plotly_colors(app)` from each chart's `plug()`; `series_band_colors.js` uses it for the reference chart, which keeps its figure in a `dcc.Store` that a clientside callback turns into the graph's.
+    `plotly_colors.js` resolves them, served once per app by `_plotly_colors.serve_plotly_colors(app)` from each chart's `plug()`; `_themed_figure.themed_graph` uses it for the reference chart, which keeps its figure in a `dcc.Store` that a clientside callback (`themed_figure.js`) turns into the graph's.
+    The reference chart turns Plotly's hover off and draws its own tooltip (`series_band_tooltip.js`), the line chart's card (`_chart_tooltip.css`, served by `serve_chart_tooltip(app)`), from what its figure's `layout.meta` tells it.
 
   - `run_context` — what produced each run (`RunContext`), as JSON under `RUN_CONTEXT_COLUMN` on each of its rows (a row of its own for a run the chart reads nothing else of).
     It is read for the runs the panel draws alone, since a context lists every installed package.

@@ -21,6 +21,7 @@ from dlboard.plugins.charts._layers import DrawnLayer
 from dlboard.plugins.charts.console import Shown
 from dlboard.plugins.charts.image_series import _GridLayout, _ImageSeriesData
 from dlboard.plugins.charts.plotly_chart import _Figures, _RunFigures
+from dlboard.plugins.charts.series_band import SeriesBandHover
 from dlboard.plugins.charts.table_chart import _ShownPicture
 from dlboard.serve._pages._card_grid import CardQuery
 from dlboard.serve._pages._experiment._paging import Paging
@@ -48,6 +49,7 @@ SENT: Final[dict[str, type[BaseModel]]] = {
     "PinCell": PinCell,
     "PlotlyChartData": _Figures,
     "PlotlyRunFigures": _RunFigures,
+    "SeriesBandHover": SeriesBandHover,
     "ViewedPicture": _ShownPicture,
 }
 """Each model a script reads, by the name its JSDoc calls it. A model they hold is generated too, by its class name."""

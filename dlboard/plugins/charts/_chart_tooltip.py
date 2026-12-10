@@ -31,12 +31,18 @@ TOOLTIP_PROPS: typing.Final = {
 """Where a chart's `tooltipProps` place its tooltip; a chart adds what it draws in it."""
 
 _SCRIPT: typing.Final = Path(__file__).with_name("_chart_tooltip.js")
+_STYLES: typing.Final = Path(__file__).with_name("_chart_tooltip.css")
 _served: WeakSet[Dash] = WeakSet()
 
 
 def serve_chart_tooltip(app: Dash) -> None:
-    """Serve the script that keeps every chart's tooltip inside the window, once for `app`, whichever chart asks."""
+    """
+    Serve every chart's tooltip card (its styles) and the script that keeps it in the window, once for `app`.
+
+    Whichever chart asks first: the line chart's and the series band's tooltips are the same card.
+    """
     if app in _served:
         return
     _served.add(app)
     serve_asset(app, AssetKind.SCRIPT, _SCRIPT.name, _SCRIPT.read_bytes())
+    serve_asset(app, AssetKind.STYLESHEET, _STYLES.name, _STYLES.read_bytes())

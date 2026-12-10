@@ -104,6 +104,9 @@ interface Window {
         show(root: HTMLElement, entries: ConsoleEntry[], url?: string, atEnd?: boolean): void;
     };
 
+    /** A series band's tooltip (`plugins/charts/series_band_tooltip.js`): what it says with the cursor at step `x`, value `y`. */
+    dlSeriesBand: { readout(hover: SeriesBandHover, x: number, y: number): BandReadout };
+
     /** The page's theme colours for a Plotly figure that names them as CSS variables (`plugins/charts/plotly_colors.js`). */
     dlPlotlyColors: { resolveColor(text: string): string; resolve<T>(node: T, key?: string): T };
 
@@ -117,7 +120,10 @@ interface Window {
     dlTablesMounting?: Set<string>;
 
     /** Plotly's, where a chart has loaded it. */
-    Plotly?: { react(graph: Element, data: unknown, layout: unknown): unknown };
+    Plotly?: {
+        react(graph: Element, data: unknown, layout: unknown): unknown;
+        restyle(graph: Element, update: Record<string, unknown[]>): unknown;
+    };
 
     React: typeof React;
 

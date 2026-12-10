@@ -23,6 +23,12 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Changed
 
+* **A series band chart reads like the line chart beside it, and stays readable with many groups.**
+  It has a title and a note of what it spreads, its legend sits above the plot, and its axes and grid are drawn as the line chart's.
+  Past four lines (a band per group, or per run) each is drawn as its median alone, and with several groups the legend lists each group once by its color and each run once by its dash.
+  Its tooltip is the line chart's card, next to the cursor wherever it moves: each line's median at the step under it, and for the line nearest the cursor its quartiles and which metrics are at its extremes, while that line's bands are filled in and the rest fade.
+  A group's color comes from its name, as on a grouped line chart, so it no longer changes with the groups drawn beside it.
+
 * **A page of line charts draws again in half the time: the server thins a long run's points in one pass, not one bucket at a time.**
   Hiding a run on a page of twenty charts of eight runs took six seconds, over four of them on the server thinning each run's points; now it takes three.
   Telling whether a chart's data changed, on every live update, also costs a twentieth of what it did.

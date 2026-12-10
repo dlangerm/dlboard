@@ -7,27 +7,39 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
 import pytest
-from dash import dcc
 from dash._utils import to_json
 from pydantic import ValidationError
 
 from dlboard.models import SERIES_BAND_COLUMN_PREFIX, DataRequest, MetricColumn, SeriesBand, SeriesBandRequest
-from dlboard.plugins.charts.series_band import SeriesBandChart, SeriesBandSettings
+from dlboard.plugins.charts._run_groups import group_slots
+from dlboard.plugins.charts.series_band import SeriesBandChart, SeriesBandHover, SeriesBandSettings
 from dlboard.serve import series_color
-from dlboard.serve._pages._experiment._panel_data import build_series_band_dataframe
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
+from dlboard.serve._pages._experiment._panel_data import build_series_band_dataframe
 
 _MEAN_WIDTH = 1.5
 
 
+def _store(node: object) -> dict[str, Any] | None:
+    """The data of the first `dcc.Store` under `node`: the figure a themed graph's colors are resolved from."""
+    if isinstance(node, dict):
+        component = cast("dict[str, Any]", node)
+        if component.get("type") == "Store":
+            return cast("dict[str, Any]", component["props"]["data"])
+        return _store(cast("object", component.get("props", {}).get("children")))
+    if isinstance(node, list):
+        return next((found for child in cast("list[object]", node) if (found := _store(child))), None)
+    return None
+
+
 def _figure(chart: Component) -> dict[str, Any]:
     """The figure a chart sends the browser, in the store its colors are resolved from."""
-    children: list[dict[str, Any]] = json.loads(cast("str", to_json(chart)))["props"]["children"]
-    (store,) = [child for child in children if child["type"] == "Store"]
-    return cast("dict[str, Any]", store["props"]["data"])
+    figure = _store(json.loads(cast("str", to_json(chart))))
+    assert figure is not None
+    return figure
 
 
 def test_the_band_asks_the_panel_for_the_patterns_it_spreads_on_its_grid_in_the_groups_it_names() -> None:
@@ -57,14 +69,28 @@ def test_the_band_bounds_its_grid_its_runs_and_its_groups(kwargs: dict[str, Any]
         SeriesBandSettings(**kwargs)
 
 
-def _render(settings: SeriesBandSettings, bands: list[SeriesBand]) -> list[dict[str, Any]]:
+def _drawn(settings: SeriesBandSettings, bands: list[SeriesBand]) -> dict[str, Any]:
     frame = build_series_band_dataframe(_request(settings), bands)
-    return _figure(SeriesBandChart.render(settings, frame))["data"]
+    return _figure(SeriesBandChart.render(settings, frame))
+
+
+def _render(settings: SeriesBandSettings, bands: list[SeriesBand]) -> list[dict[str, Any]]:
+    return _drawn(settings, bands)["data"]
+
+
+def _hover(settings: SeriesBandSettings, bands: list[SeriesBand]) -> SeriesBandHover:
+    """What the chart's tooltip is told (`series_band_tooltip.js`), as it reads it."""
+    return SeriesBandHover.model_validate(cast("object", _drawn(settings, bands)["layout"]["meta"]))
 
 
 def _request(settings: SeriesBandSettings) -> SeriesBandRequest:
     (request,) = SeriesBandChart.data_request(settings).series
     return request
+
+
+def _flat(run: int, group: str = "", low: float = 1.0) -> SeriesBand:
+    """A band at step 0 from `low` (its median too) to `low + 2`, its mean between."""
+    return SeriesBand(run, group, 0, 2, low, low, low, low + 2, low + 2, low + 1, "a", "b")
 
 
 def test_a_band_draws_a_median_between_its_quartiles_inside_its_extremes_per_run() -> None:
@@ -82,80 +108,99 @@ def test_a_band_draws_a_median_between_its_quartiles_inside_its_extremes_per_run
     assert medians[0]["x"] == [0, 2]
 
 
-def test_hovering_a_step_names_the_keys_at_the_extremes_and_how_many_logged_a_value() -> None:
-    (median,) = [
-        trace
-        for trace in _render(
-            SeriesBandSettings(metrics=["m*"]),
-            [SeriesBand(1, "", 0, 4, 1.0, 2.0, 3.0, 4.0, 5.0, 3.0, "low<b>", "high")],
-        )
-        if "text" in trace
-    ]
+def test_the_tooltip_is_told_each_steps_spread_and_the_keys_at_its_extremes_and_which_traces_draw_it() -> (
+    None
+):
+    settings = SeriesBandSettings(metrics=["m*"], show_mean=True)
+    hover = _hover(settings, [SeriesBand(1, "", 0, 4, 1.0, 2.0, 3.0, 4.0, 5.0, 3.5, "low<b>", "high")])
+    traces = _render(settings, [SeriesBand(1, "", 0, 4, 1.0, 2.0, 3.0, 4.0, 5.0, 3.5, "low<b>", "high")])
 
-    (hover,) = median["text"]
-    assert "4 metrics" in hover
-    assert "min 1 (low&lt;b&gt;)" in hover
-    assert "max 5 (high)" in hover
+    (line,) = hover.lines
+    assert hover.title == "m*"
+    assert (line.count, line.minimum, line.p25, line.median, line.p75, line.maximum) == (
+        [4],
+        [1],
+        [2],
+        [3],
+        [4],
+        [5],
+    )
+    assert line.mean == [3.5]
+    # A key is the user's text, as it was logged: the script puts it in the page as text, never as markup.
+    assert (line.minimum_key, line.maximum_key) == (["low<b>"], ["high"])
+    assert traces[line.outer]["y"] == [1.0]
+    assert traces[line.outer]["fill"] == traces[line.inner]["fill"] == "tonexty"
+    assert traces[line.inner]["y"] == [2.0]
+    assert [traces[stroke]["y"] for stroke in line.strokes] == [[3.0], [3.5]]  # the median, then the mean
 
 
-def test_each_group_is_a_band_of_its_own_in_a_color_of_its_own() -> None:
+def test_each_group_is_a_band_of_its_own_in_the_color_its_name_has_on_every_chart() -> None:
     traces = _render(
-        SeriesBandSettings(metrics=["acc/#/*"], group_by=1),
-        [
-            SeriesBand(1, "cat", 0, 2, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0, "a", "b"),
-            SeriesBand(1, "dog", 0, 2, 5.0, 5.0, 5.0, 7.0, 7.0, 6.0, "c", "d"),
-        ],
+        SeriesBandSettings(metrics=["acc/#/*"], group_by=1), [_flat(1, "cat"), _flat(1, "dog", 5.0)]
     )
     medians = [trace for trace in traces if trace.get("name")]
+    slots = group_slots(["cat", "dog"])
 
     assert [trace["name"] for trace in medians] == ["cat", "dog"]
+    assert [trace["line"]["color"] for trace in medians] == [
+        series_color(slots["cat"]),
+        series_color(slots["dog"]),
+    ]
     assert medians[0]["line"]["color"] != medians[1]["line"]["color"]
     assert [trace["y"] for trace in medians] == [[1.0], [5.0]]
 
 
 def test_a_run_is_drawn_in_the_color_every_other_chart_draws_it_in() -> None:
     """The theme's own `series_color` for its run id, which the browser resolves; Plotly's palette never appears."""
-    traces = _render(
-        SeriesBandSettings(metrics=["m*"], runs=2),
-        [
-            SeriesBand(3, "", 0, 2, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0, "a", "b"),
-            SeriesBand(12, "", 0, 2, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0, "a", "b"),
-        ],
-    )
+    traces = _render(SeriesBandSettings(metrics=["m*"], runs=2), [_flat(3), _flat(12)])
     medians = [trace for trace in traces if trace.get("name")]
 
     assert [trace["line"]["color"] for trace in medians] == [series_color(3), series_color(12)]
     assert series_color(3) != series_color(12)
-    fills = [trace["fillcolor"] for trace in traces if "fillcolor" in trace]
-    assert fills == [f"{series_color(3)}/0.12", f"{series_color(3)}/0.24"] * 1 + [
-        f"{series_color(12)}/0.12",
-        f"{series_color(12)}/0.24",
-    ]
+
+
+@pytest.mark.parametrize(
+    ("runs", "groups", "outer", "inner"),
+    [
+        pytest.param(1, [""], 1, 2, id="a lone line, whole"),
+        pytest.param(2, [""], 0, 1, id="a few lines, between their quartiles"),
+        pytest.param(1, ["a", "b", "c", "d", "e"], 0, 0, id="many lines, their medians"),
+    ],
+)
+def test_the_more_lines_the_fewer_bands_are_filled_at_the_opacity_the_tooltip_fills_them_at(
+    runs: int, groups: list[str], outer: int, inner: int
+) -> None:
+    settings = SeriesBandSettings(metrics=["acc/#/*"], group_by=1, runs=runs)
+    bands = [_flat(run, group) for run in range(1, runs + 1) for group in groups]
+    traces, hover = _render(settings, bands), _hover(settings, bands)
+
+    for line in hover.lines:
+        assert traces[line.outer]["fillcolor"] == f"{line.color}/{outer * hover.fill_opacity}"
+        assert traces[line.inner]["fillcolor"] == f"{line.color}/{inner * hover.fill_opacity}"
+    assert hover.quartiles_at_rest == (inner != 0 or len(hover.lines) == 1)
 
 
 def test_with_several_groups_the_groups_take_the_colors_and_the_runs_are_told_apart_by_their_dashes() -> None:
-    traces = _render(
-        SeriesBandSettings(metrics=["acc/#/*"], group_by=1, runs=2),
-        [
-            SeriesBand(run, group, 0, 2, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0, "a", "b")
-            for run in (3, 12)
-            for group in ("cat", "dog")
-        ],
-    )
-    lines = {trace["name"]: trace["line"] for trace in traces if trace.get("name")}
+    settings = SeriesBandSettings(metrics=["acc/#/*"], group_by=1, runs=2)
+    bands = [_flat(run, group) for run in (3, 12) for group in ("cat", "dog")]
+    lines = {line.label: line for line in _hover(settings, bands).lines}
+    legend = [trace for trace in _render(settings, bands) if trace.get("showlegend", True)]
 
-    assert lines["Run 3 · cat"]["color"] == lines["Run 12 · cat"]["color"] == series_color(0)
-    assert lines["Run 3 · dog"]["color"] == series_color(1)
-    assert lines["Run 3 · cat"]["dash"] != lines["Run 12 · cat"]["dash"]
+    assert (
+        lines["Run 3 · cat"].color
+        == lines["Run 12 · cat"].color
+        == series_color(group_slots(["cat", "dog"])["cat"])
+    )
+    assert lines["Run 3 · dog"].color != lines["Run 3 · cat"].color
+    assert lines["Run 3 · cat"].dash != lines["Run 12 · cat"].dash
+    # A group once, by its color; then each run by its dash, in a color of neither group's.
+    assert [trace["name"] for trace in legend] == ["cat", "dog", "Run 3", "Run 12"]
+    assert legend[2]["line"]["dash"] != legend[3]["line"]["dash"]
+    assert cast("str", legend[2]["line"]["color"]) not in {line.color for line in lines.values()}
 
 
 def test_every_color_the_figure_names_is_a_theme_variable_for_the_browser_to_resolve() -> None:
-    settings = SeriesBandSettings(metrics=["m*"], show_mean=True)
-    frame = build_series_band_dataframe(
-        _request(settings), [SeriesBand(5, "", 0, 2, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0, "a", "b")]
-    )
-
-    figure = _figure(SeriesBandChart.render(settings, frame))
+    figure = _drawn(SeriesBandSettings(metrics=["m*"], show_mean=True), [_flat(5)])
 
     colors: list[str] = []
 
@@ -166,7 +211,7 @@ def test_every_color_the_figure_names_is_a_theme_variable_for_the_browser_to_res
         elif isinstance(node, list):
             for item in cast("list[object]", node):
                 collect(item, key)
-        elif isinstance(node, str) and key in {"color", "fillcolor", "gridcolor", "linecolor"}:
+        elif isinstance(node, str) and key in {"color", "fillcolor", "gridcolor", "linecolor", "tickcolor"}:
             colors.append(node)
 
     collect(figure)
@@ -175,23 +220,34 @@ def test_every_color_the_figure_names_is_a_theme_variable_for_the_browser_to_res
 
 
 def test_the_mean_is_a_thinner_dotted_line_only_if_asked_for() -> None:
-    bands = [SeriesBand(1, "", 0, 2, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0, "a", "b")]
-
-    plain = _render(SeriesBandSettings(metrics=["m*"]), bands)
-    with_mean = _render(SeriesBandSettings(metrics=["m*"], show_mean=True), bands)
+    plain = _render(SeriesBandSettings(metrics=["m*"]), [_flat(1)])
+    with_mean = _render(SeriesBandSettings(metrics=["m*"], show_mean=True), [_flat(1)])
 
     assert not [trace for trace in plain if trace["line"].get("width") == _MEAN_WIDTH]
     (mean,) = [trace for trace in with_mean if trace["line"].get("width") == _MEAN_WIDTH]
     assert mean["y"] == [2.0]
 
 
-def test_a_band_with_nothing_read_draws_no_traces() -> None:
+def test_the_chart_is_titled_by_its_patterns_and_says_how_many_metrics_it_spreads() -> None:
+    settings = SeriesBandSettings(metrics=["acc/#/*", "loss"], group_by=1)
+    frame = build_series_band_dataframe(
+        _request(settings),
+        [SeriesBand(1, group, 0, 6, 1, 1, 1, 1, 1, 1, "a", "b") for group in ("cat", "dog")],
+    )
+
+    text = json.dumps(json.loads(cast("str", to_json(SeriesBandChart.render(settings, frame)))))
+
+    assert '"acc/#/*, loss"' in text
+    assert "12 metrics in 2 groups" in text
+
+
+def test_a_band_with_nothing_read_says_so() -> None:
     frame = pd.DataFrame({MetricColumn.RUN_ID: [1], MetricColumn.STEP: [0]})
 
-    graph: Component = SeriesBandChart.render(SeriesBandSettings(metrics=["m*"]), frame)
+    shown = cast("str", to_json(SeriesBandChart.render(SeriesBandSettings(metrics=["m*"]), frame)))
 
-    assert isinstance(graph, dcc.Graph)
-    assert graph.figure["data"] == []  # pyrefly: ignore [missing-attribute]
+    assert "Nothing logged for m*" in shown
+    assert "Graph" not in shown
 
 
 def test_a_band_column_is_named_by_what_it_asks_so_alike_charts_share_it() -> None:

@@ -4219,6 +4219,71 @@ def test_a_series_band_is_drawn_in_its_runs_palette_colors_in_either_color_schem
     assert console_errors == []
 
 
+def test_a_series_bands_tooltip_follows_the_cursor_and_brings_out_the_line_under_it(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """
+    Plotly's own hover is off (`series_band_tooltip.js`): one card, next to the cursor wherever it moves in the plot, and
+    the line nearest it brought out (its bands filled in), until the cursor leaves the plot.
+    """
+    _create_project_and_experiment(page, live_server_url, "Band Tooltip Experiment")
+    page.locator(".experiment-card").click()
+    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    api = BasicDlboardAPI(live_server_url)
+    runs = [api.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(2)]
+    api.log_metric_batch(
+        [
+            models.LoggedMetrics(
+                experiment_id=experiment_id,
+                run_id=run.id,
+                step=step,
+                metrics={f"layer_{layer}/grad_norm": float(10 * index + layer + step) for layer in range(12)},
+                timestamp_utc=pendulum.now("UTC"),
+            )
+            for index, run in enumerate(runs)
+            for step in range(4)
+        ]
+    )
+    store = get_system_data_store()
+    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
+    band = models.ChartInstance[Any, Any](
+        chart_type="series_band", parameters={"metrics": ["layer_#/grad_norm"], "runs": 2}
+    )
+    store.update_page(
+        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Grads", charts=[band])]})
+    )
+    page.reload()
+    graph = page.locator(".dl-series-band .js-plotly-plot")
+    expect(graph.locator(".scatterlayer .trace")).not_to_have_count(0)
+    area = graph.locator(".nsewdrag").bounding_box()
+    assert area
+    tip = page.locator(".dl-series-band-tooltip")
+
+    def hovered() -> list[str]:
+        """Each line's fill of its extremes, as Plotly draws it: transparent but for a line brought out."""
+        return graph.evaluate("g => g.layout.meta.lines.map(line => g.data[line.outer].fillcolor)")
+
+    # Near the top, by the later run's lines: it is the one brought out.
+    page.mouse.move(area["x"] + area["width"] / 2, area["y"] + 10)
+    expect(tip).to_be_visible()
+    expect(tip).to_contain_text("12 metrics")
+    for run in runs:
+        expect(tip.locator(".dl-chart-tooltip-name", has_text=run.name)).to_be_visible()
+    later = runs[1].name
+    assert later
+    expect(tip.locator(".dl-series-band-focused")).to_have_text(re.compile(re.escape(later)))
+    _wait_until(lambda: [color.endswith(", 0)") for color in hovered()], [True, False])
+
+    left = tip.evaluate("t => t.getBoundingClientRect().left")
+    page.mouse.move(area["x"] + area["width"] / 2 - 40, area["y"] + 10)
+    _wait_until(lambda: [tip.evaluate("t => t.getBoundingClientRect().left")], [left - 40])
+
+    page.mouse.move(area["x"] + area["width"] / 2, area["y"] + area["height"] + 60)
+    expect(tip).to_have_count(0)
+    _wait_until(lambda: [color.endswith(", 0)") for color in hovered()], [True, True])
+    assert console_errors == []
+
+
 def _log_two_metrics(live_server_url: str, experiment_id: int) -> None:
     run = BasicDlboardAPI(live_server_url).create_run(models.NewRun(experiment_id=experiment_id))
     BasicDlboardAPI(live_server_url).log_metric_batch(
