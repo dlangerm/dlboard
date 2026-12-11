@@ -320,6 +320,14 @@ ignore_names = [
   "VIOLET",
   "PINK",
   "GRAY",
+  # `Colorscale`'s Plotly scales (`plugins/charts/histogram.py`) -- the chart editor lists the whole enum, and a scale is
+  # handed to Plotly by its value, so none is named in code vulture can see.
+  "VIRIDIS",
+  "CIVIDIS",
+  "PLASMA",
+  "INFERNO",
+  "MAGMA",
+  "BLUES",
   # `ComparisonRun.added_at`: stored for "added by Alice, three days ago", and not read by anything yet.
   "added_at",
   # `flask.session.permanent` (`_auth.start_session`) -- a flag Flask itself reads when it saves the session.

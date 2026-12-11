@@ -7,7 +7,8 @@ A chart plugin defines one `ChartType` — a way to turn parameters and a datafr
 Built-ins: `line_chart.py`, `bar_chart.py`, `table_chart.py`, `image_series.py`, `file_list.py`, `histogram.py`, `series_band.py`, `plotly_chart.py`, `console.py`, `scatter.py`, `parallel_coordinates.py`, `run_context.py`, `git_diff.py` (`dlboard/plugins/charts/`).
 `run_context.py` lists what produced each run shown (its `RunContext`: the commit, the command, the machine, the packages), a fact a row and a run a column, filtered by section or to the facts the runs differ in, with each run's uncommitted changes (`context/git.diff`) linked under it.
 `git_diff.py` shows those changes as a diff: the panel reads only which runs logged one, and a callback reads the picked run's diff through the request's own stores (`ArtifactStore.read_artifact`, at most `DLBOARD_GIT_DIFF_READ_KB`), parses it, and sends a page of files at a time.
-`scatter.py` draws a point per run, its latest value of `y` against its `x`, either of which may be a hyperparameter or a metric; `parallel_coordinates.py` draws an axis per hyperparameter (every one the runs shown don't all share, or those named in `hparams`, at most `max_axes`) and one for a metric, a line per run coloured by the metric, brushable along each axis.
+`scatter.py` draws a point per run in the run's color, its latest value of `y` against its `x`, either of which may be a hyperparameter or a metric; `parallel_coordinates.py` draws an axis per hyperparameter (every one the runs shown don't all share, or those named in `hparams`, at most `max_axes`) and one for a metric, a line per run shaded by the metric, brushable along each axis.
+Neither has a legend of runs, as the run table beside the charts is one: a scatter's points are in the runs' colors, and a parallel coordinates line, shaded by the metric instead, names its run in a card at the cursor (`parallel_coordinates_tooltip.js`).
 Both read a row per run (`MetricReduction.LATEST`, and the hyperparameters), so they cost the runs a panel draws, never how long those trained; both draw with Plotly in the theme (`_themed_figure.py`).
 `console.py` shows what a run printed (`models.CONSOLE_KEY`, a chunk per step): each run's newest chunk, read as a `WindowAt.LATEST` window, with Older/Newer reading the chunk beside it alone, and a filter over the lines of the one on show.
 `bar_chart.py` draws a group of bars for each value of its `x_axis` (a hyperparameter, a metric, the step, or the run), and in it a bar for each run that has that value, in the run's color: runs that share a hidden size stand side by side, rather than being merged into one bar.
@@ -48,6 +49,7 @@ A plugin whose deployment needs the page to load from somewhere else adds it wit
 
 `histogram.py` charts a logged histogram (see [Client & logging](../client.md): values binned in your training process, so only buckets are sent) as it changes over steps -- per-layer gradient norms or weights, a distribution of per-sample losses -- without averaging it away.
 A `display` setting picks the view: **heatmap** (the default; step across, value bucket up, shaded by the share of that step's values in the bucket, in a `colorscale` of your choice), **bands** (the median with the middle `band_share` of the values -- 0.68 by default -- and the min-max around it, per step) or **step** (the distribution at one step as bars, with a slider to move through the steps).
+The bands and bars are drawn in each run's own color, as its line is in every other chart, and the heatmap in the theme's one-hue scale unless `colorscale` names one of Plotly's.
 Each is one figure with a row per run, labelled with the run's name and the color it has everywhere else, and a panel's charts-per-page limits how many rows: the most recent runs are shown.
 `normalize` (on by default) shades each step as a share of its own values so steps that logged different numbers of values compare; turn it off for raw counts.
 
@@ -137,7 +139,7 @@ A table of runs, with an artifact column:
 
 ![A table chart](../images/table-chart.png)
 
-A histogram chart's heatmap, one row per run (here the gradient norms of a layer shrinking and tightening as four runs converge):
+A histogram chart's heatmap, one row per run in the theme's own colorscale (`theme`, the default; Plotly's `Viridis` and others can be picked instead), here the gradient norms of a layer shrinking and tightening as four runs converge:
 
 ![A histogram chart](../images/histogram-chart.png)
 
@@ -221,8 +223,9 @@ Subclass `ChartType` and implement its abstract methods:
 
     A chart drawn with Plotly cannot use the theme's colors as they are (`series_color` is a CSS variable, which Plotly drops).
     Name them in the figure as `series_color(...)`, or `series_color(...)/0.12` for one at an opacity, and the figure's colors (any `color`, `fillcolor`, `gridcolor` or `linecolor`, which may also be a variable such as `var(--mantine-color-text)`) are resolved in the browser, in the theme's current color scheme and again when it changes, so a run is the color it is in every other chart.
-    `plotly_colors.js` resolves them, served once per app by `_plotly_colors.serve_plotly_colors(app)` from each chart's `plug()`; `_themed_figure.themed_graph` uses it for the reference chart, which keeps its figure in a `dcc.Store` that a clientside callback (`themed_figure.js`) turns into the graph's.
-    The reference chart turns Plotly's hover off and draws its own tooltip (`series_band_tooltip.js`), the line chart's card (`_chart_tooltip.css`, served by `serve_chart_tooltip(app)`), from what its figure's `layout.meta` tells it.
+    `plotly_colors.js` resolves them, served once per app by `_plotly_colors.serve_plotly_colors(app)` from each chart's `plug()`; `_themed_figure.themed_graph` uses it for every first-party Plotly chart, which keeps its figure in a `dcc.Store` that a clientside callback (`themed_figure.js`) turns into the graph's.
+    Lay the figure out with `_themed_figure.plotly_layout`: its template (`THEME`) draws the axes, grid, font, legend and hover card as the Mantine charts beside it, and `SEQUENTIAL` is the theme's one-hue scale for a value shaded from least to most.
+    The reference chart turns Plotly's hover off and draws its own tooltip (`series_band_tooltip.js`), the line chart's card (`_chart_tooltip.css`, served by `serve_chart_tooltip(app)`, which also puts what builds and places one on `window.dlChartTooltip`), from what its figure's `layout.meta` tells it.
 
   - `run_context` — what produced each run (`RunContext`), as JSON under `RUN_CONTEXT_COLUMN` on each of its rows (a row of its own for a run the chart reads nothing else of).
     It is read for the runs the panel draws alone, since a context lists every installed package.

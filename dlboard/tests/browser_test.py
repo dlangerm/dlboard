@@ -44,9 +44,9 @@ from dlboard.client.histograms import ExponentialBinning
 from dlboard.conftest import run_task
 from dlboard.models import OVERLAY_KEY_SUFFIX, RUN_NAME_COLUMN, PanelInstance, overlay_key
 from dlboard.plugins.backend.artifact_purge_worker import PurgeTask
+from dlboard.plugins.charts._chart_title import LEGEND_MAX_HEIGHT
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET
 from dlboard.plugins.charts.image_series import IMAGE_WINDOW_STEPS, ImageChart
-from dlboard.plugins.charts.line_chart import LEGEND_MAX_HEIGHT
 from dlboard.plugins.charts.plotly_chart import PLOTLY_WINDOW_STEPS, PlotlyChart
 from dlboard.serve import get_system_data_store
 from dlboard.serve._backend._artifact_download import artifact_url

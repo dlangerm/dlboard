@@ -1,9 +1,9 @@
 """
 A chart of logged histograms: how a distribution of values (gradient norms, weights, per-sample losses) moves over steps.
 
-Three views of the same data, each a row per run in one Plotly figure. A run's name labels its row, with the run's
-color beside it: Plotly cannot use the app's theme colors (CSS variables) in a figure, so the labels are HTML laid
-over the rows rather than part of it.
+Three views of the same data, each a row per run in one Plotly figure, drawn in the theme (`_themed_figure`) and in
+each run's own color. A run's name labels its row, after the run table's swatch of its color: HTML laid over the rows,
+since a Plotly annotation can't draw a swatch.
 
 - **heatmap**: step across, value bucket up, color the share of that step's values in the bucket. The "3D" view.
 - **bands**: the median and the spread around it (min-max, and the middle `band_share`) per step.
@@ -24,9 +24,7 @@ from pathlib import Path
 import dash_mantine_components as dmc
 import numpy as np
 import pandas as pd
-import plotly.colors
-import plotly.graph_objects as go
-from dash import dcc, html
+from dash import html
 from pydantic import BaseModel, Field, PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -46,7 +44,15 @@ from dlboard.models import (
 from dlboard.plugins.charts._band_traces import nested_band
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._histogram_math import common_edges, regrid, spread
-from dlboard.serve import AssetKind, series_swatch_class, serve_asset
+from dlboard.plugins.charts._themed_figure import (
+    BORDER,
+    SEQUENTIAL,
+    TEXT,
+    THEME,
+    register_themed_graphs,
+    themed_graph,
+)
+from dlboard.serve import AssetKind, series_color, series_swatch_class, serve_asset
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -54,6 +60,7 @@ if typing.TYPE_CHECKING:
     from dash import Dash
     from dash.development.base_component import Component
 
+_KIND: typing.Final = "histogram"
 _CSS_PATH: typing.Final = Path(__file__).with_name("histogram_chart.css")
 
 
@@ -84,7 +91,10 @@ class HistogramDisplay(StrEnum):
 
 
 class Colorscale(StrEnum):
-    """The heatmap's colors, from the fewest values in a bucket to the most: Plotly's named continuous scales."""
+    """The heatmap's colors, from the fewest values in a bucket to the most: the theme's own scale, or one of Plotly's."""
+
+    THEME = "theme"
+    """The theme's one hue (`SEQUENTIAL`), the fewest receding into the page."""
 
     VIRIDIS = "Viridis"
     CIVIDIS = "Cividis"
@@ -103,7 +113,7 @@ class HistogramChartSettings(BaseModel, frozen=True, extra="forbid", use_attribu
     """`heatmap`: value buckets against step, shaded by how much of the step's values fall in each. `bands`: the median and its spread per step. `step`: the distribution at one step, with a slider to move between steps."""
     normalize: typing.Annotated[bool, DISPLAY_SECTION] = True
     """Show each step as a share of its own values, so steps that logged different numbers of values compare. Turn off to show raw counts. Does not affect `bands`."""
-    colorscale: typing.Annotated[Colorscale, DISPLAY_SECTION] = Colorscale.VIRIDIS
+    colorscale: typing.Annotated[Colorscale, DISPLAY_SECTION] = Colorscale.THEME
     """`heatmap`: the colors from the fewest values in a bucket to the most."""
     band_share: typing.Annotated[float, DISPLAY_SECTION] = Field(default=0.68, gt=0, lt=1)
     """`bands`: the share of a step's values the darker band holds around the median. 0.68 is where a normal distribution's mean plus and minus one standard deviation lie."""
@@ -118,23 +128,16 @@ class HistogramChartSettings(BaseModel, frozen=True, extra="forbid", use_attribu
 
 
 class HistogramChartLayout(BaseSettings):
-    """`DLBOARD_HISTOGRAM_*` environment variables for how every histogram chart is laid out and colored."""
+    """`DLBOARD_HISTOGRAM_*` environment variables for how every histogram chart is laid out."""
 
     model_config = SettingsConfigDict(env_prefix="DLBOARD_HISTOGRAM_")
 
-    accent_color: str = Field(default="#3b82f6", pattern=r"^#[0-9a-fA-F]{6}$")
-    """The one color the bands and bars are drawn in, as `#rrggbb`: a Plotly figure cannot use the theme's CSS variables."""
     row_gap_px: PositiveInt = 52
     """Space between one run's row and the next, with room for the run's name and the x axis."""
     max_ticks: PositiveInt = 6
     """How many buckets a value axis names (by lower edge): naming all of them would not fit."""
     aspect: PositiveFloat = 2.5
     """How much wider than tall a chart is by default: its steps run across."""
-
-    def rgba(self, alpha: float) -> str:
-        """`accent_color` as a Plotly color of the given opacity."""
-        red, green, blue = plotly.colors.hex_to_rgb(self.accent_color)
-        return f"rgba({red}, {green}, {blue}, {alpha})"
 
 
 class _Run(typing.NamedTuple):
@@ -168,7 +171,7 @@ class _Trace(typing.TypedDict, total=False):
     z: list[list[float]]
     zmin: float
     zmax: float
-    colorscale: str
+    colorscale: str | list[list[int | str]]
     showscale: bool
     colorbar: dict[str, object]
     marker: dict[str, str]
@@ -250,7 +253,7 @@ def _figure_height(runs: int, settings: HistogramChartSettings, layout: Histogra
 def _run_labels(
     runs: list[_Run], settings: HistogramChartSettings, layout: HistogramChartLayout
 ) -> list[Component]:
-    """Each run's name and color, above its row: HTML at the row's position in the figure (see the module docstring)."""
+    """Each run's name and swatch, above its row: HTML at the row's position in the figure (see the module docstring)."""
     return [
         html.Div(
             run.name,
@@ -269,10 +272,6 @@ def _axis_id(letter: typing.Literal["x", "y"], row: int) -> str:
     return f"{letter}{row if row > 1 else ''}"
 
 
-_TEMPLATE: typing.Final = go.Figure().to_plotly_json()["layout"]["template"]
-"""Plotly's default template, as every figure it builds carries it: made once, not once a figure."""
-
-
 def _rows(count: int, spacing: float) -> dict[str, typing.Any]:
     """
     The layout of `count` rows stacked top to bottom, `spacing` apart (a fraction of the figure's height).
@@ -281,7 +280,7 @@ def _rows(count: int, spacing: float) -> dict[str, typing.Any]:
     Plotly figure to do it, and was most of a histogram chart's drawing time.
     """
     height = (1 - spacing * (count - 1)) / count
-    layout: dict[str, typing.Any] = {"template": _TEMPLATE}
+    layout: dict[str, typing.Any] = {}
     for row in range(1, count + 1):
         low = (count - row) * (height + spacing)
         layout[f"xaxis{row if row > 1 else ''}"] = {"anchor": _axis_id("y", row), "domain": [0.0, 1.0]}
@@ -319,6 +318,7 @@ def _plot(
             figure[f"xaxis{row}"]["matches"] = "x"
         figure[f"xaxis{len(runs) if len(runs) > 1 else ''}"]["title"] = {"text": "step"}
     figure |= {
+        "template": THEME,
         "height": height,
         "margin": {
             "l": _MARGIN.left,
@@ -326,10 +326,7 @@ def _plot(
             "t": _MARGIN.top,
             "b": _MARGIN.bottom + (_SLIDER_PX if slider else 0),
         },
-        "paper_bgcolor": "rgba(0,0,0,0)",
-        "plot_bgcolor": "rgba(0,0,0,0)",
         "showlegend": False,
-        "font": {"size": 11},
         "bargap": 0,
         "hovermode": "x",
     }
@@ -363,7 +360,7 @@ def _heatmap(
                 z=z.tolist(),
                 zmin=0,
                 zmax=peak,
-                colorscale=settings.colorscale,
+                colorscale=SEQUENTIAL if settings.colorscale is Colorscale.THEME else settings.colorscale,
                 showscale=row == 1,
                 colorbar={"thickness": 10, "tickformat": ".0%" if settings.normalize else ",.0f"},
                 hovertemplate=f"step %{{x}}<br>%{{y}}<br>%{{z:{share_format}}}"
@@ -390,6 +387,7 @@ def _bands(
             )
         ]
 
+        color = series_color(run.run_id)
         on_row = {"xaxis": _axis_id("x", row), "yaxis": _axis_id("y", row)}
         traces += typing.cast(
             "list[_Trace]",
@@ -400,9 +398,9 @@ def _bands(
                 medians=medians,
                 near_lows=near_lows,
                 lows=lows,
-                outer_fill=layout.rgba(_FADED_ALPHA),
-                inner_fill=layout.rgba(_BAND_ALPHA),
-                median_line={"width": 2, "color": layout.rgba(1)},
+                outer_fill=f"{color}/{_FADED_ALPHA}",
+                inner_fill=f"{color}/{_BAND_ALPHA}",
+                median_line={"width": 2, "color": color},
                 shared=on_row,
                 median_extra={"text": hover, "hovertemplate": "step %{x}<br>%{text}<extra></extra>"},
             ),
@@ -439,7 +437,7 @@ def _slider_figure(
     traces: list[_Trace] = []
     y_axis = {"range": [0, peak * 1.05], "tickformat": ".0%" if settings.normalize else ",.0f"}
     axes: list[tuple[Mapping[str, object], Mapping[str, object]]] = []
-    for row, (grid, values) in enumerate(zip(grids, per_step[-1], strict=True), start=1):
+    for row, (run, grid, values) in enumerate(zip(runs, grids, per_step[-1], strict=True), start=1):
         labels = _bucket_labels(grid)
         traces.append(
             _Trace(
@@ -448,7 +446,7 @@ def _slider_figure(
                 yaxis=_axis_id("y", row),
                 x=labels,
                 y=values,
-                marker={"color": layout.accent_color},
+                marker={"color": series_color(run.run_id)},
                 hovertemplate=f"%{{x}}<br>%{{y:{share_format}}}<extra></extra>",
             )
         )
@@ -465,7 +463,6 @@ def _slider_figure(
         "yanchor": "bottom",
         "yshift": 4,
         "showarrow": False,
-        "font": {"size": 12},
     }
     annotations = [[stepper | {"text": f"step {step}"}] for step in steps]
     animate = {"mode": "immediate", "frame": {"duration": 0, "redraw": True}, "transition": {"duration": 0}}
@@ -476,6 +473,11 @@ def _slider_figure(
                 {
                     "active": len(steps) - 1,
                     "currentvalue": {"visible": False},
+                    # As Mantine's own slider: a rail in the page's lines, a grip in its dimmed text.
+                    "bgcolor": "var(--mantine-color-dimmed)",
+                    "activebgcolor": TEXT,
+                    "bordercolor": BORDER,
+                    "tickcolor": BORDER,
                     "pad": {"t": _SLIDER_PX - 8, "b": 0, "l": 0, "r": 0},
                     "len": 1,
                     "x": 0,
@@ -532,15 +534,15 @@ class HistogramChart(ChartType[HistogramChartSettings, pd.DataFrame, dmc.Stack],
                 figure = _slider_figure(runs, parameters, layout)
         plot = html.Div(
             [
-                dcc.Graph(
-                    figure=figure,
-                    config={"displayModeBar": False, "responsive": True},
-                    style={"height": f"{_figure_height(len(runs), parameters, layout)}px", "width": "100%"},
-                    className="dl-histogram",
+                themed_graph(
+                    _KIND,
+                    (context.chart_id, parameters),
+                    figure,
+                    _figure_height(len(runs), parameters, layout),
                 ),
                 *_run_labels(runs, parameters, layout),
             ],
-            className="dl-histogram-plot",
+            className="dl-histogram",
         )
         parts: list[Component] = [plot]
         if total_runs > len(runs):
@@ -572,6 +574,7 @@ class HistogramChart(ChartType[HistogramChartSettings, pd.DataFrame, dmc.Stack],
 
 
 def plug(app: Dash) -> None:
-    """Register the chart type, and serve the stylesheet that themes its Plotly figure."""
+    """Register the chart type, draw its figures in the theme, and serve the stylesheet that lays its runs' names over them."""
     HistogramChart.register(allow_override=True)
+    register_themed_graphs(app, _KIND)
     serve_asset(app, AssetKind.STYLESHEET, _CSS_PATH.name, _CSS_PATH.read_bytes())

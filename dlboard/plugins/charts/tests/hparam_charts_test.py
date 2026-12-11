@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import dash_mantine_components as dmc
 import pandas as pd
@@ -45,14 +45,37 @@ def _notes(chart: Component) -> list[str]:
     return [str(node.children) for node in chart._traverse() if isinstance(node, dmc.Text)]
 
 
-def test_a_scatter_is_a_point_per_run_at_its_latest_value_in_the_runs_color() -> None:
+def test_a_scatter_is_a_point_per_run_at_its_latest_value_in_the_runs_color_named_in_its_hover() -> None:
     chart = ScatterChart.render(ScatterSettings(x="lr", y="loss", x_scale="log"), _sweep())
 
-    (trace,) = _figure(chart)["data"]
-    assert (trace["x"], trace["y"]) == ([0.1, 0.01, 0.001], [1.0, 0.5, 0.8])
-    assert trace["marker"]["color"] == [series_color(run) for run in (1, 2, 3)]
-    assert trace["text"] == ["run-1", "run-2", "run-3"]
-    assert _figure(chart)["layout"]["xaxis"]["type"] == "log"
+    traces = _figure(chart)["data"]
+    assert [(trace["x"], trace["y"]) for trace in traces] == [
+        ([0.1], [1.0]),
+        ([0.01], [0.5]),
+        ([0.001], [0.8]),
+    ]
+    assert [trace["marker"]["color"] for trace in traces] == [series_color(run) for run in (1, 2, 3)]
+    assert [trace["name"] for trace in traces] == ["run-1", "run-2", "run-3"]
+
+
+@pytest.mark.parametrize(
+    ("scale", "lr", "decades"),
+    [
+        pytest.param("log", {1: 0.1, 2: 0.01, 3: 0.001}, True, id="log-over-decades"),
+        pytest.param("log", {1: 0.002, 2: 0.003, 3: 0.004}, False, id="log-within-a-decade"),
+        pytest.param("linear", {1: 0.1, 2: 0.01, 3: 0.001}, False, id="linear"),
+    ],
+)
+def test_a_log_axis_over_decades_is_named_at_its_powers_of_ten_alone(
+    scale: Literal["linear", "log"], lr: dict[int, float], decades: bool
+) -> None:
+    frame = _sweep()
+    frame[hparam_column("lr")] = frame["run_id"].map(lr)
+
+    chart = ScatterChart.render(ScatterSettings(x="lr", y="loss", x_scale=scale), frame)
+    axis: dict[str, Any] = _figure(chart)["layout"]["xaxis"]
+    assert axis["type"] == scale
+    assert (axis.get("dtick") == 1) is decades
 
 
 def test_a_scatter_says_how_many_of_the_runs_shown_logged_both_axes() -> None:

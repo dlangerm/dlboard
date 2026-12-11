@@ -8,6 +8,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from dlboard.plugins.charts._chart_tooltip import _SCRIPT as _CHART_TOOLTIP
 from dlboard.plugins.charts.series_band import _SCRIPT, SeriesBandHover, _BandLine
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ _ROWS = 10
 
 @pytest.fixture
 def band(script_page: ScriptPage) -> ScriptPage:
-    script_page.load(_SCRIPT)
+    script_page.load(_CHART_TOOLTIP, _SCRIPT)
     return script_page
 
 

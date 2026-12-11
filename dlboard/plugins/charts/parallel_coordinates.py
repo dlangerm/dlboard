@@ -9,12 +9,12 @@ hyperparameters): it grows with the runs the panel draws, never with how long th
 
 from __future__ import annotations
 
-import hashlib
-import json
 import typing
+from pathlib import Path
 
 import dash_mantine_components as dmc
 import pandas as pd
+from dash import html
 from pydantic import BaseModel, Field
 
 from dlboard.models import (
@@ -32,9 +32,18 @@ from dlboard.models import (
     hparam_column,
 )
 from dlboard.plugins.charts._chart_title import titled
+from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged
-from dlboard.plugins.charts._grouping import frame_column
-from dlboard.plugins.charts._themed_figure import plotly_layout, register_themed_graphs, themed_graph
+from dlboard.plugins.charts._grouping import frame_column, run_names
+from dlboard.plugins.charts._themed_figure import (
+    FONT,
+    SEQUENTIAL,
+    TICKS,
+    plotly_layout,
+    register_themed_graphs,
+    themed_graph,
+)
+from dlboard.serve import AssetKind, series_color, serve_asset
 
 if typing.TYPE_CHECKING:
     from dash import Dash
@@ -42,6 +51,26 @@ if typing.TYPE_CHECKING:
 _KIND: typing.Final = "parallel-coordinates"
 _MISSING: typing.Final = "(none)"
 """A run's value of a hyperparameter it was not given, on a categorical axis."""
+_SCRIPT: typing.Final = Path(__file__).with_name("parallel_coordinates_tooltip.js")
+
+
+class _LineRun(BaseModel, frozen=True, extra="forbid"):
+    """The run a line is of, as its hover card names it."""
+
+    name: str
+    color: str
+    """Its color in every other chart (`series_color`): its line here is the metric's."""
+    value: float
+    """Its latest value of the metric."""
+
+
+class ParallelCoordinatesHover(BaseModel, frozen=True, extra="forbid"):
+    """What `parallel_coordinates_tooltip.js` says of the line under the cursor: whose it is, and its metric."""
+
+    metric: str
+    offset: int = TOOLTIP_OFFSET
+    runs: list[_LineRun]
+    """A line's run, at the line's index (Plotly's `curveNumber` for it)."""
 
 
 class ParallelCoordinatesSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docstrings=True):
@@ -56,11 +85,6 @@ class ParallelCoordinatesSettings(BaseModel, frozen=True, extra="forbid", use_at
     height: typing.Annotated[int, DISPLAY_SECTION] = Field(default=420)
     width: typing.Annotated[int, DISPLAY_SECTION] = Field(default=960)
     """Overall chart width in px."""
-
-
-def _instance(parameters: ParallelCoordinatesSettings, chart_id: str) -> str:
-    raw = json.dumps([chart_id, parameters.model_dump()], sort_keys=True)
-    return hashlib.shake_256(raw.encode()).hexdigest(8)
 
 
 def per_run(dataframe: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
@@ -130,7 +154,8 @@ class ParallelCoordinatesChart(
         if runs.empty or not axes:
             text = "The runs shown share every hyperparameter" if not runs.empty else None
             return dmc.Stack([dmc.Text(text, c="dimmed")] if text else [nothing_logged(parameters.metric)])
-        text_color = "var(--mantine-color-text)"
+        # Plotly halos a parallel axis's numbers in its guess at the background, a smudge on the page's own.
+        ticks = TICKS | {"shadow": "none"}
         trace = {
             "type": "parcoords",
             "dimensions": [
@@ -139,15 +164,31 @@ class ParallelCoordinatesChart(
             ],
             "line": {
                 "color": runs[metric].tolist(),
-                "colorscale": "Viridis",
+                "colorscale": SEQUENTIAL,
                 "showscale": True,
-                "colorbar": {"title": {"text": parameters.metric}, "tickfont": {"color": text_color}},
+                "colorbar": {
+                    "title": {"text": parameters.metric, "font": TICKS},
+                    "tickfont": TICKS,
+                    "thickness": 10,
+                    "outlinewidth": 0,
+                },
             },
-            "labelfont": {"color": text_color},
-            "tickfont": {"color": text_color},
-            "rangefont": {"color": text_color},
+            "labelfont": FONT | {"shadow": "none"},
+            "tickfont": ticks,
+            "rangefont": ticks,
         }
-        layout = plotly_layout(parameters.height, margin={"l": 60, "r": 60, "t": 60, "b": 30})
+        names = run_names(dataframe)
+        # Its lines are the metric's colors, not the runs': its hover card names the run of the line under the cursor.
+        hover = ParallelCoordinatesHover(
+            metric=parameters.metric,
+            runs=[
+                _LineRun(name=names.get(int(run), f"Run {run}"), color=series_color(int(run)), value=value)
+                for run, value in zip(runs[MetricColumn.RUN_ID], runs[metric], strict=True)
+            ],
+        )
+        layout = plotly_layout(
+            parameters.height, margin={"l": 50, "r": 50, "t": 50, "b": 20}, meta=hover.model_dump(mode="json")
+        )
         notes = [
             dmc.Text(f"{len(runs)} runs drawn: the panel's", size="xs", c="dimmed"),
             *(
@@ -164,11 +205,15 @@ class ParallelCoordinatesChart(
         ]
         graph = themed_graph(
             _KIND,
-            _instance(parameters, context.chart_id),
+            (context.chart_id, parameters),
             {"data": [trace], "layout": layout},
             parameters.height,
         )
-        return titled(f"{parameters.metric} by hyperparameter", graph, *notes)
+        return titled(
+            f"{parameters.metric} by hyperparameter",
+            html.Div(graph, className="dl-parallel-coordinates"),
+            *notes,
+        )
 
     @typing.override
     @classmethod
@@ -193,6 +238,8 @@ class ParallelCoordinatesChart(
 
 
 def plug(app: Dash) -> None:
-    """Plugin: registers this chart type, and the browser-side step that draws its figures in the theme."""
+    """Plugin: registers this chart type, the browser-side step that draws its figures in the theme, and its hover card."""
     ParallelCoordinatesChart.register(allow_override=True)
     register_themed_graphs(app, _KIND)
+    serve_chart_tooltip(app)
+    serve_asset(app, AssetKind.SCRIPT, _SCRIPT.name, _SCRIPT.read_bytes())

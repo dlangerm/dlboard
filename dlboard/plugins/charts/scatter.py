@@ -8,8 +8,6 @@ the runs the panel draws, never with how long they trained. Drawn with Plotly, i
 
 from __future__ import annotations
 
-import hashlib
-import json
 import typing
 
 import dash_mantine_components as dmc
@@ -29,13 +27,14 @@ from dlboard.models import (
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._empty_chart import nothing_logged
 from dlboard.plugins.charts._grouping import frame_column, latest_per_run, run_names
-from dlboard.plugins.charts._themed_figure import plotly_layout, register_themed_graphs, themed_graph
+from dlboard.plugins.charts._themed_figure import BORDER, plotly_layout, register_themed_graphs, themed_graph
 from dlboard.serve import series_color
 
 if typing.TYPE_CHECKING:
     from dash import Dash
 
 _KIND: typing.Final = "scatter"
+_RING: typing.Final = "var(--mantine-color-body)"
 
 Scale = typing.Literal["linear", "log"]
 """How an axis spaces its values: evenly, or by order of magnitude."""
@@ -57,13 +56,17 @@ class ScatterSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docs
     """Overall chart width in px. Leave blank to size it automatically from height."""
 
 
-def _instance(parameters: ScatterSettings, chart_id: str) -> str:
-    raw = json.dumps([chart_id, parameters.model_dump()], sort_keys=True)
-    return hashlib.shake_256(raw.encode()).hexdigest(8)
+def _axis(title: str, scale: Scale, values: pd.Series) -> dict[str, typing.Any]:
+    """
+    An axis of `values`, titled: a log one over a decade or more is named at its powers of ten alone.
 
-
-def _axis(title: str, scale: Scale) -> dict[str, typing.Any]:
-    return {"title": {"text": title}, "type": scale, "automargin": True}
+    Plotly's own log ticks name every digit between them too, a crowd of numbers under a sweep's few points.
+    """
+    axis: dict[str, typing.Any] = {"title": {"text": title}, "type": scale}
+    positive = pd.to_numeric(values, errors="coerce").where(lambda value: value > 0).dropna()
+    if scale == "log" and len(positive) and positive.max() >= 10 * positive.min():
+        axis |= {"dtick": 1, "minor": {"dtick": "D1", "ticks": "outside", "ticklen": 3, "tickcolor": BORDER}}
+    return axis
 
 
 class ScatterChart(ChartType[ScatterSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
@@ -95,22 +98,26 @@ class ScatterChart(ChartType[ScatterSettings, pd.DataFrame, dmc.Stack], frozen=T
             return dmc.Stack([nothing_logged(title)])
         runs = [int(run) for run in per_run[MetricColumn.RUN_ID]]
         names = run_names(dataframe)
-        trace = {
-            "type": "scatter",
-            "mode": "markers",
-            "x": per_run[x].tolist(),
-            "y": per_run[y].tolist(),
-            "text": [names.get(run, f"Run {run}") for run in runs],
-            "marker": {"color": [series_color(run) for run in runs], "size": 11},
-            "hovertemplate": f"%{{text}}<br>{parameters.x}: %{{x}}<br>{parameters.y}: %{{y}}<extra></extra>",
-        }
+        # A trace per run, so its hover card names it; no legend, as the side panel lists the runs in their colors.
+        traces = [
+            {
+                "type": "scatter",
+                "mode": "markers",
+                "name": names.get(run, f"Run {run}"),
+                "x": [at_x],
+                "y": [at_y],
+                # Ringed in the page's own color, so points that overlap stay two.
+                "marker": {"color": series_color(run), "size": 11, "line": {"color": _RING, "width": 2}},
+                "hovertemplate": f"<b>%{{fullData.name}}</b><br>{parameters.y}: %{{y}}<br>{parameters.x}: %{{x}}<extra></extra>",
+            }
+            for run, at_x, at_y in zip(runs, per_run[x], per_run[y], strict=True)
+        ]
         layout = plotly_layout(
             parameters.height,
-            xaxis=_axis(parameters.x, parameters.x_scale)
-            | {"gridcolor": "var(--mantine-color-default-border)"},
-            yaxis=_axis(parameters.y, parameters.y_scale)
-            | {"gridcolor": "var(--mantine-color-default-border)"},
+            xaxis=_axis(parameters.x, parameters.x_scale, per_run[x]),
+            yaxis=_axis(parameters.y, parameters.y_scale, per_run[y]),
             hovermode="closest",
+            showlegend=False,
         )
         drawn = dataframe[MetricColumn.RUN_ID].nunique()
         notes = (
@@ -120,8 +127,8 @@ class ScatterChart(ChartType[ScatterSettings, pd.DataFrame, dmc.Stack], frozen=T
         )
         graph = themed_graph(
             _KIND,
-            _instance(parameters, context.chart_id),
-            {"data": [trace], "layout": layout},
+            (context.chart_id, parameters),
+            {"data": traces, "layout": layout},
             parameters.height,
         )
         return titled(title, graph, *notes)

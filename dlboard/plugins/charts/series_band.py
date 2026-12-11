@@ -10,8 +10,6 @@ band over thousands of metrics still points at the ones to look at.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import typing
 from pathlib import Path
 
@@ -40,7 +38,6 @@ from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET, serve_chart_to
 from dlboard.plugins.charts._empty_chart import nothing_logged
 from dlboard.plugins.charts._run_groups import group_slots
 from dlboard.plugins.charts._themed_figure import plotly_layout, register_themed_graphs, themed_graph
-from dlboard.plugins.charts.line_chart import LEGEND_MAX_HEIGHT
 from dlboard.serve import AssetKind, SeriesDash, series_color, series_dash, serve_asset
 
 if typing.TYPE_CHECKING:
@@ -269,44 +266,15 @@ def _figure(
 
 def _layout(height: int, hover: SeriesBandHover) -> dict[str, typing.Any]:
     """
-    The axes and legend as the Mantine charts beside it draw theirs (`line_chart.py`): dashed rows, dimmed ticks.
+    The theme's axes and legend (`_themed_figure`), with Plotly's own hover off.
 
-    Plotly's own hover is off: the tooltip and the cursor's line are `series_band_tooltip.js`'s, reading `hover`.
+    The tooltip and the cursor's line are `series_band_tooltip.js`'s, reading `hover`.
     """
-    border = "var(--mantine-color-default-border)"
-    ticks = {"size": 12, "color": "var(--mantine-color-dimmed)"}
     return plotly_layout(
         height,
-        margin={"l": 10, "r": 20, "t": 10, "b": 10},
-        font={"color": "var(--mantine-color-text)", "family": "var(--mantine-font-family)", "size": 12},
-        xaxis={
-            "title": {"text": "step", "font": ticks, "standoff": 8},
-            "showgrid": False,
-            "zeroline": False,
-            "showline": True,
-            "linecolor": border,
-            "ticks": "outside",
-            "tickcolor": border,
-            "tickfont": ticks,
-            "automargin": True,
-        },
-        yaxis={
-            "gridcolor": border,
-            "griddash": "dash",
-            "zeroline": False,
-            "tickfont": ticks,
-            "tickformat": ".4~g",
-            "automargin": True,
-        },
+        xaxis={"title": {"text": "step"}},
+        yaxis={"tickformat": ".4~g"},
         hovermode=False,
-        legend={
-            "orientation": "h",
-            "x": 1,
-            "xanchor": "right",
-            "y": 1,
-            "yanchor": "bottom",
-            "maxheight": LEGEND_MAX_HEIGHT,
-        },
         meta=hover.model_dump(mode="json"),
     )
 
@@ -324,18 +292,6 @@ def _note(lines: dict[tuple[int, str], list[SeriesBand]]) -> dmc.Text:
     else:
         drawn = "each a median line: hover one for its quartiles, its lowest and its highest"
     return dmc.Text(f"{sum(most.values()):,} metrics{groups}, {drawn}", size="xs", c="dimmed")
-
-
-def _instance(parameters: SeriesBandSettings, chart_id: str) -> str:
-    """
-    One id per chart and per settings, for the ids the browser-side colors are found by.
-
-    The chart's own id is part of it, as for an image chart: the editor's preview renders a chart with the very
-    settings it is about to be saved with, and a callback cannot resolve two components under one id.
-    """
-    return hashlib.shake_256(
-        json.dumps([chart_id, parameters.model_dump()], sort_keys=True).encode()
-    ).hexdigest(8)
 
 
 class SeriesBandChart(ChartType[SeriesBandSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
@@ -366,7 +322,7 @@ class SeriesBandChart(ChartType[SeriesBandSettings, pd.DataFrame, dmc.Stack], fr
         layout = _layout(parameters.height, hover)
         graph = themed_graph(
             _KIND,
-            _instance(parameters, context.chart_id),
+            (context.chart_id, parameters),
             {"data": traces, "layout": layout},
             parameters.height,
         )

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import itertools
+import json
 import typing
 
 import numpy as np
 import pandas as pd
+import plotly.colors
 import pytest
 from dash import dcc, html
 from hypothesis import given
@@ -23,6 +25,7 @@ from dlboard.models import (
     histogram_column,
 )
 from dlboard.plugins.charts._histogram_math import common_edges, regrid, spread
+from dlboard.plugins.charts._themed_figure import SEQUENTIAL
 from dlboard.plugins.charts.histogram import (
     Colorscale,
     HistogramChart,
@@ -30,7 +33,7 @@ from dlboard.plugins.charts.histogram import (
     HistogramDisplay,
     _rows,
 )
-from dlboard.serve import series_swatch_class
+from dlboard.serve import series_color, series_swatch_class
 
 _KEY = "grad"
 _SETTINGS = HistogramChartSettings(key=_KEY)
@@ -57,8 +60,8 @@ def _frame(steps_by_run: dict[int, list[int]]) -> pd.DataFrame:
 
 
 def _figure(chart: typing.Any) -> dict[str, typing.Any]:  # noqa: ANN401
-    graph = next(node for node in chart._traverse() if isinstance(node, dcc.Graph))
-    return props(graph)["figure"]
+    store = next(node for node in chart._traverse() if isinstance(node, dcc.Store))
+    return props(store)["data"]
 
 
 def _run_labels(chart: typing.Any) -> list[tuple[str, str]]:  # noqa: ANN401
@@ -90,8 +93,7 @@ def test_a_figures_rows_are_laid_out_as_plotlys_subplots_would_lay_them_out(coun
 
     actual = _rows(count, spacing)
 
-    assert actual.keys() == expected.keys()
-    assert actual["template"] == expected["template"]
+    assert actual.keys() == expected.keys() - {"template"}  # the theme's, which `_plot` adds
     for axis in (key for key in expected if key != "template"):
         assert actual[axis]["anchor"] == expected[axis]["anchor"]
         domain: list[float] = expected[axis]["domain"]
@@ -258,34 +260,33 @@ def test_max_rows_and_max_slider_steps_cap_what_a_figure_carries() -> None:
     assert len(slider["frames"]) == 5
 
 
-def test_bands_name_their_percentiles_after_band_share_and_take_their_color_from_the_environment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("DLBOARD_HISTOGRAM_ACCENT_COLOR", "#ff0000")
+def test_bands_name_their_percentiles_after_band_share() -> None:
     settings = _SETTINGS.model_copy(update={"display": HistogramDisplay.BANDS, "band_share": 0.5})
 
     figure = _figure(HistogramChart.render(settings, _frame({1: [0, 1]})))
 
     median: dict[str, typing.Any] = figure["data"][4]
-    assert median["line"]["color"] == "rgba(255, 0, 0, 1)"
     assert "25%" in median["text"][0]
     assert "75%" in median["text"][0]
 
 
-@pytest.mark.parametrize(
-    "colorscale",
-    [
-        Colorscale.VIRIDIS,
-        Colorscale.CIVIDIS,
-        Colorscale.PLASMA,
-        Colorscale.INFERNO,
-        Colorscale.MAGMA,
-        Colorscale.BLUES,
-    ],
-)
-def test_every_colorscale_is_one_plotly_draws(colorscale: Colorscale) -> None:
+@pytest.mark.parametrize("display", [HistogramDisplay.BANDS, HistogramDisplay.STEP])
+def test_each_runs_bands_and_bars_are_in_its_own_color(display: HistogramDisplay) -> None:
+    figure = _figure(
+        HistogramChart.render(_SETTINGS.model_copy(update={"display": display}), _frame({1: [0], 7: [0]}))
+    )
+
+    rows: dict[str, str] = {}
+    for trace in typing.cast("list[dict[str, typing.Any]]", figure["data"]):
+        rows[trace["yaxis"]] = rows.get(trace["yaxis"], "") + json.dumps(trace)
+    assert [series_color(1) in rows["y"], series_color(7) in rows["y"]] == [True, False]
+    assert [series_color(7) in rows["y2"], series_color(1) in rows["y2"]] == [True, False]
+
+
+@pytest.mark.parametrize("colorscale", list(Colorscale))
+def test_every_colorscale_is_the_themes_or_one_plotly_draws(colorscale: Colorscale) -> None:
     settings = _SETTINGS.model_copy(update={"colorscale": colorscale})
 
-    figure = _figure(HistogramChart.render(settings, _frame({1: [0, 1]})))
+    drawn: object = _figure(HistogramChart.render(settings, _frame({1: [0, 1]})))["data"][0]["colorscale"]
 
-    assert figure["data"][0]["colorscale"]
+    assert drawn == SEQUENTIAL if colorscale is Colorscale.THEME else plotly.colors.get_colorscale(str(drawn))

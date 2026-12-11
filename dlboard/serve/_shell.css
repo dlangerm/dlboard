@@ -16,6 +16,9 @@
   --dl-series-6: #008300;
   --dl-series-7: #4a3aa7;
   --dl-series-8: #e34948;
+  /* A sequential scale's ends (`_themed_figure.SEQUENTIAL`), one hue: the low end recedes into the surface. */
+  --dl-sequential-low: #d6e4f7;
+  --dl-sequential-high: #1a4f94;
   scrollbar-color: var(--mantine-color-default-border) transparent;
 }
 
@@ -29,6 +32,8 @@
   --dl-series-6: #008300;
   --dl-series-7: #9085e9;
   --dl-series-8: #e66767;
+  --dl-sequential-low: #1d3352;
+  --dl-sequential-high: #9cc4f5;
 }
 
 /* A compact page (`_density.py`, stamped on <html> before it paints): Mantine's spacing scale, which every padding and

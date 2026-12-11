@@ -20,6 +20,7 @@ from dlboard.client.artifacts.overlay import Box, ImageMask, OverlayFile, Polygo
 from dlboard.plugins.charts._layers import DrawnLayer
 from dlboard.plugins.charts.console import Shown
 from dlboard.plugins.charts.image_series import _GridLayout, _ImageSeriesData
+from dlboard.plugins.charts.parallel_coordinates import ParallelCoordinatesHover
 from dlboard.plugins.charts.plotly_chart import _Figures, _RunFigures
 from dlboard.plugins.charts.series_band import SeriesBandHover
 from dlboard.plugins.charts.table_chart import _ShownPicture
@@ -43,6 +44,7 @@ SENT: Final[dict[str, type[BaseModel]]] = {
     "OverlayPolygon": Polygon,
     "OverlayPolyline": Polyline,
     "Paging": Paging,
+    "ParallelCoordinatesHover": ParallelCoordinatesHover,
     "PanelActions": PanelActions,
     "PanelCommandRequest": PanelCommandRequest,
     "PanelMenu": PanelMenu,

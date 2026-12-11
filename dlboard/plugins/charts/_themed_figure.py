@@ -1,39 +1,112 @@
 """
-A Plotly figure drawn in the page's theme: series band's, scatter's, parallel coordinates'.
+A Plotly figure drawn in the page's theme: every first-party Plotly chart's (series band, scatter, histogram, ...).
 
 Plotly drops a color it can't parse, and a theme's colors are CSS variables (`series_color`), so the graph starts
 empty and its figure waits in a store: `themed_figure.js` hands Plotly the figure with the theme's colors put in place of
 them, when it arrives, and again whenever the color scheme changes.
+
+`THEME` is the template each is drawn with, so a Plotly chart reads as the Mantine charts beside it do: their font,
+their axes, a legend above the plot and a hover card like their tooltip.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import typing
 from pathlib import Path
 
 from dash import MATCH, Input, Output, dcc, html
 
+from dlboard.plugins.charts._chart_title import LEGEND_MAX_HEIGHT
 from dlboard.plugins.charts._plotly_colors import serve_plotly_colors
-from dlboard.serve import ClientsideScript
+from dlboard.serve import ClientsideScript, series_color
+from dlboard.serve._series import SERIES_SLOTS
 
 if typing.TYPE_CHECKING:
     from dash import Dash
+    from pydantic import BaseModel
 
 _JS: typing.Final = ClientsideScript(Path(__file__).with_name("themed_figure.js"))
 
 Figure = dict[str, typing.Any]
 """A Plotly figure as JSON, its colors named as theme variables (`var(--dl-series-3)`) wherever it likes."""
 
+TEXT: typing.Final = "var(--mantine-color-text)"
+BORDER: typing.Final = "var(--mantine-color-default-border)"
+FONT: typing.Final = {"color": TEXT, "family": "var(--mantine-font-family)", "size": 12}
+TICKS: typing.Final = {"color": "var(--mantine-color-dimmed)", "size": 12}
+"""What an axis says (its ticks, its title), dimmed under the values it is the scale of."""
+SEQUENTIAL: typing.Final = [[0, "var(--dl-sequential-low)"], [1, "var(--dl-sequential-high)"]]
+"""A Plotly colorscale of the theme's one hue, from least to most: the least recedes into the page, in either scheme."""
+_CLEAR: typing.Final = "rgba(0,0,0,0)"
+_AXIS: typing.Final = {
+    "zeroline": False,
+    "gridcolor": BORDER,
+    "griddash": "dash",
+    "linecolor": BORDER,
+    "zerolinecolor": BORDER,
+    "tickcolor": BORDER,
+    "tickfont": TICKS,
+    "title": {"font": TICKS, "standoff": 8},
+    "automargin": True,
+}
 
-def themed_graph(kind: str, instance: str, figure: Figure, height: int) -> html.Div:
-    """A graph of `kind` (a chart type's own) drawing `figure` in the theme; register `kind` with `register_themed_graphs`."""
+THEME: typing.Final = {
+    "layout": {
+        "font": FONT,
+        "paper_bgcolor": _CLEAR,
+        "plot_bgcolor": _CLEAR,
+        "colorway": [series_color(slot) for slot in range(SERIES_SLOTS)],
+        # As Mantine's charts draw theirs (`line_chart.py`): a line and ticks along the bottom, dashed rows up.
+        "xaxis": _AXIS
+        | {
+            "showgrid": False,
+            "showline": True,
+            "ticks": "outside",
+            # The line a hover over every series at once (`x unified`) draws at the cursor, as Recharts' cursor is.
+            "spikecolor": "var(--mantine-color-dimmed)",
+            "spikethickness": 1,
+            "spikedash": "solid",
+        },
+        "yaxis": _AXIS | {"nticks": 6},  # about as many as Recharts draws
+        "legend": {"bgcolor": _CLEAR, "font": FONT},
+        # The card every chart's tooltip is (`_chart_tooltip.css`), as near as Plotly's own hover label comes to it.
+        "hoverlabel": {
+            "bgcolor": "var(--mantine-color-body)",
+            "bordercolor": BORDER,
+            "font": FONT,
+            "align": "left",
+        },
+    }
+}
+"""
+The Plotly template a first-party Plotly chart is drawn with: the page's colors, font, axes and hover card.
+
+A template only supplies defaults, so whatever a figure sets itself (a trace's color, an axis title) is kept. Its
+colors are CSS variables, which Plotly cannot read: the browser resolves them (`plotly_colors.js`).
+"""
+
+
+def themed_graph(kind: str, chart: tuple[str, BaseModel], figure: Figure, height: int) -> html.Div:
+    """
+    A graph of `kind` (a chart type's own) drawing `figure` in the theme; register `kind` with `register_themed_graphs`.
+
+    Its ids are one per `chart`, its id and settings: the editor's preview renders a chart with the very settings it is
+    about to be saved with, and a callback cannot resolve two components under one id.
+    """
+    chart_id, parameters = chart
+    raw = json.dumps([chart_id, parameters.model_dump()], sort_keys=True)
+    instance = hashlib.shake_256(raw.encode()).hexdigest(8)
     return html.Div(
         [
             dcc.Store(id={"type": f"{kind}-figure", "instance": instance}, data=figure),
             dcc.Graph(
                 id={"type": f"{kind}-graph", "instance": instance},
                 figure={"data": [], "layout": {"height": height}},
-                config={"displayModeBar": False, "responsive": True},
+                # A WebGL trace (parallel coordinates') picks the line under the cursor on a canvas of 1 pixel a pixel:
+                # at Plotly's 2 it reads the wrong pixel, and no line is ever under the cursor.
+                config={"displayModeBar": False, "responsive": True, "plotGlPixelRatio": 1},
                 style={"height": f"{height}px", "width": "100%"},
             ),
         ]
@@ -51,16 +124,18 @@ def register_themed_graphs(app: Dash, kind: str) -> None:
 
 
 def plotly_layout(height: int, **layout: typing.Any) -> Figure:  # noqa: ANN401 -- Plotly's own layout JSON
-    """A layout in the page's colors on a clear background, as every themed chart has; `layout` adds to it."""
-    text, grid = "var(--mantine-color-text)", "var(--mantine-color-default-border)"
-    axis = {"gridcolor": grid, "linecolor": grid, "zeroline": False}
+    """A layout in `THEME`, its legend above the plot to the right (as Mantine's charts put theirs); `layout` adds to it."""
     return {
+        "template": THEME,
         "height": height,
-        "margin": {"l": 60, "r": 20, "t": 20, "b": 50},
-        "font": {"color": text},
-        "xaxis": dict(axis),
-        "yaxis": dict(axis),
-        "paper_bgcolor": "rgba(0,0,0,0)",
-        "plot_bgcolor": "rgba(0,0,0,0)",
+        "margin": {"l": 10, "r": 20, "t": 10, "b": 10},
+        "legend": {
+            "orientation": "h",
+            "x": 1,
+            "xanchor": "right",
+            "y": 1,
+            "yanchor": "bottom",
+            "maxheight": LEGEND_MAX_HEIGHT,
+        },
         **layout,
     }

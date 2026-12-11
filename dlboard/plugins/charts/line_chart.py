@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import hashlib
-import json
 import typing
 from pathlib import Path
 
@@ -32,7 +30,7 @@ from dlboard.plugins.charts._axis_label import (
     MaxAxisLabelChars,
     fit_axis_label,
 )
-from dlboard.plugins.charts._chart_title import titled
+from dlboard.plugins.charts._chart_title import LEGEND_MAX_HEIGHT, titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._run_groups import grouped_traces, groups_of
@@ -45,8 +43,6 @@ if typing.TYPE_CHECKING:
 
 _BOOKKEEPING_COLS = frozenset({MetricColumn.RUN_ID, MetricColumn.TIMESTAMP_UTC})
 
-LEGEND_MAX_HEIGHT: typing.Final = 64
-"""The most of a line chart's height, in px, its legend of runs takes: two rows of it, scrolling past them."""
 
 READ_NOTE_FACTOR: typing.Final = 4
 """A chart that read more than this many times the points it can draw (`max_points`) says how many it read."""
@@ -344,14 +340,10 @@ def _grouped(parameters: LineChartSettings, dataframe: pd.DataFrame, chart_id: s
         xaxis={
             "title": {"text": parameters.x_axis},
             "type": {"date": "date", "category": "category"}.get(parameters.x_axis_type, "linear"),
-            "gridcolor": "var(--mantine-color-default-border)",
         },
-        yaxis={"type": parameters.y_scale, "gridcolor": "var(--mantine-color-default-border)"},
+        yaxis={"type": parameters.y_scale},
         hovermode="x unified",
-        legend={"orientation": "h", "y": -0.25},
     )
-    raw = json.dumps([chart_id, parameters.model_dump()], sort_keys=True)
-    instance = hashlib.shake_256(raw.encode()).hexdigest(8)
     notes = [
         dmc.Text(
             f"{len(set(groups.values()))} groups of {len(groups)} runs: a group's mean, in a band from its lowest run to its highest",
@@ -365,7 +357,9 @@ def _grouped(parameters: LineChartSettings, dataframe: pd.DataFrame, chart_id: s
         ),
         *lines.notes,
     ]
-    graph = themed_graph(_GROUPED_KIND, instance, {"data": traces, "layout": layout}, parameters.height)
+    graph = themed_graph(
+        _GROUPED_KIND, (chart_id, parameters), {"data": traces, "layout": layout}, parameters.height
+    )
     return titled(parameters.column, graph, *notes)
 
 
