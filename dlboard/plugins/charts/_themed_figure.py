@@ -6,7 +6,7 @@ empty and its figure waits in a store: `themed_figure.js` hands Plotly the figur
 them, when it arrives, and again whenever the color scheme changes.
 
 `THEME` is the template each is drawn with, so a Plotly chart reads as the Mantine charts beside it do: their font,
-their axes, a legend above the plot and a hover card like their tooltip.
+their axes and a hover card like their tooltip.
 """
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ from pathlib import Path
 
 from dash import MATCH, Input, Output, dcc, html
 
-from dlboard.plugins.charts._chart_title import LEGEND_MAX_HEIGHT
 from dlboard.plugins.charts._plotly_colors import serve_plotly_colors
 from dlboard.serve import ClientsideScript, series_color
 from dlboard.serve._series import SERIES_SLOTS
@@ -124,7 +123,12 @@ def register_themed_graphs(app: Dash, kind: str) -> None:
 
 
 def plotly_layout(height: int, **layout: typing.Any) -> Figure:  # noqa: ANN401 -- Plotly's own layout JSON
-    """A layout in `THEME`, its legend above the plot to the right (as Mantine's charts put theirs); `layout` adds to it."""
+    """
+    A layout in `THEME`, its legend above the plot to the right; `layout` adds to it.
+
+    A legend is for what the run list does not key (a run's group, a run not drawn in its color): capped at two rows,
+    scrolled past them, a legend of many leaves the plot its height.
+    """
     return {
         "template": THEME,
         "height": height,
@@ -135,7 +139,7 @@ def plotly_layout(height: int, **layout: typing.Any) -> Figure:  # noqa: ANN401 
             "xanchor": "right",
             "y": 1,
             "yanchor": "bottom",
-            "maxheight": LEGEND_MAX_HEIGHT,
+            "maxheight": 64,
         },
         **layout,
     }

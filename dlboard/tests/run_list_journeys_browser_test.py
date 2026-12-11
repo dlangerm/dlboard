@@ -16,7 +16,7 @@ from dlboard import models
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
-from dlboard.tests.browser_test import _auto_generate_charts, _is_inside
+from dlboard.tests.browser_test import _CURVES, _auto_generate_charts, _hover_names_until, _is_inside
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -26,7 +26,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.browser
 
-_LEGEND = ".mantine-ChartLegend-legendItemName"
 _CHECKBOX = ".ag-selection-checkbox input"
 _EXPERIMENT_ROWS = f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row"
 _COMPARISON_ROWS = "#comparison-members-grid .ag-center-cols-container .ag-row"
@@ -86,7 +85,7 @@ def test_check_runs_of_one_experiment_compare_them_then_add_runs_of_another(
     expect(page).to_have_url(re.compile(r"/comparison/\d+$"))
     comparison_url = page.url
     expect(page.locator(_COMPARISON_ROWS)).to_have_count(2)
-    expect(page.locator(_LEGEND)).to_have_count(2)
+    expect(page.locator(_CURVES)).to_have_count(2)
 
     # Then from another experiment, one of its runs joins it.
     page.goto(f"{live_server_url}/experiment/{experiments['beta']}")
@@ -97,9 +96,12 @@ def test_check_runs_of_one_experiment_compare_them_then_add_runs_of_another(
 
     expect(page).to_have_url(comparison_url)
     expect(page.locator(_COMPARISON_ROWS)).to_have_count(3)
-    # Whose each run is reads in the legend: its experiment, then its name.
-    expect(page.locator(_LEGEND).filter(has_text="alpha / ")).to_have_count(2)
-    expect(page.locator(_LEGEND).filter(has_text="beta / beta-1-")).to_have_count(1)
+    # Whose each run is reads in the chart's tooltip: its experiment, then its name.
+    _hover_names_until(
+        page,
+        lambda names: sorted(name.removesuffix("-with-a-name-too-long-for-the-list") for name in names),
+        ["alpha / alpha-1", "alpha / alpha-2", "beta / beta-1"],
+    )
     assert console_errors == []
 
 

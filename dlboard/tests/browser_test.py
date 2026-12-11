@@ -44,7 +44,6 @@ from dlboard.client.histograms import ExponentialBinning
 from dlboard.conftest import run_task
 from dlboard.models import OVERLAY_KEY_SUFFIX, RUN_NAME_COLUMN, PanelInstance, overlay_key
 from dlboard.plugins.backend.artifact_purge_worker import PurgeTask
-from dlboard.plugins.charts._chart_title import LEGEND_MAX_HEIGHT
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET
 from dlboard.plugins.charts.image_series import IMAGE_WINDOW_STEPS, ImageChart
 from dlboard.plugins.charts.plotly_chart import PLOTLY_WINDOW_STEPS, PlotlyChart
@@ -451,6 +450,23 @@ def _hover_until[T](page: Page, x: float, y: float, read: Callable[[], list[T]],
         return read()
 
     _wait_until(hovered, expected)
+
+
+_CURVES = ".dl-panel-body .recharts-line-curve"
+"""Every line the page's line charts draw: one a run, the run list being their legend."""
+
+
+def _hover_names_until[T](page: Page, read: Callable[[list[str]], T], expected: T) -> None:
+    """Hover the middle of the page's first line chart until `read` of the runs its tooltip names is `expected`."""
+    box = page.locator(".dl-panel-body .recharts-surface").first.bounding_box()
+    assert box is not None
+    _hover_until(
+        page,
+        box["x"] + box["width"] / 2,
+        box["y"] + box["height"] / 2,
+        lambda: [read(page.locator(".dl-chart-tooltip-name").all_text_contents())],
+        [expected],
+    )
 
 
 def test_drag_and_drop_reorders_panels(page: Page, live_server_url: str, console_errors: list[str]) -> None:
@@ -1064,7 +1080,7 @@ def test_each_run_is_drawn_in_its_own_palette_color_and_dash_matching_its_run_ta
     page.reload()
     _auto_generate_charts(page)
 
-    curves = page.locator(".dl-panel-body .recharts-line-curve")
+    curves = page.locator(_CURVES)
     expect(curves).to_have_count(runs)
     # Each line as (its color, its dash).
     lines = curves.evaluate_all(
@@ -1112,7 +1128,7 @@ def test_the_charts_draw_the_newest_runs_until_the_run_table_selects_others(
     page.reload()
     _auto_generate_charts(page)
 
-    curves = page.locator(".dl-panel-body .recharts-line-curve")
+    curves = page.locator(_CURVES)
     expect(curves).to_have_count(20)
 
     oldest = runs[0].name or f"Run {runs[0].id}"
@@ -1167,30 +1183,6 @@ def _log_runs(
     return runs
 
 
-def test_a_line_charts_legend_of_many_runs_leaves_its_plot_a_usable_height(
-    page: Page, live_server_url: str, console_errors: list[str]
-) -> None:
-    """Twelve runs' legend wraps over many rows: it is capped, and scrolls to the rest, instead of squashing the plot."""
-    _create_project_and_experiment(page, live_server_url, "Many Runs Legend Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
-    _log_runs(BasicDlboardAPI(live_server_url), experiment_id, 12)
-    page.reload()
-    _auto_generate_charts(page)
-
-    chart = page.locator(".dl-chart-item").first
-    legend = chart.locator(".recharts-legend-wrapper")
-    expect(legend.locator(".mantine-ChartLegend-legendItem")).to_have_count(12)
-    expect(legend).to_have_js_property("clientHeight", LEGEND_MAX_HEIGHT)
-    assert legend.evaluate(
-        "(el) => el.scrollHeight > el.clientHeight"
-    )  # every run is still there to scroll to
-    plot = chart.locator(".recharts-cartesian-grid").bounding_box()
-    assert plot is not None
-    assert plot["height"] > 150  # of the chart's 300, the rest being its title, legend and axis
-    assert console_errors == []
-
-
 def test_a_selection_past_the_run_cap_is_refused_and_the_charts_keep_the_last_one(
     page: Page, live_server_url: str, console_errors: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1203,7 +1195,7 @@ def test_a_selection_past_the_run_cap_is_refused_and_the_charts_keep_the_last_on
     page.reload()
     _auto_generate_charts(page)
 
-    curves = page.locator(".dl-panel-body .recharts-line-curve")
+    curves = page.locator(_CURVES)
     expect(curves).to_have_count(3)
     rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")
     expect(rows).to_have_count(3)
@@ -1241,43 +1233,6 @@ def test_runs_logged_after_a_selection_are_counted_as_not_drawn(
 
     expect(page.get_by_text("Drawing the runs you picked")).to_be_visible()
     expect(page.get_by_text("1 newer not drawn")).to_be_visible()
-    assert console_errors == []
-
-
-def test_chart_legend_labels_each_run_by_name_matching_its_run_table_row(
-    page: Page, live_server_url: str, console_errors: list[str]
-) -> None:
-    """The line chart's legend reads a run's auto-generated name, not its bare id -- same name the
-    navbar run table already shows for that run."""
-    _create_project_and_experiment(page, live_server_url, "Chart Legend Names Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
-    api = BasicDlboardAPI(live_server_url)
-    for _ in range(3):
-        run = api.create_run(models.NewRun(experiment_id=experiment_id))
-        api.log_metric_batch(
-            [
-                models.LoggedMetrics(
-                    experiment_id=experiment_id,
-                    run_id=run.id,
-                    step=step,
-                    metrics={"loss": 1.0 / (step + 1)},
-                    timestamp_utc=pendulum.now("UTC"),
-                )
-                for step in range(3)
-            ]
-        )
-    page.reload()
-    _auto_generate_charts(page)
-
-    legend_items = page.locator(".mantine-ChartLegend-legendItemName")
-    expect(legend_items).to_have_count(3)
-    legend_names = set(legend_items.all_text_contents())
-    table_names = set(
-        page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-cell[col-id='run_name']").all_text_contents()
-    )
-    assert legend_names == table_names
-    assert not any(name.startswith("Run ") for name in legend_names), legend_names
     assert console_errors == []
 
 

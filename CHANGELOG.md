@@ -30,11 +30,14 @@ pulls that section's body into the GitHub release notes and publishes both distr
   A group's color comes from its name, as on a grouped line chart, so it no longer changes with the groups drawn beside it.
 * **Every Plotly chart dlboard draws reads like the Mantine charts beside it.**
   The scatter, parallel coordinates, histogram, grouped line and Plotly charts share the line chart's font, its axis line and dimmed ticks, its dashed rows and a hover card in the page's colors, in either color scheme.
-  A scatter's log axis over a decade or more is named at its powers of ten alone, and its points carry no legend of runs, as the run table beside them is one.
+  A scatter's log axis over a decade or more is named at its powers of ten alone.
   A parallel coordinates chart shades its lines in the theme's own hue rather than Viridis, and names the run of the line under the cursor in a card there.
   A histogram chart draws each run's bands and bars in the run's own color, and its heatmap in the theme's hue by default (the `theme` colorscale; the Plotly ones are still there to pick).
   `DLBOARD_HISTOGRAM_ACCENT_COLOR` is gone: the bands and bars are no longer one color.
   A theme sets that hue's ends with `--dl-sequential-low` and `--dl-sequential-high`.
+* **A line, bar or scatter chart no longer draws a legend of its runs, as the run table beside the charts is one.**
+  Each run's color is a dot before its name there, and a chart's tooltip still names every run it draws, so a chart of many runs keeps its whole height for its plot.
+  A legend stays where it says what the run table can't: which run each of a histogram's rows is, and a grouped line chart's or a series band's groups.
 
 * **A page of line charts draws again in half the time: the server thins a long run's points in one pass, not one bucket at a time.**
   Hiding a run on a page of twenty charts of eight runs took six seconds, over four of them on the server thinning each run's points; now it takes three.

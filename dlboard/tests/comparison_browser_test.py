@@ -18,7 +18,7 @@ from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._ids import METRIC_CONTENT_ID
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.serve._pages._experiment._run_compare import COMPARE_GRID_ID
-from dlboard.tests.browser_test import _shared_soon
+from dlboard.tests.browser_test import _CURVES, _hover_names_until, _shared_soon
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -28,7 +28,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.browser
 
-_LEGEND = ".mantine-ChartLegend-legendItemName"
 _ROWS = "#comparison-members-grid .ag-center-cols-container .ag-row"
 _CHECKBOX = ".ag-selection-checkbox input"
 
@@ -93,8 +92,8 @@ def test_a_comparison_draws_runs_of_two_experiments_in_one_chart_with_names_that
     expect(page.get_by_role("heading", name="Sweep vs baseline")).to_be_visible()
     expect(page.get_by_text("Your edits save to a copy of your own")).to_be_visible()
     expect(page.locator(_ROWS)).to_have_count(2)
-    expect(page.locator(_LEGEND)).to_have_count(2)
-    assert set(page.locator(_LEGEND).all_text_contents()) == {"baseline / fluffy", "sweep / fluffy"}
+    expect(page.locator(_CURVES)).to_have_count(2)
+    _hover_names_until(page, sorted, ["baseline / fluffy", "sweep / fluffy"])
     assert console_errors == []
 
 
@@ -103,13 +102,13 @@ def test_a_run_taken_out_of_a_shared_comparison_leaves_its_chart_and_forks_nothi
 ) -> None:
     comparison = _a_shared_comparison_of_two_experiments("Removed Project")
     page.goto(f"{live_server_url}/comparison/{comparison.id}")
-    expect(page.locator(_LEGEND)).to_have_count(2)
+    expect(page.locator(_CURVES)).to_have_count(2)
 
     page.locator(_ROWS).first.locator(_CHECKBOX).check()
     page.locator("#run-list-bar-comparison").get_by_role("button", name="Remove").click()
 
     expect(page.locator(_ROWS)).to_have_count(1)
-    expect(page.locator(_LEGEND)).to_have_count(1)
+    expect(page.locator(_CURVES)).to_have_count(1)
     assert page.url.endswith(
         f"/comparison/{comparison.id}"
     )  # not forked: the runs of a shared one are any editor's
@@ -125,14 +124,14 @@ def test_hiding_a_run_is_the_viewers_own_and_saves_no_copy_of_a_shared_compariso
 ) -> None:
     comparison = _a_shared_comparison_of_two_experiments("Hidden Project")
     page.goto(f"{live_server_url}/comparison/{comparison.id}")
-    expect(page.locator(_LEGEND)).to_have_count(2)
+    expect(page.locator(_CURVES)).to_have_count(2)
     # The mark goes with the element: the panels are not drawn again for a run hidden, just its charts (#616).
     panels = page.locator(f"#{METRIC_CONTENT_ID} > *").first
     panels.evaluate("el => el.setAttribute('data-marker', 'untouched')")
 
     page.locator(_ROWS).first.get_by_role("button", name=re.compile(r"^Hide")).click()
 
-    expect(page.locator(_LEGEND)).to_have_count(1)
+    expect(page.locator(_CURVES)).to_have_count(1)
     assert panels.get_attribute("data-marker") == "untouched"
     expect(page.locator(_ROWS)).to_have_count(2)
     expect(page.get_by_text("1 hidden")).to_be_visible()
@@ -141,7 +140,7 @@ def test_hiding_a_run_is_the_viewers_own_and_saves_no_copy_of_a_shared_compariso
     assert original is not None
     assert cast("BasicExperimentPage", original).document.excluded_runs == []
     page.reload()  # and so does a reload
-    expect(page.locator(_LEGEND)).to_have_count(1)
+    expect(page.locator(_CURVES)).to_have_count(1)
     assert console_errors == []
 
 
@@ -151,7 +150,7 @@ def test_a_panel_edit_of_someone_elses_comparison_saves_a_copy_of_your_own_that_
     comparison = _a_shared_comparison_of_two_experiments("Forked Project")
     page.goto(f"{live_server_url}/comparison/{comparison.id}")
     page.locator(_ROWS).first.locator(".dl-eye").click()
-    expect(page.locator(_LEGEND)).to_have_count(1)
+    expect(page.locator(_CURVES)).to_have_count(1)
 
     page.locator(".dl-panel-item-header").first.hover()
     page.get_by_role("button", name="Panel actions").first.click()
@@ -163,7 +162,7 @@ def test_a_panel_edit_of_someone_elses_comparison_saves_a_copy_of_your_own_that_
     expect(page).to_have_url(re.compile(rf"/comparison/(?!{comparison.id}[?]|{comparison.id}$)\d+.*hidden="))
     expect(page.get_by_role("heading", name="My comparison")).to_be_visible()
     expect(page.locator(_ROWS)).to_have_count(2)
-    expect(page.locator(_LEGEND)).to_have_count(1)
+    expect(page.locator(_CURVES)).to_have_count(1)
     assert console_errors == []
 
 
@@ -208,15 +207,15 @@ def test_the_bar_hides_shows_and_pins_the_selected_runs_of_a_comparison(
     rows = page.locator(_ROWS)
     bar = page.locator("#run-list-bar-comparison")
     expect(rows).to_have_count(2)
-    expect(page.locator(_LEGEND)).to_have_count(2)
+    expect(page.locator(_CURVES)).to_have_count(2)
     rows.nth(0).locator(_CHECKBOX).check()
     rows.nth(1).locator(_CHECKBOX).check()
 
     bar.get_by_role("button", name="Hide").click()
-    expect(page.locator(_LEGEND)).to_have_count(0)
+    expect(page.locator(_CURVES)).to_have_count(0)
     expect(page.get_by_text("2 · 2 hidden")).to_be_visible()
     bar.get_by_role("button", name="Show").click()
-    expect(page.locator(_LEGEND)).to_have_count(2)
+    expect(page.locator(_CURVES)).to_have_count(2)
     # The runs stayed selected through both, so the bar still acts on them.
     bar.get_by_role("button", name="Pin", exact=True).click()
     page.get_by_role("menuitem", name="Pin green").click()
@@ -389,7 +388,7 @@ def test_a_comparison_follows_what_is_logged_to_any_of_its_experiments_without_a
     """The live poll watches every experiment a comparison draws, and redraws the chart a new step lands in (#497)."""
     comparison = _a_shared_comparison_of_two_experiments("Live Comparison Project")
     page.goto(f"{live_server_url}/comparison/{comparison.id}")
-    expect(page.locator(_LEGEND)).to_have_count(2)
+    expect(page.locator(_CURVES)).to_have_count(2)
     expect(page.get_by_text("Live", exact=True)).to_be_visible()
     fingerprint = page.locator('[id*="chart-fingerprint"]').first
     drawn = fingerprint.text_content()
@@ -413,7 +412,7 @@ def test_a_comparison_follows_what_is_logged_to_any_of_its_experiments_without_a
 
     # The poll runs every 2 s in these tests (`dlboard/tests/conftest.py`): comfortably more than a cycle.
     expect(fingerprint).not_to_have_text(drawn, timeout=8000)
-    expect(page.locator(_LEGEND)).to_have_count(2)
+    expect(page.locator(_CURVES)).to_have_count(2)
     assert console_errors == []
 
 

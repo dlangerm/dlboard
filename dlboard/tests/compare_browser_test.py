@@ -15,7 +15,12 @@ from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
-from dlboard.tests.browser_test import _auto_generate_charts, _create_project_and_experiment, _log_runs
+from dlboard.tests.browser_test import (
+    _CURVES,
+    _auto_generate_charts,
+    _create_project_and_experiment,
+    _log_runs,
+)
 from dlboard.tests.comparison_browser_test import _a_shared_comparison_of_two_experiments
 
 if TYPE_CHECKING:
@@ -27,7 +32,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.browser
 
 _CHECKBOX = ".ag-selection-checkbox input"
-_LEGEND = ".mantine-ChartLegend-legendItemName"
 _MEMBERS = "#comparison-members-grid .ag-center-cols-container .ag-row"
 
 
@@ -108,7 +112,7 @@ def test_selected_runs_start_a_comparison_that_keeps_the_experiments_charts(
     expect(page).to_have_url(re.compile(r"/comparison/\d+$"))
     expect(page.locator(_MEMBERS)).to_have_count(2)
     # Its panels came with it: the same loss chart, drawing the two runs and not the third.
-    expect(page.locator(".dl-panel-body .recharts-line-curve")).to_have_count(2)
+    expect(page.locator(_CURVES)).to_have_count(2)
     assert console_errors == []
 
 

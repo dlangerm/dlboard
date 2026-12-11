@@ -1,16 +1,13 @@
-"""The heading a metric chart carries above its plot, and how much of it the plot's legend may take."""
+"""The heading a metric chart carries above its plot."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 import dash_mantine_components as dmc
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
-
-LEGEND_MAX_HEIGHT: Final = 64
-"""The most of a chart's height, in px, its legend of runs takes: two rows of it, scrolling past them."""
 
 
 def titled(title: str, plot: Component, *below: Component) -> dmc.Stack:
