@@ -991,8 +991,8 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             return panel
         case DocScreenshot.COMPARISON:
             page.goto(f"{demo.url}/comparison/{demo.comparison_id}")
-            # Every run of the sweep and the baseline, in one chart: five lines, named for their experiments.
-            expect(page.locator(".mantine-ChartLegend-legendItemName")).to_have_count(len(_SWEEP) + 1)
+            # Every run of the sweep and the baseline, in one chart: five lines.
+            expect(page.locator(".dl-panel-body .recharts-line-curve")).to_have_count(len(_SWEEP) + 1)
             return page
         case DocScreenshot.RUN_COMPARE:
             page.goto(f"{demo.url}/experiment/{demo.experiment_id}")

@@ -71,7 +71,7 @@ A project's comparisons are cards on its page, a page of them at a time with a f
   Pin a run in each of two experiments and compare them in two menus.
   Comparing the same runs again from an experiment or project opens the comparison you already made of them, rather than another copy.
 - **Add runs** on the comparison itself, if you may: every run of the project pinned in the colours you pick (it says how many that adds first), or runs searched in one experiment.
-  Runs are labelled "experiment / run" in every legend, since two experiments can each have a run called `fluffy-otter`.
+  Runs are labelled "experiment / run" in every chart's tooltip, since two experiments can each have a run called `fluffy-otter`.
 - **Take runs out** (select them, then **Remove**) or add them, if you may: the runs of a *shared* comparison are any editor's to add and take out, so a team can keep one list up to date, and a private comparison's are its owner's.
   Anyone else is not offered the buttons.
 - **Who can change what else.**

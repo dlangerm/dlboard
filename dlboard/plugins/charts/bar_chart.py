@@ -28,7 +28,7 @@ from dlboard.plugins.charts._axis_label import (
     MaxAxisLabelChars,
     fit_axis_label,
 )
-from dlboard.plugins.charts._chart_title import LEGEND_MAX_HEIGHT, titled
+from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._grouping import frame_column, latest_per_run
@@ -262,10 +262,6 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
             xAxisLabel=x_axis_label,
             xAxisProps=x_axis_props,
             yAxisProps=y_axis_props,
-            # Told apart by colour where the groups do not say which run each bar is of. As many rows as there are
-            # runs would take the plot's height, so it is capped as the line chart's is.
-            withLegend=not by_run_name,
-            legendProps={"wrapperStyle": {"maxHeight": LEGEND_MAX_HEIGHT, "overflowY": "auto"}},
             withXAxis=True,
             withYAxis=True,
             tickLine="xy",

@@ -30,7 +30,7 @@ from dlboard.plugins.charts._axis_label import (
     MaxAxisLabelChars,
     fit_axis_label,
 )
-from dlboard.plugins.charts._chart_title import LEGEND_MAX_HEIGHT, titled
+from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._run_groups import grouped_traces, groups_of
@@ -436,11 +436,6 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
             xAxisLabel=fit_axis_label(parameters.x_axis, parameters.max_axis_label_chars),
             xAxisProps=x_axis_props,
             yAxisProps=_y_axis_props(parameters.y_scale),
-            withLegend=True,
-            # A legend of many runs wraps to many rows, which Recharts takes from the plot: capped at a couple of
-            # rows (and scrolled past them), the plot keeps its height whatever the number of runs. The tooltip
-            # still lists every run.
-            legendProps={"wrapperStyle": {"maxHeight": LEGEND_MAX_HEIGHT, "overflowY": "auto"}},
             withXAxis=True,
             withYAxis=True,
             withDots=has_single_point_run,
