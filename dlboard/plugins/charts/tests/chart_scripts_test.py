@@ -118,7 +118,7 @@ def test_a_themed_figure_is_drawn_again_in_a_new_colour_scheme(script_page: Scri
             document.body.innerHTML = '<div><div class="js-plotly-plot"></div></div>';
             document.body.firstChild.id = id;
             window.dlRedrawn = [];
-            window.Plotly = { react: (_graph, data, layout) => window.dlRedrawn.push(data) };
+            window.Plotly = { react: (_graph, figure) => window.dlRedrawn.push(figure.data) };
         }""",
         dom_id(graph),
     )
