@@ -44,3 +44,4 @@ A theme overrides them from a stylesheet it serves itself via `dlboard.serve.ser
 | --- | --- |
 | `--dl-canvas` | the main area behind cards and panels |
 | `--dl-series-1` … `--dl-series-8` | chart series (runs), via `dlboard.serve.series_color`; keep adjacent slots distinguishable for color-blind viewers |
+| `--dl-sequential-low`, `--dl-sequential-high` | the ends of a sequential scale (the histogram heatmap's `theme` colorscale, parallel coordinates' lines), one hue: keep the low end close to the surface, so it recedes |

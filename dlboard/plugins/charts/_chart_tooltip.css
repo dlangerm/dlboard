@@ -1,4 +1,4 @@
-/* Every chart's hover tooltip card (`_chart_tooltip.py`): the line chart's (`line_chart_tooltip.js`) and the series band's (`series_band_tooltip.js`). */
+/* Every chart's hover tooltip card (`_chart_tooltip.py`): the line chart's (`line_chart_tooltip.js`), the series band's (`series_band_tooltip.js`) and parallel coordinates' (`parallel_coordinates_tooltip.js`). */
 .dl-chart-tooltip {
   min-width: 11rem;
   max-width: 20rem;
@@ -11,6 +11,12 @@
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+
+/* A card a chart draws itself (`dlChartTooltip.place`), not Recharts: fixed in the window at the cursor, above the charts. */
+.dl-chart-tooltip-floating {
+  position: fixed;
+  z-index: 100;
 }
 
 /* What the values are of: the chart's metric, in full (its axis title may be shortened to fit). */

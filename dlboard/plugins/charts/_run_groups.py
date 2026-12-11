@@ -91,7 +91,8 @@ def grouped_traces(
                 "name": name,
                 "legendgroup": group,
                 "line": {"color": color, "width": 2, "dash": series_dash(slot).plotly},
-                "hovertemplate": f"{name}<br>{x_axis}: %{{x}}<br>mean: %{{y}}<extra></extra>",
+                # A row of the hover card at the cursor's x (`x unified`), which names the x once above them all.
+                "hovertemplate": f"<b>%{{y:.4~g}}</b>  {key}={group}<extra></extra>",
             },
         ]
     return traces, len(members) - len(drawn)

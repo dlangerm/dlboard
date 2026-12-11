@@ -77,6 +77,13 @@ type JsonValue = unknown;
 /** How a browser draws an artifact as a layer over a picture, for what a file's extension cannot say. */
 type LayerKind = "shapes" | "picture";
 
+/** The run a line is of, as its hover card names it. */
+interface LineRun {
+    name: string;
+    color: string;
+    value: number;
+}
+
 /** What an overlay's file holds, as the image chart's browser side reads it: its shapes, and nothing else. */
 interface Overlay {
     shapes: (OverlayBox | OverlayPolyline | OverlayPolygon | OverlayMask)[];
@@ -191,6 +198,13 @@ interface PanelSettings {
     sync: boolean;
     layout: "packed" | "grid";
     grid_columns: number;
+}
+
+/** What `parallel_coordinates_tooltip.js` says of the line under the cursor: whose it is, and its metric. */
+interface ParallelCoordinatesHover {
+    metric: string;
+    offset: number;
+    runs: LineRun[];
 }
 
 /** One colour a run is pinned in, as a grid cell draws it (`DlboardPins` in `grid_cell_components.js`). */

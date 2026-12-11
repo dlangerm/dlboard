@@ -104,6 +104,14 @@ interface Window {
         show(root: HTMLElement, entries: ConsoleEntry[], url?: string, atEnd?: boolean): void;
     };
 
+    /** Every chart's tooltip card, for a chart that draws its own (`plugins/charts/_chart_tooltip.js`). */
+    dlChartTooltip: {
+        element(tag: string, className: string, ...children: (Node | string)[]): HTMLElement;
+        format(value: number): string;
+        place(card: HTMLElement, x: number, y: number, offset: number): void;
+        swatch(color: string, dash?: string): SVGSVGElement;
+    };
+
     /** A series band's tooltip (`plugins/charts/series_band_tooltip.js`): what it says with the cursor at step `x`, value `y`. */
     dlSeriesBand: { readout(hover: SeriesBandHover, x: number, y: number): BandReadout };
 
@@ -121,7 +129,7 @@ interface Window {
 
     /** Plotly's, where a chart has loaded it. */
     Plotly?: {
-        react(graph: Element, data: unknown, layout: unknown): unknown;
+        react(graph: Element, figure: PlotlyFigure): unknown;
         restyle(graph: Element, update: Record<string, unknown[]>): unknown;
     };
 
@@ -233,6 +241,7 @@ interface ParamRow {
 interface PlotlyFigure {
     data: unknown;
     layout: unknown;
+    frames?: unknown;
 }
 
 /** How a layer is drawn: shown or not, and at what opacity. */

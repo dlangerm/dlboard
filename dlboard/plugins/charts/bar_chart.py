@@ -28,11 +28,11 @@ from dlboard.plugins.charts._axis_label import (
     MaxAxisLabelChars,
     fit_axis_label,
 )
-from dlboard.plugins.charts._chart_title import titled
+from dlboard.plugins.charts._chart_title import LEGEND_MAX_HEIGHT, titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._grouping import frame_column, latest_per_run
-from dlboard.plugins.charts.line_chart import LEGEND_MAX_HEIGHT, not_against_itself
+from dlboard.plugins.charts.line_chart import not_against_itself
 from dlboard.serve import AssetKind, series_color, serve_asset
 
 if typing.TYPE_CHECKING:

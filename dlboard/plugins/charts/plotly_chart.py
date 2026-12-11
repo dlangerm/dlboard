@@ -54,6 +54,7 @@ from dlboard.plugins.charts._step_window import (
     read_around,
     runs_by_experiment,
 )
+from dlboard.plugins.charts._themed_figure import THEME
 from dlboard.plugins.charts.image_series import slider_marks
 from dlboard.serve import (
     ClientsideScript,
@@ -63,7 +64,6 @@ from dlboard.serve import (
     series_dash,
     series_swatch_class,
 )
-from dlboard.serve._series import SERIES_SLOTS
 
 if typing.TYPE_CHECKING:
     from dlboard.models import DataStore
@@ -73,28 +73,11 @@ _log = get_logger(__name__)
 COMBINED_RUNS: Final = "combined"
 """The `run` of the one graph a chart with `combine_runs` draws every run in: never a run's id, which is a number."""
 
-_TEXT: Final = "var(--mantine-color-text)"
-_LINES: Final = "var(--mantine-color-default-border)"
-_CLEAR: Final = "rgba(0,0,0,0)"
-_AXIS: Final = {"gridcolor": _LINES, "linecolor": _LINES, "zerolinecolor": _LINES, "automargin": True}
-
-DLBOARD_THEME: Final = {
-    "layout": {
-        "paper_bgcolor": _CLEAR,
-        "plot_bgcolor": _CLEAR,
-        "font": {"color": _TEXT},
-        "colorway": [series_color(slot) for slot in range(SERIES_SLOTS)],
-        "xaxis": _AXIS,
-        "yaxis": _AXIS,
-        "legend": {"bgcolor": _CLEAR},
-        "margin": {"l": 50, "r": 20, "t": 40, "b": 40},
-    }
-}
+DLBOARD_THEME: Final = {"layout": THEME["layout"] | {"margin": {"l": 50, "r": 20, "t": 40, "b": 40}}}
 """
-The Plotly template a figure is drawn with in place of its own: the page's colors, in either color scheme.
+The Plotly template a figure is drawn with in place of its own: every first-party Plotly chart's (`THEME`).
 
-A template only supplies defaults, so whatever the figure sets itself (a trace's color, an axis title) is kept. Its
-colors are CSS variables, which Plotly cannot read: the browser resolves them (`plotly_chart.js`).
+With room above the plot for a title the figure gives itself, which the charts dlboard draws have outside it.
 """
 
 

@@ -18,7 +18,7 @@ function themedFigure(tokens) {
                     continue;
                 }
                 const figure = resolve(unresolved);
-                window.Plotly?.react(graph, figure.data, figure.layout);
+                window.Plotly?.react(graph, figure); // its frames too: a slider (`histogram.py`) animates through them
             }
         };
         new MutationObserver(redraw).observe(document.documentElement, {

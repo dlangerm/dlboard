@@ -1,15 +1,20 @@
 // Plotly cannot read a CSS variable, so a figure dlboard draws names its colors as `var(--dl-series-3)` (or
 // `var(--dl-series-3)/0.12`, the same at an opacity), and this turns them into the colors the page's theme gives them.
-// Served once per app (`_plotly_colors.py`) for every chart that draws such a figure: the band chart
+// Served once per app (`_plotly_colors.py`) for every chart that draws such a figure: the themed charts
 // (`themed_figure.js`) and the Plotly chart (`plotly_chart.js`).
 window.dlPlotlyColors = (() => {
     const colorKeys = new Set([
         "color",
         "colorway",
         "bgcolor",
+        "activebgcolor",
+        "bordercolor",
+        "colorscale",
         "fillcolor",
         "gridcolor",
         "linecolor",
+        "spikecolor",
+        "tickcolor",
         "zerolinecolor",
     ]);
     const token = /(var\(--[\w-]+\))(?:\/([\d.]+))?/g;

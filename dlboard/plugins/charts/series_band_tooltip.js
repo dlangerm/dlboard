@@ -37,15 +37,8 @@ window.dlSeriesBand = (() => {
     const MAX_ROWS = 10;
     // How opaque the other lines are, while one is brought out.
     const FADED = 0.2;
-    const EDGE = 4;
-
-    /** @param {number} value */
-    const format = (value) => {
-        const magnitude = Math.abs(value);
-        return magnitude !== 0 && (magnitude < 1e-4 || magnitude >= 1e7)
-            ? value.toExponential(3)
-            : value.toLocaleString(undefined, { maximumSignificantDigits: 4 });
-    };
+    // The card's parts and where it goes, as every chart's own tooltip has them (`_chart_tooltip.js`).
+    const { element, format, place, swatch } = window.dlChartTooltip;
 
     /**
      * The index of the step of `steps` (in order) nearest `x`: the earlier of two as near.
@@ -112,37 +105,6 @@ window.dlSeriesBand = (() => {
     };
 
     /**
-     * An element of `className`, holding `children` (text as text, never as markup: a metric's name is the user's).
-     * @param {string} tag
-     * @param {string} className
-     * @param {(Node | string)[]} children
-     */
-    const element = (tag, className, ...children) => {
-        const node = document.createElement(tag);
-        node.className = className;
-        node.append(...children);
-        return node;
-    };
-
-    /**
-     * A line's key, as the chart draws it: its color and dash.
-     * @param {BandRow} row
-     */
-    const swatch = (row) => {
-        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        svg.setAttribute("class", "dl-chart-tooltip-swatch");
-        svg.setAttribute("viewBox", "0 0 14 4");
-        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-        for (const [name, value] of Object.entries({ x1: 0, y1: 2, x2: 14, y2: 2, "stroke-width": 3 })) {
-            line.setAttribute(name, String(value));
-        }
-        line.setAttribute("stroke", row.color);
-        line.setAttribute("stroke-dasharray", row.dash);
-        svg.append(line);
-        return svg;
-    };
-
-    /**
      * The tooltip's card for what `said` says.
      * @param {string} title
      * @param {BandReadout} said
@@ -175,7 +137,7 @@ window.dlSeriesBand = (() => {
             : [];
         return element(
             "div",
-            "dl-chart-tooltip dl-series-band-tooltip",
+            "dl-chart-tooltip dl-chart-tooltip-floating dl-series-band-tooltip",
             element("div", "dl-chart-tooltip-title", title),
             element(
                 "div",
@@ -187,7 +149,7 @@ window.dlSeriesBand = (() => {
                 element(
                     "div",
                     `dl-chart-tooltip-row${row.index === focus?.index ? " dl-series-band-focused" : ""}`,
-                    swatch(row),
+                    swatch(row.color, row.dash),
                     element(
                         "span",
                         "dl-chart-tooltip-label",
@@ -315,18 +277,7 @@ window.dlSeriesBand = (() => {
             document.body.append(shown);
         }
         tip = shown;
-        const box = shown.getBoundingClientRect();
-        const right = event.clientX + hover.offset;
-        const left =
-            right + box.width <= window.innerWidth - EDGE
-                ? right
-                : Math.max(EDGE, event.clientX - hover.offset - box.width);
-        const top = Math.min(
-            Math.max(event.clientY - box.height / 2, EDGE),
-            window.innerHeight - EDGE - box.height,
-        );
-        shown.style.left = `${left}px`;
-        shown.style.top = `${Math.max(top, EDGE)}px`;
+        place(shown, event.clientX, event.clientY, hover.offset);
 
         const origin = wrapper.getBoundingClientRect();
         cursor.style.left = `${area.left - origin.left + ((said.step - x0) / (x1 - x0)) * area.width}px`;

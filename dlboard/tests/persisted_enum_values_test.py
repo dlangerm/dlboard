@@ -80,7 +80,7 @@ _FROZEN_ENUM_VALUES: dict[type[StrEnum], frozenset[str]] = {
     TableRows: frozenset({"run", "field", "artifact"}),
     Aggregate: frozenset({"latest", "first", "min", "max", "mean"}),
     HistogramDisplay: frozenset({"heatmap", "bands", "step"}),
-    Colorscale: frozenset({"Viridis", "Cividis", "Plasma", "Inferno", "Magma", "Blues"}),
+    Colorscale: frozenset({"theme", "Viridis", "Cividis", "Plasma", "Inferno", "Magma", "Blues"}),
     LayerVisibility: frozenset({"shown", "hidden", "off"}),
     TimeUnit: frozenset({"ns", "us", "ms", "s", "min", "h", "d"}),
     SizeUnit: frozenset({"B", "kB", "MB", "GB", "TB"}),

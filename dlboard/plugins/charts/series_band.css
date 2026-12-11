@@ -13,11 +13,6 @@
   pointer-events: none;
 }
 
-.dl-series-band-tooltip {
-  position: fixed;
-  z-index: 100;
-}
-
 .dl-series-band-focused .dl-chart-tooltip-name {
   font-weight: 700;
 }
