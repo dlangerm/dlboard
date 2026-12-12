@@ -44,6 +44,7 @@ from dlboard.models import (
 from dlboard.plugins.charts._band_traces import nested_band
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._histogram_math import common_edges, regrid, spread
+from dlboard.plugins.charts._legend import Legend
 from dlboard.plugins.charts._themed_figure import (
     BORDER,
     SEQUENTIAL,
@@ -117,6 +118,8 @@ class HistogramChartSettings(BaseModel, frozen=True, extra="forbid", use_attribu
     """`heatmap`: the colors from the fewest values in a bucket to the most."""
     band_share: typing.Annotated[float, DISPLAY_SECTION] = Field(default=0.68, gt=0, lt=1)
     """`bands`: the share of a step's values the darker band holds around the median. 0.68 is where a normal distribution's mean plus and minus one standard deviation lie."""
+    legend: typing.Annotated[Legend, DISPLAY_SECTION] = Legend.AUTO
+    """Each row's run, named above it in its color. "auto" names them, as nothing else in the chart says which run a row is."""
     max_rows: typing.Annotated[PositiveInt, ADVANCED_SECTION] = 128
     """The most value buckets drawn for a run: a finer lattice is merged by keeping every n-th edge. More than a chart is tall in pixels shows nothing, and what bounds the arithmetic."""
     max_slider_steps: typing.Annotated[PositiveInt, ADVANCED_SECTION] = 300
@@ -540,7 +543,8 @@ class HistogramChart(ChartType[HistogramChartSettings, pd.DataFrame, dmc.Stack],
                     figure,
                     _figure_height(len(runs), parameters, layout),
                 ),
-                *_run_labels(runs, parameters, layout),
+                # A row's run is not otherwise said: the heatmap's colors are its values', not the run's.
+                *(_run_labels(runs, parameters, layout) if parameters.legend.drawn(needed=True) else []),
             ],
             className="dl-histogram",
         )

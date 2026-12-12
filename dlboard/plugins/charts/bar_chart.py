@@ -32,6 +32,7 @@ from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._grouping import frame_column, latest_per_run
+from dlboard.plugins.charts._legend import Legend, runs_legend
 from dlboard.plugins.charts.line_chart import not_against_itself
 from dlboard.serve import AssetKind, series_color, serve_asset
 
@@ -66,6 +67,8 @@ class BarChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_doc
         Field(default="auto")
     )
     """How to interpret x_axis values for sorting/parsing: "auto" detects numbers vs text (the previous behavior); "number" and "date" force numeric/timestamp parsing even when values look like text; "category" always sorts/groups them as plain text, e.g. to keep "v2" before "v10" instead of numeric order."""
+    legend: typing.Annotated[Legend, DISPLAY_SECTION] = Legend.AUTO
+    """"auto" draws no legend of the runs: the run table keys each run by its color, and the tooltip names it."""
     height: typing.Annotated[int, DISPLAY_SECTION] = 300
     width: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None)
     """Overall chart width in px. Leave blank to size it automatically from height."""
@@ -262,6 +265,7 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
             xAxisLabel=x_axis_label,
             xAxisProps=x_axis_props,
             yAxisProps=y_axis_props,
+            **runs_legend(parameters.legend),
             withXAxis=True,
             withYAxis=True,
             tickLine="xy",

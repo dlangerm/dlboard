@@ -34,6 +34,7 @@ from dlboard.models import (
     TimeUnit,
 )
 from dlboard.models._metric import MetricColumn
+from dlboard.plugins.charts._legend import Legend
 from dlboard.plugins.charts._table_settings import Aggregate, TableMode, TableRows
 from dlboard.plugins.charts.bar_chart import BarChart
 from dlboard.plugins.charts.console import ConsoleChart, ConsoleOrder
@@ -90,6 +91,7 @@ _FROZEN_ENUM_VALUES: dict[type[StrEnum], frozenset[str]] = {
     TaskOutcome: frozenset({"success", "failure", "hung"}),
     StreamMode: frozenset({"accumulate", "latest", "scrub"}),
     ConsoleOrder: frozenset({"newest_first", "oldest_first"}),
+    Legend: frozenset({"auto", "shown", "hidden"}),
 }
 
 

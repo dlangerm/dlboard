@@ -36,6 +36,7 @@ from dlboard.plugins.charts._band_traces import nested_band
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged
+from dlboard.plugins.charts._legend import Legend
 from dlboard.plugins.charts._run_groups import group_slots
 from dlboard.plugins.charts._themed_figure import plotly_layout, register_themed_graphs, themed_graph
 from dlboard.serve import AssetKind, SeriesDash, series_color, series_dash, serve_asset
@@ -77,6 +78,8 @@ class SeriesBandSettings(BaseModel, frozen=True, extra="forbid", use_attribute_d
     """How many of the panel's newest runs are drawn. Each one costs a read of every metric the band spreads over."""
     show_mean: typing.Annotated[bool, DISPLAY_SECTION] = False
     """Draw the mean as a thinner dotted line beside the median. Across metrics of different scales it follows the largest."""
+    legend: typing.Annotated[Legend, DISPLAY_SECTION] = Legend.AUTO
+    """"auto" draws one when there are groups, naming each by its color and each run by its dash; a run alone is keyed by the run table and named by the tooltip."""
     max_groups: typing.Annotated[int, ADVANCED_SECTION] = Field(
         default=12, ge=1, le=24, title="Max groups (Group by)"
     )
@@ -264,9 +267,9 @@ def _figure(
     return traces, hover
 
 
-def _layout(height: int, hover: SeriesBandHover) -> dict[str, typing.Any]:
+def _layout(height: int, hover: SeriesBandHover, *, legend: bool) -> dict[str, typing.Any]:
     """
-    The theme's axes and legend (`_themed_figure`), with Plotly's own hover off.
+    The theme's axes and legend (`_themed_figure`), the legend drawn if `legend`, with Plotly's own hover off.
 
     The tooltip and the cursor's line are `series_band_tooltip.js`'s, reading `hover`.
     """
@@ -275,6 +278,7 @@ def _layout(height: int, hover: SeriesBandHover) -> dict[str, typing.Any]:
         xaxis={"title": {"text": "step"}},
         yaxis={"tickformat": ".4~g"},
         hovermode=False,
+        showlegend=legend,
         meta=hover.model_dump(mode="json"),
     )
 
@@ -319,7 +323,9 @@ class SeriesBandChart(ChartType[SeriesBandSettings, pd.DataFrame, dmc.Stack], fr
         if not lines:
             return nothing_logged(title)
         traces, hover = _figure(lines, _run_names(dataframe), title=title, show_mean=parameters.show_mean)
-        layout = _layout(parameters.height, hover)
+        # The colors are the groups' when there are several (`_figure`), which the run table does not key.
+        grouped = len({group for _, group in lines}) > 1
+        layout = _layout(parameters.height, hover, legend=parameters.legend.drawn(needed=grouped))
         graph = themed_graph(
             _KIND,
             (context.chart_id, parameters),

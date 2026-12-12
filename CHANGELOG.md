@@ -35,9 +35,10 @@ pulls that section's body into the GitHub release notes and publishes both distr
   A histogram chart draws each run's bands and bars in the run's own color, and its heatmap in the theme's hue by default (the `theme` colorscale; the Plotly ones are still there to pick).
   `DLBOARD_HISTOGRAM_ACCENT_COLOR` is gone: the bands and bars are no longer one color.
   A theme sets that hue's ends with `--dl-sequential-low` and `--dl-sequential-high`.
-* **A line, bar or scatter chart no longer draws a legend of its runs, as the run table beside the charts is one.**
-  Each run's color is a dot before its name there, and a chart's tooltip still names every run it draws, so a chart of many runs keeps its whole height for its plot.
-  A legend stays where it says what the run table can't: which run each of a histogram's rows is, and a grouped line chart's or a series band's groups.
+* **A chart draws its legend only where it is needed, and a new `legend` setting shows or hides it.**
+  The run table beside the charts keys each run by its color (a dot before its name), and a chart's tooltip names every run it draws, so by default a line, bar, scatter or series band chart of runs no longer draws a legend of them, and a chart of many runs keeps its whole height for its plot.
+  A legend stays where it says what the run table can't: a grouped line chart's or series band's groups, and which run each of a histogram's rows is.
+  Set a chart's `legend` to `shown` or `hidden` (Display settings) to draw it or not whatever it holds.
 
 * **A page of line charts draws again in half the time: the server thins a long run's points in one pass, not one bucket at a time.**
   Hiding a run on a page of twenty charts of eight runs took six seconds, over four of them on the server thinning each run's points; now it takes three.
