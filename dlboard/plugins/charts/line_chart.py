@@ -33,6 +33,7 @@ from dlboard.plugins.charts._axis_label import (
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
+from dlboard.plugins.charts._legend import Legend, runs_legend
 from dlboard.plugins.charts._run_groups import grouped_traces, groups_of
 from dlboard.plugins.charts._sampling import DEFAULT_MAX_POINTS, MIN_MAX_POINTS, shared_sample_grid
 from dlboard.plugins.charts._themed_figure import plotly_layout, register_themed_graphs, themed_graph
@@ -250,6 +251,8 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
     """"log" for values spread over orders of magnitude (a loss early and late in training). It can't place a value at or below 0: those are left out, and the chart says how many."""
     group_by: typing.Annotated[str, DISPLAY_SECTION] = Field(default="")
     """A hyperparameter (`lr`): a line per value of it, the mean of its runs in a band from the lowest to the highest. Leave blank for a line per run."""
+    legend: typing.Annotated[Legend, DISPLAY_SECTION] = Legend.AUTO
+    """"auto" names the groups with Group by, and draws no legend of a line per run: the run table keys each run by its color, and the tooltip names it."""
     max_groups: typing.Annotated[int, ADVANCED_SECTION] = Field(
         default=12, ge=1, le=24, title="Max groups (Group by)"
     )
@@ -343,6 +346,7 @@ def _grouped(parameters: LineChartSettings, dataframe: pd.DataFrame, chart_id: s
         },
         yaxis={"type": parameters.y_scale},
         hovermode="x unified",
+        showlegend=parameters.legend.drawn(needed=True),
     )
     notes = [
         dmc.Text(
@@ -436,6 +440,7 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
             xAxisLabel=fit_axis_label(parameters.x_axis, parameters.max_axis_label_chars),
             xAxisProps=x_axis_props,
             yAxisProps=_y_axis_props(parameters.y_scale),
+            **runs_legend(parameters.legend),
             withXAxis=True,
             withYAxis=True,
             withDots=has_single_point_run,

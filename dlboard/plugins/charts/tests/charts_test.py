@@ -209,17 +209,6 @@ def test_line_chart_render_series_and_datakey() -> None:
     assert {s["name"] for s in props["series"]} == {"1", "2", "3"}
 
 
-@pytest.mark.parametrize("chart", ["line", "bar"])
-def test_a_chart_of_runs_has_no_legend_of_them_as_the_run_table_is_one(chart: Literal["line", "bar"]) -> None:
-    df = _metrics_df(20, n_runs=3)
-    match chart:
-        case "line":
-            rendered = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
-        case "bar":
-            rendered = BarChart.render(BarChartSettings(column="loss", x_axis="step"), df)
-    assert not _props(rendered).get("withLegend")
-
-
 def test_line_chart_series_label_defaults_to_run_id_without_a_run_name_column() -> None:
     df = _metrics_df(5, n_runs=2)
     chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)

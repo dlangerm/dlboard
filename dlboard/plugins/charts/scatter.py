@@ -27,6 +27,7 @@ from dlboard.models import (
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._empty_chart import nothing_logged
 from dlboard.plugins.charts._grouping import frame_column, latest_per_run, run_names
+from dlboard.plugins.charts._legend import Legend
 from dlboard.plugins.charts._themed_figure import BORDER, plotly_layout, register_themed_graphs, themed_graph
 from dlboard.serve import series_color
 
@@ -51,6 +52,8 @@ class ScatterSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docs
     """"log" for a learning rate or a weight decay, spread over orders of magnitude."""
     y_scale: typing.Annotated[Scale, DISPLAY_SECTION] = Field(default="linear")
     """"log" for a loss spread over orders of magnitude."""
+    legend: typing.Annotated[Legend, DISPLAY_SECTION] = Legend.AUTO
+    """"auto" draws no legend of the runs: the run table keys each run by its color, and hovering a point names it."""
     height: typing.Annotated[int, DISPLAY_SECTION] = Field(default=360)
     width: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None)
     """Overall chart width in px. Leave blank to size it automatically from height."""
@@ -117,7 +120,7 @@ class ScatterChart(ChartType[ScatterSettings, pd.DataFrame, dmc.Stack], frozen=T
             xaxis=_axis(parameters.x, parameters.x_scale, per_run[x]),
             yaxis=_axis(parameters.y, parameters.y_scale, per_run[y]),
             hovermode="closest",
-            showlegend=False,
+            showlegend=parameters.legend.drawn(needed=False),
         )
         drawn = dataframe[MetricColumn.RUN_ID].nunique()
         notes = (

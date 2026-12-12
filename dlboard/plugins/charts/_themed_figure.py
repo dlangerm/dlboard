@@ -18,6 +18,7 @@ from pathlib import Path
 
 from dash import MATCH, Input, Output, dcc, html
 
+from dlboard.plugins.charts._legend import LEGEND_MAX_HEIGHT
 from dlboard.plugins.charts._plotly_colors import serve_plotly_colors
 from dlboard.serve import ClientsideScript, series_color
 from dlboard.serve._series import SERIES_SLOTS
@@ -126,8 +127,8 @@ def plotly_layout(height: int, **layout: typing.Any) -> Figure:  # noqa: ANN401 
     """
     A layout in `THEME`, its legend above the plot to the right; `layout` adds to it.
 
-    A legend is for what the run list does not key (a run's group, a run not drawn in its color): capped at two rows,
-    scrolled past them, a legend of many leaves the plot its height.
+    A chart says whether it is drawn (`showlegend`, from its `Legend` setting); held to `LEGEND_MAX_HEIGHT`, a legend of
+    many leaves the plot its height.
     """
     return {
         "template": THEME,
@@ -139,7 +140,7 @@ def plotly_layout(height: int, **layout: typing.Any) -> Figure:  # noqa: ANN401 
             "xanchor": "right",
             "y": 1,
             "yanchor": "bottom",
-            "maxheight": 64,
+            "maxheight": LEGEND_MAX_HEIGHT,
         },
         **layout,
     }
