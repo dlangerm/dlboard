@@ -11,6 +11,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-12
+
 ### Added
 
 * **A project or an experiment can be merged into another.**
