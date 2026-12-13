@@ -1,0 +1,58 @@
+name: Tag release
+
+# Cuts a release without a clone: tags main's head `v` + `dlboard/_version.py`'s `__version__`,
+# then starts release.yml on that tag. Bump the version and CHANGELOG first (tools/bump_version.py,
+# merged to main as usual); this only tags what is already there.
+#
+# A tag pushed with GITHUB_TOKEN never fires another workflow's `push` trigger, so release.yml is
+# dispatched on the tag instead -- the one event GITHUB_TOKEN may start.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the tag
+      actions: write # dispatch release.yml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Read and check the version
+        id: version
+        run: |
+          version="$(grep -oP '(?<=^__version__ = ")[^"]+' dlboard/_version.py)"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "dlboard/_version.py's __version__ ($version) is not X.Y.Z." >&2
+            exit 1
+          fi
+          if ! grep -qF "## [$version]" CHANGELOG.md; then
+            echo "No '## [$version]' section in CHANGELOG.md -- run tools/bump_version.py first." >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already tagged -- bump dlboard/_version.py first." >&2
+            exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Push the tag
+        run: |
+          git tag "$TAG" HEAD
+          git push origin "refs/tags/$TAG"
+          echo "Tagged $(git rev-parse --short HEAD) as $TAG" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+      - name: Start release.yml on the tag
+        run: gh workflow run release.yml --ref "$TAG"
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
