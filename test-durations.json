@@ -2560,6 +2560,8 @@
   "dlboard/serve/_pages/_experiment/tests/panel_paging_test.py::test_a_panels_chart_filter_is_only_offered_when_there_are_charts_to_page_or_one_is_on[6--False]": 0.1301661290017364,
   "dlboard/serve/_pages/_experiment/tests/panel_paging_test.py::test_a_panels_chart_filter_is_only_offered_when_there_are_charts_to_page_or_one_is_on[7--True]": 0.13935209600094822,
   "dlboard/serve/_pages/_experiment/tests/panel_paging_test.py::test_a_panels_data_is_fetched_for_the_shown_charts_only": 0.1897452439989138,
+  "dlboard/serve/_pages/_experiment/tests/panel_paging_test.py::test_an_open_panel_showing_no_chart_says_whether_it_has_none_or_its_filter_matches_none[0--No charts yet]": 0.45324664200006737,
+  "dlboard/serve/_pages/_experiment/tests/panel_paging_test.py::test_an_open_panel_showing_no_chart_says_whether_it_has_none_or_its_filter_matches_none[3-nothing-No charts match 'nothing']": 0.24214902999938204,
   "dlboard/serve/_pages/_experiment/tests/panel_paging_test.py::test_only_the_active_tabs_panels_are_rendered": 0.13525980500344303,
   "dlboard/serve/_pages/_experiment/tests/panel_paging_test.py::test_only_the_requested_page_of_a_panels_charts_is_rendered_under_their_own_indexes[1-expected0]": 0.15107799000179511,
   "dlboard/serve/_pages/_experiment/tests/panel_paging_test.py::test_only_the_requested_page_of_a_panels_charts_is_rendered_under_their_own_indexes[2-expected1]": 0.16176300600272953,
