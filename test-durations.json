@@ -722,6 +722,7 @@
   "dlboard/plugins/charts/tests/image_series_chart_test.py::test_the_thumbnails_are_asked_for_small_and_the_enlarged_view_whole": 0.015757090994156897,
   "dlboard/plugins/charts/tests/image_series_chart_test.py::test_what_a_viewer_showed_or_hid_is_made_the_charts_own_except_for_a_removed_layer": 0.0012544769997475669,
   "dlboard/plugins/charts/tests/image_series_chart_test.py::test_what_the_editor_saves_for_a_fixed_row_is_what_the_chart_draws_without_one": 0.010853659001440974,
+  "dlboard/plugins/charts/tests/instance_test.py::test_two_charts_share_an_instance_only_with_the_same_id_and_settings": 0.10376792299985027,
   "dlboard/plugins/charts/tests/layer_scripts_test.py::test_a_cell_links_a_file_by_its_name_and_draws_a_picture_with_its_layers[chromium]": 0.31180139799971585,
   "dlboard/plugins/charts/tests/layer_scripts_test.py::test_a_hidden_layer_is_fetched_only_once_shown_and_a_request_only_once[chromium]": 0.20549607200018727,
   "dlboard/plugins/charts/tests/layer_scripts_test.py::test_a_masks_legend_lists_each_class_it_draws_in_its_color[chromium]": 0.46911188600006426,

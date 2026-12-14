@@ -17,7 +17,6 @@ A run is named and colored as it is in the charts and the Runs table, and the gr
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import typing
 from dataclasses import dataclass
@@ -57,6 +56,7 @@ from dlboard.models import (
     overlay_key,
 )
 from dlboard.plugins.charts._artifact_tags import format_tags, parse_tags
+from dlboard.plugins.charts._instance import chart_instance
 from dlboard.plugins.charts._layers import DrawnLayer, drawn_layers, layer_label, overlay_keys_of
 from dlboard.plugins.charts._picture_viewer import (
     LayerDefault,
@@ -127,17 +127,6 @@ _THUMBNAIL_ROW_HEIGHT: typing.Final = 64
 """A row tall enough for an image thumbnail (`table_chart.css` fits the image to it), when the table has any."""
 
 
-def _instance_id(parameters: TableChartSettings, chart_id: str) -> str:
-    """
-    A table's id for its enlarged view's components, one per chart *and* per settings.
-
-    The settings are part of it, as they are of an image chart's (`image_series._instance_id`): the editor's preview of a
-    chart is drawn beside it, and Dash cannot resolve a `MATCH` callback with two components under one id.
-    """
-    raw = json.dumps([chart_id, parameters.model_dump(mode="json")], sort_keys=True)
-    return hashlib.shake_256(raw.encode()).hexdigest(8)
-
-
 def _table(
     column_defs: list[dict[str, Any]],
     rows: list[dict[str, Any]],
@@ -190,7 +179,7 @@ def _table(
     )
     if layers is None:
         return html.Div(table)
-    instance = _instance_id(parameters, context.chart_id)
+    instance = chart_instance(context.chart_id, parameters)
     return html.Div(
         [
             table,

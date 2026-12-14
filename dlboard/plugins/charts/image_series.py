@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import typing
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -46,6 +44,7 @@ from dlboard.models import (
     overlay_key,
 )
 from dlboard.plugins.charts._artifact_tags import format_tags, format_tags_caption
+from dlboard.plugins.charts._instance import chart_instance
 from dlboard.plugins.charts._layers import (
     DrawnLayer,
     drawn_layers,
@@ -204,18 +203,6 @@ class ImageViewerState(ViewerState[ImageChartSettings], frozen=True, extra="forb
                 visibility = LayerVisibility.HIDDEN if viewed.hidden else LayerVisibility.SHOWN
                 layers[name] = style.model_copy(update={"visibility": visibility})
         return parameters.model_copy(update={"layers": layers})
-
-
-def _instance_id(parameters: ImageChartSettings, chart_id: str) -> str:
-    """
-    Stable id for pattern-matching Dash IDs, one per chart *and* per settings.
-
-    The chart's own id is part of it, not just its settings: the editor's preview renders the chart with the very
-    settings it is about to be saved with, and two charts of one config are otherwise the same ids twice. Dash
-    cannot resolve a `MATCH` callback with two components under one id, so each would stop responding.
-    """
-    raw = json.dumps([chart_id, parameters.model_dump()], sort_keys=True)
-    return hashlib.shake_256(raw.encode()).hexdigest(8)
 
 
 def slider_marks(all_steps: list[int], max_labels: int = MAX_SLIDER_LABELS) -> list[dict[str, typing.Any]]:
@@ -446,7 +433,7 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
             else None
         )
 
-        inst = _instance_id(parameters, context.chart_id)
+        inst = chart_instance(context.chart_id, parameters)
         pages = -(-len(run_ids) // context.page_size)
         # How the browser lays out the thumbnails (`image_series_grid.js`): it builds them itself, a page of runs at a
         # time, rather than a handful of Dash components each, which dash-renderer mounts at a cost that grows with the

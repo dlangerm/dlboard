@@ -11,8 +11,6 @@ steps around it. Nothing reads or searches more than one chunk: the filter narro
 
 from __future__ import annotations
 
-import hashlib
-import json
 import typing
 from enum import StrEnum
 from pathlib import Path
@@ -43,6 +41,7 @@ from dlboard.models import (
     artifact_tags_column,
 )
 from dlboard.plugins.charts._artifact_tags import parse_tags
+from dlboard.plugins.charts._instance import chart_instance
 from dlboard.serve import (
     AssetKind,
     ClientsideScript,
@@ -151,12 +150,6 @@ class _Opening(BaseModel, frozen=True, extra="forbid"):
     """The chunk each run opens on, by run id: what picking a run shows, with nothing read."""
 
     runs: dict[str, Shown]
-
-
-def _instance_id(parameters: ConsoleChartSettings, chart_id: str) -> str:
-    """One per chart and settings, as a Plotly chart's: the editor's preview of a chart must not share its ids."""
-    raw = json.dumps([chart_id, parameters.model_dump()], sort_keys=True)
-    return hashlib.shake_256(raw.encode()).hexdigest(8)
 
 
 def _opening_window(parameters: ConsoleChartSettings) -> ArtifactWindow:
@@ -286,7 +279,7 @@ class ConsoleChart(ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], fro
         opening = opening_chunks(parameters, dataframe)
         if not opening:
             return dmc.Stack([dmc.Text("Nothing was printed in the runs shown", c="dimmed")])
-        instance = _instance_id(parameters, context.chart_id)
+        instance = chart_instance(context.chart_id, parameters)
         names = _run_names(dataframe)
         first = next(iter(opening.values()))
         at = cast("dict[str, Any]", {"data-dl-instance": instance})

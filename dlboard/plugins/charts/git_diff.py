@@ -11,9 +11,7 @@ Only someone who can read the run sees it: the artifact is found through the req
 
 from __future__ import annotations
 
-import hashlib
 import itertools
-import json
 import math
 import re
 import typing
@@ -43,6 +41,7 @@ from dlboard.models import (
     RenderContext,
     artifact_column,
 )
+from dlboard.plugins.charts._instance import chart_instance
 from dlboard.serve import AssetKind, get_artifact_store, get_data_store, serve_asset
 from dlboard.serve._pages._dash_helpers import TriggeredId, require_triggered_id
 
@@ -183,12 +182,6 @@ class _PageId(TriggeredId, frozen=True, extra="forbid"):
     way: _PageWay
 
 
-def _instance_id(parameters: GitDiffSettings, chart_id: str) -> str:
-    """One per chart and settings: the editor's preview of a chart must not share its ids."""
-    raw = json.dumps([chart_id, parameters.model_dump()], sort_keys=True)
-    return hashlib.shake_256(raw.encode()).hexdigest(8)
-
-
 def _runs(dataframe: pd.DataFrame, key: str) -> dict[int, tuple[int, str]]:
     """The runs that logged a diff under `key`, newest first, each with its experiment and its name."""
     url_column = artifact_column(key)
@@ -299,7 +292,7 @@ class GitDiffChart(ChartType[GitDiffSettings, pd.DataFrame, dmc.Stack], frozen=T
                     )
                 ]
             )
-        instance = _instance_id(parameters, context.chart_id)
+        instance = chart_instance(context.chart_id, parameters)
         run, (experiment_id, _) = next(iter(runs.items()))
         shown = Shown(
             experiment_id=experiment_id,

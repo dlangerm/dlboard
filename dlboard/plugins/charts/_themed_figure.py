@@ -11,13 +11,12 @@ their axes and a hover card like their tooltip.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import typing
 from pathlib import Path
 
 from dash import MATCH, Input, Output, dcc, html
 
+from dlboard.plugins.charts._instance import chart_instance
 from dlboard.plugins.charts._legend import LEGEND_MAX_HEIGHT
 from dlboard.plugins.charts._plotly_colors import serve_plotly_colors
 from dlboard.serve import ClientsideScript, series_color
@@ -92,12 +91,10 @@ def themed_graph(kind: str, chart: tuple[str, BaseModel], figure: Figure, height
     """
     A graph of `kind` (a chart type's own) drawing `figure` in the theme; register `kind` with `register_themed_graphs`.
 
-    Its ids are one per `chart`, its id and settings: the editor's preview renders a chart with the very settings it is
-    about to be saved with, and a callback cannot resolve two components under one id.
+    Its ids are one per `chart`, its id and settings (`chart_instance`).
     """
     chart_id, parameters = chart
-    raw = json.dumps([chart_id, parameters.model_dump()], sort_keys=True)
-    instance = hashlib.shake_256(raw.encode()).hexdigest(8)
+    instance = chart_instance(chart_id, parameters)
     return html.Div(
         [
             dcc.Store(id={"type": f"{kind}-figure", "instance": instance}, data=figure),
