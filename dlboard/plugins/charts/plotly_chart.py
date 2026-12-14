@@ -7,8 +7,6 @@ pictures, and `plotly_chart.js` fetches the one for the step on show, dresses it
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 import typing
 from pathlib import Path
@@ -44,6 +42,7 @@ from dlboard.models import (
     thinned,
 )
 from dlboard.plugins.charts._empty_chart import nothing_logged
+from dlboard.plugins.charts._instance import chart_instance
 from dlboard.plugins.charts._plotly_colors import serve_plotly_colors
 from dlboard.plugins.charts._sampling import shared_sample_grid
 from dlboard.plugins.charts._step_slider import lock_step_sliders, step_slider
@@ -255,12 +254,6 @@ _EMPTY_FIGURE: Final[dict[str, Any]] = {
 """What a graph shows until its figure has been fetched: nothing, rather than a pair of empty axes."""
 
 
-def _instance_id(parameters: PlotlySettings, chart_id: str) -> str:
-    """One per chart and settings, as an image chart's: the editor's preview of a chart must not share its ids."""
-    raw = json.dumps([chart_id, parameters.model_dump()], sort_keys=True)
-    return hashlib.shake_256(raw.encode()).hexdigest(8)
-
-
 def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
     """What to call each run of the frame that has a name; a run with none is called by its id."""
     if RUN_NAME_COLUMN not in dataframe.columns:
@@ -469,7 +462,7 @@ class PlotlyChart(ChartType[PlotlySettings, pd.DataFrame, dmc.Stack], frozen=Tru
         if drawn is None:
             return nothing_logged(parameters.key)
         figures, window = drawn
-        instance = _instance_id(parameters, context.chart_id)
+        instance = chart_instance(context.chart_id, parameters)
         first = figures.steps[0]
         return dmc.Stack(
             [
