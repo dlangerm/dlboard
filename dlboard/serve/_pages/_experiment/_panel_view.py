@@ -170,11 +170,14 @@ def render_panel_content(
     Render the page of one panel's charts `paging` shows, from `frames`. Only called for panels that are open.
 
     `frames` must hold the panel's data whenever `paging` shows a chart of it (see `panel_frames`).
+    A page with no chart (paging clamps the page, so only a panel with none, or a filter matching none) says which.
     """
     indexes = visible_chart_indexes(panel, paging).items
     if not indexes:
         return dmc.Text(
-            f"No charts match {paging.chart_paging(panel.name).q!r}",
+            f"No charts match {paging.chart_paging(panel.name).q!r}"
+            if panel.charts
+            else "No charts yet: add one with this panel's +, or Suggest charts from its menu",
             c="dimmed",
             size="sm",
             ta="center",

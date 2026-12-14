@@ -11,6 +11,11 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Fixed
+
+* **A panel with no charts says so, instead of "No charts match ''".**
+  It points at the panel's **+** and its menu's **Suggest charts**, and the message about the chart filter is left for a filter that matches nothing.
+
 ## [0.27.0] - 2026-12-12
 
 ### Added

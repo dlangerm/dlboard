@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from dlboard.conftest import find_all_props as _find_all_props
 from dlboard.conftest import find_props as _find_props
 from dlboard.models import NewRun
 from dlboard.models._view import ChartInstance, PanelInstance
@@ -162,6 +163,22 @@ def test_the_chart_filter_matches_metric_names_before_paging(store: SQLLiteStore
     container = _render(store, experiment_id, panels, paging, open_panels=["p"])
 
     assert _chart_indexes_shown(container, "p", 14) == [1, 10, 11, 12, 13]
+
+
+@pytest.mark.parametrize(
+    ("chart_count", "query", "says"),
+    [(0, "", "No charts yet"), (3, "nothing", "No charts match 'nothing'")],
+)
+def test_an_open_panel_showing_no_chart_says_whether_it_has_none_or_its_filter_matches_none(
+    store: SQLLiteStore, experiment_id: int, chart_count: int, query: str, says: str
+) -> None:
+    panels = [PanelInstance[Any, Any](name="p", charts=_charts(chart_count))]
+    paging = Paging().with_charts("p", ChartPaging(q=query))
+
+    container = _render(store, experiment_id, panels, paging, open_panels=["p"])
+
+    [note] = _find_all_props(container.children, lambda p: str(p.get("children", "")).startswith("No charts"))
+    assert note["children"].startswith(says)
 
 
 def test_a_chart_link_lands_on_the_page_of_charts_holding_it(store: SQLLiteStore, experiment_id: int) -> None:
