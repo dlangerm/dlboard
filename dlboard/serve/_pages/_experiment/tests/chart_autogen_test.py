@@ -295,6 +295,38 @@ def test_auto_generate_charts_every_key_it_was_given_so_nothing_is_left_to_sugge
     assert autogen.find_uncharted_keys(panels, catalog) == autogen.LoggedKeys(metrics=[], artifacts=[])
 
 
+# Words to filter and exclude by, from the names' own alphabet, with a pattern's `*` and a list's comma.
+_WORDS = st.text(alphabet="ab1/*, ", max_size=6)
+
+
+@given(
+    metrics=st.builds(_once_each, st.lists(_NAMES, max_size=20), _FAMILY),
+    artifacts=st.dictionaries(_NAMES, st.sampled_from(["image", "files"])),
+    histograms=st.lists(_NAMES, unique=True, max_size=4).map(tuple),
+    text=_WORDS,
+    exclude=_WORDS,
+)
+def test_auto_generate_keeps_what_suggest_charts_lists_for_the_same_filter_and_exclude(
+    metrics: tuple[str, ...], artifacts: dict[str, str], histograms: tuple[str, ...], text: str, exclude: str
+) -> None:
+    catalog = ColumnCatalog(
+        metrics=metrics, artifacts=tuple(artifacts), artifact_chart_types=artifacts, histograms=histograms
+    )
+    keep = autogen.KeyFilter.of(text, exclude)
+
+    groups = autogen.group_keys_into_panels(catalog, delimiter="/", mode="prefix", keep=keep)
+    suggestions = autogen.build_suggestions(
+        autogen.find_uncharted_keys([], catalog), catalog, delimiter="/", mode="prefix"
+    )
+    listed = autogen.visible_suggestions(
+        suggestions, text=text, exclude=exclude, sort=autogen.SuggestSort.NAME
+    )
+
+    assert {(key, panel) for panel, keys in groups.items() for key, _kind in keys} == {
+        (s.key, s.panel_name) for s in listed
+    }
+
+
 # ---- find_uncharted_keys ----
 
 

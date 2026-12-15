@@ -11,6 +11,11 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Added
+
+* **Auto-generate takes a filter and an exclude, as Suggest charts does.**
+  Its dialog has the same two boxes: it charts only the keys whose name or panel contains the filter, less those an exclude pattern (`grad, val/*`) matches, and its preview follows them as you type.
+
 ### Changed
 
 * **A panel's "Suggest charts" suggests what is related to its charts, not just to its name.**

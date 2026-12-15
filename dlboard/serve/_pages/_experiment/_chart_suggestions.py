@@ -30,6 +30,7 @@ from dlboard.serve._pages._experiment import _panel_data as panel_data
 from dlboard.serve._pages._experiment import _panel_view as panel_view
 from dlboard.serve._pages._experiment._chart_autogen import (
     AUTO_MAX_CHARTS,
+    KeyFilter,
     LoggedKeys,
     SplitMode,
     Suggestion,
@@ -58,6 +59,7 @@ if TYPE_CHECKING:
 _SUGGEST_SELECTION_JS = ClientsideScript(Path(__file__).with_name("suggest_selection.js"))
 
 _NO_KEYS_MESSAGE = "No metrics or artifacts logged for this experiment yet"
+_FILTERED_OUT_MESSAGE: Final = "Nothing matches that filter or exclude."
 
 # --- suggest-charts drawer ---
 SUGGEST_DRAWER_ID: ModalId[ids.ExperimentPage] = ModalId("suggest-charts-drawer")
@@ -80,6 +82,8 @@ SUGGEST_ADD_SELECTED_ID: ButtonId[ids.ExperimentPage] = ButtonId("suggest-charts
 AUTO_POPULATE_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("auto-populate-modal")
 AUTO_POPULATE_DELIMITER_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate-delimiter")
 AUTO_POPULATE_MODE_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate-mode")
+AUTO_POPULATE_FILTER_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate-filter")
+AUTO_POPULATE_EXCLUDE_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate-exclude")
 AUTO_POPULATE_PREVIEW_ID: DivId[ids.ExperimentPage] = DivId("auto-populate-preview")
 AUTO_POPULATE_BUTTON_ID: ButtonId[ids.ExperimentPage] = ButtonId("auto-populate-button")
 AUTO_POPULATE_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("auto-populate-cancel")
@@ -114,6 +118,16 @@ def _split_mode_control(control_id: ValueId[ids.ExperimentPage]) -> dmc.Segmente
     return dmc.SegmentedControl(id=control_id, data=_SPLIT_MODE_DATA, value=_SPLIT_MODES[0], size="sm")
 
 
+def _filter_inputs(
+    filter_id: ValueId[ids.ExperimentPage], exclude_id: ValueId[ids.ExperimentPage]
+) -> list[Component]:
+    """What to look for and what to leave out (`KeyFilter`), the same in the suggestions drawer and auto-generate."""
+    return [
+        dmc.TextInput(id=filter_id, placeholder="Filter by name or panel", debounce=300, size="sm"),
+        dmc.TextInput(id=exclude_id, placeholder="Exclude, e.g. grad, val/*", debounce=300, size="sm"),
+    ]
+
+
 def _suggest_charts_drawer() -> dmc.Drawer:
     return dmc.Drawer(
         id=SUGGEST_DRAWER_ID,
@@ -137,15 +151,7 @@ def _suggest_charts_drawer() -> dmc.Drawer:
             # Sticky, so "Add selected" stays in reach however far down a long list you have scrolled.
             dmc.Stack(
                 [
-                    dmc.TextInput(
-                        id=SUGGEST_FILTER_ID, placeholder="Filter by name or panel", debounce=300, size="sm"
-                    ),
-                    dmc.TextInput(
-                        id=SUGGEST_EXCLUDE_ID,
-                        placeholder="Exclude, e.g. grad, val/*",
-                        debounce=300,
-                        size="sm",
-                    ),
+                    *_filter_inputs(SUGGEST_FILTER_ID, SUGGEST_EXCLUDE_ID),
                     dmc.Group(
                         [
                             dmc.SegmentedControl(
@@ -225,6 +231,7 @@ def _auto_populate_modal() -> dmc.Modal:
                     ],
                     align="flex-end",
                 ),
+                *_filter_inputs(AUTO_POPULATE_FILTER_ID, AUTO_POPULATE_EXCLUDE_ID),
                 html.Div(id=AUTO_POPULATE_PREVIEW_ID),
                 dmc.Group(
                     [
@@ -244,8 +251,23 @@ def chart_suggestion_shells() -> list[Component]:
 
 
 class _AutoPopulateCtx(edits.EditCtx):
+    """How auto-generate groups the keys it charts and which it keeps, as "Create charts" reads them."""
+
     delimiter: Annotated[str | None, State(AUTO_POPULATE_DELIMITER_ID, "value")]
     mode: Annotated[str | None, State(AUTO_POPULATE_MODE_ID, "value")]
+    filter_text: Annotated[str | None, State(AUTO_POPULATE_FILTER_ID, "value")]
+    exclude: Annotated[str | None, State(AUTO_POPULATE_EXCLUDE_ID, "value")]
+
+
+class _AutoPreviewCtx(CallbackStates):
+    """The same, each of which updates the preview, and the modal and page it previews."""
+
+    delimiter: Annotated[str | None, Input(AUTO_POPULATE_DELIMITER_ID, "value")]
+    mode: Annotated[str | None, Input(AUTO_POPULATE_MODE_ID, "value")]
+    filter_text: Annotated[str | None, Input(AUTO_POPULATE_FILTER_ID, "value")]
+    exclude: Annotated[str | None, Input(AUTO_POPULATE_EXCLUDE_ID, "value")]
+    opened: Annotated[bool, State(AUTO_POPULATE_MODAL_ID, "opened")]
+    page_json: Annotated[str, State(ids.STATE_PAGE_STORAGE, "data")]
 
 
 class _Page(NamedTuple):
@@ -310,9 +332,7 @@ def _render_suggestions(page: _Page, *, filtered_out_all: bool = False) -> Compo
         sections[s.kind].append(_row(s))
     if not any(sections.values()):
         return dmc.Text(
-            "No suggestion matches that filter or exclude."
-            if filtered_out_all
-            else "Everything logged already has a chart.",
+            _FILTERED_OUT_MESSAGE if filtered_out_all else "Everything logged already has a chart.",
             c="dimmed",
             size="sm",
         )
@@ -571,36 +591,37 @@ def _register_auto_populate(app: Dash) -> None:
         Output(AUTO_POPULATE_BUTTON_ID, "disabled"),
         # Optional: only an empty view offers it, while the modal is always on the page.
         Input(panel_view.AUTO_POPULATE_OPEN_ID, "n_clicks", allow_optional=True),
-        Input(AUTO_POPULATE_DELIMITER_ID, "value"),
-        Input(AUTO_POPULATE_MODE_ID, "value"),
-        State(AUTO_POPULATE_MODAL_ID, "opened"),
-        State(ids.STATE_PAGE_STORAGE, "data"),
+        _AutoPreviewCtx.states(),
         prevent_initial_call=True,
     )
     def preview_auto_populate(
-        n_clicks: int | None,
-        delimiter: str | None,
-        mode: str | None,
-        opened: bool,  # noqa: FBT001
-        page_json: str,
+        n_clicks: int | None, states: dict[str, Any]
     ) -> tuple[bool | NoUpdate, Component, bool]:
-        """Open the confirm modal, and keep its preview in step with the delimiter and grouping picked."""
+        """Open the confirm modal, and keep its preview in step with the grouping, filter and exclude picked."""
+        preview = _AutoPreviewCtx.model_validate(states)
         opening = cast("str | None", ctx.triggered_id) == panel_view.AUTO_POPULATE_OPEN_ID
-        if (opening and not n_clicks) or (not opening and not opened):
+        if (opening and not n_clicks) or (not opening and not preview.opened):
             raise PreventUpdate
         store = get_data_store()
-        page = page_model.BasicExperimentPage.model_validate_json(page_json)
+        page = page_model.BasicExperimentPage.model_validate_json(preview.page_json)
         catalog = ColumnCatalog.of_page(store, page)
         if not catalog.has_chartable_keys:
             return True, dmc.Text(_NO_KEYS_MESSAGE, c="dimmed", size="sm"), True
         groups, left_out = limit_panel_groups(
             group_keys_into_panels(
                 catalog,
-                delimiter=delimiter or _DEFAULT_DELIMITER,
-                mode=_SPLIT_MODE.validate_python(mode),
+                delimiter=preview.delimiter or _DEFAULT_DELIMITER,
+                mode=_SPLIT_MODE.validate_python(preview.mode),
                 lightning=panel_data.any_lightning(store, page_experiments(store, page)),
+                keep=KeyFilter.of(preview.filter_text, preview.exclude),
             )
         )
+        if not groups:
+            return (
+                True if opening else no_update,
+                dmc.Text(_FILTERED_OUT_MESSAGE, c="dimmed", size="sm"),
+                True,
+            )
         return True if opening else no_update, _render_auto_preview(groups, left_out=left_out), False
 
     @app.callback(
@@ -641,6 +662,7 @@ def _register_auto_populate(app: Dash) -> None:
             delimiter=auto_populate_ctx.delimiter or _DEFAULT_DELIMITER,
             mode=split_mode,
             lightning=lightning,
+            keep=KeyFilter.of(auto_populate_ctx.filter_text, auto_populate_ctx.exclude),
             single_value=lambda keys: single_value_metrics(store, experiments, keys),
         )
         page, container = edits.commit(
