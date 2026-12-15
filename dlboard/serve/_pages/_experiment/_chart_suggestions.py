@@ -309,7 +309,7 @@ def _render_suggestions(page: _Page, *, filtered_out_all: bool = False) -> Compo
         return dmc.Text(
             "No suggestion matches that filter or exclude."
             if filtered_out_all
-            else "Every metric, artifact and histogram already has a chart.",
+            else "Everything logged already has a chart.",
             c="dimmed",
             size="sm",
         )
