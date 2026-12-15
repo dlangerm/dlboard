@@ -11,6 +11,11 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Fixed
+
+* **Suggesting charts no longer fails on an experiment with a family of metrics or a run context.**
+  The drawer listed only metrics, artifacts and histograms, so a suggested band (for a dozen or more metrics of one family) or run context chart failed the whole list with a `KeyError`; each now has a section of its own.
+
 ## [0.27.0] - 2026-12-12
 
 ### Added
