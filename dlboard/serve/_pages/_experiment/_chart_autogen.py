@@ -384,19 +384,19 @@ def build_auto_panels(
     ]
 
 
-class UnchartedKeys(typing.NamedTuple):
-    """Metric columns, artifact keys and histogram keys not yet referenced by any chart on the page."""
+class LoggedKeys(typing.NamedTuple):
+    """Metric columns, artifact keys and histogram keys of a catalog, such as those no chart on a page references yet."""
 
     metrics: list[str]
     artifacts: list[str]
     histograms: list[str] = []  # noqa: RUF012 -- a NamedTuple field default; never mutated
     run_context: bool = False
-    """Whether the runs recorded what produced them and no chart on the page shows it."""
+    """Whether the runs recorded what produced them, and it is among these keys."""
 
 
 def find_uncharted_keys(
     panels: typing.Iterable[PanelInstance[typing.Any, typing.Any]], catalog: ColumnCatalog
-) -> UnchartedKeys:
+) -> LoggedKeys:
     """Diff every known metric/artifact key against what's already charted somewhere on the page."""
     charted_metrics: set[str] = set()
     charted_artifacts: set[str] = set()
@@ -413,7 +413,7 @@ def find_uncharted_keys(
         charted_context |= request.run_context
 
     covered = KeyPatterns(tuple(charted_patterns))
-    return UnchartedKeys(
+    return LoggedKeys(
         metrics=[c for c in catalog.metrics if c not in charted_metrics and not covered.matches(c)],
         artifacts=[
             k
@@ -422,6 +422,24 @@ def find_uncharted_keys(
         ],
         histograms=[k for k in catalog.histograms if k not in charted_histograms],
         run_context=catalog.run_context and not charted_context,
+    )
+
+
+def find_charted_keys(
+    panels: typing.Iterable[PanelInstance[typing.Any, typing.Any]], catalog: ColumnCatalog
+) -> LoggedKeys:
+    """The catalog's keys that a chart in `panels` reads: every one `find_uncharted_keys` leaves out."""
+    uncharted = find_uncharted_keys(panels, catalog)
+    metrics, artifacts, histograms = (
+        set(uncharted.metrics),
+        set(uncharted.artifacts),
+        set(uncharted.histograms),
+    )
+    return LoggedKeys(
+        metrics=[k for k in catalog.metrics if k not in metrics],
+        artifacts=[k for k in catalog.artifact_chart_types if k not in artifacts],
+        histograms=[k for k in catalog.histograms if k not in histograms],
+        run_context=catalog.run_context and not uncharted.run_context,
     )
 
 
@@ -503,7 +521,7 @@ def band_suggestion(template: str, delimiter: str, mode: SplitMode) -> Suggestio
 
 
 def build_suggestions(  # noqa: PLR0913
-    uncharted: UnchartedKeys,
+    uncharted: LoggedKeys,
     catalog: ColumnCatalog,
     *,
     delimiter: str,
@@ -560,3 +578,22 @@ def build_suggestions(  # noqa: PLR0913
             Suggestion(RUN_CONTEXT_LABEL, ColumnKind.RUN_CONTEXT, RUN_CONTEXT_PANEL, run_context)
         )
     return suggestions
+
+
+def suggestions_for_panel(
+    suggestions: typing.Iterable[Suggestion],
+    panel: PanelInstance[typing.Any, typing.Any],
+    charted: typing.Iterable[Suggestion],
+) -> list[Suggestion]:
+    """
+    The `suggestions` related to `panel`, each moved into it.
+
+    A suggestion is related when it would land in the panel of `panel`'s name, or beside a key `panel` already charts
+    (`charted` is what `build_suggestions` makes of those keys, so it groups them the same way). A panel named by hand
+    shares its charts' groups rather than its name, and one that charts nothing and is named after no group gets every
+    suggestion.
+    """
+    suggestions = list(suggestions)
+    groups = {panel.name, *(s.panel_name for s in charted)}
+    related = [s for s in suggestions if s.panel_name in groups]
+    return [s._replace(panel_name=panel.name) for s in (related if related or panel.charts else suggestions)]

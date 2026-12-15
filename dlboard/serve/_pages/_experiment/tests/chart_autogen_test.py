@@ -290,7 +290,7 @@ def test_auto_generate_charts_every_key_it_was_given_so_nothing_is_left_to_sugge
 
     panels = autogen.build_auto_panels(catalog, delimiter="/", mode=mode)
 
-    assert autogen.find_uncharted_keys(panels, catalog) == autogen.UnchartedKeys(metrics=[], artifacts=[])
+    assert autogen.find_uncharted_keys(panels, catalog) == autogen.LoggedKeys(metrics=[], artifacts=[])
 
 
 # ---- find_uncharted_keys ----
@@ -305,14 +305,12 @@ def test_find_uncharted_keys_excludes_already_charted_metrics_and_artifacts() ->
 
     uncharted = autogen.find_uncharted_keys(panels, catalog)
 
-    assert uncharted == autogen.UnchartedKeys(metrics=["train/acc"], artifacts=["train/other_img"])
+    assert uncharted == autogen.LoggedKeys(metrics=["train/acc"], artifacts=["train/other_img"])
 
 
 def test_find_uncharted_keys_all_uncharted_when_no_panels() -> None:
     catalog = ColumnCatalog(metrics=("loss",), artifact_chart_types={"img": "image"})
-    assert autogen.find_uncharted_keys([], catalog) == autogen.UnchartedKeys(
-        metrics=["loss"], artifacts=["img"]
-    )
+    assert autogen.find_uncharted_keys([], catalog) == autogen.LoggedKeys(metrics=["loss"], artifacts=["img"])
 
 
 def test_files_in_one_directory_share_one_chart_listing_the_directory() -> None:
@@ -370,7 +368,7 @@ def test_runs_that_recorded_a_context_get_a_chart_of_it_and_their_changes_a_diff
         autogen.UNGROUPED_GROUP_NAME: ["line"],
         autogen.RUN_CONTEXT_PANEL: ["run_context", "git_diff"],
     }
-    assert autogen.find_uncharted_keys(panels, catalog) == autogen.UnchartedKeys(metrics=[], artifacts=[])
+    assert autogen.find_uncharted_keys(panels, catalog) == autogen.LoggedKeys(metrics=[], artifacts=[])
 
 
 def test_the_runs_context_is_suggested_until_a_chart_shows_it() -> None:
@@ -392,7 +390,7 @@ def test_the_runs_context_is_suggested_until_a_chart_shows_it() -> None:
 
 
 def test_build_suggestions_pairs_each_key_with_its_default_chart_and_target_panel() -> None:
-    uncharted = autogen.UnchartedKeys(metrics=["train/acc"], artifacts=["train/sample"])
+    uncharted = autogen.LoggedKeys(metrics=["train/acc"], artifacts=["train/sample"])
 
     catalog = ColumnCatalog(artifact_chart_types={"train/sample": "image"})
 
@@ -417,7 +415,7 @@ def test_build_suggestions_pairs_each_key_with_its_default_chart_and_target_pane
 
 
 def test_build_suggestions_single_value_metric_gets_a_bar_chart_across_runs() -> None:
-    uncharted = autogen.UnchartedKeys(metrics=["final_accuracy"], artifacts=[])
+    uncharted = autogen.LoggedKeys(metrics=["final_accuracy"], artifacts=[])
 
     suggestions = autogen.build_suggestions(
         uncharted,
@@ -448,7 +446,7 @@ def test_build_auto_panels_single_value_metric_gets_a_bar_chart() -> None:
 
 
 def test_build_suggestions_lightning_splits_panel_by_granularity() -> None:
-    uncharted = autogen.UnchartedKeys(metrics=["train/loss_epoch"], artifacts=[])
+    uncharted = autogen.LoggedKeys(metrics=["train/loss_epoch"], artifacts=[])
 
     suggestions = autogen.build_suggestions(
         uncharted, ColumnCatalog(), delimiter="/", mode="prefix", lightning=True
@@ -503,7 +501,7 @@ def test_an_artifact_key_no_chart_type_can_display_gets_no_generated_chart() -> 
 
     assert not catalog.has_chartable_keys
     assert autogen.build_auto_panels(catalog, delimiter="/", mode="prefix") == []
-    assert autogen.find_uncharted_keys([], catalog) == autogen.UnchartedKeys(metrics=[], artifacts=[])
+    assert autogen.find_uncharted_keys([], catalog) == autogen.LoggedKeys(metrics=[], artifacts=[])
 
 
 def test_each_artifact_key_is_charted_as_the_catalog_says() -> None:
@@ -517,7 +515,7 @@ def test_each_artifact_key_is_charted_as_the_catalog_says() -> None:
     suggested = {
         s.key: s.chart.chart_type
         for s in autogen.build_suggestions(
-            autogen.UnchartedKeys(metrics=[], artifacts=["ckpt", "img"]), catalog, delimiter="", mode="prefix"
+            autogen.LoggedKeys(metrics=[], artifacts=["ckpt", "img"]), catalog, delimiter="", mode="prefix"
         )
     }
 
@@ -535,7 +533,7 @@ def test_each_histogram_key_gets_a_heatmap_in_a_panel_of_its_own_kind_whether_ge
 
     panels = {p.name: p for p in autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")}
     suggestions = autogen.build_suggestions(
-        autogen.UnchartedKeys(metrics=[], artifacts=[], histograms=keys),
+        autogen.LoggedKeys(metrics=[], artifacts=[], histograms=keys),
         catalog,
         delimiter="/",
         mode="prefix",
@@ -553,7 +551,7 @@ def test_a_histogram_with_a_chart_is_not_suggested_again() -> None:
     catalog = ColumnCatalog(histograms=("a", "b"))
     charted = ChartInstance[object, object](chart_type="histogram", parameters={"key": "a"})
 
-    assert autogen.find_uncharted_keys([_panel("p", charted)], catalog) == autogen.UnchartedKeys(
+    assert autogen.find_uncharted_keys([_panel("p", charted)], catalog) == autogen.LoggedKeys(
         metrics=[], artifacts=[], histograms=["b"]
     )
 
@@ -752,3 +750,35 @@ def test_a_runs_console_is_charted_as_a_console_not_a_file() -> None:
     )
 
     assert autogen.default_artifact_chart(console) == "console"
+
+
+@pytest.mark.parametrize(
+    ("name", "charted", "expected"),
+    [
+        pytest.param("My losses", ["train/loss"], ["train/acc"], id="named-by-hand-follows-its-charts"),
+        pytest.param("val", [], ["val/acc", "val/loss"], id="named-after-a-group"),
+        pytest.param(
+            "Scratch",
+            [],
+            ["train/acc", "train/loss", "val/acc", "val/loss"],
+            id="empty-and-named-by-hand-gets-all",
+        ),
+    ],
+)
+def test_a_panel_is_suggested_what_is_related_to_it(
+    name: str, charted: list[str], expected: list[str]
+) -> None:
+    catalog = ColumnCatalog(metrics=("train/loss", "train/acc", "val/loss", "val/acc"))
+    panel = PanelInstance(name=name, charts=[_line(key) for key in charted])
+
+    def suggest(keys: autogen.LoggedKeys) -> list[autogen.Suggestion]:
+        return autogen.build_suggestions(keys, catalog, delimiter="/", mode="prefix")
+
+    suggested = autogen.suggestions_for_panel(
+        suggest(autogen.find_uncharted_keys([panel], catalog)),
+        panel,
+        suggest(autogen.find_charted_keys([panel], catalog)),
+    )
+
+    assert sorted(s.key for s in suggested) == expected
+    assert {s.panel_name for s in suggested} <= {name}
