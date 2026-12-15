@@ -22,6 +22,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
   It points at the panel's **+** and its menu's **Suggest charts**, and the message about the chart filter is left for a filter that matches nothing.
 * **Suggesting charts no longer fails on an experiment with a family of metrics or a run context.**
   The drawer listed only metrics, artifacts and histograms, so a suggested band (for a dozen or more metrics of one family) or run context chart failed the whole list with a `KeyError`; each now has a section of its own.
+* **An S3 upload no longer leaves a failed span behind.**
+  Each new artifact's upload asks S3 whether it is stored yet, and the 404 that answers it was traced as an error, one per upload; a `HeadObject` that finds nothing is no longer an error, while a 403 still is.
 
 ## [0.27.0] - 2026-12-12
 

@@ -274,12 +274,14 @@ Each rest the duty cycle asks for between its batches is a `dlboard.custodian.re
 
 ### What you will see
 
-Three things to know about what you will see.
+Four things to know about what you will see.
 
 - Every Dash callback is a request, so on a busy server `POST /_dash-update-component` spans, with the sign-in check's queries under them, are most of the volume.
   Sample them down with `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG=0.1` on the server.
   A batch the client ships keeps the client's decision, whatever the server's ratio.
 - On S3 storage the upload's requests (`S3.PutObject`) are traces of their own, not children of `dlboard.blob.write`: boto uploads from threads of its own, which do not carry the trace, and dlboard leaves how an upload runs alone rather than change it for the sake of the trace.
+- On S3 storage each new artifact's upload first asks whether it is stored yet (`S3.HeadObject`), which S3 answers with a 404: that span is not an error.
+  A 403 still is.
 - A batch the client could not ship (the server was down) is retried, each attempt a trace of its own.
 
 ## How do I add one

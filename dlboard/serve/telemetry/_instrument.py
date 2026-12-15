@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import importlib.metadata
 import re
-from typing import TYPE_CHECKING, Final, Protocol
+from http import HTTPStatus
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from opentelemetry.instrumentation.dependencies import get_dependency_conflicts
 from opentelemetry.instrumentation.flask import FlaskInstrumentor
+from opentelemetry.trace import StatusCode
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from structlog.stdlib import get_logger
 
@@ -32,11 +34,12 @@ from dlboard._comma_separated import CommaSeparated
 from dlboard.serve._settings_env import set_setting_env
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Callable, Collection, Mapping
     from importlib.metadata import EntryPoint
 
     from flask import Flask
     from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.trace import Span
 
     from dlboard._telemetry._sdk import Traces
 
@@ -150,7 +153,7 @@ class _Instrumentor(Protocol):
 
     def instrumentation_dependencies(self) -> Collection[str]: ...
 
-    def instrument(self, **_kwargs: TracerProvider | bool) -> None: ...
+    def instrument(self, **_kwargs: TracerProvider | bool | _ResponseHook) -> None: ...
 
     def uninstrument(self) -> None: ...
 
@@ -175,6 +178,37 @@ def _library_is_usable(name: str, instrumentor: _Instrumentor) -> bool:
     return conflict.found is not None and name in _ANY_VERSION
 
 
+_S3: Final = "s3"
+_HEAD_OBJECT: Final = "HeadObject"
+type _ResponseHook = Callable[[Span, str, str, Mapping[str, Any] | None], None]
+"""What botocore's instrumentation calls with each call's span, service, operation and response."""
+
+
+def _missing_blob_is_an_answer(
+    span: Span, service: str, operation: str, result: Mapping[str, Any] | None
+) -> None:
+    """
+    A botocore response hook: an S3 `HeadObject` answered 404 is not an error, but the answer "not stored yet".
+
+    Each new artifact's upload asks it first, so a batch that is sent again skips what is already stored: left as
+    errors, those answers would be one failed span per upload, burying the real S3 errors. A 403 stays an error, even
+    where the S3 backend reads one as "not stored": credentials that are refused are worth seeing in a trace.
+    """
+    metadata: Mapping[str, object] = (result or {}).get("ResponseMetadata", {})
+    if (
+        service == _S3
+        and operation == _HEAD_OBJECT
+        and metadata.get("HTTPStatusCode") == HTTPStatus.NOT_FOUND
+    ):
+        span.set_status(StatusCode.OK)  # replaces the instrumentation's ERROR, which UNSET could not
+
+
+_OPTIONS: Final[Mapping[str, Mapping[str, _ResponseHook]]] = {
+    "botocore": {"response_hook": _missing_blob_is_an_answer}
+}
+"""What an instrumentor is given besides the tracer provider, by its entry point's name."""
+
+
 def instrument_libraries(traces: Traces) -> None:
     """Instrument every installed library that has an instrumentor, once per process."""
     _set_env_defaults()
@@ -191,7 +225,11 @@ def instrument_libraries(traces: Traces) -> None:
             if not _library_is_usable(entry_point.name, instrumentor):
                 continue
             if not instrumentor.is_instrumented_by_opentelemetry:
-                instrumentor.instrument(tracer_provider=traces.provider, skip_dep_check=True)  # checked above
+                instrumentor.instrument(
+                    tracer_provider=traces.provider,
+                    skip_dep_check=True,  # checked above
+                    **_OPTIONS.get(entry_point.name, {}),
+                )
             sqlalchemy_traces = sqlalchemy_traces or entry_point.name == _SQLALCHEMY
         except Exception:  # noqa: BLE001 -- one library's broken instrumentation must not cost the others, or the server
             _log.warning("could not instrument %s; going on without it", entry_point.name, exc_info=True)

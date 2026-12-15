@@ -7,11 +7,14 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+import boto3
 import pytest
 import requests
+from botocore.exceptions import ClientError
+from botocore.stub import Stubber
 from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
-from opentelemetry.trace import SpanKind
+from opentelemetry.trace import SpanKind, StatusCode
 
 from dlboard._telemetry.traces import TRACES, TraceKey, flush
 from dlboard._wire import REQUEST_ID_HEADER, WHOAMI_PATH, Resource, create_path, get_or_create_path
@@ -232,3 +235,35 @@ def test_an_instrumentor_for_a_library_that_is_not_installed_is_skipped_without_
     instrument_libraries(traces)
 
     assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+@pytest.mark.parametrize(
+    ("operation", "http_status", "status"),
+    [
+        pytest.param("head_object", 404, StatusCode.OK, id="a-blob-not-stored-yet-is-an-answer"),
+        pytest.param("head_object", 403, StatusCode.ERROR, id="a-refusal-is-still-an-error"),
+        pytest.param("get_object", 404, StatusCode.ERROR, id="a-missing-blob-read-is-still-an-error"),
+    ],
+)
+def test_only_an_s3_head_finding_nothing_is_kept_out_of_the_errors(
+    span_exporter: InMemorySpanExporter, operation: str, http_status: int, status: StatusCode
+) -> None:
+    """The upload path asks whether each new artifact is stored yet: a 404 answer to that must not be a failed span."""
+    traces = TRACES.get()
+    assert traces is not None
+    instrument_libraries(traces)
+    client = boto3.client(
+        "s3",
+        region_name="us-east-1",
+        aws_access_key_id="test",
+        aws_secret_access_key="test",
+    )
+
+    with Stubber(client) as stub:
+        stub.add_client_error(operation, http_status_code=http_status)
+        with pytest.raises(ClientError):
+            getattr(client, operation)(Bucket="bucket", Key="key")
+    flush()
+
+    (s3,) = (s for s in span_exporter.get_finished_spans() if s.name.startswith("S3."))
+    assert s3.status.status_code is status
