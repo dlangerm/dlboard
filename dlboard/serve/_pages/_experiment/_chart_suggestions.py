@@ -32,6 +32,7 @@ from dlboard.serve._pages._experiment._chart_autogen import (
     AUTO_MAX_CHARTS,
     SplitMode,
     Suggestion,
+    SuggestionKind,
     SuggestSort,
     band_suggestion,
     build_auto_panels,
@@ -287,13 +288,21 @@ def _render_suggestions(page: _Page, *, filtered_out_all: bool = False) -> Compo
             wrap="nowrap",
         )
 
+    def _title(kind: SuggestionKind) -> str:
+        match kind:
+            case ColumnKind.METRIC:
+                return "Metrics"
+            case ColumnKind.SERIES_BAND:
+                return "Metric bands"
+            case ColumnKind.ARTIFACT:
+                return "Artifacts"
+            case ColumnKind.HISTOGRAM:
+                return "Histograms"
+            case ColumnKind.RUN_CONTEXT:
+                return "Run context"
+
     # One pass, straight into the sections it will be rendered in.
-    titles = {
-        ColumnKind.METRIC: "Metrics",
-        ColumnKind.ARTIFACT: "Artifacts",
-        ColumnKind.HISTOGRAM: "Histograms",
-    }
-    sections: dict[ColumnKind, list[Component]] = {kind: [] for kind in titles}
+    sections: dict[SuggestionKind, list[Component]] = {kind: [] for kind in get_args(SuggestionKind)}
     for s in page.items:
         sections[s.kind].append(_row(s))
     if not any(sections.values()):
@@ -341,9 +350,9 @@ def _render_suggestions(page: _Page, *, filtered_out_all: bool = False) -> Compo
     return dmc.Stack(
         [
             part
-            for kind, title in titles.items()
-            if sections[kind]
-            for part in (dmc.Text(title, fw=600, size="sm", mt="sm"), *sections[kind])
+            for kind, rows in sections.items()
+            if rows
+            for part in (dmc.Text(_title(kind), fw=600, size="sm", mt="sm"), *rows)
         ]
         + pager,
         gap="xs",
