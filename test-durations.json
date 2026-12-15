@@ -285,6 +285,7 @@
   "dlboard/client/tests/slow_link_test.py::test_an_upload_slower_than_the_connect_timeout_lands_while_it_keeps_moving": 0.7055683289945591,
   "dlboard/client/tests/tfevents_test.py::test_a_file_cut_short_is_read_to_its_last_whole_record": 0.0023400430000037886,
   "dlboard/client/tests/tfevents_test.py::test_every_kind_of_summary_an_import_brings_across_is_read": 0.002722138997341972,
+  "dlboard/models/tests/artifact_test.py::test_a_key_ending_in_a_slash_is_refused_as_it_would_read_as_a_directory": 0.05679577499995503,
   "dlboard/models/tests/data_request_test.py::test_a_window_reads_the_steps_it_says_of_the_ones_each_run_logged[each-run-thinned]": 0.001,
   "dlboard/models/tests/data_request_test.py::test_a_window_reads_the_steps_it_says_of_the_ones_each_run_logged[each-runs-latest]": 0.001,
   "dlboard/models/tests/data_request_test.py::test_a_window_reads_the_steps_it_says_of_the_ones_each_run_logged[the-first-steps-of-any-run]": 0.001,

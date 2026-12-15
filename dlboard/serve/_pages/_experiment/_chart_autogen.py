@@ -201,8 +201,12 @@ def default_artifact_charts(keys: typing.Iterable[str], catalog: ColumnCatalog) 
     An image's overlays (`overlay_key`: its key plus `OVERLAY_KEY_SUFFIX`, then a name if it has several) are drawn over
     it by its chart, in key order, rather than charted on their own. A run's uncommitted changes are listed by the chart
     of the runs' context (`default_run_context_chart`), rather than by one of their own.
+
+    A chart is found by its label, so no two share one. A key ending in `/` is refused where it is logged, but one stored
+    before then would share its label with the directory it names: that directory's files are charted one apiece.
     """
     keys = list(keys)
+    not_listed = {key for key in keys if catalog.artifact_chart_types[key] != FileListChart.name}
     images = {key for key in keys if catalog.artifact_chart_types[key] == ImageChart.name}
     drawn_over_images = {
         key for key in catalog.artifacts if (parsed := OverlayKey.parse(key)) and parsed.image_key in images
@@ -214,7 +218,7 @@ def default_artifact_charts(keys: typing.Iterable[str], catalog: ColumnCatalog) 
         if key in drawn_over_images or chart_type in _RUN_CONTEXT_CHARTS:
             continue
         directory = key.rpartition("/")[0]
-        if chart_type != FileListChart.name or not directory:
+        if chart_type != FileListChart.name or not directory or f"{directory}/" in not_listed:
             # A Plotly template bound to metrics reads them with it: its chart names them (#620).
             metrics = catalog.template_metrics.get(key, ()) if chart_type == PlotlyChart.name else ()
             parameters = {"key": key, **({"metrics": list(metrics)} if metrics else {})}
