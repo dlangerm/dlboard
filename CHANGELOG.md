@@ -11,6 +11,11 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Fixed
+
+* **An S3 upload no longer leaves a failed span behind.**
+  Each new artifact's upload asks S3 whether it is stored yet, and the 404 that answers it was traced as an error, one per upload; a `HeadObject` that finds nothing is no longer an error, while a 403 still is.
+
 ## [0.27.0] - 2026-12-12
 
 ### Added
