@@ -253,12 +253,45 @@ def series_band_chart(pattern: str) -> ChartInstance[typing.Any, typing.Any]:
     return ChartInstance(chart_type=SeriesBandChart.name, parameters={"metrics": [pattern]})
 
 
+def _exclude_pattern(word: str) -> re.Pattern[str]:
+    """A word as a pattern on a whole name: a plain word matches anywhere in it, and `*` matches any run of characters."""
+    body = ".*".join(re.escape(part) for part in word.strip().lower().split("*"))
+    return re.compile(body if "*" in word else f".*{body}.*", re.DOTALL)
+
+
+class KeyFilter(typing.NamedTuple):
+    """
+    Which keys a list keeps, by the key or the panel it goes in: the suggestions drawer's and auto-generate's alike.
+
+    A key is kept when its name or its panel's contains `needle` (ignoring case), and neither matches a pattern of
+    `excluded`.
+    """
+
+    needle: str = ""
+    excluded: tuple[re.Pattern[str], ...] = ()
+
+    @classmethod
+    def of(cls, text: str | None, exclude: str | None) -> KeyFilter:
+        """The filter typed: `text` to look for, and `exclude` as comma-separated patterns (`grad, val/*`)."""
+        words = (exclude or "").split(",")
+        return cls(
+            (text or "").strip().lower(), tuple(_exclude_pattern(word) for word in words if word.strip())
+        )
+
+    def keeps(self, key: str, panel_name: str) -> bool:
+        names = (key.lower(), panel_name.lower())
+        return any(self.needle in name for name in names) and not any(
+            pattern.fullmatch(name) for pattern in self.excluded for name in names
+        )
+
+
 def group_keys_into_panels(
     catalog: ColumnCatalog,
     *,
     delimiter: str,
     mode: SplitMode,
     lightning: bool = False,
+    keep: KeyFilter = KeyFilter(),  # noqa: B008 -- immutable
 ) -> dict[str, list[tuple[str, ColumnKind]]]:
     """
     Every known metric/artifact key, grouped by `delimiter`/`mode` under the panel it'd land in.
@@ -268,6 +301,7 @@ def group_keys_into_panels(
     `lightning` further splits each metric group by step/epoch granularity (see
     `lightning_granularity`) -- only meaningful for experiments logged through `DLBoardLogger`, so
     callers should gate it on `ExperimentSource.PYTORCH_LIGHTNING`.
+    Only the keys `keep` keeps are grouped, so a panel it leaves empty is not there at all.
     """
     panels: dict[str, list[tuple[str, ColumnKind]]] = {}
     folded = folded_templates(catalog.metrics)
@@ -303,7 +337,10 @@ def group_keys_into_panels(
         with_context.insert(0, (RUN_CONTEXT_LABEL, ColumnKind.RUN_CONTEXT))
     if with_context:
         panels.setdefault(RUN_CONTEXT_PANEL, []).extend(with_context)
-    return panels
+    kept = {
+        name: [(key, kind) for key, kind in keys if keep.keeps(key, name)] for name, keys in panels.items()
+    }
+    return {name: keys for name, keys in kept.items() if keys}
 
 
 def panel_to_open(panels: typing.Sequence[PanelInstance[typing.Any, typing.Any]]) -> list[str]:
@@ -337,22 +374,25 @@ def limit_panel_groups(
     return kept, len(entries) - len(kept_at)
 
 
-def build_auto_panels(
+def build_auto_panels(  # noqa: PLR0913
     catalog: ColumnCatalog,
     *,
     delimiter: str,
     mode: SplitMode,
     lightning: bool = False,
+    keep: KeyFilter = KeyFilter(),  # noqa: B008 -- immutable
     single_value: Callable[[list[str]], frozenset[str]] = lambda _keys: frozenset(),
 ) -> list[PanelInstance[typing.Any, typing.Any]]:
     """
-    A full set of panels for a brand-new (empty) view: one default chart per key, grouped as `group_keys_into_panels`.
+    A full set of panels for a brand-new (empty) view: one default chart per key `keep` keeps, grouped by panel.
+
+    The panels are those of `group_keys_into_panels`.
 
     `single_value` says which of the metrics given to it are single-valued (a bar chart). It is asked about the metrics
     that are charted, after `AUTO_MAX_CHARTS` has left the rest out, so judging a key's shape costs what the page shows.
     """
     groups, _ = limit_panel_groups(
-        group_keys_into_panels(catalog, delimiter=delimiter, mode=mode, lightning=lightning)
+        group_keys_into_panels(catalog, delimiter=delimiter, mode=mode, lightning=lightning, keep=keep)
     )
     artifact_charts = {
         a.label: a.chart for a in default_artifact_charts(catalog.artifact_chart_types, catalog)
@@ -479,30 +519,12 @@ def parse_selection(values: typing.Iterable[str]) -> frozenset[tuple[ColumnKind,
     return frozenset((ColumnKind(kind), key) for kind, _, key in (value.partition(":") for value in values))
 
 
-def _exclude_pattern(word: str) -> re.Pattern[str]:
-    """A word as a pattern on a whole name: a plain word matches anywhere in it, and `*` matches any run of characters."""
-    body = ".*".join(re.escape(part) for part in word.strip().lower().split("*"))
-    return re.compile(body if "*" in word else f".*{body}.*", re.DOTALL)
-
-
 def visible_suggestions(
     suggestions: typing.Iterable[Suggestion], *, text: str, exclude: str = "", sort: SuggestSort
 ) -> list[Suggestion]:
-    """
-    The suggestions whose key or target panel contains `text` (ignoring case), in `sort` order.
-
-    `exclude` is comma-separated patterns (`grad, val/*`): a suggestion whose key or panel matches any of them is left out.
-    """
-    needle = text.strip().lower()
-    excluded = [_exclude_pattern(word) for word in exclude.split(",") if word.strip()]
-
-    def kept(s: Suggestion) -> bool:
-        names = (s.key.lower(), s.panel_name.lower())
-        return any(needle in name for name in names) and not any(
-            pattern.fullmatch(name) for pattern in excluded for name in names
-        )
-
-    matching = (s for s in suggestions if kept(s))
+    """The suggestions `KeyFilter.of(text, exclude)` keeps, by their key or target panel, in `sort` order."""
+    keep = KeyFilter.of(text, exclude)
+    matching = (s for s in suggestions if keep.keeps(s.key, s.panel_name))
     match sort:
         case SuggestSort.NAME:
             return sorted(matching, key=lambda s: s.key)

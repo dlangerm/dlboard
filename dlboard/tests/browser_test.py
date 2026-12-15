@@ -2426,6 +2426,39 @@ def test_auto_generate_leaves_a_huge_panel_closed_and_opens_a_small_one(
     expect(page.locator(".dl-panel-body .recharts-surface")).to_have_count(1)
 
 
+def test_auto_generate_charts_only_what_its_filter_and_exclude_keep(page: Page, live_server_url: str) -> None:
+    """The filter and exclude work as Suggest charts' do: the preview follows them, and so does what is created."""
+    _create_project_and_experiment(page, live_server_url, "Filtered Auto-generate Experiment")
+    page.locator(".experiment-card").click()
+    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    api = BasicDlboardAPI(live_server_url)
+    run = api.create_run(models.NewRun(experiment_id=experiment_id))
+    api.log_metric_batch(
+        [
+            models.LoggedMetrics(
+                experiment_id=experiment_id,
+                run_id=run.id,
+                step=0,
+                metrics={"train/loss": 1.0, "train/acc": 1.0, "val/loss": 1.0, "grad/norm": 1.0},
+                timestamp_utc=pendulum.now("UTC"),
+            )
+        ]
+    )
+    page.reload()
+    page.get_by_role("button", name="Auto-generate charts").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_text("3 panels · 4 charts")).to_be_visible()
+
+    dialog.get_by_placeholder("Filter by name or panel").fill("loss")
+    dialog.get_by_placeholder("Exclude, e.g. grad, val/*").fill("val/*")
+    expect(dialog.get_by_text("1 panel · 1 chart")).to_be_visible()
+    page.get_by_role("button", name="Create charts").click()
+    expect(dialog).to_have_count(0)
+
+    expect(page.locator(".dl-panel-item-header")).to_have_count(1)
+    expect(page.locator(".dl-panel-item-header")).to_contain_text("train")
+
+
 def test_suggest_charts_filters_selects_and_adds_many_at_once(page: Page, live_server_url: str) -> None:
     """
     Suggestions used to be one add button per key, which is a hundred clicks (and a hundred page
