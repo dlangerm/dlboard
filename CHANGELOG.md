@@ -11,6 +11,11 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Changed
+
+* **A panel's "Suggest charts" suggests what is related to its charts, not just to its name.**
+  It listed only the keys whose group shared the panel's name, so a panel named by hand was never suggested anything; it now also lists the keys beside those it charts, and a panel that charts nothing and is named after no group gets every suggestion, each added to that panel.
+
 ### Fixed
 
 * **Suggesting charts no longer fails on an experiment with a family of metrics or a run context.**
