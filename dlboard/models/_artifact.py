@@ -218,6 +218,9 @@ def _not_misread(key: str) -> str:
     if is_misread_artifact_key(key):
         msg = f"an artifact key can't end with {list(ARTIFACT_COLUMN_SUFFIXES)}: its charts would read it as another's (#774)"
         raise ValueError(msg)
+    if key.endswith("/"):
+        msg = "an artifact key can't end with '/': it would read as the directory of the keys under it"
+        raise ValueError(msg)
     return key
 
 
@@ -225,7 +228,7 @@ class NewArtifact(BaseModel, frozen=True, extra="ignore"):
     """An artifact. `extra="ignore"`: this crosses the wire -- see `dlboard._wire`."""
 
     key: typing.Annotated[str, AfterValidator(_not_misread)]
-    """Key of this artifact for querying; refused where it is logged if a chart would read it as another's."""
+    """Key of this artifact for querying; refused where it is logged if a chart would read it as another's, or as a directory."""
 
     fname: str
     """The key of requests.files"""
@@ -262,7 +265,7 @@ class Artifact(NewArtifact, frozen=True, extra="ignore"):
     """Underlying table of artifacts. `extra="ignore"`: this crosses the wire -- see `dlboard._wire`."""
 
     key: str
-    """As it was stored: one logged before such keys were refused (#774) still reads back."""
+    """As it was stored: one logged before such keys were refused (#774, or ending in `/`) still reads back."""
 
     id: int | None = None
     """ID in the database."""

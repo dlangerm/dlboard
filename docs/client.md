@@ -45,6 +45,7 @@ Everything below is the same for both: `logger.log_artifact(...)`, `logger.log_h
 
 **Keys dlboard keeps for itself.**
 A metric can't be named `step`, `run_id` or another of the fixed columns, nor start with `hparam__`, `artifact__`, `histogram__` or `series_band__`, and an artifact's key can't end with `__tags`, `__fname` or `__logged`: the charts would read such a key as one of their own columns.
+An artifact's key can't end with `/` either: the charts would read it as the directory of the keys under it.
 The call that logs one raises, naming the key.
 
 **Hyperparameters.**

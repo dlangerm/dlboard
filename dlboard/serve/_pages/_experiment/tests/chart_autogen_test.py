@@ -6,7 +6,7 @@ import typing
 from collections import Counter
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from dlboard.models import (
@@ -280,6 +280,8 @@ _FAMILY = st.integers(0, autogen.FOLD_AT_KEYS + 2).map(_family)
     histograms=st.lists(_NAMES, unique=True, max_size=4).map(tuple),
     mode=st.sampled_from(["prefix", "suffix"]),
 )
+# A key ending in `/`, refused where it is logged but readable from before, names a directory with files in it.
+@example(metrics=(), artifacts={"1/1": "files", "1/": "image"}, histograms=(), mode="prefix")
 def test_auto_generate_charts_every_key_it_was_given_so_nothing_is_left_to_suggest(
     metrics: tuple[str, ...], artifacts: dict[str, str], histograms: tuple[str, ...], mode: autogen.SplitMode
 ) -> None:
