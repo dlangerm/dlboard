@@ -578,7 +578,9 @@ def test_auto_generate_only_opens_a_panel_small_enough_to_render_at_once(
     assert autogen.panel_to_open([_panel_of(name, n) for name, n in sizes]) == expected
 
 
-def _suggestion(key: str, panel_name: str, kind: ColumnKind = ColumnKind.METRIC) -> autogen.Suggestion:
+def _suggestion(
+    key: str, panel_name: str, kind: autogen.SuggestionKind = ColumnKind.METRIC
+) -> autogen.Suggestion:
     return autogen.Suggestion(key=key, kind=kind, panel_name=panel_name, chart=_line(key))
 
 

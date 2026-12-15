@@ -425,11 +425,21 @@ def find_uncharted_keys(
     )
 
 
+SuggestionKind = Literal[
+    ColumnKind.METRIC,
+    ColumnKind.SERIES_BAND,
+    ColumnKind.ARTIFACT,
+    ColumnKind.HISTOGRAM,
+    ColumnKind.RUN_CONTEXT,
+]
+"""The kinds of key a `Suggestion` can be for, in the order the drawer lists them."""
+
+
 class Suggestion(typing.NamedTuple):
     """One uncharted key, with the chart + target panel name it would get if added."""
 
     key: str
-    kind: ColumnKind
+    kind: SuggestionKind
     panel_name: str
     chart: ChartInstance[typing.Any, typing.Any]
 
