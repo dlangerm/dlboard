@@ -19,7 +19,7 @@ from dash.dcc import Store
 from dash.exceptions import PreventUpdate
 from pydantic import TypeAdapter
 
-from dlboard.models import ColumnKind
+from dlboard.models import ColumnKind, PanelInstance
 from dlboard.serve import ClientsideScript, Icon, get_data_store, icon
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, PatternId, StoreId, ValueId
 from dlboard.serve._pages._dash_helpers import CallbackStates, TriggeredId, require_triggered_id
@@ -30,6 +30,7 @@ from dlboard.serve._pages._experiment import _panel_data as panel_data
 from dlboard.serve._pages._experiment import _panel_view as panel_view
 from dlboard.serve._pages._experiment._chart_autogen import (
     AUTO_MAX_CHARTS,
+    LoggedKeys,
     SplitMode,
     Suggestion,
     SuggestionKind,
@@ -37,11 +38,13 @@ from dlboard.serve._pages._experiment._chart_autogen import (
     band_suggestion,
     build_auto_panels,
     build_suggestions,
+    find_charted_keys,
     find_uncharted_keys,
     group_keys_into_panels,
     limit_panel_groups,
     panel_to_open,
     parse_selection,
+    suggestions_for_panel,
     visible_suggestions,
 )
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog, single_value_metrics
@@ -393,7 +396,7 @@ def _listed(
     page_json: str, listing: _Listing, catalog: ColumnCatalog | None = None
 ) -> tuple[ColumnCatalog, list[Suggestion]]:
     """
-    Every suggestion the page leaves uncharted, in `scope` if there is one, with the catalog they came from.
+    Every suggestion the page leaves uncharted, those for the panel `scope` names if there is one (`suggestions_for_panel`), with the catalog they came from.
 
     `catalog` is the one already loaded for this request, if there is one: adding a chart changes the page, not the keys.
 
@@ -406,16 +409,22 @@ def _listed(
     experiments = page_experiments(store, curr_page)
     if catalog is None:
         catalog = ColumnCatalog.of_page(store, curr_page)
-    suggestions = build_suggestions(
-        find_uncharted_keys(curr_page.panels, catalog),
-        catalog,
-        delimiter=listing.delimiter or _DEFAULT_DELIMITER,
-        mode=_SPLIT_MODE.validate_python(listing.mode),
-        lightning=panel_data.any_lightning(store, experiments),
-    )
-    if listing.scope is not None:
-        suggestions = [s for s in suggestions if s.panel_name == listing.scope]
-    return catalog, suggestions
+    lightning = panel_data.any_lightning(store, experiments)
+
+    def suggest(keys: LoggedKeys) -> list[Suggestion]:
+        return build_suggestions(
+            keys,
+            catalog,
+            delimiter=listing.delimiter or _DEFAULT_DELIMITER,
+            mode=_SPLIT_MODE.validate_python(listing.mode),
+            lightning=lightning,
+        )
+
+    suggestions = suggest(find_uncharted_keys(curr_page.panels, catalog))
+    if listing.scope is None:
+        return catalog, suggestions
+    panel = next((p for p in curr_page.panels if p.name == listing.scope), PanelInstance(name=listing.scope))
+    return catalog, suggestions_for_panel(suggestions, panel, suggest(find_charted_keys([panel], catalog)))
 
 
 def _matching(suggestions: list[Suggestion], view: _View) -> list[Suggestion]:
@@ -475,7 +484,10 @@ def _suggestions_to_add(
     bands = [
         band_suggestion(key, delimiter, split_mode) for kind, key in picked if kind is ColumnKind.SERIES_BAND
     ]
-    return catalog, [*bands, *(s for s in suggestions if (s.kind, s.key) in picked)]
+    chosen = [*bands, *(s for s in suggestions if (s.kind, s.key) in picked)]
+    # A panel's own drawer lists suggestions moved into it (`suggestions_for_panel`), so they are added there too.
+    scope = listing.scope
+    return catalog, chosen if scope is None else [s._replace(panel_name=scope) for s in chosen]
 
 
 def _plural(n: int, noun: str) -> str:
