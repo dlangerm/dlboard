@@ -1,6 +1,5 @@
 name: Set up the dev environment
-description: Install uv, then sync the dev environment, restoring the .venv from
-  cache when the lockfile and pyprojects are unchanged.
+description: Install uv, then sync the dev environment from the lockfile.
 
 runs:
   using: composite
@@ -8,14 +7,8 @@ runs:
     - uses: astral-sh/setup-uv@v6
       with:
         enable-cache: true
-    # Restoring the whole .venv skips the install itself (uv sync only has to verify it), which is
-    # most of the 16-30s a cold `uv sync` takes. The key covers everything that decides what gets
-    # installed; editable workspace members resolve to the checkout, so source edits need no new key.
-    - uses: actions/cache@v4
-      with:
-        path: .venv
-        key: >-
-          venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.python-version',
-          'uv.lock', '**/pyproject.toml', '**/hatch_build.py') }}
+    # No cached .venv: a cold sync of the CPU-only dev group is faster than restoring one, and a restored .venv
+    # links to the uv-managed Python of the runner that saved it, which no later runner has, so uv always threw
+    # it away and installed from scratch after spending ~40s downloading and unpacking it.
     - run: uv sync --locked --dev
       shell: bash
