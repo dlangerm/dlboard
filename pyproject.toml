@@ -225,10 +225,9 @@ runtime-evaluated-base-classes = [
 [tool.uv]
 # `client/pyproject.toml`'s two torch groups, apart so each resolves its own torch (uv reads this at the root alone).
 conflicts = [[{ group = "cpu", package = "dlboard-client" }, { group = "cuda", package = "dlboard-client" }]]
-# Older uv ignores `package` in `conflicts`, and locks one torch for both groups. Exact, not a floor: CI's setup-uv
-# reads this, and a range made it list every uv release from the GitHub API, ~13s a job. The Dockerfile's
-# `pip install uv==` and `.pre-commit-config.yaml`'s uv-lock `rev` are the same version.
-required-version = "==0.13.15"
+# Older uv ignores `package` in `conflicts`, and locks one torch for both groups. CI's setup-uv reads this;
+# keep the Dockerfile's `pip install uv==` at its floor.
+required-version = ">=0.13.15"
 
 # `explicit`: it serves the `cpu` group's torch and torchvision alone; everything else comes from PyPI.
 [[tool.uv.index]]
