@@ -4,7 +4,7 @@ Thanks for considering a contribution to dlboard.
 
 ## Setup
 
-Everything runs through [`uv`](https://docs.astral.sh/uv/) 0.13.15 or newer (`uv self update`; Python >=3.12, deps pinned in `uv.lock`).
+Everything runs through [`uv`](https://docs.astral.sh/uv/) 0.13.15, the version `required-version` in `pyproject.toml` names (`uv self update 0.13.15`; Python >=3.12, deps pinned in `uv.lock`).
 The Lightning tests' torch is PyPI's, which on Linux is the CUDA build; `uv sync --group cpu` installs the CPU build instead, as CI does, and a plain `uv sync` puts the CUDA one back.
 
 ```bash
