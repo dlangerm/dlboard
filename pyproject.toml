@@ -40,9 +40,6 @@ dev = [
   "pytorch-lightning>=2.6.5",
   "ruff>=0.15.22",
   "testcontainers[localstack,postgres]>=4.10",
-  # Listed only so `[tool.uv.sources]` can take it from the CPU index: a source applies to direct dependencies alone.
-  "torch>=2.14",
-  "torchvision>=0.28.0",
   "types-boto3[s3]>=1.40",
   "vulture>=2.16"
 ]
@@ -225,16 +222,18 @@ runtime-evaluated-base-classes = [
 # never imported as part of either package.
 "{client,server}/hatch_build.py" = ["INP001"]
 
-# The dev group's torch is the CPU build: nothing here runs on a GPU, and the CUDA build's ~4 GB of `nvidia-*` and
-# `triton` wheels were most of every CI job's install. `explicit` keeps the index from serving anything else.
+[tool.uv]
+# `client/pyproject.toml`'s two torch groups, apart so each resolves its own torch (uv reads this at the root alone).
+conflicts = [[{ group = "cpu", package = "dlboard-client" }, { group = "cuda", package = "dlboard-client" }]]
+# Older uv ignores `package` in `conflicts`, and locks one torch for both groups. CI's setup-uv reads this;
+# keep the Dockerfile's `pip install uv==` at its floor.
+required-version = ">=0.13.15"
+
+# `explicit`: it serves the `cpu` group's torch and torchvision alone; everything else comes from PyPI.
 [[tool.uv.index]]
 explicit = true
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
-
-[tool.uv.sources]
-torch = { index = "pytorch-cpu" }
-torchvision = { index = "pytorch-cpu" }
 
 [tool.uv.workspace]
 # `client/` is `dlboard-client` (the client + shared models) and `server/` is `dlboard` (the Dash

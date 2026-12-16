@@ -12,7 +12,7 @@ FROM python:3.12-slim-bookworm AS builder
 # than the index PyPI itself resolves through are sometimes blocked), and pip install is just as
 # supported a way to get uv into the builder stage.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --root-user-action=ignore uv==0.9.21
+    pip install --root-user-action=ignore uv==0.13.15
 
 ENV UV_PYTHON_DOWNLOADS=0 \
     UV_COMPILE_BYTECODE=1 \

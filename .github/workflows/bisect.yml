@@ -39,7 +39,9 @@ jobs:
           git bisect start
           git bisect bad ${{ github.event.inputs.bad }}
           git bisect good ${{ github.event.inputs.good }}
-          git bisect run ${{ github.event.inputs.test_command }}
+          # Each commit's `uv run` syncs to that commit's lock (setup-env's UV_NO_SYNC would keep the tip's
+          # environment), with the default groups' CUDA torch: slower, but a commit before the `cpu` group still runs.
+          env -u UV_NO_SYNC git bisect run ${{ github.event.inputs.test_command }}
 
       - name: Show bisect result
         if: steps.bisect.outcome == 'failure'
