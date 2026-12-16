@@ -27,20 +27,27 @@ def _nodes(node: Any) -> list[dict[str, Any]]:  # noqa: ANN401
             return []
 
 
-def _preview(n_panels: int) -> list[dict[str, Any]]:
+def _preview(n_panels: int, page: int = 1) -> list[dict[str, Any]]:
     groups = {f"panel {i}": [(f"key{i}", ColumnKind.METRIC)] for i in range(n_panels)}
-    return _nodes(json.loads(cast("str", to_json(suggestions._render_auto_preview(groups)))))
+    return _nodes(json.loads(cast("str", to_json(suggestions._render_auto_preview(groups, page=page)))))
 
 
 @pytest.mark.parametrize(
-    ("n_panels", "listed", "more"),
-    [(3, 3, None), (20, 20, None), (21, 20, "…and 1 more panel"), (239, 20, "…and 219 more panels")],
+    ("n_panels", "page", "listed", "pager"),
+    [
+        (3, 1, 3, None),
+        (20, 1, 20, None),
+        (21, 1, 20, "Page 1 of 2: 1-20 of 21"),
+        (21, 2, 1, "Page 2 of 2: 21-21 of 21"),
+        (239, 1, 20, "Page 1 of 12: 1-20 of 239"),
+        (239, 99, 19, "Page 12 of 12: 221-239 of 239"),
+    ],
 )
-def test_the_preview_lists_a_bounded_number_of_panels_but_counts_them_all(
-    n_panels: int, listed: int, more: str | None
+def test_the_preview_mounts_one_page_of_panels_but_counts_them_all(
+    n_panels: int, page: int, listed: int, pager: str | None
 ) -> None:
-    """Rendering 239 of them took the browser about three seconds, for a list nobody can read."""
-    nodes = _preview(n_panels)
+    """Rendering 239 of them took the browser about three seconds, so it mounts a page of them at a time."""
+    nodes = _preview(n_panels, page)
 
     texts = [
         n["props"]["children"]
@@ -49,7 +56,7 @@ def test_the_preview_lists_a_bounded_number_of_panels_but_counts_them_all(
     ]
     assert sum(n["type"] == "Paper" for n in nodes) == listed
     assert texts[0] == f"{n_panels} panel{'s' if n_panels != 1 else ''} · {n_panels} charts"
-    assert [t for t in texts if t.startswith("…and")] == ([more] if more else [])
+    assert [t for t in texts if t.startswith("Page")] == ([pager] if pager else [])
 
 
 def _uncharted(total: int) -> list[autogen.Suggestion]:
