@@ -11,6 +11,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-15
+
 ### Added
 
 * **Auto-generate takes a filter and an exclude, as Suggest charts does.**
