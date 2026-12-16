@@ -55,10 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-      - run: uv sync --locked --dev
+      - uses: ./.github/actions/setup-env
       - run: uv run prek run --all-files --skip no-commit-to-branch
       - run: uv run pyrefly check
       - run: uv run playwright install --with-deps chromium

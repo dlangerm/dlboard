@@ -2,6 +2,15 @@
 build-backend = "hatchling.build"
 requires = ["hatchling"]
 
+# Which torch this repo's dev environment gets for the Lightning tests (never published: a wheel's metadata has no
+# groups). A plain `uv sync` takes PyPI's, which on Linux is the CUDA build, and so does `cuda`: it exists so `cpu` has
+# something to conflict with (the root's `[tool.uv] conflicts`). CI asks for `--group cpu`
+# (`.github/actions/setup-env`): nothing there runs on a GPU, and the CUDA build's ~4 GB of `nvidia-*` and `triton`
+# wheels were most of every job's install.
+[dependency-groups]
+cpu = ["torch>=2.14", "torchvision>=0.28.0"]
+cuda = ["torch>=2.14", "torchvision>=0.28.0"]
+
 [project]
 authors = [
   { name = "David Langerman", email = "dev.onyxzerosoftware@gmail.com" }
@@ -135,3 +144,5 @@ cache-keys = [
 
 [tool.uv.sources]
 dlboard = { workspace = true }
+torch = { group = "cpu", index = "pytorch-cpu" }
+torchvision = { group = "cpu", index = "pytorch-cpu" }

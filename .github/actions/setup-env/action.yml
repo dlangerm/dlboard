@@ -1,14 +1,19 @@
 name: Set up the dev environment
-description: Install uv, then sync the dev environment from the lockfile.
+description: Install uv, then sync the dev environment, with CPU-only torch.
 
 runs:
   using: composite
   steps:
+    # The uv version is `[tool.uv] required-version`'s, which setup-uv reads from pyproject.toml.
     - uses: astral-sh/setup-uv@v6
       with:
         enable-cache: true
-    # No cached .venv: a cold sync of the CPU-only dev group is faster than restoring one, and a restored .venv
-    # links to the uv-managed Python of the runner that saved it, which no later runner has, so uv always threw
-    # it away and installed from scratch after spending ~40s downloading and unpacking it.
-    - run: uv sync --locked --dev
+    # No cached .venv: a cold sync of the CPU-only dev environment is faster than restoring one, and a restored .venv
+    # links to the uv-managed Python of the runner that saved it, which no later runner has, so uv always threw it away
+    # and installed from scratch after spending ~40s downloading and unpacking it.
+    # `cpu` (`client/pyproject.toml`) swaps the CUDA torch a plain sync installs for the CPU build: nothing here runs
+    # on a GPU. Every later `uv run` would sync back to the default groups, so the job's steps stop syncing.
+    - run: |
+        uv sync --locked --group cpu
+        echo UV_NO_SYNC=1 >> "$GITHUB_ENV"
       shell: bash
