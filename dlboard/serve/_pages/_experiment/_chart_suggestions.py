@@ -85,6 +85,9 @@ AUTO_POPULATE_MODE_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate-mode
 AUTO_POPULATE_FILTER_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate-filter")
 AUTO_POPULATE_EXCLUDE_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate-exclude")
 AUTO_POPULATE_PREVIEW_ID: DivId[ids.ExperimentPage] = DivId("auto-populate-preview")
+AUTO_POPULATE_PAGE_ID: StoreId[ids.ExperimentPage] = StoreId("auto-populate-page")
+AUTO_POPULATE_PREV_ID: ButtonId[ids.ExperimentPage] = ButtonId("auto-populate-prev")
+AUTO_POPULATE_NEXT_ID: ButtonId[ids.ExperimentPage] = ButtonId("auto-populate-next")
 AUTO_POPULATE_BUTTON_ID: ButtonId[ids.ExperimentPage] = ButtonId("auto-populate-button")
 AUTO_POPULATE_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("auto-populate-cancel")
 
@@ -232,6 +235,7 @@ def _auto_populate_modal() -> dmc.Modal:
                     align="flex-end",
                 ),
                 *_filter_inputs(AUTO_POPULATE_FILTER_ID, AUTO_POPULATE_EXCLUDE_ID),
+                Store(id=AUTO_POPULATE_PAGE_ID, data=1),
                 html.Div(id=AUTO_POPULATE_PREVIEW_ID),
                 dmc.Group(
                     [
@@ -270,16 +274,63 @@ class _AutoPreviewCtx(CallbackStates):
     page_json: Annotated[str, State(ids.STATE_PAGE_STORAGE, "data")]
 
 
-class _Page(NamedTuple):
-    """One page of the drawer's list, of the `total` the filter, exclude and sort leave, with `pages` in all."""
+class _Page[T](NamedTuple):
+    """One page of a list of `total` items: page `number` of `pages`, its `items` starting at the `first` (from 1)."""
 
-    items: list[Suggestion]
+    items: list[T]
     number: int
     pages: int
     total: int
+    first: int
+
+    @classmethod
+    def of(cls, items: list[T], number: int | None, per_page: int) -> _Page[T]:
+        """Page `number` of `items`, `per_page` to a page, clamped to the pages there are."""
+        pages = max(1, math.ceil(len(items) / per_page))
+        number = min(max(number or 1, 1), pages)
+        start = (number - 1) * per_page
+        return cls(items[start : start + per_page], number, pages, len(items), start + 1)
 
 
-def _render_suggestions(page: _Page, *, filtered_out_all: bool = False) -> Component:
+def _pager(
+    page: _Page[Any], prev_id: ButtonId[ids.ExperimentPage], next_id: ButtonId[ids.ExperimentPage]
+) -> list[Component]:
+    """Previous/Next and which page is showing, under a list of more than one page: the drawer's and the preview's."""
+    if page.pages <= 1:
+        return []
+    last = page.first + len(page.items) - 1
+    return [
+        dmc.Group(
+            [
+                dmc.Button(
+                    "Previous",
+                    id=prev_id,
+                    variant="default",
+                    size="xs",
+                    n_clicks=0,
+                    disabled=page.number <= 1,
+                ),
+                dmc.Text(
+                    f"Page {page.number} of {page.pages}: {page.first}-{last} of {page.total}",
+                    c="dimmed",
+                    size="sm",
+                ),
+                dmc.Button(
+                    "Next",
+                    id=next_id,
+                    variant="default",
+                    size="xs",
+                    n_clicks=0,
+                    disabled=page.number >= page.pages,
+                ),
+            ],
+            justify="space-between",
+            mt="sm",
+        )
+    ]
+
+
+def _render_suggestions(page: _Page[Suggestion], *, filtered_out_all: bool = False) -> Component:
     """
     The suggestion rows, each a checkbox (for the selection) plus a one-click add, and Previous/Next to turn the page.
 
@@ -336,40 +387,6 @@ def _render_suggestions(page: _Page, *, filtered_out_all: bool = False) -> Compo
             c="dimmed",
             size="sm",
         )
-    first = (page.number - 1) * _SUGGESTIONS_PER_PAGE + 1
-    pager: list[Component] = (
-        [
-            dmc.Group(
-                [
-                    dmc.Button(
-                        "Previous",
-                        id=SUGGEST_PREV_ID,
-                        variant="default",
-                        size="xs",
-                        n_clicks=0,
-                        disabled=page.number <= 1,
-                    ),
-                    dmc.Text(
-                        f"Page {page.number} of {page.pages}: {first}-{first + len(page.items) - 1} of {page.total}",
-                        c="dimmed",
-                        size="sm",
-                    ),
-                    dmc.Button(
-                        "Next",
-                        id=SUGGEST_NEXT_ID,
-                        variant="default",
-                        size="xs",
-                        n_clicks=0,
-                        disabled=page.number >= page.pages,
-                    ),
-                ],
-                justify="space-between",
-                mt="sm",
-            )
-        ]
-        if page.pages > 1
-        else []
-    )
     return dmc.Stack(
         [
             part
@@ -377,7 +394,7 @@ def _render_suggestions(page: _Page, *, filtered_out_all: bool = False) -> Compo
             if rows
             for part in (dmc.Text(_title(kind), fw=600, size="sm", mt="sm"), *rows)
         ]
-        + pager,
+        + _pager(page, SUGGEST_PREV_ID, SUGGEST_NEXT_ID),
         gap="xs",
     )
 
@@ -456,13 +473,9 @@ def _matching(suggestions: list[Suggestion], view: _View) -> list[Suggestion]:
     )
 
 
-def _page(suggestions: list[Suggestion], view: _View) -> _Page:
+def _page(suggestions: list[Suggestion], view: _View) -> _Page[Suggestion]:
     """The page of the suggestions the view leaves that it asks for, clamped to the pages there are."""
-    matching = _matching(suggestions, view)
-    pages = max(1, math.ceil(len(matching) / _SUGGESTIONS_PER_PAGE))
-    number = min(max(view.page or 1, 1), pages)
-    start = (number - 1) * _SUGGESTIONS_PER_PAGE
-    return _Page(matching[start : start + _SUGGESTIONS_PER_PAGE], number, pages, len(matching))
+    return _Page.of(_matching(suggestions, view), view.page, _SUGGESTIONS_PER_PAGE)
 
 
 def _listing(suggestions: list[Suggestion], view: _View) -> Component:
@@ -514,27 +527,52 @@ def _plural(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-_PREVIEW_MAX_PANELS: Final = 20
+_PREVIEW_PANELS_PER_PAGE: Final = 20
 """
-How many panels the preview lists. Each is a handful of Mantine components, and the browser spends
-about 12 ms on each (239 panels -- grouping a Lightning run by suffix -- froze it for 3 s), while a
-list that long can't be read anyway. The heading still counts every panel and chart.
+How many panels the preview lists on a page. Each is a handful of Mantine components, and the browser spends about
+12 ms on each (239 panels -- grouping a Lightning run by suffix -- froze it for 3 s), so it mounts one page of them and
+Previous/Next turn the rest, as the suggestions drawer does. The heading counts every panel and chart.
 """
 
+_PanelGroups = dict[str, list[tuple[str, ColumnKind]]]
+"""The panels auto-generate would make, by name, with the key and kind of each chart in them."""
 
-def _render_auto_preview(groups: dict[str, list[tuple[str, ColumnKind]]], *, left_out: int = 0) -> Component:
+
+def _auto_groups(grouping: _AutoPreviewCtx | _AutoPopulateCtx) -> tuple[ColumnCatalog, _PanelGroups, int]:
+    """The catalog of the page `grouping` is of, the panels auto-generate would make of it, and the charts it leaves out."""
+    store = get_data_store()
+    page = page_model.BasicExperimentPage.model_validate_json(grouping.page_json)
+    catalog = ColumnCatalog.of_page(store, page)
+    groups, left_out = limit_panel_groups(
+        group_keys_into_panels(
+            catalog,
+            delimiter=grouping.delimiter or _DEFAULT_DELIMITER,
+            mode=_SPLIT_MODE.validate_python(grouping.mode),
+            lightning=panel_data.any_lightning(store, page_experiments(store, page)),
+            keep=KeyFilter.of(grouping.filter_text, grouping.exclude),
+        )
+    )
+    return catalog, groups, left_out
+
+
+def _preview_page(
+    groups: _PanelGroups, number: int | None
+) -> _Page[tuple[str, list[tuple[str, ColumnKind]]]]:
+    return _Page.of(list(groups.items()), number, _PREVIEW_PANELS_PER_PAGE)
+
+
+def _render_auto_preview(groups: _PanelGroups, *, page: int | None = 1, left_out: int = 0) -> Component:
     """
-    What "Create charts" would add: each panel (the first `_PREVIEW_MAX_PANELS`), and the keys charted in it.
+    What "Create charts" would add: page `page` of its panels (`_PREVIEW_PANELS_PER_PAGE` each), with the keys in each.
 
     `left_out` counts the charts past the limit, which "Create charts" leaves for "Suggest charts" to add.
     """
     n_charts = sum(len(keys) for keys in groups.values())
-    shown = list(groups.items())[:_PREVIEW_MAX_PANELS]
-    hidden = len(groups) - len(shown)
+    listed = _preview_page(groups, page)
     return dmc.Stack(
         [
             dmc.Text(f"{_plural(len(groups), 'panel')} · {_plural(n_charts, 'chart')}", size="sm", fw=600),
-            dmc.ScrollArea(
+            dmc.ScrollAreaAutosize(
                 dmc.Stack(
                     [
                         dmc.Paper(
@@ -556,18 +594,15 @@ def _render_auto_preview(groups: dict[str, list[tuple[str, ColumnKind]]], *, lef
                             px="sm",
                             py="xs",
                         )
-                        for panel_name, keys in shown
-                    ]
-                    + (
-                        [dmc.Text(f"…and {_plural(hidden, 'more panel')}", size="xs", c="dimmed")]
-                        if hidden
-                        else []
-                    ),
+                        for panel_name, keys in listed.items
+                    ],
                     gap="xs",
                 ),
+                # Autosize: a plain ScrollArea only scrolls at a fixed height, and under a max-height its list never scrolled.
                 mah=320,
                 type="auto",
             ),
+            *_pager(listed, AUTO_POPULATE_PREV_ID, AUTO_POPULATE_NEXT_ID),
         ]
         + (
             [
@@ -584,11 +619,12 @@ def _render_auto_preview(groups: dict[str, list[tuple[str, ColumnKind]]], *, lef
     )
 
 
-def _register_auto_populate(app: Dash) -> None:
+def _register_auto_preview(app: Dash) -> None:
     @app.callback(
         Output(AUTO_POPULATE_MODAL_ID, "opened"),
         Output(AUTO_POPULATE_PREVIEW_ID, "children"),
         Output(AUTO_POPULATE_BUTTON_ID, "disabled"),
+        Output(AUTO_POPULATE_PAGE_ID, "data"),
         # Optional: only an empty view offers it, while the modal is always on the page.
         Input(panel_view.AUTO_POPULATE_OPEN_ID, "n_clicks", allow_optional=True),
         _AutoPreviewCtx.states(),
@@ -596,34 +632,43 @@ def _register_auto_populate(app: Dash) -> None:
     )
     def preview_auto_populate(
         n_clicks: int | None, states: dict[str, Any]
-    ) -> tuple[bool | NoUpdate, Component, bool]:
-        """Open the confirm modal, and keep its preview in step with the grouping, filter and exclude picked."""
+    ) -> tuple[bool | NoUpdate, Component, bool, int]:
+        """Open the confirm modal, and keep its preview in step with the grouping, filter and exclude picked, from its first page."""
         preview = _AutoPreviewCtx.model_validate(states)
         opening = cast("str | None", ctx.triggered_id) == panel_view.AUTO_POPULATE_OPEN_ID
         if (opening and not n_clicks) or (not opening and not preview.opened):
             raise PreventUpdate
-        store = get_data_store()
-        page = page_model.BasicExperimentPage.model_validate_json(preview.page_json)
-        catalog = ColumnCatalog.of_page(store, page)
+        catalog, groups, left_out = _auto_groups(preview)
         if not catalog.has_chartable_keys:
-            return True, dmc.Text(_NO_KEYS_MESSAGE, c="dimmed", size="sm"), True
-        groups, left_out = limit_panel_groups(
-            group_keys_into_panels(
-                catalog,
-                delimiter=preview.delimiter or _DEFAULT_DELIMITER,
-                mode=_SPLIT_MODE.validate_python(preview.mode),
-                lightning=panel_data.any_lightning(store, page_experiments(store, page)),
-                keep=KeyFilter.of(preview.filter_text, preview.exclude),
-            )
-        )
+            return True, dmc.Text(_NO_KEYS_MESSAGE, c="dimmed", size="sm"), True, 1
+        opened = True if opening else no_update
         if not groups:
-            return (
-                True if opening else no_update,
-                dmc.Text(_FILTERED_OUT_MESSAGE, c="dimmed", size="sm"),
-                True,
-            )
-        return True if opening else no_update, _render_auto_preview(groups, left_out=left_out), False
+            return opened, dmc.Text(_FILTERED_OUT_MESSAGE, c="dimmed", size="sm"), True, 1
+        return opened, _render_auto_preview(groups, left_out=left_out), False, 1
 
+    @app.callback(
+        Output(AUTO_POPULATE_PREVIEW_ID, "children", allow_duplicate=True),
+        Output(AUTO_POPULATE_PAGE_ID, "data", allow_duplicate=True),
+        Input(AUTO_POPULATE_PREV_ID, "n_clicks"),
+        Input(AUTO_POPULATE_NEXT_ID, "n_clicks"),
+        State(AUTO_POPULATE_PAGE_ID, "data"),
+        _AutoPopulateCtx.states(),
+        prevent_initial_call=True,
+    )
+    def turn_preview_page(
+        prev_clicks: int | None, next_clicks: int | None, number: int | None, states: dict[str, Any]
+    ) -> tuple[Component, int]:
+        """Show the page of panels before or after the one listed, of what auto-generate would make now."""
+        # The buttons mount with no clicks each time the preview is drawn, which is nothing to turn.
+        if not (prev_clicks or next_clicks):
+            raise PreventUpdate
+        _catalog, groups, left_out = _auto_groups(_AutoPopulateCtx.model_validate(states))
+        step = 1 if cast("str | None", ctx.triggered_id) == AUTO_POPULATE_NEXT_ID else -1
+        turned = _preview_page(groups, (number or 1) + step).number
+        return _render_auto_preview(groups, page=turned, left_out=left_out), turned
+
+
+def _register_auto_populate(app: Dash) -> None:
     @app.callback(
         Output(AUTO_POPULATE_MODAL_ID, "opened", allow_duplicate=True),
         Input(AUTO_POPULATE_CANCEL_ID, "n_clicks"),
@@ -910,6 +955,7 @@ def _register_suggestion_adds(app: Dash) -> None:
 
 
 def register_chart_suggestions_callbacks(app: Dash) -> None:
+    _register_auto_preview(app)
     _register_auto_populate(app)
     _register_suggestions(app)
     _register_suggestion_adds(app)

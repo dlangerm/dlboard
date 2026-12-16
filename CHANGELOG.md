@@ -33,6 +33,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
   Each new artifact's upload asks S3 whether it is stored yet, and the 404 that answers it was traced as an error, one per upload; a `HeadObject` that finds nothing is no longer an error, while a 403 still is.
 * **An artifact key ending in `/` is refused where it is logged, and one stored before still gets its chart.**
   Such a key read as a directory, so with files logged under it (`1/` and `1/a`) auto-generate charted it twice and left the files uncharted; logging one now raises, naming the key, and where one is stored the files under it are charted one apiece.
+* **Auto-generate's preview scrolls, and pages through every panel as Suggest charts does.**
+  Its list of the panels it would make did not scroll, and stopped at the first 20 with "…and N more panels"; it now scrolls, and Previous/Next turn its pages of 20.
 
 ## [0.27.0] - 2026-12-12
 

@@ -2459,6 +2459,45 @@ def test_auto_generate_charts_only_what_its_filter_and_exclude_keep(page: Page, 
     expect(page.locator(".dl-panel-item-header")).to_contain_text("train")
 
 
+def test_auto_generate_preview_scrolls_and_turns_pages_of_panels(page: Page, live_server_url: str) -> None:
+    """Its list did not scroll and stopped at 20 panels: it scrolls, and pages through every panel as Suggest charts does."""
+    _create_project_and_experiment(page, live_server_url, "Paged Auto-generate Experiment")
+    page.locator(".experiment-card").click()
+    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    api = BasicDlboardAPI(live_server_url)
+    run = api.create_run(models.NewRun(experiment_id=experiment_id))
+    # A panel each (`pa` .. `py`): letters, not numbers, which would make the keys one family and one band.
+    metrics = {f"p{chr(ord('a') + i)}/x": 1.0 for i in range(25)}
+    api.log_metric_batch(
+        [
+            models.LoggedMetrics(
+                experiment_id=experiment_id,
+                run_id=run.id,
+                step=0,
+                metrics=metrics,
+                timestamp_utc=pendulum.now("UTC"),
+            )
+        ]
+    )
+    page.reload()
+    page.get_by_role("button", name="Auto-generate charts").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_text("25 panels · 25 charts")).to_be_visible()
+    expect(dialog.get_by_text("Page 1 of 2: 1-20 of 25")).to_be_visible()
+
+    viewport = dialog.locator(".mantine-ScrollArea-viewport")
+    assert (
+        viewport.evaluate(
+            "viewport => { viewport.scrollTop = viewport.scrollHeight; return viewport.scrollTop }"
+        )
+        > 0
+    )
+
+    dialog.get_by_role("button", name="Next").click()
+    expect(dialog.get_by_text("Page 2 of 2: 21-25 of 25")).to_be_visible()
+    expect(dialog.get_by_text("py", exact=True)).to_be_visible()
+
+
 def test_suggest_charts_filters_selects_and_adds_many_at_once(page: Page, live_server_url: str) -> None:
     """
     Suggestions used to be one add button per key, which is a hundred clicks (and a hundred page
