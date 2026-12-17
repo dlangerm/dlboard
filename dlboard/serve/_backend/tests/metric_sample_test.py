@@ -31,13 +31,14 @@ class _Read(NamedTuple):
     """
     What a sampled read asks for.
 
-    The keys by name (or every key), which runs (by index; every one, if `None`), and the sample's size (the server's, if
-    `None`).
+    The keys by name (or every key), which runs (by index; every one, if `None`), the sample's size (the server's, if
+    `None`), and the steps it is of (every one, if `None`).
     """
 
     named: bool
     asked: set[int] | None
     size: int | None
+    steps: models.StepRange | None
 
 
 @pytest.fixture(params=EVERY_STORE_BACKEND)
@@ -51,22 +52,22 @@ def _small_samples(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DLBOARD_METRIC_SAMPLE_SIZE", str(_POINTS))
 
 
-def _sampled(
-    writes: list[_Write], asked: set[int] | None, size: int | None
-) -> dict[tuple[int, str, int], float]:
+def _sampled(writes: list[_Write], asked: set[int] | None, read: _Read) -> dict[tuple[int, str, int], float]:
     """
     What a sampled read of the `asked` runs must return, worked out from what was written: each value, by run, key and step.
 
-    A sample is of `size` values (`_POINTS` if `None`). A series of more than `_WHOLE` rows, and more than its sample,
+    Of a series, only its writes at the `read`'s steps count. A sample is of the `read`'s size of values (`_POINTS` if
+    `None`). A series of more than `_WHOLE` rows, and more than its sample,
     keeps only the newest write of the last step in each cell of its steps, the cells `stride` steps apart from a
     multiple of it, with `stride` the smallest power of two that makes that many cells or fewer. A missing value (`None`
     or NaN) is no value.
     """
     series: dict[tuple[int, str], list[tuple[int, float | None]]] = {}
+    span = read.steps
     for run, step, key, value in writes:
-        if asked is None or run in asked:
+        if (asked is None or run in asked) and (span is None or span.first <= step <= span.last):
             series.setdefault((run, key), []).append((step, value))
-    points = _POINTS if size is None else size
+    points = _POINTS if read.size is None else read.size
     sampled: dict[tuple[int, str, int], float] = {}
     for (run, key), logged in series.items():
         newest = dict(logged)
@@ -102,16 +103,28 @@ def _sampled(
         named=st.booleans(),
         asked=st.none() | st.sets(st.integers(0, 2)),
         size=st.none() | st.integers(models.MIN_SAMPLE_SIZE, 6),
+        steps=st.none()
+        | st.builds(
+            models.StepRange.between, st.none() | st.integers(-3, 40), st.none() | st.integers(-3, 40)
+        ),
     ),
 )
 @example(
     writes=[(0, step, "loss", float(step)) for step in range(10)],
-    read=_Read(named=True, asked=None, size=None),
+    read=_Read(named=True, asked=None, size=None, steps=None),
 ).via("a series long enough to sample")
 @example(
     writes=[(0, step, "loss", float(step)) for step in range(-3, 10)],
-    read=_Read(named=True, asked=None, size=models.MIN_SAMPLE_SIZE),
+    read=_Read(named=True, asked=None, size=models.MIN_SAMPLE_SIZE, steps=None),
 ).via("the smallest sample of a series on both sides of step 1, which no one span can hold")
+@example(
+    writes=[(0, step, "loss", float(step)) for step in range(40)],
+    read=_Read(named=True, asked=None, size=None, steps=models.StepRange(10, 12)),
+).via("a long series zoomed into steps few enough to read whole")
+@example(
+    writes=[(0, step, "loss", float(step)) for step in range(40)],
+    read=_Read(named=True, asked=None, size=None, steps=models.StepRange(6, 30)),
+).via("a span whose first cell starts before it and whose last ends after it")
 @settings(max_examples=40, suppress_health_check=[HealthCheck.function_scoped_fixture])  # an experiment each
 def test_a_sampled_read_is_each_short_series_whole_and_each_long_one_at_the_end_of_each_cell(
     store: SQLLiteStore, experiment_id: int, writes: list[_Write], read: _Read
@@ -138,13 +151,14 @@ def test_a_sampled_read_is_each_short_series_whole_and_each_long_one_at_the_end_
         )
     store.delete_run(runs[2].id, store.get_or_create_user(models.Principal.unverified("alice")))
 
-    named, asked, size = read
+    named, asked, size, steps = read
     frame = store.fetch_metrics(
         experiment,
         keys=frozenset({"loss", "acc"}) if named else None,
         run_ids=None if asked is None else frozenset(runs[at].id for at in asked),
         reduction=models.MetricReduction.SAMPLED,
         sample_size=size,
+        steps=steps,
     ).to_frame()
 
     at = {run.id: index for index, run in enumerate(runs)}
@@ -154,7 +168,7 @@ def test_a_sampled_read_is_each_short_series_whole_and_each_long_one_at_the_end_
         for key in ("loss", "acc")
         if key in row and not pd.isna(row[key])
     }
-    assert got == pytest.approx(_sampled(writes, None if asked is None else asked - {2}, size))
+    assert got == pytest.approx(_sampled(writes, None if asked is None else asked - {2}, read))
 
 
 def test_a_sample_too_small_to_make_is_refused(store: SQLLiteStore, experiment_id: int) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Final, NamedTuple, TypeVar
 
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
@@ -63,6 +64,25 @@ of them however wide they are: a sample of one could never be made.
 """
 
 
+_STEP_BOUND: Final = 2**63
+"""A step is a signed 64-bit integer, as the per-step tables store it."""
+
+
+@dataclasses.dataclass(frozen=True)
+class StepRange:
+    """The steps from `first` to `last`, both included."""
+
+    first: int
+    last: int
+
+    @classmethod
+    def between(cls, first: int | None, last: int | None) -> StepRange | None:
+        """The steps from `first` to `last`, an end left `None` reaching as far as a step can; `None` if both are."""
+        if first is None and last is None:
+            return None
+        return cls(-_STEP_BOUND if first is None else first, _STEP_BOUND - 1 if last is None else last)
+
+
 class MetricReductions(BaseModel, frozen=True, extra="forbid"):
     """
     How a chart reads each metric it draws from: `default` for every metric, unless `by_column` names it.
@@ -75,6 +95,11 @@ class MetricReductions(BaseModel, frozen=True, extra="forbid"):
     by_column: dict[str, MetricReduction] = Field(default_factory=dict)
     sample_size: int | None = Field(default=None, ge=MIN_SAMPLE_SIZE)
     """The most values `SAMPLED` reads of a long series; `None` for the server's own (`DLBOARD_METRIC_SAMPLE_SIZE`)."""
+    steps: StepRange | None = None
+    """
+    The steps every metric is read over, if not all of them: what each reduction makes of a series is of these alone, so
+    a span sampled is read as finely as a whole series is, and one narrow enough is read whole.
+    """
 
     def of(self, column: str) -> MetricReduction:
         """How the metric called `column` is read."""
@@ -87,7 +112,7 @@ class MetricReductions(BaseModel, frozen=True, extra="forbid"):
 
     def __hash__(self) -> int:
         """As a frozen model's, but its columns' reductions too, which a dict cannot be: so a `DataRequest` is a key."""
-        return hash((self.default, frozenset(self.by_column.items()), self.sample_size))
+        return hash((self.default, frozenset(self.by_column.items()), self.sample_size, self.steps))
 
 
 class UnderlyingMetricTableEntry(BaseModel, frozen=True, extra="forbid"):

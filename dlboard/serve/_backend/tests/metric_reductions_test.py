@@ -60,6 +60,10 @@ _REDUCTIONS = st.sampled_from(
     sorted(set(models.MetricReduction) - {models.MetricReduction.HISTORY, models.MetricReduction.SAMPLED})
 )
 """The reductions to a row per run and key: a sample is `metric_sample_test.py`'s."""
+_SPANS = st.none() | st.builds(
+    models.StepRange.between, st.none() | st.integers(0, 4), st.none() | st.integers(0, 4)
+)
+"""The steps a read is of, if not every one: closed, open at an end (which `between` fills), or empty (it ends first)."""
 
 
 def _reduced(
@@ -95,12 +99,19 @@ def _reduced(
     return reduced
 
 
-@given(writes=_WRITES, reduction=_REDUCTIONS)
+@given(writes=_WRITES, reduction=_REDUCTIONS, steps=_SPANS)
 @settings(max_examples=40, suppress_health_check=[HealthCheck.function_scoped_fixture])  # an experiment each
 def test_a_reduction_is_a_row_per_run_and_key_of_what_the_steps_newest_writes_reduce_to(
-    store: SQLLiteStore, experiment_id: int, writes: list[_Write], reduction: models.MetricReduction
+    store: SQLLiteStore,
+    experiment_id: int,
+    writes: list[_Write],
+    reduction: models.MetricReduction,
+    steps: models.StepRange | None,
 ) -> None:
-    """A run or a key with no value is absent; a step logged later at an earlier step is still the earlier."""
+    """
+    A run or a key with no value is absent; a step logged later at an earlier step is still the earlier. Asked for a span
+    of steps, it is of their writes alone.
+    """
     shared = store.get_experiment(experiment_id)
     assert shared is not None
     experiment = store.create_experiment(models.NewExperiment(project_id=shared.project_id)).id
@@ -108,7 +119,7 @@ def test_a_reduction_is_a_row_per_run_and_key_of_what_the_steps_newest_writes_re
     for run, step, key, value in writes:
         _log(store, runs[run], step, **{key: value})
 
-    frame = store.fetch_metrics(experiment, reduction=reduction, run_ids=None).to_frame()
+    frame = store.fetch_metrics(experiment, reduction=reduction, run_ids=None, steps=steps).to_frame()
 
     got = {
         (next(at for at, run in enumerate(runs) if run.id == row["run_id"]), key): (row["step"], row[key])
@@ -116,7 +127,8 @@ def test_a_reduction_is_a_row_per_run_and_key_of_what_the_steps_newest_writes_re
         for key in ("loss", "acc")
         if key in row and not pd.isna(row[key])
     }
-    assert got == pytest.approx(_reduced(writes, reduction))
+    within = [write for write in writes if steps is None or steps.first <= write[1] <= steps.last]
+    assert got == pytest.approx(_reduced(within, reduction))
 
 
 def test_it_leaves_out_other_keys_other_experiments_deleted_and_unasked_runs(
@@ -250,9 +262,11 @@ def test_a_missing_last_value_is_looked_for_only_in_the_runs_and_keys_that_miss_
     asked: list[Sequence[tuple[int, str]]] = []
     settle = store._settled_ends
 
-    def spy(experiment: int, pairs: Sequence[tuple[int, str]], *, latest: bool) -> list[MetricRow]:
+    def spy(
+        experiment: int, pairs: Sequence[tuple[int, str]], steps: models.StepRange | None, *, latest: bool
+    ) -> list[MetricRow]:
         asked.append(pairs)
-        return settle(experiment, pairs, latest=latest)
+        return settle(experiment, pairs, steps, latest=latest)
 
     monkeypatch.setattr(store, "_settled_ends", spy)
 

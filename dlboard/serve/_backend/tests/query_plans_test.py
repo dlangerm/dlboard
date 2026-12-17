@@ -56,6 +56,13 @@ _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     "fetch_metrics, mean": lambda s, e: s.fetch_metrics(e, reduction=MetricReduction.MEAN, run_ids=None),
     "fetch_metrics": lambda s, e: s.fetch_metrics(e, run_ids=None),
     "fetch_metrics, some keys": lambda s, e: s.fetch_metrics(e, keys=frozenset({"loss"}), run_ids=None),
+    "fetch_metrics, a span": lambda s, e: s.fetch_metrics(e, run_ids=None, steps=StepRange(2, 8)),
+    "fetch_metrics, latest of a span": lambda s, e: s.fetch_metrics(
+        e, reduction=MetricReduction.LATEST, run_ids=None, steps=StepRange(2, 8)
+    ),
+    "fetch_metrics, mean of a span": lambda s, e: s.fetch_metrics(
+        e, reduction=MetricReduction.MEAN, run_ids=None, steps=StepRange(2, 8)
+    ),
     "fetch_histograms": lambda s, e: s.fetch_histograms(
         e, keys=frozenset({"grad"}), max_steps=10, run_ids=None
     ),
@@ -162,13 +169,15 @@ def test_a_read_seeks_a_table_by_experiment(
     _assert_seeks(store, postgres_settings, statement, parameters)
 
 
+@pytest.mark.parametrize("steps", [None, StepRange(1, 9)], ids=["every-step", "a-span"])
 def test_every_statement_of_a_sampled_read_seeks_the_metrics_by_experiment(
     store: PostgresStore,
     postgres_settings: PostgresSettings,
     experiment_id: int,
     monkeypatch: pytest.MonkeyPatch,
+    steps: StepRange | None,
 ) -> None:
-    """Which series are too long to read whole, the sample of those, and the rest read whole."""
+    """Which series are too long to read whole, the sample of those, and the rest read whole; of a span, of its steps."""
     monkeypatch.setenv("DLBOARD_SAMPLE_METRICS_OVER", "4")
     monkeypatch.setenv("DLBOARD_METRIC_SAMPLE_SIZE", "4")  # a series no longer than its sample is read whole
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -186,7 +195,11 @@ def test_every_statement_of_a_sampled_read_seeks_the_metrics_by_experiment(
     statements = _recorded(
         store,
         lambda: store.fetch_metrics(
-            experiment_id, keys=frozenset({"loss", "acc"}), run_ids=None, reduction=MetricReduction.SAMPLED
+            experiment_id,
+            keys=frozenset({"loss", "acc"}),
+            run_ids=None,
+            reduction=MetricReduction.SAMPLED,
+            steps=steps,
         ),
     )
 

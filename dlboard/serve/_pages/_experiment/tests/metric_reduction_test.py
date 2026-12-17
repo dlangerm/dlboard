@@ -202,6 +202,31 @@ def test_a_panel_samples_a_long_series_as_finely_as_its_finest_line_chart_asks(
     assert together[0] == together[1]
 
 
+def test_a_line_chart_zoomed_into_steps_few_enough_reads_each_of_them_beside_a_sample_of_the_rest(
+    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The zoom is read apart from the whole series beside it, in each experiment of a comparison (#958)."""
+    monkeypatch.setenv("DLBOARD_SAMPLE_METRICS_OVER", "4")
+    monkeypatch.setenv("DLBOARD_METRIC_SAMPLE_SIZE", "4")
+    shared = store.get_experiment(experiment_id)
+    assert shared is not None
+    other = store.create_experiment(models.NewExperiment(project_id=shared.project_id)).id
+    for experiment in (experiment_id, other):
+        _train(store, experiment)
+    whole = _chart("line", column="loss", x_axis="step")
+    zoomed = _chart("line", column="loss", x_axis="step", first_step=10, last_step=13)
+    panel = PanelInstance[pd.DataFrame, object](name="p", charts=[whole, zoomed])
+
+    scope = {
+        e: frozenset(run.id for run in store.get_runs(e, limit=None, run_ids=None))
+        for e in (experiment_id, other)
+    }
+    data = panel_data.scope_panel_data(store, scope, panel)
+
+    assert data.for_chart(whole).groupby("run_id").loss.count().max() <= 4
+    assert data.for_chart(zoomed).groupby("run_id").step.apply(sorted).tolist() == [[10, 11, 12, 13]] * 6
+
+
 def test_a_mean_beside_a_line_of_the_same_metric_is_read_as_a_mean_and_the_line_as_its_series(
     store: SQLLiteStore, experiment_id: int
 ) -> None:

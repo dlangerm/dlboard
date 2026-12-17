@@ -7,9 +7,8 @@ import dataclasses
 import typing
 
 from dlboard._compat import StrEnum
-from dlboard.models._data_store import StepRange
 from dlboard.models._key_patterns import KeyPatterns
-from dlboard.models._metric import MetricReductions
+from dlboard.models._metric import MetricReductions, StepRange
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence

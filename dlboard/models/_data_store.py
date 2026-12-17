@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import dataclasses
 import typing
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
 from dlboard.models._artifact import ArtifactSize
 from dlboard.models._comparison import ComparisonFilter
-from dlboard.models._metric import MetricReduction, SeriesBand
+from dlboard.models._metric import MetricReduction, SeriesBand, StepRange
 from dlboard.models._pin import PinColor
 from dlboard.models._scoped_setting import Overwrite
 
@@ -18,14 +17,6 @@ SUMMARY_RUNS: typing.Final = 100
 How many of an experiment's newest runs a summary judges by: the key summaries and the column catalog read no more than
 these, so what they cost does not grow with how many runs an experiment has.
 """
-
-
-@dataclasses.dataclass(frozen=True)
-class StepRange:
-    """The steps from `first` to `last`, both included."""
-
-    first: int
-    last: int
 
 
 # Pre-3.12 `TypeVar`/`ParamSpec` style (the client's floor is 3.10) -- `P` is `get_or_create`'s
@@ -346,7 +337,7 @@ class DataStore(typing.Protocol[_P]):
         """Log metrics to the data store."""
         ...
 
-    def fetch_metrics(
+    def fetch_metrics(  # noqa: PLR0913 -- the metrics, the runs, the steps, and how to read them
         self,
         experiment_id: int,
         *,
@@ -354,6 +345,7 @@ class DataStore(typing.Protocol[_P]):
         run_ids: frozenset[int] | None,
         reduction: MetricReduction = MetricReduction.HISTORY,
         sample_size: int | None = None,
+        steps: StepRange | None = None,
     ) -> MetricFrame:
         """
         An experiment's (non-deleted runs') metrics -- only `keys`, if given, else every metric.
@@ -361,6 +353,8 @@ class DataStore(typing.Protocol[_P]):
         Every step, unless a `reduction` asks for less (`MetricReduction`): then a row per run and key (or, `SAMPLED`, a
         sample of at most `sample_size` of a long series' steps, the store's own size if `None`), found without reading
         the rest, so what it costs does not grow with how long the runs trained.
+        With `steps`, only those steps are read, and each reduction is of them alone (the mean of a span, a sample of it):
+        unlike a reduction, a contract, since nothing past it would tell a reader that a row is outside it.
 
         A `reduction` is a hint, not a contract: a store may always return every step instead, and the reader
         reduces it itself (a chart's own reduction of the rows it is handed gives the same answer). So a store that

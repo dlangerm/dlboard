@@ -26,6 +26,7 @@ from dlboard.models import (
     MetricReductions,
     RenderContext,
     Slider,
+    StepRange,
 )
 from dlboard.plugins.charts._axis_label import (
     DEFAULT_MAX_AXIS_LABEL_CHARS,
@@ -248,6 +249,10 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
         Field(default="number")
     )
     """"number" spaces points by their actual value (step 10 sits 10x as far from 0 as step 1); "category" gives every distinct x value equal spacing regardless of its size; "date" treats the axis as a timestamp (e.g. timestamp_utc), showing real calendar dates; "time" treats it as an elapsed duration in seconds, showing it as h:mm:ss."""
+    first_step: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None, title="Zoom from step")
+    """Draw only the steps from this one on; blank for the first. A zoomed series is read alone, as finely as a whole one is: a long one as a sample of the span's steps, and a span short enough whole, so a spike between two sampled steps of the run shows up. A panel's or the page's chart settings can zoom every line chart in them."""
+    last_step: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None, title="Zoom to step")
+    """Draw only the steps up to this one; blank for the last."""
     smoothing: typing.Annotated[float, DISPLAY_SECTION, Slider(step=0.01)] = Field(
         default=0.0, ge=0.0, le=0.99
     )
@@ -266,6 +271,13 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
     @model_validator(mode="after")
     def _distinct_axes(self) -> typing.Self:
         not_against_itself(self.column, self.x_axis)
+        return self
+
+    @model_validator(mode="after")
+    def _zoom_in_order(self) -> typing.Self:
+        if self.first_step is not None and self.last_step is not None and self.first_step > self.last_step:
+            msg = f"Zoom to step ({self.last_step}) comes before Zoom from step ({self.first_step})"
+            raise ValueError(msg)
         return self
 
 
@@ -492,13 +504,16 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
         # A thinned line over the steps (or their times) draws no more of a long series than a sample of it holds. Against
         # another metric it reads every step: a sample of each would pair their values only where their steps met.
         sampled = parameters.sample and parameters.x_axis in (MetricColumn.STEP, MetricColumn.TIMESTAMP_UTC)
+        steps = StepRange.between(parameters.first_step, parameters.last_step)
         return DataRequest(
             metrics=frozenset({parameters.column, parameters.x_axis}),
             hparams=hparams,
             reductions=(
-                MetricReductions(default=MetricReduction.SAMPLED, sample_size=parameters.read_sample_size)
+                MetricReductions(
+                    default=MetricReduction.SAMPLED, sample_size=parameters.read_sample_size, steps=steps
+                )
                 if sampled
-                else MetricReductions()
+                else MetricReductions(steps=steps)
             ),
         )
 

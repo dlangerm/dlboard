@@ -76,7 +76,7 @@ from dlboard.models._data_request import (
     steps_around,
     thinned,
 )
-from dlboard.models._data_store import SUMMARY_RUNS, ArtifactStore, DataStore, Pace, StepRange
+from dlboard.models._data_store import SUMMARY_RUNS, ArtifactStore, DataStore, Pace
 from dlboard.models._experiment import Experiment, ExperimentList, ExperimentSource, NewExperiment
 from dlboard.models._histogram import (
     Histogram,
@@ -96,6 +96,7 @@ from dlboard.models._metric import (
     MetricReduction,
     MetricReductions,
     SeriesBand,
+    StepRange,
     UnderlyingMetricTableEntry,
 )
 from dlboard.models._panel_frame import (

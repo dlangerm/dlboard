@@ -227,6 +227,10 @@ class PanelData:
     """
     contexts: pd.DataFrame = field(default_factory=pd.DataFrame)
     """What produced each run read, a row per run with one (`RUN_CONTEXT_COLUMN`), for the charts that ask for it."""
+    spans: Mapping[models.StepRange, Mapping[models.MetricReduction, MetricFrame]] = field(
+        default_factory=dict
+    )
+    """The metrics of the charts zoomed into a span of steps (`MetricReductions.steps`), read as `metrics` is, by span."""
 
     @classmethod
     def stacked(cls, parts: Sequence[PanelData]) -> PanelData:
@@ -245,13 +249,16 @@ class PanelData:
             seen = [part.wide[request] for part in parts if request in part.wide]
             return WideHistory(max(w.metrics for w in seen), refused=any(w.refused for w in seen))
 
+        def stack_metrics(
+            reads: Sequence[Mapping[models.MetricReduction, MetricFrame]],
+        ) -> dict[models.MetricReduction, MetricFrame]:
+            return {
+                reduction: MetricFrame.stacked(read[reduction] for read in reads if reduction in read)
+                for reduction in {reduction for read in reads for reduction in read}
+            }
+
         return cls(
-            metrics={
-                reduction: MetricFrame.stacked(
-                    part.metrics[reduction] for part in parts if reduction in part.metrics
-                )
-                for reduction in {reduction for part in parts for reduction in part.metrics}
-            },
+            metrics=stack_metrics([part.metrics for part in parts]),
             artifacts=stack(part.artifacts for part in parts),
             hparams=stack(part.hparams for part in parts),
             histograms=stack(part.histograms for part in parts),
@@ -268,6 +275,10 @@ class PanelData:
                 for window in {window for part in parts for window in part.windows}
             },
             contexts=stack(part.contexts for part in parts),
+            spans={
+                steps: stack_metrics([part.spans[steps] for part in parts if steps in part.spans])
+                for steps in {steps for part in parts for steps in part.spans}
+            },
         )
 
     def wide_history(self, chart: models.ChartInstance[Any, Any]) -> WideHistory | None:
@@ -282,9 +293,10 @@ class PanelData:
         and narrowed by the chart, so a chart that asks for one is handed every hyperparameter read.
         """
         request = chart.data_request()
+        steps = request.reductions.steps
         metrics = [
             selected
-            for reduction, frame in self.metrics.items()
+            for reduction, frame in (self.metrics if steps is None else self.spans.get(steps, {})).items()
             if (
                 selected := frame.select(
                     key
@@ -527,24 +539,35 @@ def fetch_panel_data(
         if (width := _history_width(request, known_keys)) > limits.wide_history_metrics
     }
     read = [request for request in requests if request not in wide or not wide[request].refused]
-    # A long series is sampled once for the panel, as finely as the finest of its charts asks.
     server_size = MetricSampleSettings().metric_sample_size
-    sample_size = max(
-        (r.reductions.sample_size or server_size for r in read if r.reductions.samples), default=server_size
-    )
-    metrics = {
-        reduction: _read(
-            _MetricRead(PanelRead.METRICS, reduction, unscoped=columns is None),
-            functools.partial(
-                store.fetch_metrics,
-                experiment_id,
-                keys=None if columns is None else frozenset(columns),
-                run_ids=run_ids,
-                reduction=reduction,
-                sample_size=sample_size,
-            ),
+
+    def read_metrics(steps: models.StepRange | None) -> dict[models.MetricReduction, MetricFrame]:
+        """The metrics of the charts that read `steps` (every step, if `None`): a read of each span its charts share."""
+        of = [request for request in read if request.reductions.steps == steps]
+        # A long series is sampled once for them, as finely as the finest of them asks.
+        sample_size = max(
+            (r.reductions.sample_size or server_size for r in of if r.reductions.samples), default=server_size
         )
-        for reduction, columns in metrics_by_reduction(read, known_keys).items()
+        return {
+            reduction: _read(
+                _MetricRead(PanelRead.METRICS, reduction, unscoped=columns is None),
+                functools.partial(
+                    store.fetch_metrics,
+                    experiment_id,
+                    keys=None if columns is None else frozenset(columns),
+                    run_ids=run_ids,
+                    reduction=reduction,
+                    sample_size=sample_size,
+                    steps=steps,
+                ),
+            )
+            for reduction, columns in metrics_by_reduction(of, known_keys).items()
+        }
+
+    metrics = read_metrics(None)
+    spans = {
+        steps: read_metrics(steps)
+        for steps in {r.reductions.steps for r in read if r.reductions.steps is not None}
     }
     artifacts_df = (
         _read(
@@ -610,7 +633,7 @@ def fetch_panel_data(
         else pd.DataFrame()
     )
     read_anything = (
-        any(not frame.run_id.empty for frame in metrics.values())
+        any(not frame.run_id.empty for read in (metrics, *spans.values()) for frame in read.values())
         or not (artifacts_df.empty and hparams_df.empty and histograms_df.empty and contexts.empty)
         or any(not frame.empty for frame in (*series.values(), *windows.values()))
     )
@@ -619,7 +642,7 @@ def fetch_panel_data(
     # metric/hparam. Only the runs read need a name.
     run_names = reads.run_names(experiment_id, run_ids) if read_anything else pd.DataFrame()
     return PanelData(
-        metrics, artifacts_df, hparams_df, histograms_df, series, run_names, wide, windows, contexts
+        metrics, artifacts_df, hparams_df, histograms_df, series, run_names, wide, windows, contexts, spans
     )
 
 

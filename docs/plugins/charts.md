@@ -90,6 +90,7 @@ The built-in line charts, and the image series that steps through logged images.
 A line chart's `smoothing` (0 to 0.99) smooths each run as TensorBoard does, a debiased moving average computed over every point read before the line is thinned, so the curve is the same at any `max_points`; the tooltip names each logged value beside its smoothed one.
 Over the steps or their times, with `sample` on, it reads a series of more than `DLBOARD_SAMPLE_METRICS_OVER` (40,000) values as a sample of its steps (see [Client & logging](../client.md)), and smooths the sample.
 Its `read_sample_size` sets how large the sample is, `DLBOARD_METRIC_SAMPLE_SIZE` (4,096) if blank; a panel's or the page's chart settings can set it for every line chart in them, and a panel reads each series once, at the largest size its charts ask for.
+Its `first_step` and `last_step` zoom it into a span of steps, an end left blank reaching the series' own: the span is read apart from the rest, a long one as a sample of its steps and a short enough one whole, so the zoom is as fine as a chart of the whole series.
 Its `y_scale` of `log` spaces values by order of magnitude, leaving out (and saying how many) values at or below 0.
 Its `group_by` names a hyperparameter: a line per value of it (at most `max_groups`), the mean of its runs in a band from the lowest to the highest, over the runs the panel draws, in a color that comes from the value (unless another value on the chart has it first: no two groups are drawn alike, and past eight the colors come round again dashed); it groups by one key and exact values only, and draws with Plotly, which bands need:
 
@@ -199,6 +200,7 @@ Subclass `ChartType` and implement its abstract methods:
     `MetricReductions(default=...,     by_column={...})` names a `MetricReduction` for every column, or for the ones in `by_column`.
     A chart that shows where each run ended up, or a summary of its series, says so (`LATEST`, `FIRST`, `MIN`, `MAX` or `MEAN`) and is handed a row per run and metric instead of a row per step, which is what keeps it cheap on a long run: `LATEST` and `FIRST` are probes of the index, the others are computed by the database.
     A chart that draws the series itself keeps the default, or, if it thins a long series to what it can draw anyway, says `SAMPLED`: a series of more than `DLBOARD_SAMPLE_METRICS_OVER` values is then read at about `DLBOARD_METRIC_SAMPLE_SIZE` of its steps (or the `sample_size` the reductions ask for), the newest value in each span of them, and a shorter one whole.
+    Its `steps` (a `StepRange`, `StepRange.between(first, last)` for one open at an end) reads only those steps, each reduction of them alone: a chart zoomed into a span.
     Two charts of one panel that read a metric differently each get it as they asked: a mean beside a line chart of the same metric is the database's to compute, not a history to fetch.
     A chart of every metric takes its `default` for all of them, except the ones `by_column` names.
   - `hparams` and `hparam_patterns` — the hyperparameters drawn, by name and by pattern (`EVERY_KEY` for every one).

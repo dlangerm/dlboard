@@ -557,10 +557,28 @@ def _live_runs(runs: sa.Table, experiment_id: int) -> list[sa.ColumnElement[bool
 
 
 def _series(
-    table: sa.FromClause, experiment_id: int, key: sa.ColumnElement[str], run_id: sa.ColumnElement[int]
+    table: sa.FromClause,
+    experiment_id: int,
+    key: sa.ColumnElement[str],
+    run_id: sa.ColumnElement[int],
+    steps: models.StepRange | None = None,
 ) -> list[sa.ColumnElement[bool]]:
-    """What selects one run's rows under `key` in a per-step `table`: a prefix of its `(experiment_id, key, run_id, step)` index."""
-    return [table.c.experiment_id == experiment_id, table.c.key == key, table.c.run_id == run_id]
+    """
+    What selects one run's rows under `key` in a per-step `table`, at `steps` if given.
+
+    A prefix of its `(experiment_id, key, run_id, step)` index, and with `steps` a range of its last column.
+    """
+    return [
+        table.c.experiment_id == experiment_id,
+        table.c.key == key,
+        table.c.run_id == run_id,
+        *_at(table, steps),
+    ]
+
+
+def _at(table: sa.FromClause, steps: models.StepRange | None) -> list[sa.ColumnElement[bool]]:
+    """What keeps a per-step `table`'s rows at `steps` alone; nothing, for every step."""
+    return [] if steps is None else [table.c.step.between(steps.first, steps.last)]
 
 
 def _is_number(value: sa.ColumnElement[float | None]) -> sa.ColumnElement[bool]:
@@ -1747,7 +1765,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         self._touch({experiment_id for _, experiment_id in marked}, _Touch.ACTIVITY)
         return len(marked)
 
-    def fetch_metrics(
+    def fetch_metrics(  # noqa: PLR0913 -- the metrics, the runs, the steps, and how to read them
         self,
         experiment_id: int,
         *,
@@ -1755,25 +1773,27 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         run_ids: frozenset[int] | None,
         reduction: models.MetricReduction = models.MetricReduction.HISTORY,
         sample_size: int | None = None,
+        steps: models.StepRange | None = None,
     ) -> MetricFrame:
         """
         An experiment's (non-deleted runs') metrics -- only `keys`, if given, else every metric.
 
-        Every step, unless a `reduction` asks for less: then a row per run and key, found without reading the rest.
+        Every step (of `steps`, if given), unless a `reduction` asks for less: then a row per run and key, found without
+        reading the rest.
         """
         match reduction:
             case models.MetricReduction.HISTORY:
-                rows = self._execute(self._metric_history(experiment_id, keys, run_ids))
+                rows = self._execute(self._metric_history(experiment_id, keys, run_ids, steps))
             case models.MetricReduction.SAMPLED:
                 rows = self._metric_samples(
-                    experiment_id, keys, run_ids, MetricSampleSettings().of_size(sample_size)
+                    experiment_id, keys, run_ids, steps, MetricSampleSettings().of_size(sample_size)
                 )
             case models.MetricReduction.LATEST:
-                rows = self._metric_ends(experiment_id, keys, run_ids, latest=True)
+                rows = self._metric_ends(experiment_id, keys, run_ids, steps, latest=True)
             case models.MetricReduction.FIRST:
-                rows = self._metric_ends(experiment_id, keys, run_ids, latest=False)
+                rows = self._metric_ends(experiment_id, keys, run_ids, steps, latest=False)
             case models.MetricReduction.MIN | models.MetricReduction.MAX | models.MetricReduction.MEAN:
-                rows = self._metric_summaries(experiment_id, keys, run_ids, _SUMMARIES[reduction])
+                rows = self._metric_summaries(experiment_id, keys, run_ids, steps, _SUMMARIES[reduction])
         return MetricFrame.from_rows(rows)
 
     def _metric_history(
@@ -1781,8 +1801,13 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         experiment_id: int,
         keys: frozenset[str] | None,
         run_ids: frozenset[int] | None,
+        steps: models.StepRange | None,
     ) -> sa.Select[*tuple[Any, ...]]:
-        """What reads every row of the live runs' series of `keys` (every key, if `None`), in the order they were written."""
+        """
+        What reads every row of the live runs' series of `keys` (every key, if `None`), in the order they were written.
+
+        Only their rows at `steps`, if given.
+        """
         # `UnderlyingMetricTableEntry` has no `deleted_at` of its own -- visibility is inherited
         # transitively through its run, which is always soft-deleted in the same cascade as its
         # metrics' logical owner (see `_mark_deleted`), so a join against `Run` is sufficient.
@@ -1800,6 +1825,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 r.c.deleted_at.is_(None),
                 *_runs_among(m.c.run_id, run_ids),
                 *key_filter,
+                *_at(m, steps),
             )
             .order_by(m.c.id)
         )
@@ -1809,10 +1835,13 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         experiment_id: int,
         keys: frozenset[str] | None,
         run_ids: frozenset[int] | None,
+        steps: models.StepRange | None,
         limits: MetricSampleSettings,
     ) -> list[AnyRow]:
         """
         Each live run's series of each key: whole if it has at most `sample_metrics_over` rows, else sampled.
+
+        Of a series, its rows at `steps` alone, if given: a long series is one with more of them than that.
 
         A long series is read as `_metric_sample` reads it, and the rest by `_metric_history`, which never visits a long
         series' rows: each read names only the runs whose series of its keys are short. They share one connection, so a
@@ -1833,7 +1862,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         def nth_step(order: sa.UnaryExpression[int], nth: int) -> sa.ScalarSelect[Any]:
             return (
                 sa.select(m.c.step)
-                .where(*_series(m, experiment_id, series.c.key, series.c.run_id))
+                .where(*_series(m, experiment_id, series.c.key, series.c.run_id, steps))
                 .order_by(order)
                 .limit(1)
                 .offset(nth)
@@ -1858,7 +1887,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 )
             }
             if not long:
-                return list(conn.execute(self._metric_history(experiment_id, keys, run_ids)))
+                return list(conn.execute(self._metric_history(experiment_id, keys, run_ids, steps)))
             runs = (
                 frozenset(conn.scalars(sa.select(r.c.id).where(*_live_runs(r, experiment_id))))
                 if run_ids is None
@@ -1869,23 +1898,28 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             for key in keys:
                 whole.setdefault(runs - {run_id for run_id, of in long if of == key}, set()).add(key)
             reads = [
-                self._metric_history(experiment_id, frozenset(of_keys), among)
+                self._metric_history(experiment_id, frozenset(of_keys), among, steps)
                 for among, of_keys in whole.items()
                 if among
             ]
-            sample = self._metric_sample(experiment_id, long, limits.metric_sample_size)
+            sample = self._metric_sample(experiment_id, long, steps, limits.metric_sample_size)
             return [
                 *(row for read in reads for row in conn.execute(read)),
                 *conn.execute(sample, execution_options=uncached),
             ]
 
     def _metric_sample(
-        self, experiment_id: int, long: Mapping[tuple[int, str], tuple[int, int]], points: int
+        self,
+        experiment_id: int,
+        long: Mapping[tuple[int, str], tuple[int, int]],
+        steps: models.StepRange | None,
+        points: int,
     ) -> sa.Select[*tuple[Any, ...]]:
         """
-        What reads each `long` series at its newest write in each of at most `points` cells of its steps.
+        What reads each `long` series at its newest write in each of at most `points` cells of its steps (at `steps`).
 
-        `long` names each series by its run and key, with its first step and its last. Each cell's write is found by one
+        `long` names each series by its run and key, with its first step and its last (at `steps`, if given: the cells at
+        either end may reach past them, but what is read of them does not). Each cell's write is found by one
         probe of the index, and the statement is built on `_named`.
 
         A cell spans a power of two steps, the smallest that makes the cells that few, so the steps a series is read at
@@ -1925,7 +1959,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         newest_write = (
             sa.select(m.c.id)
             .where(
-                *_series(m, experiment_id, cells.c.key, cells.c.run_id),
+                *_series(m, experiment_id, cells.c.key, cells.c.run_id, steps),
                 m.c.step > cells.c.after,
                 m.c.step <= cells.c.after + cells.c.stride,
             )
@@ -1974,11 +2008,12 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         experiment_id: int,
         keys: frozenset[str] | None,
         run_ids: frozenset[int] | None,
+        steps: models.StepRange | None,
         *,
         latest: bool,
     ) -> list[MetricRow]:
         """
-        Each live run's last (or first) row of each key, found by one probe through the index per run and key.
+        Each live run's last (or first) row of each key (at `steps`, if given), found by one probe through the index per run and key.
 
         The probe is only an ordered read of the key's series: the first row in step order is the newest write of
         its step, so it is the answer unless its value is missing. A key whose last value is missing (a NaN, the
@@ -1994,7 +2029,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             # One lateral probe per run and key, reading the end row's own columns: no second lookup by its id (#373).
             end_row = (
                 sa.select(m.c.step, m.c.value, m.c.timestamp_utc)
-                .where(*_series(m, experiment_id, logged.c.key, r.c.id))
+                .where(*_series(m, experiment_id, logged.c.key, r.c.id, steps))
                 .order_by(*end)
                 .limit(1)
                 .correlate(logged, r)
@@ -2017,7 +2052,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             # SQLite has no LATERAL: the end row is found, then read by its id, as before.
             end_id = (
                 sa.select(m.c.id)
-                .where(*_series(m, experiment_id, logged.c.key, r.c.id))
+                .where(*_series(m, experiment_id, logged.c.key, r.c.id, steps))
                 .order_by(*end)
                 .limit(1)
                 .correlate(logged, r)
@@ -2049,16 +2084,21 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             return [row for row in rows if row.value is not None]
         settled = {
             (row.run_id, row.key): row
-            for row in self._settled_ends(experiment_id, sorted(unsettled), latest=latest)
+            for row in self._settled_ends(experiment_id, sorted(unsettled), steps, latest=latest)
         }
         kept = [row for row in rows if (row.run_id, row.key) not in unsettled and row.value is not None]
         return kept + [settled[pair] for pair in unsettled if pair in settled]
 
     def _settled_ends(
-        self, experiment_id: int, pairs: Sequence[tuple[int, str]], *, latest: bool
+        self,
+        experiment_id: int,
+        pairs: Sequence[tuple[int, str]],
+        steps: models.StepRange | None,
+        *,
+        latest: bool,
     ) -> list[MetricRow]:
         """
-        For each of `pairs` (a run and a key), its last (or first) row that is a number, by a probe through the index.
+        For each of `pairs` (a run and a key), its last (or first) row that is a number (at `steps`), by a probe of the index.
 
         Only for the pairs whose last row is missing (a NaN, the last step of a diverged run), so that is all it reads,
         however many runs and keys were asked for. The probe walks back over the series to the last value there is: a
@@ -2080,7 +2120,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             return (
                 sa.select(column)
                 .where(
-                    *_series(m, experiment_id, named.c.key, named.c.run_id),
+                    *_series(m, experiment_id, named.c.key, named.c.run_id, steps),
                     _is_number(m.c.value),
                     newest_write,
                 )
@@ -2107,10 +2147,11 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         experiment_id: int,
         keys: frozenset[str] | None,
         run_ids: frozenset[int] | None,
+        steps: models.StepRange | None,
         summarize: Callable[[sa.ColumnElement[Any]], sa.ColumnElement[Any]],
     ) -> list[MetricRow]:
         """
-        One row per live run and key: `summarize` of its values, at its last step.
+        One row per live run and key: `summarize` of its values (at `steps`, if given), at its last step.
 
         The database reads every step of the keys asked for and sends back a row per run and key.
         A step logged twice (a re-sent batch) counts as its newest write, as in `MetricFrame.from_rows`.
@@ -2134,6 +2175,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 r.c.deleted_at.is_(None),
                 *_runs_among(m.c.run_id, run_ids),
                 *key_filter,
+                *_at(m, steps),
             )
             .subquery("written")
         )

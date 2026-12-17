@@ -566,7 +566,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self.require_runs_write({(m.run_id, m.experiment_id) for m in metric})
         self._inner.log_metrics(metric)
 
-    def fetch_metrics(
+    def fetch_metrics(  # noqa: PLR0913 -- the metrics, the runs, the steps, and how to read them
         self,
         experiment_id: int,
         *,
@@ -574,10 +574,16 @@ class AuthorizingDataStore(models.DataStore[[]]):
         run_ids: frozenset[int] | None,
         reduction: models.MetricReduction = models.MetricReduction.HISTORY,
         sample_size: int | None = None,
+        steps: models.StepRange | None = None,
     ) -> MetricFrame:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.fetch_metrics(
-            experiment_id, keys=keys, run_ids=run_ids, reduction=reduction, sample_size=sample_size
+            experiment_id,
+            keys=keys,
+            run_ids=run_ids,
+            reduction=reduction,
+            sample_size=sample_size,
+            steps=steps,
         )
 
     def metric_series(
