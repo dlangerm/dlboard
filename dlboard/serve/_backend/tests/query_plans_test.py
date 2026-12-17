@@ -162,6 +162,40 @@ def test_a_read_seeks_a_table_by_experiment(
     _assert_seeks(store, postgres_settings, statement, parameters)
 
 
+def test_every_statement_of_a_sampled_read_seeks_the_metrics_by_experiment(
+    store: PostgresStore,
+    postgres_settings: PostgresSettings,
+    experiment_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Which series are too long to read whole, the sample of those, and the rest read whole."""
+    monkeypatch.setenv("DLBOARD_SAMPLE_METRICS_OVER", "4")
+    monkeypatch.setenv("DLBOARD_METRIC_SAMPLE_SIZE", "4")  # a series no longer than its sample is read whole
+    run = store.create_run(models.NewRun(experiment_id=experiment_id))
+    store.log_metrics(
+        models.LoggedMetrics(
+            metrics={"loss": 1.0} | ({"acc": 0.5} if step < 3 else {}),
+            step=step,
+            experiment_id=experiment_id,
+            run_id=run.id,
+            timestamp_utc=pendulum.now("UTC"),
+        )
+        for step in range(10)
+    )
+
+    statements = _recorded(
+        store,
+        lambda: store.fetch_metrics(
+            experiment_id, keys=frozenset({"loss", "acc"}), run_ids=None, reduction=MetricReduction.SAMPLED
+        ),
+    )
+
+    reads = [(s, p) for s, p in statements if '"UnderlyingMetricTableEntry"' in s]
+    assert len(reads) == 3
+    for statement, parameters in reads:
+        _assert_seeks(store, postgres_settings, statement, parameters)
+
+
 def test_a_page_of_a_projects_cards_seeks_its_experiments_by_project(
     store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: int
 ) -> None:

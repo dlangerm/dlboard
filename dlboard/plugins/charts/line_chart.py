@@ -16,11 +16,14 @@ from dlboard.models import (
     ADVANCED_SECTION,
     DISPLAY_SECTION,
     LAYERED,
+    MIN_SAMPLE_SIZE,
     RUN_NAME_COLUMN,
     ChartType,
     ColumnKind,
     DataRequest,
     MetricColumn,
+    MetricReduction,
+    MetricReductions,
     RenderContext,
     Slider,
 )
@@ -234,7 +237,9 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
     sample: typing.Annotated[bool, ADVANCED_SECTION] = Field(default=True)
     """Downsample each run's series, keeping its peaks and valleys, so huge series stay smooth to render."""
     max_points: typing.Annotated[int, ADVANCED_SECTION] = Field(default=DEFAULT_MAX_POINTS, ge=MIN_MAX_POINTS)
-    """Target point count per run when sample is enabled."""
+    """Target point count per run when sample is enabled. A series of more than `DLBOARD_SAMPLE_METRICS_OVER` (40,000) values is read as a sample of at most its read sample size, so no more of it is drawn."""
+    read_sample_size: typing.Annotated[int | None, ADVANCED_SECTION] = Field(default=None, ge=MIN_SAMPLE_SIZE)
+    """How many values of a series of more than `DLBOARD_SAMPLE_METRICS_OVER` (40,000) to read, at most (and at least half as many), evenly over its steps; blank for the server's `DLBOARD_METRIC_SAMPLE_SIZE` (4,096). More catches more of the spikes between sampled steps, and reads longer: a sample at least as large as a series reads it whole. A panel's or the page's chart settings can set it for every line chart in them, and a panel reads each series once, at the largest size its charts ask for."""
     max_axis_label_chars: typing.Annotated[
         MaxAxisLabelChars, DISPLAY_SECTION, Field(title="Max axis label characters")
     ] = DEFAULT_MAX_AXIS_LABEL_CHARS
@@ -484,7 +489,18 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
     @typing.override
     def data_request(cls, parameters: LineChartSettings) -> DataRequest:
         hparams = frozenset({parameters.group_by} if parameters.group_by else ())
-        return DataRequest(metrics=frozenset({parameters.column, parameters.x_axis}), hparams=hparams)
+        # A thinned line over the steps (or their times) draws no more of a long series than a sample of it holds. Against
+        # another metric it reads every step: a sample of each would pair their values only where their steps met.
+        sampled = parameters.sample and parameters.x_axis in (MetricColumn.STEP, MetricColumn.TIMESTAMP_UTC)
+        return DataRequest(
+            metrics=frozenset({parameters.column, parameters.x_axis}),
+            hparams=hparams,
+            reductions=(
+                MetricReductions(default=MetricReduction.SAMPLED, sample_size=parameters.read_sample_size)
+                if sampled
+                else MetricReductions()
+            ),
+        )
 
     @classmethod
     @typing.override

@@ -29,12 +29,19 @@ class MetricReduction(StrEnum):
     """
     How much of a metric's series a reader needs: what a store has to read to answer, and so what it costs.
 
-    Anything but `HISTORY` is answered with a row per run and key (at the series' latest step for the
+    Anything but `HISTORY` and `SAMPLED` is answered with a row per run and key (at the series' latest step for the
     ones that have no step of their own), however many steps were logged -- see `DataStore.fetch_metrics`.
     """
 
     HISTORY = "history"
     """Every step. A chart that draws the series itself, or one that has not said otherwise."""
+    SAMPLED = "sampled"
+    """
+    Every step of a series short enough to draw whole; of a longer one, enough of its steps to draw its line.
+
+    A line over the steps (or their timestamps) thins a long series to what it can draw anyway, so it need not read all
+    of it. Unlike the others, it is answered with many rows per run and key: a sample, evenly over the series' steps.
+    """
     LATEST = "latest"
     FIRST = "first"
     MIN = "min"
@@ -47,6 +54,15 @@ class MetricReduction(StrEnum):
         return self not in (MetricReduction.LATEST, MetricReduction.FIRST)
 
 
+MIN_SAMPLE_SIZE: Final = 2
+"""
+The fewest values a `SAMPLED` read may be asked for.
+
+A sample's spans of steps start at multiples of their width, so a series with steps both below 1 and above it needs two
+of them however wide they are: a sample of one could never be made.
+"""
+
+
 class MetricReductions(BaseModel, frozen=True, extra="forbid"):
     """
     How a chart reads each metric it draws from: `default` for every metric, unless `by_column` names it.
@@ -57,14 +73,21 @@ class MetricReductions(BaseModel, frozen=True, extra="forbid"):
 
     default: MetricReduction = MetricReduction.HISTORY
     by_column: dict[str, MetricReduction] = Field(default_factory=dict)
+    sample_size: int | None = Field(default=None, ge=MIN_SAMPLE_SIZE)
+    """The most values `SAMPLED` reads of a long series; `None` for the server's own (`DLBOARD_METRIC_SAMPLE_SIZE`)."""
 
     def of(self, column: str) -> MetricReduction:
         """How the metric called `column` is read."""
         return self.by_column.get(column, self.default)
 
+    @property
+    def samples(self) -> bool:
+        """Whether any metric is read `SAMPLED`."""
+        return MetricReduction.SAMPLED in (self.default, *self.by_column.values())
+
     def __hash__(self) -> int:
         """As a frozen model's, but its columns' reductions too, which a dict cannot be: so a `DataRequest` is a key."""
-        return hash((self.default, frozenset(self.by_column.items())))
+        return hash((self.default, frozenset(self.by_column.items()), self.sample_size))
 
 
 class UnderlyingMetricTableEntry(BaseModel, frozen=True, extra="forbid"):

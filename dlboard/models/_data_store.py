@@ -353,12 +353,14 @@ class DataStore(typing.Protocol[_P]):
         keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
         reduction: MetricReduction = MetricReduction.HISTORY,
+        sample_size: int | None = None,
     ) -> MetricFrame:
         """
         An experiment's (non-deleted runs') metrics -- only `keys`, if given, else every metric.
 
-        Every step, unless a `reduction` asks for less (`MetricReduction`): then a row per run and key, found
-        without reading the rest, so what it costs does not grow with how long the runs trained.
+        Every step, unless a `reduction` asks for less (`MetricReduction`): then a row per run and key (or, `SAMPLED`, a
+        sample of at most `sample_size` of a long series' steps, the store's own size if `None`), found without reading
+        the rest, so what it costs does not grow with how long the runs trained.
 
         A `reduction` is a hint, not a contract: a store may always return every step instead, and the reader
         reduces it itself (a chart's own reduction of the rows it is handed gives the same answer). So a store that

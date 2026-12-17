@@ -11,7 +11,8 @@ load below runs over an experiment that differs only in how long it trained, and
 grew, and must cost about the same.
 
 A chart that draws a series (a line chart) reads it, and that cost does grow with what was logged: it is not here.
-That one is the logger's to bound, and `docs/client.md` says how.
+That one is the logger's to bound, and `docs/client.md` says how. Only once a series is too long to read whole does a
+line read a sample of it, which is here.
 
 A new page-level load that summarizes an experiment's metrics, artifacts or histograms belongs in `_LOADS`. If it
 fails, it reads what was logged rather than what is shown: reduce it in the query (see CLAUDE.md, "Data flow").
@@ -374,6 +375,27 @@ def test_a_comparison_of_two_experiments_reads_no_more_when_each_has_more_runs(s
     assert alone.rows > 0
     assert among_many.rows <= 2 * alone.rows, f"{among_many.rows} rows beside 60 runs each, {alone.rows}"
     assert among_many.pages <= 2 * alone.pages + 10, f"{among_many.pages} pages beside 60 runs, {alone.pages}"
+
+
+def test_a_line_of_a_series_too_long_to_read_whole_reads_no_more_for_an_experiment_that_trained_longer(
+    store: PostgresStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Past `DLBOARD_SAMPLE_METRICS_OVER` a line reads a sample of its series: a run of days costs what one of hours does."""
+    monkeypatch.setenv("DLBOARD_SAMPLE_METRICS_OVER", str(_SHORT // 2))
+    monkeypatch.setenv("DLBOARD_METRIC_SAMPLE_SIZE", "8")
+    project_id = store.create_project(models.NewProject(name="p", description="d")).id
+    short, long = _train(store, project_id, _SHORT), _train(store, project_id, _LONG)
+
+    read_short = _work(store, lambda: fetch_panel_data(store, short, _LINES, run_ids=None))
+    read_long = _work(store, lambda: fetch_panel_data(store, long, _LINES, run_ids=None))
+
+    assert read_short.rows > 0
+    assert read_long.rows <= 2 * read_short.rows, (
+        f"{read_long.rows} rows for {_LONG} steps, {read_short.rows}"
+    )
+    assert read_long.pages <= 2 * read_short.pages + 10, (
+        f"{read_long.pages} pages for {_LONG} steps, {read_short.pages}"
+    )
 
 
 _KEY_SUMMARIES: dict[str, Callable[[PostgresStore, int], object]] = {

@@ -11,6 +11,22 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Changed
+
+* **A line chart of a long series reads a sample of it, so a run of days draws as fast as a run of hours.**
+  A series of more than `DLBOARD_SAMPLE_METRICS_OVER` (40,000) values, a system metric sampled every few seconds for days, is read at about `DLBOARD_METRIC_SAMPLE_SIZE` (4,096) of its steps, each found through the index: four such charts of two runs took 9 seconds to read and now take a quarter of one.
+  A shorter series is read whole, as before, and a line against another metric reads every step.
+  A line chart's "read sample size" (in its advanced settings, or a panel's or the page's chart settings) reads a larger sample of a long series, or a smaller one.
+* **dlboard's tab has its own icon, not Dash's.**
+
+### Fixed
+
+* **An image chart's overlays no longer show over another step's picture while scrubbing.**
+  A run that logs pictures less often than the others shows its latest one before the slider, which could be older than every step of the window read around it: it was left out, so its thumbnail kept the picture it had while its overlays changed, until the slider left the window.
+  The window now reads each run's own latest picture (and a Plotly chart's, its latest figure), and a thumbnail waiting for its window shows a spinner.
+* **A panel's chart settings find an x axis past the first 100 metrics, such as `epoch`.**
+  The form's pickers list a page of names, and typing in one now searches every name logged, as the chart editor's do.
+
 ## [0.27.1] - 2026-12-15
 
 ### Added

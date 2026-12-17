@@ -40,6 +40,7 @@ from dlboard.models import (
 from dlboard.serve import telemetry
 from dlboard.serve._artifact_frame import build_artifacts_dataframe
 from dlboard.serve._backend._metric_frame import MetricFrame
+from dlboard.serve._backend._metric_sample_settings import MetricSampleSettings
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name, run_display_name
 from dlboard.serve._pages._experiment._paging import visible_chart_indexes
 from dlboard.serve._pages._experiment._shown_runs import page_scope
@@ -526,6 +527,11 @@ def fetch_panel_data(
         if (width := _history_width(request, known_keys)) > limits.wide_history_metrics
     }
     read = [request for request in requests if request not in wide or not wide[request].refused]
+    # A long series is sampled once for the panel, as finely as the finest of its charts asks.
+    server_size = MetricSampleSettings().metric_sample_size
+    sample_size = max(
+        (r.reductions.sample_size or server_size for r in read if r.reductions.samples), default=server_size
+    )
     metrics = {
         reduction: _read(
             _MetricRead(PanelRead.METRICS, reduction, unscoped=columns is None),
@@ -535,6 +541,7 @@ def fetch_panel_data(
                 keys=None if columns is None else frozenset(columns),
                 run_ids=run_ids,
                 reduction=reduction,
+                sample_size=sample_size,
             ),
         )
         for reduction, columns in metrics_by_reduction(read, known_keys).items()

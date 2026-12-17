@@ -95,6 +95,37 @@ def test_a_line_chart_samples_to_no_fewer_points_than_sampling_can_pick() -> Non
         LineChartSettings(column="loss", x_axis="step", max_points=MIN_MAX_POINTS - 1)
 
 
+@pytest.mark.parametrize(
+    ("x_axis", "sample", "reduction"),
+    [
+        ("step", True, MetricReduction.SAMPLED),
+        ("timestamp_utc", True, MetricReduction.SAMPLED),
+        ("epoch", True, MetricReduction.HISTORY),
+        ("step", False, MetricReduction.HISTORY),
+    ],
+)
+def test_a_thinned_line_over_the_steps_or_their_times_reads_a_sample_of_a_long_series(
+    x_axis: str, sample: bool, reduction: MetricReduction
+) -> None:
+    """Against another metric, a sample of each would pair their values only where their steps met: it reads every step."""
+    settings = LineChartSettings(column="loss", x_axis=x_axis, sample=sample)
+
+    assert LineChart.data_request(settings).reductions.default is reduction
+
+
+def test_a_panels_chart_settings_set_its_line_charts_read_sample_size() -> None:
+    """The panel's (or the page's) say, unless a chart is locked to its own."""
+    LineChart.register(allow_override=True)
+    line = ChartInstance[pd.DataFrame, object](
+        chart_type=LineChart.name, parameters={"column": "loss", "x_axis": "step"}
+    )
+    locked = line.model_copy(update={"locked": True})
+    panel = {"read_sample_size": 50_000}
+
+    assert line.drawn_with([panel]).data_request().reductions.sample_size == 50_000
+    assert locked.drawn_with([panel]).data_request().reductions.sample_size is None
+
+
 def test_downsample_grouped_empty_df_is_noop() -> None:
     df = pd.DataFrame(columns=["x", "y", "run_id"])
     assert downsample_grouped(df, "x", "y", "run_id", max_points=10).empty

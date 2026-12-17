@@ -900,10 +900,10 @@ def panel_data_of(wide: pd.DataFrame) -> PanelData:
     rows = logged.assign(timestamp_utc="2026-01-01T00:00:00+00:00")[
         ["run_id", "step", "key", "value", "timestamp_utc"]
     ]
+    whole = MetricFrame.from_rows(rows.itertuples(index=False, name=None))
     return PanelData(
-        metrics={
-            models.MetricReduction.HISTORY: MetricFrame.from_rows(rows.itertuples(index=False, name=None))
-        },
+        # A series short enough to read whole is its own sample.
+        metrics={models.MetricReduction.HISTORY: whole, models.MetricReduction.SAMPLED: whole},
         artifacts=pd.DataFrame(),
         hparams=wide[["run_id", *hparams]].drop_duplicates("run_id") if hparams else pd.DataFrame(),
         histograms=pd.DataFrame(),

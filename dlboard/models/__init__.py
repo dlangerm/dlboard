@@ -89,6 +89,7 @@ from dlboard.models._histogram import (
 from dlboard.models._hparams import FlatHparamDict, HyperParams, NewHyperParams, ValidJsonTypes
 from dlboard.models._key_patterns import KeyPatterns, family_template, literal_prefix
 from dlboard.models._metric import (
+    MIN_SAMPLE_SIZE,
     SYSTEM_METRIC_PREFIX,
     LoggedMetrics,
     MetricColumn,
@@ -198,6 +199,7 @@ __all__ = [
     "MAX_GRID_COLUMNS",
     "MAX_TAG_LENGTH",
     "MIN_GRID_COLUMNS",
+    "MIN_SAMPLE_SIZE",
     "NO_DATA_COLUMNS",
     "OVERLAY_KEY_SUFFIX",
     "PLOTLY_DATA_EXTENSION",

@@ -23,6 +23,7 @@ from dlboard.serve._backend._app_state import APP_STATE_ROW_ID, AppState
 from dlboard.serve._backend._comparison_settings import ComparisonSettings
 from dlboard.serve._backend._foreign_keys import ForeignKey, ForeignKeyKind
 from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, MetricRow
+from dlboard.serve._backend._metric_sample_settings import MetricSampleSettings
 from dlboard.serve._backend._purge_work import blob_deletion
 from dlboard.serve._backend._schema_upgrade import run_migrations
 from dlboard.serve._custodian._models import RunEnded, WorkItem
@@ -1753,6 +1754,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
         reduction: models.MetricReduction = models.MetricReduction.HISTORY,
+        sample_size: int | None = None,
     ) -> MetricFrame:
         """
         An experiment's (non-deleted runs') metrics -- only `keys`, if given, else every metric.
@@ -1761,7 +1763,11 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         """
         match reduction:
             case models.MetricReduction.HISTORY:
-                rows = self._metric_history(experiment_id, keys, run_ids)
+                rows = self._execute(self._metric_history(experiment_id, keys, run_ids))
+            case models.MetricReduction.SAMPLED:
+                rows = self._metric_samples(
+                    experiment_id, keys, run_ids, MetricSampleSettings().of_size(sample_size)
+                )
             case models.MetricReduction.LATEST:
                 rows = self._metric_ends(experiment_id, keys, run_ids, latest=True)
             case models.MetricReduction.FIRST:
@@ -1775,7 +1781,8 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         experiment_id: int,
         keys: frozenset[str] | None,
         run_ids: frozenset[int] | None,
-    ) -> Sequence[AnyRow]:
+    ) -> sa.Select[*tuple[Any, ...]]:
+        """What reads every row of the live runs' series of `keys` (every key, if `None`), in the order they were written."""
         # `UnderlyingMetricTableEntry` has no `deleted_at` of its own -- visibility is inherited
         # transitively through its run, which is always soft-deleted in the same cascade as its
         # metrics' logical owner (see `_mark_deleted`), so a join against `Run` is sufficient.
@@ -1785,7 +1792,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         # parsing each one here as well (the column type does) was a third of what this cost.
         stored = sa.type_coerce(m.c.timestamp_utc, sa.types.NullType()).label("timestamp_utc")
         # `ORDER BY m.id` is insertion order, which is what `MetricFrame.from_rows`' last-write-wins needs.
-        return self._execute(
+        return (
             sa.select(*(stored if f == "timestamp_utc" else m.c[f] for f in MetricRow._fields))
             .join(r, m.c.run_id == r.c.id)
             .where(
@@ -1796,6 +1803,153 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             )
             .order_by(m.c.id)
         )
+
+    def _metric_samples(
+        self,
+        experiment_id: int,
+        keys: frozenset[str] | None,
+        run_ids: frozenset[int] | None,
+        limits: MetricSampleSettings,
+    ) -> list[AnyRow]:
+        """
+        Each live run's series of each key: whole if it has at most `sample_metrics_over` rows, else sampled.
+
+        A long series is read as `_metric_sample` reads it, and the rest by `_metric_history`, which never visits a long
+        series' rows: each read names only the runs whose series of its keys are short. They share one connection, so a
+        read of short series costs one statement more than `HISTORY`'s (on SQLite, a connection is opened per call).
+        """
+        keys = frozenset(self.summarize_metric_keys(experiment_id)) if keys is None else keys
+        if not keys:
+            return []
+        m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
+        logged = _named_keys(keys, self._engine.dialect)
+        series = (
+            sa.select(r.c.id.label("run_id"), logged.c.key)
+            .select_from(logged.join(r, sa.true()))
+            .where(*_live_runs(r, experiment_id), *_runs_among(r.c.id, run_ids))
+            .subquery("series")
+        )
+
+        def nth_step(order: sa.UnaryExpression[int], nth: int) -> sa.ScalarSelect[Any]:
+            return (
+                sa.select(m.c.step)
+                .where(*_series(m, experiment_id, series.c.key, series.c.run_id))
+                .order_by(order)
+                .limit(1)
+                .offset(nth)
+                .correlate(series)
+                .scalar_subquery()
+            )
+
+        # A long series is told from a short one by a walk of the index that stops a row past the limit: what it costs is
+        # bounded by the limit, never by how long the series is. Its ends are probed only for the long ones.
+        uncached: dict[str, Any] = {"compiled_cache": None}  # a statement on `_named`: see `_execute`
+        with self._begin(autocommit=True) as conn:
+            long = {
+                (run_id, key): (first, last)
+                for run_id, key, first, last in conn.execute(
+                    sa.select(
+                        series.c.run_id,
+                        series.c.key,
+                        nth_step(m.c.step.asc(), 0),
+                        nth_step(m.c.step.desc(), 0),
+                    ).where(nth_step(m.c.step.asc(), limits.sample_metrics_over).is_not(None)),
+                    execution_options=uncached,
+                )
+            }
+            if not long:
+                return list(conn.execute(self._metric_history(experiment_id, keys, run_ids)))
+            runs = (
+                frozenset(conn.scalars(sa.select(r.c.id).where(*_live_runs(r, experiment_id))))
+                if run_ids is None
+                else run_ids
+            )
+            # Keys whose short series are of the same runs are read together.
+            whole: dict[frozenset[int], set[str]] = {}
+            for key in keys:
+                whole.setdefault(runs - {run_id for run_id, of in long if of == key}, set()).add(key)
+            reads = [
+                self._metric_history(experiment_id, frozenset(of_keys), among)
+                for among, of_keys in whole.items()
+                if among
+            ]
+            sample = self._metric_sample(experiment_id, long, limits.metric_sample_size)
+            return [
+                *(row for read in reads for row in conn.execute(read)),
+                *conn.execute(sample, execution_options=uncached),
+            ]
+
+    def _metric_sample(
+        self, experiment_id: int, long: Mapping[tuple[int, str], tuple[int, int]], points: int
+    ) -> sa.Select[*tuple[Any, ...]]:
+        """
+        What reads each `long` series at its newest write in each of at most `points` cells of its steps.
+
+        `long` names each series by its run and key, with its first step and its last. Each cell's write is found by one
+        probe of the index, and the statement is built on `_named`.
+
+        A cell spans a power of two steps, the smallest that makes the cells that few, so the steps a series is read at
+        stay put as its run trains, until its stride doubles. Unlike `_grid_cells`', which start at the first step, a cell
+        starts at a multiple of its span: series logged at the same steps (a run's system metrics) are read at the same
+        ones even if one of them started later, so their lines and tooltips still meet.
+
+        The cells are made by the database, from each series' first cell: as `_named` rows, the thousands of a few long
+        series would take longer to write into the statement than the probes take to run.
+        """
+        cells_of = list[tuple[int, str, int, int, int]]()
+        for (run_id, key), (first, last) in long.items():
+            stride = 1
+            while (last - 1) // stride - (first - 1) // stride >= points:
+                stride *= 2
+            cells_of.append((run_id, key, (first - 1) // stride * stride, stride, last))
+        m = self._tables[models.UnderlyingMetricTableEntry]
+        named = _named(
+            cells_of,
+            [
+                ("run_id", sa.Integer),
+                ("key", sa.String),
+                ("after", sa.Integer),
+                ("stride", sa.Integer),
+                ("last", sa.Integer),
+            ],
+            "sampled",
+            self._engine.dialect,
+        )
+        # Each cell is the steps after `after`, up to and including `after + stride`: the next one starts where it ends.
+        cells = sa.select(*named.c).cte("cells", recursive=True)
+        cells = cells.union_all(
+            sa.select(
+                cells.c.run_id, cells.c.key, cells.c.after + cells.c.stride, cells.c.stride, cells.c.last
+            ).where(cells.c.after + cells.c.stride < cells.c.last)
+        )
+        newest_write = (
+            sa.select(m.c.id)
+            .where(
+                *_series(m, experiment_id, cells.c.key, cells.c.run_id),
+                m.c.step > cells.c.after,
+                m.c.step <= cells.c.after + cells.c.stride,
+            )
+            .order_by(m.c.step.desc(), m.c.id.desc())
+            .limit(1)
+            .correlate(cells)
+            .scalar_subquery()
+        )
+        # `OFFSET 0` keeps the probe from being folded into each place its id is read, which would run it again for each.
+        picked = sa.select(cells.c.run_id, cells.c.key, newest_write.label("id")).offset(0).subquery("picked")
+        found = m.alias("found")
+
+        def of_the_pick(column: sa.ColumnElement[Any]) -> sa.ScalarSelect[Any]:
+            return sa.select(column).where(found.c.id == picked.c.id).correlate(picked).scalar_subquery()
+
+        # The timestamp is read as stored, as `_metric_history` reads it.
+        stored = sa.type_coerce(found.c.timestamp_utc, sa.types.NullType())
+        return sa.select(
+            picked.c.run_id,
+            of_the_pick(found.c.step),
+            picked.c.key,
+            of_the_pick(found.c.value),
+            of_the_pick(stored),
+        ).where(picked.c.id.is_not(None))
 
     def check_stored_timestamps(self) -> None:
         """

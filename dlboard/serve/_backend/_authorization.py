@@ -573,9 +573,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
         keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
         reduction: models.MetricReduction = models.MetricReduction.HISTORY,
+        sample_size: int | None = None,
     ) -> MetricFrame:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
-        return self._inner.fetch_metrics(experiment_id, keys=keys, run_ids=run_ids, reduction=reduction)
+        return self._inner.fetch_metrics(
+            experiment_id, keys=keys, run_ids=run_ids, reduction=reduction, sample_size=sample_size
+        )
 
     def metric_series(
         self, experiment_id: int, *, run_id: int, key: str, after: tuple[int, int] | None, limit: int

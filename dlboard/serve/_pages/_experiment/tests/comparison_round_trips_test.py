@@ -153,4 +153,5 @@ def test_another_panel_costs_a_read_of_its_own_data_per_experiment_and_nothing_i
     one = _round_trips(store, lambda: panel_data.panel_frames(store, comparison, paging, names[:1]))
     every = _round_trips(store, lambda: panel_data.panel_frames(store, comparison, paging, names))
 
-    assert every - one == (_PANELS - 1) * _EXPERIMENTS  # each panel's own metrics, from each experiment
+    # Each panel's own metrics, from each experiment: which of a line's series are too long to read whole, then the read.
+    assert every - one == 2 * (_PANELS - 1) * _EXPERIMENTS
