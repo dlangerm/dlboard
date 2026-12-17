@@ -3506,6 +3506,7 @@
   "dlboard/tests/console_browser_test.py::test_the_run_picker_lists_the_newest_run_first_each_in_its_colours[chromium]": 6.654649064999376,
   "dlboard/tests/content_encoding_test.py::test_a_body_cut_short_or_not_zstd_at_all_is_refused": 0.0015422630094690248,
   "dlboard/tests/content_encoding_test.py::test_a_body_decompresses_to_itself_unless_it_is_longer_than_the_limit": 0.07683148999058176,
+  "dlboard/tests/custodian_process_test.py::test_nothing_still_building_the_app_outlives_a_server_killed_outright": 11.636706259996572,
   "dlboard/tests/custodian_process_test.py::test_nothing_the_server_started_outlives_it_killed_outright": 4.691959286999918,
   "dlboard/tests/custodian_process_test.py::test_the_server_keeps_one_custodian_alive_and_stops_it_with_itself": 18.254942848998326,
   "dlboard/tests/density_browser_test.py::test_a_page_is_compact_until_its_viewer_chooses_comfortable_and_stays_as_they_chose[chromium]": 3.050287288009713,

@@ -50,7 +50,13 @@ def die_with_parent(parent_pid: int) -> None:
     started (and, spawned, imported its parent's `__main__`): a parent that died in between left it to whoever adopted
     it, which the request then watches instead, and it would go on to build the app for a server that no longer exists
     (#876).
+
+    Until the process sets a SIGTERM handler of its own, the signal ends it. A Granian worker is forked from a master that
+    had set one already, to stop its workers, and holds a copy of it until Granian sets the worker's own, after the app
+    is built: a master that died meanwhile would have its signal handled by that copy, as though it were still the
+    master, and the worker would go on to serve the port (#957).
     """
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
     if sys.platform.startswith("linux"):
         libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
         libc.prctl(_PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)

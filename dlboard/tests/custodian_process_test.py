@@ -169,3 +169,69 @@ def test_nothing_the_server_started_outlives_it_killed_outright(server: _Server)
     server.master.wait()
     _, alive = psutil.wait_procs(everything, timeout=DEADLINE_S)
     assert alive == [], server.output()
+
+
+_SLOW_START = """
+import os
+import time
+from pathlib import Path
+
+from dlboard.plugins import LOCAL_DEPLOYMENT
+
+
+class SlowToBuild:
+    @classmethod
+    def plug(cls, app):
+        (Path(__file__).parent / "building" / str(os.getpid())).touch()
+        time.sleep(60)
+
+
+PLUGINS = [*LOCAL_DEPLOYMENT, SlowToBuild]
+"""
+"""
+A deployment whose every process is held in building the app: a file named by its pid, in `building` beside it, says it
+has started to, and it waits there for longer than a test waits for anything to go.
+"""
+
+
+def test_nothing_still_building_the_app_outlives_a_server_killed_outright(tmp_path: Path) -> None:
+    """
+    A web worker is forked holding the master's SIGTERM handler until Granian sets its own, once the app is built: the
+    master's death must not be handled by that copy, and lost (#957). Every process is held building the app
+    (`_SLOW_START`) as the master is killed.
+    """
+    building = tmp_path / "building"
+    building.mkdir()
+    (tmp_path / "slow_start.py").write_text(_SLOW_START)
+    env = {
+        **os.environ,
+        "DLBOARD_SQLITE_LOCATION": str(tmp_path / "db.sqlite"),
+        "DLBOARD_ARTIFACT_STORE_LOCATION": str(tmp_path / "artifacts"),
+        "PYTHONPATH": str(tmp_path),  # where `slow_start` is
+    }
+    command = [str(Path(sys.executable).with_name("dlboard")), "serve", "custom"]
+    plugins = ("--plugins", "slow_start:PLUGINS")
+    with (tmp_path / "server.log").open("w") as log:
+        master = subprocess.Popen(
+            [*command, *plugins, "--port", str(free_port()), "--workers", "2"],
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    everything: list[psutil.Process] = []
+    try:
+        until(
+            "the custodian and both workers to build the app",
+            lambda: len(list(building.iterdir())) == 3 or None,
+        )
+        everything = psutil.Process(master.pid).children(recursive=True)
+        master.kill()
+        master.wait()
+        _, alive = psutil.wait_procs(everything, timeout=DEADLINE_S)
+        assert alive == [], (tmp_path / "server.log").read_text()
+    finally:
+        master.kill()
+        master.wait()
+        for process in everything:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.kill()

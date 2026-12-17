@@ -21,6 +21,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Fixed
 
+* **A web worker no longer outlives a server killed while the worker was starting.**
+  Killed outright (`kill -9`, the OOM killer) as a worker built the app, the server left that worker serving its port and holding the database, as nobody's child: the signal meant to stop it went to a copy of the server's own handler (#957).
 * **An image chart's overlays no longer show over another step's picture while scrubbing.**
   A run that logs pictures less often than the others shows its latest one before the slider, which could be older than every step of the window read around it: it was left out, so its thumbnail kept the picture it had while its overlays changed, until the slider left the window.
   The window now reads each run's own latest picture (and a Plotly chart's, its latest figure), and a thumbnail waiting for its window shows a spinner.
