@@ -37,7 +37,9 @@ from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _panel_view as panel_view
 from dlboard.serve._pages._experiment._chart_settings_form import (
+    FieldID,
     FieldPattern,
+    key_picker_options,
     merge_chart_param_values,
     setting_input,
 )
@@ -451,6 +453,7 @@ def register_chart_settings(app: Dash) -> None:
     _register_open(app)
     _register_apply(app)
     _register_lock(app)
+    _register_key_search(app)
     app.clientside_callback(
         _SET_ON_CHANGE_JS.source,
         Output(LAYER_SET.match(), "checked"),
@@ -525,6 +528,36 @@ def _register_apply(app: Dash) -> None:
         if not n_clicks:
             raise PreventUpdate
         return False
+
+
+def _register_key_search(app: Dash) -> None:
+    @app.callback(
+        Output(LAYER_PARAM.match(), "data"),
+        Input(LAYER_PARAM.match(), "searchValue"),
+        State(LAYER_PARAM.match(), "value"),
+        State(ids.STATE_PAGE_STORAGE, "data"),
+        State(SETTINGS_TARGET_ID, "data"),
+        prevent_initial_call=True,
+    )
+    def search_keys(
+        search: str | None, value: str | list[str] | None, page_json: str, target: dict[str, Any]
+    ) -> list[str]:
+        """
+        A key picker's options for what is typed in it, searched on the server, as the chart editor's are (#416).
+
+        It lists a page of the names: a name past the first page (`epoch`, of an experiment of more metrics than that)
+        could not be picked at all without it. The field is the form's own, of the charts the form is for.
+        """
+        field_name = require_triggered_id(FieldID).field
+        page = page_model.BasicExperimentPage.model_validate_json(page_json)
+        reached = _reached(page, SettingsTarget.model_validate(target))
+        field = layerable_fields(chart.chart_type for chart in reached).get(field_name)
+        if field is None or field.column_kind is None:
+            raise PreventUpdate
+        kept = value if isinstance(value, list) else [value] if value else list[str]()
+        return key_picker_options(
+            field, ColumnCatalog.of_page(get_data_store(), page), search=search or "", keep=kept
+        )
 
 
 def _register_lock(app: Dash) -> None:

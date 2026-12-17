@@ -3232,6 +3232,7 @@
   "dlboard/tests/chart_render_isolation_test.py::test_broken_chart_renders_as_error_alert_without_raising[missing-plugin]": 0.22186098199745174,
   "dlboard/tests/chart_settings_browser_test.py::test_a_panels_chart_settings_draw_its_charts_but_a_locked_one_keeps_its_own[chromium]": 12.82337579399973,
   "dlboard/tests/chart_settings_browser_test.py::test_a_setting_no_chart_of_the_panel_has_is_not_offered_but_kept_for_one_added_later[chromium]": 4.804463380998641,
+  "dlboard/tests/chart_settings_browser_test.py::test_an_x_axis_past_the_first_page_of_names_is_found_by_typing_it[chromium]": 3.5877669649999007,
   "dlboard/tests/chart_settings_browser_test.py::test_editing_a_setting_its_panel_sets_locks_the_chart_with_the_edit_and_any_other_edit_does_not[chromium]": 9.464714205001656,
   "dlboard/tests/chart_settings_browser_test.py::test_with_the_chart_filter_typed_the_settings_are_written_into_the_charts_it_matches[chromium]": 6.375616779005213,
   "dlboard/tests/cli_serve_guards_test.py::test_debug_allows_the_loopback_default": 0.004227405002893647,

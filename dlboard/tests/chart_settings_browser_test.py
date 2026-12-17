@@ -14,6 +14,7 @@ from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._chart_editor import CHART_EDITOR_SAVE_ID
+from dlboard.serve._pages._experiment._column_catalog import KEY_PICKER_LIMIT
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.tests.browser_test import _session_app_is_current  # noqa: F401
 
@@ -223,4 +224,35 @@ def test_with_the_chart_filter_typed_the_settings_are_written_into_the_charts_it
     panel = _saved_view(page).panels[0]
     assert panel.chart_settings == {}  # written into the charts, not the panel's
     assert [chart.parameters.get("height") for chart in panel.charts] == [None] * 6 + [450] * 6
+    assert console_errors == []
+
+
+def test_an_x_axis_past_the_first_page_of_names_is_found_by_typing_it(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """The form listed the first page of names alone, with no search behind it: `epoch` sorted past them, out of reach."""
+    _line_charts(page, live_server_url)
+    store = get_system_data_store()
+    experiment_id = int(re.findall(r"/experiment/(\d+)", page.url)[0])
+    (run,) = store.get_runs(experiment_id, run_ids=None)
+    many = {f"a_{i:03}": 0.0 for i in range(KEY_PICKER_LIMIT)}
+    BasicDlboardAPI(live_server_url).log_metric_batch(
+        [
+            models.LoggedMetrics(
+                experiment_id=experiment_id,
+                run_id=run.id,
+                step=0,
+                metrics={**many, "epoch": 0.0},
+                timestamp_utc=pendulum.now("UTC"),
+            )
+        ]
+    )
+
+    dialog = _chart_settings(page)
+    x_axis = dialog.get_by_role("textbox", name="X axis", exact=True)
+    x_axis.click()
+    expect(page.get_by_role("option", name="epoch", exact=True)).to_have_count(0)  # past the first page
+    x_axis.fill("epoch")
+
+    expect(page.get_by_role("option", name="epoch", exact=True)).to_be_visible()
     assert console_errors == []
