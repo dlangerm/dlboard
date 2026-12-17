@@ -80,6 +80,8 @@ _ASSETS = [
     (AssetKind.SCRIPT, Path(__file__).parent / "_pages" / "_pins" / "pin_notice_compare.js"),
 ]
 _PRELOAD_JS = Path(__file__).with_name("preload.js").read_text()
+_FAVICON = Path(__file__).with_name("favicon.svg")
+"""The header's brand mark as the tab's icon, in place of Dash's own."""
 _NAVBAR_STATE_JS = ClientsideScript(Path(__file__).with_name("navbar_state.js"))
 _NAVBAR_TOGGLE_JS = ClientsideScript(Path(__file__).with_name("navbar_toggle.js"))
 _NAVBAR_RESIZE_JS = Path(__file__).with_name("navbar_resize.js")
@@ -252,7 +254,10 @@ def app(plugins: list[models.PluginProtocol], *, url_prefix: str = "") -> Dash:
     # A theme plugin's `plug()` has already run by now (inside `Dash(...)` above), so its theme
     # goes straight into the first response -- no callback, no flash of an unthemed page.
     theme = get_theme(_app)
-    _app.index_string = _preload(_app.index_string, theme)
+    favicon = serve_asset(_app, AssetKind.ICON, _FAVICON.name, _FAVICON.read_bytes())
+    _app.index_string = _preload(_app.index_string, theme).replace(
+        "{%favicon%}", f'<link rel="icon" type="image/svg+xml" href="{escape(favicon)}">'
+    )
     _app.layout = partial(_layout, theme)
     # Last, so a plugin's check sees the app exactly as it will serve -- every plugin plugged, the gate installed.
     add_startup_check(_app, _check_stored_timestamps)

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- The header's brand mark (`.dl-logo`): the chart-line icon on the brand gradient (brand 4 to brand 8). -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8487f4"/>
+      <stop offset="1" stop-color="#4a4bc9"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#g)"/>
+  <g transform="translate(4 4)" fill="none" stroke="#ffffff" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 19l16 0"/>
+    <path d="M4 15l4 -6l4 2l4 -5l4 4"/>
+  </g>
+</svg>

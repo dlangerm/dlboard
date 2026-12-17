@@ -43,6 +43,9 @@ class AssetKind(StrEnum):
     FONT = "font/woff2"
     """Only served -- a stylesheet's `@font-face` references it by the URL `serve_asset` returns."""
 
+    ICON = "image/svg+xml"
+    """Only served -- the page's `<link rel="icon">` references it by the URL `serve_asset` returns."""
+
 
 def serve_asset(app: Dash, kind: AssetKind, name: str, content: bytes) -> str:
     """
@@ -68,6 +71,6 @@ def serve_asset(app: Dash, kind: AssetKind, name: str, content: bytes) -> str:
             app.scripts.append_script({"external_url": route, "external_only": True})
         case AssetKind.STYLESHEET:
             app.css.append_css({"external_url": route, "external_only": True})
-        case AssetKind.FONT:
+        case AssetKind.FONT | AssetKind.ICON:
             pass
     return route

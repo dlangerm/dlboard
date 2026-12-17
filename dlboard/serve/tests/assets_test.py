@@ -23,6 +23,7 @@ def _app() -> Dash:
         (AssetKind.SCRIPT, "thing.js", '<script src="{url}"'),
         (AssetKind.STYLESHEET, "thing.css", '<link rel="stylesheet" href="{url}"'),
         (AssetKind.FONT, "thing.woff2", None),
+        (AssetKind.ICON, "thing.svg", None),
     ],
 )
 def test_an_asset_is_served_immutably_and_linked_only_if_the_page_loads_it(
