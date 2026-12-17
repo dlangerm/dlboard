@@ -11,6 +11,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-17
+
 ### Changed
 
 * **A line chart of a long series reads a sample of it, so a run of days draws as fast as a run of hours.**
