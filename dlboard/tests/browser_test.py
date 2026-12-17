@@ -182,9 +182,15 @@ def _auto_generate_charts(page: Page) -> None:
     Returns once the preview modal has closed. The charts appear as the modal starts to fade out, and its
     backdrop stays over the page until the fade ends -- a pointer that moves onto the chart before then
     lands on the backdrop, never reaching the chart, so the tests that hover it need the modal gone first.
+
+    On a view that isn't yours the charts are an edit, saved to a view of your own a round trip later, which
+    hides "Edits save to a copy" and asks whether to keep it (`fork_modal` answers): waiting for no dialog
+    alone could pass in the gap before that one opens, and it would open under whatever the test opened next
+    (#961).
     """
     page.get_by_role("button", name="Auto-generate charts").click()
     page.get_by_role("button", name="Create charts").click()
+    expect(page.get_by_text("Edits save to a copy")).to_be_hidden()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
 
