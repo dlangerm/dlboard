@@ -137,8 +137,11 @@ def _announce(app: Dash) -> None:
 
 
 def test_a_run_that_ends_is_posted_signed_once_to_each_webhook_that_asks_for_how(
-    app: Dash, store: SQLStoreBase[Any], receiver: _Receiver
+    app: Dash, store: SQLStoreBase[Any], receiver: _Receiver, telemetry: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Should none land, it says why first: its end never found, or what became of its delivery (#960)."""
+    telemetry.setenv("DLBOARD_TELEMETRY_METRICS", "prometheus")
+    telemetry.setenv("DLBOARD_TELEMETRY_PROMETHEUS_DIR", str(tmp_path))
     asks = _hook(receiver.url, WebhookEvent.FINISHED, WebhookEvent.CRASHED)
     only_failures = _hook(receiver.url + "?failures", WebhookEvent.FAILED)
     project_id, experiment_id = _with_hooks(store, asks, only_failures)
@@ -150,6 +153,13 @@ def test_a_run_that_ends_is_posted_signed_once_to_each_webhook_that_asks_for_how
     store.finish_run(finished.id, models.RunStatus.FINISHED, pendulum.now("UTC"))
     _announce(app)
 
+    scrape = serve_metrics().get_data(as_text=True)
+    settled = {
+        outcome: scraped_total(scrape, "dlboard_webhook_deliveries_total", dlboard_webhook_outcome=outcome)
+        for outcome in DeliveryOutcome
+    }
+    assert get_system_task_store(app).count_work(WebhookWork.RUN_END) == 0
+    assert settled == {**dict.fromkeys(DeliveryOutcome, 0), DeliveryOutcome.DELIVERED: 1}
     ((headers, body),) = receiver.received
     signed = Signature.parse(headers[SIGNATURE_HEADER])
     assert hmac.compare_digest(signed.digest, Signature.of(asks.secret, body, signed.at).digest)
