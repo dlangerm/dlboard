@@ -67,7 +67,15 @@ from dlboard.models._credentials import (
     PasswordCredential,
     RefreshCredential,
 )
-from dlboard.models._data_request import EVERY_KEY, ArtifactWindow, DataRequest, WindowAt, thinned
+from dlboard.models._data_request import (
+    EVERY_KEY,
+    ArtifactWindow,
+    DataRequest,
+    WindowAt,
+    opening_span,
+    steps_around,
+    thinned,
+)
 from dlboard.models._data_store import SUMMARY_RUNS, ArtifactStore, DataStore, Pace, StepRange
 from dlboard.models._experiment import Experiment, ExperimentList, ExperimentSource, NewExperiment
 from dlboard.models._histogram import (
@@ -356,10 +364,12 @@ __all__ = [
     "literal_prefix",
     "max_histogram_buckets",
     "normalize_tag",
+    "opening_span",
     "overlay_image_key",
     "overlay_key",
     "plotly_data_key",
     "plotly_template_metrics",
     "require_scope",
+    "steps_around",
     "thinned",
 ]

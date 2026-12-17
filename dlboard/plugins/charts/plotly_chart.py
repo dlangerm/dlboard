@@ -38,6 +38,7 @@ from dlboard.models import (
     artifact_column,
     artifact_display_name,
     artifact_logged_column,
+    opening_span,
     plotly_data_key,
     thinned,
 )
@@ -344,14 +345,21 @@ def _figures(
     # A run with nothing in the window yet is drawn too, once the slider gets to its steps.
     by_run = {run: by_run.get(run, {}) for run in sorted({*by_run, *logged})}
     runs = runs_by_experiment(dataframe)
+    # Its bounds are the first steps', not those of the figures read: a run's figure at the start of them may be before
+    # or after them (`steps_around`).
+    span = opening_span(steps, PLOTLY_WINDOW_STEPS)
     window = (
         _LoadedWindow(
-            first=read[0],
-            last=read[-1],
+            first=span.first,
+            last=span.last,
             runs={experiment: [run for run in ids if run in by_run] for experiment, ids in runs.items()},
             key=slider_key,
         )
-        if scrubbed and read and runs is not None and artifact_logged_column(slider_key) in dataframe.columns
+        if scrubbed
+        and read
+        and span is not None
+        and runs is not None
+        and artifact_logged_column(slider_key) in dataframe.columns
         else None
     )
     return _Figures(

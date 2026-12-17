@@ -463,6 +463,29 @@ def test_the_grid_shows_a_page_of_runs_each_at_its_step_and_rebuilds_only_for_an
     assert [thumb["name"] for thumb in page.evaluate(_THUMBS)] == ["second"]
 
 
+def test_a_thumbnail_whose_window_has_not_arrived_spins_over_the_picture_it_keeps(grid: ScriptPage) -> None:
+    """It kept another step's picture with nothing to say so: out of step with the slider until its window came."""
+    page = grid.page
+    pending = {**_IMAGES, "per_run_urls": {**_IMAGES["per_run_urls"], "1": {"5": f"{_PICTURE}#5"}}}
+    first = "document.querySelector('.dl-image-series-thumb')"
+    draw = "([data, step]) => window.dlImageSeriesGrid.draw('c1', data, step, 1)"
+
+    page.evaluate(draw, [{**pending, "grid": _LAYOUT.model_dump(mode="json")}, 5])
+    page.wait_for_function(f"() => !{first}.hasAttribute('data-dl-loading')")
+    page.evaluate(draw, [{**pending, "grid": _LAYOUT.model_dump(mode="json")}, 10])
+    kept = page.evaluate(
+        f"() => [{first}.querySelector('img').getAttribute('src'), {first}.hasAttribute('data-dl-loading')]"
+    )
+    _draw(page, 10, 1)
+
+    assert kept == [f"{_PICTURE}#5&size=thumbnail", True]
+    page.wait_for_function(f"() => !{first}.hasAttribute('data-dl-loading')")
+    assert (
+        page.evaluate(f"() => {first}.querySelector('img').getAttribute('src')")
+        == f"{_PICTURE}#10&size=thumbnail"
+    )
+
+
 def test_a_thumbnail_clicked_opens_the_enlarged_view_on_its_run(grid: ScriptPage) -> None:
     _draw(grid.page, 5, 1)
 

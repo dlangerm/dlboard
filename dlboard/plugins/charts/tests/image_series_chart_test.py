@@ -695,10 +695,19 @@ def test_hiding_every_overlay_is_not_part_of_what_a_viewer_can_save() -> None:
 
 def test_a_window_of_pictures_draws_a_slider_over_every_step_and_says_which_steps_it_has() -> None:
     """The slider goes to every step logged; the pictures are those of the window read, and it says which (#364)."""
-    frame = _artifacts_df(n_runs=2, steps_per_run=6).assign(
-        **{artifact_logged_column("img"): True, EXPERIMENT_COLUMN: 7}
+    later = IMAGE_WINDOW_STEPS + 1
+    frame = pd.concat(
+        [
+            _artifacts_df(n_runs=1, steps_per_run=IMAGE_WINDOW_STEPS + 1),
+            _artifacts_df(n_runs=2).assign(step=later),
+        ]
+    ).query("run_id != 2 or step == @later")
+    frame = frame.assign(**{artifact_logged_column("img"): True, EXPERIMENT_COLUMN: 7})
+    read = ArtifactWindow("img", IMAGE_WINDOW_STEPS).selected(
+        {1: list(range(IMAGE_WINDOW_STEPS + 1)), 2: [later]}
     )
-    frame.loc[frame["step"] > 2, [artifact_column("img"), artifact_tags_column("img")]] = None
+    unread = [step not in read[run] for run, step in zip(frame["run_id"], frame["step"], strict=True)]
+    frame.loc[unread, [artifact_column("img"), artifact_tags_column("img")]] = None
 
     stack = ImageChart.render(ImageChartSettings(key="img"), frame)
 
@@ -708,12 +717,13 @@ def test_a_window_of_pictures_draws_a_slider_over_every_step_and_says_which_step
 
     data: dict[str, dict[str, dict[str, str]]] = of_type("image-series-data")["data"]
     window = of_type("image-series-window")["data"]
-    assert of_type("dl-step-slider")["max"] == 5
+    assert of_type("dl-step-slider")["max"] == later
+    # Run 2 logged its first picture after the window: it shows it with the slider anywhere in the window, so it is read.
     assert {run: list(urls) for run, urls in data["per_run_urls"].items()} == {
-        "1": ["0", "1", "2"],
-        "2": ["0", "1", "2"],
+        "1": [str(step) for step in range(IMAGE_WINDOW_STEPS)],
+        "2": [str(later)],
     }
-    assert (window["first"], window["last"], window["runs"]) == (0, 2, {"7": [1, 2]})
+    assert (window["first"], window["last"], window["runs"]) == (0, IMAGE_WINDOW_STEPS - 1, {"7": [1, 2]})
 
 
 def test_a_slider_read_asks_the_store_for_the_experiments_of_the_window_and_for_nothing_per_run(
@@ -747,3 +757,43 @@ def test_a_slider_read_asks_the_store_for_the_experiments_of_the_window_and_for_
     few = queries_for(2)
 
     assert queries_for(20) == few
+
+
+def test_a_slider_read_gives_a_run_that_logs_less_often_the_picture_it_shows_with_its_overlay(
+    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window is of every run's steps: a run's own latest before it was left out, and it kept another step's picture."""
+    monkeypatch.setattr(_artifact_download, "relative_path", str)
+    often, once = (store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(2))
+    logged = [(often, step) for step in range(3 * IMAGE_WINDOW_STEPS)] + [(once, 0)]
+    store.log_artifact_refs(
+        models.Artifact(
+            key=key,
+            fname="f",
+            tags=tags,
+            run_id=run,
+            experiment_id=experiment_id,
+            step=step,
+            ref=f"r://{key}/{run}/{step}",
+        )
+        for run, step in logged
+        for key, tags in (
+            ("img", dict[str, str]()),
+            (overlay_key("img", "truth"), {LAYER_KIND_TAG: LayerKind.SHAPES.value}),
+        )
+    )
+    window = _LoadedWindow(
+        first=0, last=0, runs={experiment_id: [often, once]}, settings=ImageChartSettings(key="img")
+    )
+
+    read = read_window(store, window, step=2 * IMAGE_WINDOW_STEPS)
+
+    assert read is not None
+    patch, loaded = read
+    operations: list[dict[str, Any]] = patch.to_plotly_json()["operations"]
+    values = {tuple(op["location"]): op["params"]["value"] for op in operations}
+    per_run_urls: dict[str, dict[str, str]] = values["per_run_urls",]
+    overlays: dict[str, object] = values["overlays",]
+    assert loaded.first > 0
+    assert list(per_run_urls[str(once)]) == ["0"]
+    assert overlays[per_run_urls[str(once)]["0"]]

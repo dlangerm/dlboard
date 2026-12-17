@@ -272,8 +272,9 @@ def test_a_chart_that_thinned_a_runs_data_says_so(most: int, noted: bool) -> Non
 # ---- read through windows (#619): every step logged, and the URLs of some ----
 
 
-def _windowed_frame(logged: dict[int, list[int]], read: set[int]) -> pd.DataFrame:
-    """A panel's frame of figures under `pr` read through a window: each run's every step, the URLs of `read` alone."""
+def _windowed_frame(logged: dict[int, list[int]]) -> pd.DataFrame:
+    """A panel's frame of figures under `pr` read through the chart's window: each run's every step, the URLs of those read."""
+    read = ArtifactWindow("pr", PLOTLY_WINDOW_STEPS).selected(logged)
     return pd.DataFrame(
         [
             {
@@ -281,7 +282,7 @@ def _windowed_frame(logged: dict[int, list[int]], read: set[int]) -> pd.DataFram
                 "step": step,
                 EXPERIMENT_COLUMN: 7,
                 artifact_logged_column("pr"): True,
-                **({artifact_column("pr"): f"/artifact/{run}-{step}"} if step in read else {}),
+                **({artifact_column("pr"): f"/artifact/{run}-{step}"} if step in read[run] else {}),
             }
             for run, steps in logged.items()
             for step in steps
@@ -290,15 +291,20 @@ def _windowed_frame(logged: dict[int, list[int]], read: set[int]) -> pd.DataFram
 
 
 def test_a_windowed_charts_slider_goes_to_every_step_and_every_run_is_drawn() -> None:
-    stack = PlotlyChart.render(PlotlySettings(key="pr"), _windowed_frame({1: [0, 1, 2, 3], 2: [3]}, {0, 1}))
+    later = PLOTLY_WINDOW_STEPS + 1
+    stack = PlotlyChart.render(
+        PlotlySettings(key="pr"), _windowed_frame({1: list(range(PLOTLY_WINDOW_STEPS + 1)), 2: [later]})
+    )
 
     payload = _payload(stack)
-    assert payload["steps"] == [0, 1, 2, 3]
-    assert payload["runs"]["1"]["urls"] == {"0": "/artifact/1-0", "1": "/artifact/1-1"}
-    # Run 2 logged nothing in the window yet: drawn once the slider gets to its steps.
-    assert payload["runs"]["2"]["urls"] == {}
+    assert payload["steps"] == list(range(later + 1))
+    assert payload["runs"]["1"]["urls"] == {
+        str(step): f"/artifact/1-{step}" for step in range(PLOTLY_WINDOW_STEPS)
+    }
+    # Run 2 logged its first figure after the window: it shows it with the slider anywhere in the window, so it is read.
+    assert payload["runs"]["2"]["urls"] == {str(later): f"/artifact/2-{later}"}
     [window] = _of_type(stack, "plotly-chart-window")
-    assert window["data"] == {"first": 0, "last": 1, "runs": {"7": [1, 2]}, "key": "pr"}
+    assert window["data"] == {"first": 0, "last": PLOTLY_WINDOW_STEPS - 1, "runs": {"7": [1, 2]}, "key": "pr"}
 
 
 def test_a_windowed_template_that_thinned_a_runs_data_says_so() -> None:

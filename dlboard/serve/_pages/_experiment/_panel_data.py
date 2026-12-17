@@ -668,10 +668,9 @@ def _artifact_window_frame(
                 keys=frozenset({window.key, *window.with_keys}),
                 key_prefixes=window.with_prefixes,
                 run_ids=run_ids,
-                # The first steps are a range; each run's own are a set, of which a run reads only its own.
-                steps=models.StepRange(min(shown), max(shown))
-                if window.at is models.WindowAt.FIRST
-                else shown,
+                # Each run's own steps, of which a run reads only its own: not the range between them, as the step a run
+                # shows at the start of the first steps may be far before or after them (`steps_around`).
+                steps=shown,
             )
         ),
     )

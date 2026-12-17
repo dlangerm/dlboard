@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
-from dlboard.models import ArtifactWindow, WindowAt, thinned
+from dlboard.models import ArtifactWindow, StepRange, WindowAt, steps_around, thinned
 
 
 @pytest.mark.parametrize(
@@ -42,3 +44,29 @@ def test_a_window_reads_the_steps_it_says_of_the_ones_each_run_logged(
     window: ArtifactWindow, selected: dict[int, set[int]]
 ) -> None:
     assert window.selected({1: [0, 10, 20, 30], 2: [5, 15, 25]}) == selected
+
+
+def _shown_at(steps: list[int], slider: int) -> int:
+    """The step a run shows with the slider at `slider`: its latest at or before it, else its first (`stepOf`)."""
+    return max((step for step in steps if step <= slider), default=steps[0])
+
+
+@example(logged={1: list(range(100)), 2: [0, 60]}, first=20, length=10).via("a run that logs less often")
+@given(
+    logged=st.dictionaries(
+        st.integers(0, 3), st.lists(st.integers(0, 30), min_size=1, unique=True).map(sorted), max_size=4
+    ),
+    first=st.integers(0, 30),
+    length=st.integers(0, 10),
+)
+def test_a_window_reads_exactly_each_runs_step_that_a_slider_in_it_shows(
+    logged: dict[int, list[int]], first: int, length: int
+) -> None:
+    span = StepRange(first, first + length)
+
+    around = steps_around(logged, span)
+
+    assert around == {
+        run: {_shown_at(steps, slider) for slider in range(span.first, span.last + 1)}
+        for run, steps in logged.items()
+    }

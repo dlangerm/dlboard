@@ -41,6 +41,7 @@ from dlboard.models import (
     artifact_logged_column,
     artifact_tags_column,
     is_inlineable_artifact,
+    opening_span,
     overlay_key,
 )
 from dlboard.plugins.charts._artifact_tags import format_tags, format_tags_caption
@@ -421,15 +422,15 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
         drawn = _pictures(pictures, parameters, layers, x_col)
         has_tags = bool(drawn.per_run_captions)
         # The steps whose pictures were read, and what reads the next ones, for a chart that reads a window of them.
+        # Its bounds are the first steps', not those of the pictures read: a run's picture at the start of them may be
+        # before or after them (`steps_around`).
         runs = runs_by_experiment(df)
+        span = opening_span(all_steps, IMAGE_WINDOW_STEPS)
         window = (
-            _LoadedWindow(
-                first=int(pictures[x_col].min()) if not pictures.empty else all_steps[0],
-                last=int(pictures[x_col].max()) if not pictures.empty else all_steps[0],
-                runs=runs,
-                settings=parameters,
-            ).model_dump(mode="json")
-            if windowed and runs is not None
+            _LoadedWindow(first=span.first, last=span.last, runs=runs, settings=parameters).model_dump(
+                mode="json"
+            )
+            if windowed and runs is not None and span is not None
             else None
         )
 

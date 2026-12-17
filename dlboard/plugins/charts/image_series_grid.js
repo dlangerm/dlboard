@@ -86,7 +86,12 @@ window.dlImageSeriesGrid = (() => {
         const src = shown ? `${shown}&${data.grid.thumbnail_query}` : "";
         // A picture that is about to change gets a spinner over its thumbnail until the new picture has loaded. Only the
         // picture the thumbnail shows when a load ends clears it, so a picture replaced in the meantime changes nothing.
-        if (src && picture.getAttribute("src") !== src) {
+        // One whose window has not arrived is another step's, so it gets the spinner too, until the window brings its own.
+        if (url === undefined) {
+            thumb.setAttribute("data-dl-loading", "");
+        } else if (picture.getAttribute("src") === src && picture.complete) {
+            thumb.removeAttribute("data-dl-loading");
+        } else if (src && picture.getAttribute("src") !== src) {
             const settle = () => {
                 if (picture.getAttribute("src") === src) {
                     thumb.removeAttribute("data-dl-loading");

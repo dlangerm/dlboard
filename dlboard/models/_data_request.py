@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import bisect
 import dataclasses
 import typing
 
 from dlboard._compat import StrEnum
+from dlboard.models._data_store import StepRange
 from dlboard.models._key_patterns import KeyPatterns
 from dlboard.models._metric import MetricReductions
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
     from dlboard.models._panel_frame import SeriesBandRequest
 
 EVERY_KEY: typing.Final = frozenset({"*"})
@@ -46,6 +50,28 @@ def thinned(steps: list[int], most: int) -> list[int]:
     return kept if kept[-1] == steps[-1] else [*kept, steps[-1]]
 
 
+def opening_span(logged: Iterable[int], steps: int) -> StepRange | None:
+    """The first `steps` of the steps `logged` (any run's), as a range: where a slider starts (`WindowAt.FIRST`)."""
+    every = sorted(set(logged))
+    return StepRange(every[0], every[min(steps, len(every)) - 1]) if every else None
+
+
+def steps_around(logged: Mapping[int, Sequence[int]], span: StepRange) -> dict[int, set[int]]:
+    """
+    The steps of each run of `logged` (in order, by run) whose artifact a slider anywhere in `span` shows.
+
+    A run shows its latest step at or before the slider, or its first while it has none: so its own steps in `span`, and
+    the one it shows at the start of it, which a run that logs less often than the others has before `span`.
+    """
+    around: dict[int, set[int]] = {}
+    for run, steps in logged.items():
+        if steps:
+            after = bisect.bisect_right(steps, span.first)
+            within = steps[after : bisect.bisect_right(steps, span.last)]
+            around[run] = {steps[after - 1] if after else steps[0], *within}
+    return around
+
+
 @dataclasses.dataclass(frozen=True)
 class ArtifactWindow:
     """
@@ -68,8 +94,8 @@ class ArtifactWindow:
         """The steps of each run the window reads, of the ones each `logged` (in order, by run)."""
         match self.at:
             case WindowAt.FIRST:
-                first = set(sorted({step for steps in logged.values() for step in steps})[: self.steps])
-                return {run: first.intersection(steps) for run, steps in logged.items()}
+                span = opening_span((step for steps in logged.values() for step in steps), self.steps)
+                return steps_around(logged, span) if span is not None else {}
             case WindowAt.LATEST:
                 return {run: {steps[-1]} for run, steps in logged.items() if steps}
             case WindowAt.EARLIEST:
