@@ -4,9 +4,22 @@ from __future__ import annotations
 
 import typing
 
-from dlboard.models import RUN_NAME_COLUMN, MetricColumn, hparam_column
+from dlboard.models import (
+    ARTIFACT_COLUMN_PREFIX,
+    HISTOGRAM_COLUMN_PREFIX,
+    HPARAM_COLUMN_PREFIX,
+    IDENTITY_COLUMNS,
+    NO_DATA_COLUMNS,
+    RUN_CONTEXT_COLUMN,
+    RUN_NAME_COLUMN,
+    KeyPatterns,
+    MetricColumn,
+    hparam_column,
+)
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import pandas as pd
 
 
@@ -45,3 +58,22 @@ def run_names(dataframe: pd.DataFrame) -> dict[int, str]:
         return {}
     named = dataframe.drop_duplicates(MetricColumn.RUN_ID)[[MetricColumn.RUN_ID, RUN_NAME_COLUMN]].dropna()
     return {int(run): str(name) for run, name in named.itertuples(index=False)}
+
+
+_NOT_METRIC_PREFIXES: typing.Final = (HPARAM_COLUMN_PREFIX, ARTIFACT_COLUMN_PREFIX, HISTOGRAM_COLUMN_PREFIX)
+"""The columns of a panel frame that hold a hyperparameter, an artifact or a histogram: never a metric a pattern names."""
+
+
+def metric_columns(dataframe: pd.DataFrame, metrics: Sequence[str]) -> list[str]:
+    """
+    The metrics of a panel frame that `metrics` names (names, and patterns: `KeyPatterns`), in the order it names them.
+
+    A column that says where a row is (`step`) is a metric only by name: `*` is every metric logged, not `step` too.
+    """
+    bookkeeping = [c for c in MetricColumn if c in dataframe.columns and c not in IDENTITY_COLUMNS]
+    logged = [
+        c
+        for c in dataframe.columns
+        if c not in NO_DATA_COLUMNS and c != RUN_CONTEXT_COLUMN and not c.startswith(_NOT_METRIC_PREFIXES)
+    ]
+    return KeyPatterns(tuple(metrics)).select([*logged, *bookkeeping], reserved=bookkeeping)
