@@ -334,6 +334,10 @@ def render_chart_item(
     keeps_view = models.ChartTypeRegistry.keeps_viewer_state(chart)
     # A locked chart says so without a hover, as the badge does: it is drawn unlike its neighbours, and this is why.
     shown = [*([badge] if badge else []), *([lock] if chart.locked else [])]
+    natural = chart.natural_width(context)
+    # A fill panel's chart spans as many of its columns as it draws itself across: a grid of pictures is not squeezed
+    # into the one column a line chart takes.
+    spans = {"gridColumn": f"span {max(1, round(natural / models.FILL_MIN_CHART_WIDTH))}"}
     return dmc.Stack(
         [
             *([dmc.Group(shown, gap="xs")] if shown else []),
@@ -348,8 +352,10 @@ def render_chart_item(
         ],
         id=CHART_CONTENT.of(panel.name, index),
         gap="xs",
-        w="100%" if panel.layout == "grid" else chart.natural_width(context),
+        # A grid's columns size the charts in them; a packed chart is as wide as it draws itself.
+        w=natural if panel.layout == "packed" else "100%",
         maw="100%",
+        style=spans if panel.layout == "fill" else None,
         p="xs",
         pos="relative",
         className="dl-chart-item",

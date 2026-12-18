@@ -1828,7 +1828,7 @@ def test_changes_in_a_saved_view_leave_the_shared_view_alone(
     columns.press("Tab")
     expect(columns).to_have_value("2")
     shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
-    assert {(p.layout, p.grid_columns) for p in shared.panels} == {("packed", 3)}
+    assert {(p.layout, p.grid_columns) for p in shared.panels} == {("fill", 3)}
 
     page.get_by_role("textbox", name="View", exact=True).click()
     page.get_by_role("option", name="Shared view").click()
@@ -2808,6 +2808,8 @@ def test_a_panels_charts_are_paged_and_filtered_by_metric_name(
     page.locator(".dl-panel-item-header", has_text="g").first.click()
     expect(charts).to_have_count(12)
     expect(page).not_to_have_url(re.compile(r"charts="))
+    # Measured once drawn: a card not yet drawn is shorter, and the page then too short to scroll its header away.
+    expect(charts.last.locator(".recharts-surface")).to_be_visible()
 
     # Nothing sits above the charts: the filter is in the panel's header, and the pager (centered) is
     # under the last chart.

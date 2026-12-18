@@ -54,3 +54,27 @@ def test_each_user_lists_and_deletes_only_their_own_views(store: SQLLiteStore, e
     assert store.get_view(BasicExperimentPage, theirs) is not None
     assert store.get_view(BasicExperimentPage, a) is None
     assert [v.id for v in store.list_views(experiment_id, me.id)] == [b]
+
+
+def test_a_saved_panel_keeps_its_layout_where_a_panel_made_now_fills(
+    store: SQLLiteStore, experiment_id: int
+) -> None:
+    """A panel saved before "fill" was the default (#970) named the "packed" it had, so it keeps it."""
+    owner = store.get_or_create_user(models.Principal.unverified("me"))
+    view = store.create_view(
+        BasicExperimentPage,
+        NewPage[Any, Any](
+            experiment_id=experiment_id,
+            owner_id=owner.id,
+            name="layouts",
+            panels=[
+                PanelInstance[Any, Any](name="saved", layout="packed"),
+                PanelInstance[Any, Any](name="new"),
+            ],
+        ),
+    )
+
+    saved = store.get_view(BasicExperimentPage, view.id)
+
+    assert saved is not None
+    assert [panel.layout for panel in saved.panels] == ["packed", "fill"]

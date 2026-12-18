@@ -154,13 +154,20 @@ def render_panel_grid(
     items = render_panel_charts(panel, frames, indexes, page_size)
     # Read by the image series' slider lock (`image_series_lock.js`): which charts move together.
     sync_marker = cast("dict[str, Any]", {"data-dl-panel-sync": "1"} if panel.sync else {})
-    return (
-        dmc.SimpleGrid(
-            items, id=PANEL_GRID.of(panel.name), cols=panel.grid_columns, spacing="lg", **sync_marker
-        )
-        if panel.layout == "grid"
-        else dmc.Flex(items, justify="flex-start", gap="lg", wrap="wrap", **sync_marker)
-    )
+    match panel.layout:
+        case "grid":
+            return dmc.SimpleGrid(
+                items, id=PANEL_GRID.of(panel.name), cols=panel.grid_columns, spacing="lg", **sync_marker
+            )
+        case "fill":
+            columns = f"repeat(auto-fill, minmax(min({models.FILL_MIN_CHART_WIDTH}px, 100%), 1fr))"
+            return html.Div(
+                items,
+                style={"display": "grid", "gridTemplateColumns": columns, "gap": "var(--mantine-spacing-lg)"},
+                **sync_marker,
+            )
+        case "packed":
+            return dmc.Flex(items, justify="flex-start", gap="lg", wrap="wrap", **sync_marker)
 
 
 def render_panel_content(

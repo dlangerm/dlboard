@@ -72,8 +72,10 @@ MAX_GRID_COLUMNS: typing.Final = 6
 GridColumns = typing.Annotated[int, Field(ge=MIN_GRID_COLUMNS, le=MAX_GRID_COLUMNS)]
 """How many columns a panel's `"grid"` layout has -- the one range both the model and the UI use."""
 
-PanelLayout = typing.Literal["packed", "grid"]
+PanelLayout = typing.Literal["packed", "grid", "fill"]
 """How a panel lays out its charts: see `PanelInstance.layout`."""
+FILL_MIN_CHART_WIDTH: typing.Final = 400
+"""The narrowest a chart of a `"fill"` panel is drawn: its columns are as many as fit at this width."""
 
 
 class ColumnKind(StrEnum):
@@ -737,9 +739,13 @@ class PanelInstance(BaseModel, typing.Generic[_Dataframe, _Chart], frozen=True, 
     sync: bool = True
     """Whether synced-capable charts in this panel move together: line charts share a hover/tooltip crosshair, image and Plotly charts their step slider."""
 
-    layout: PanelLayout = "packed"
-    """`"packed"` sizes each chart to its own natural width and wraps them left-to-right;
-    `"grid"` forces every chart onto an equal-width column instead."""
+    layout: PanelLayout = "fill"
+    """
+    `"fill"` has as many equal-width columns as fit at `FILL_MIN_CHART_WIDTH`, so a wider screen shows more charts a row,
+    each stretched to fill its column; `"packed"` (the default before 0.29, which a panel saved then keeps, since a saved
+    panel names its layout) sizes each chart to its own natural width and wraps them left-to-right; `"grid"` forces every
+    chart onto an equal-width column instead.
+    """
 
     grid_columns: GridColumns = 3
     """How many equal-width columns the `"grid"` layout has; unused by `"packed"`."""

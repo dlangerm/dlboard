@@ -196,7 +196,7 @@ interface PanelMenuItem {
 /** A panel's settings, as its actions menu shows and changes them. */
 interface PanelSettings {
     sync: boolean;
-    layout: "packed" | "grid";
+    layout: "packed" | "grid" | "fill";
     grid_columns: number;
 }
 

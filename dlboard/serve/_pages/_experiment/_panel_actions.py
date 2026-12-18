@@ -128,7 +128,7 @@ PANEL_MENU: Final = PanelMenu(
         PanelMenuGroup(items=[_item(PanelCommand.DELETE, "Delete panel…", Icon.DELETE, danger=True)]),
     ],
     sync_label="Sync crosshair and step across charts",
-    layouts={"packed": "Packed", "grid": "Grid"},
+    layouts={"fill": "Fill", "packed": "Packed", "grid": "Grid"},
     columns_label="Grid columns",
     min_columns=models.MIN_GRID_COLUMNS,
     max_columns=models.MAX_GRID_COLUMNS,
