@@ -54,6 +54,8 @@ _BOOKKEEPING_COLS = frozenset({MetricColumn.RUN_ID, MetricColumn.TIMESTAMP_UTC})
 
 READ_NOTE_FACTOR: typing.Final = 4
 """A chart that read more than this many times the points it can draw (`max_points`) says how many it read."""
+DEFAULT_MAX_METRICS: typing.Final = 12
+"""The most metrics a line chart draws unless told otherwise: each is a color of its own, and past a dozen they are too many to tell apart."""
 
 
 def not_against_itself(column: str, x_axis: str) -> None:
@@ -295,7 +297,7 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
         default=12, ge=1, le=24, title="Max groups (Group by)"
     )
     """The most groups drawn, in the order of their values: past a dozen the bands are too many to tell apart."""
-    max_metrics: typing.Annotated[int, ADVANCED_SECTION] = Field(default=12, ge=1, le=24)
+    max_metrics: typing.Annotated[int, ADVANCED_SECTION] = Field(default=DEFAULT_MAX_METRICS, ge=1, le=24)
     """The most metrics drawn, in the order they are named: each is a color of its own, and past a dozen they are too many to tell apart."""
 
     @model_validator(mode="before")

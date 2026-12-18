@@ -36,13 +36,14 @@ from dlboard.serve._pages._experiment._chart_autogen import (
     Suggestion,
     SuggestionKind,
     SuggestSort,
-    band_suggestion,
     build_auto_panels,
     build_suggestions,
+    family_suggestion,
     find_charted_keys,
     find_uncharted_keys,
     group_keys_into_panels,
     limit_panel_groups,
+    metric_families,
     panel_to_open,
     parse_selection,
     suggestions_for_panel,
@@ -368,8 +369,8 @@ def _render_suggestions(page: _Page[Suggestion], *, filtered_out_all: bool = Fal
         match kind:
             case ColumnKind.METRIC:
                 return "Metrics"
-            case ColumnKind.SERIES_BAND:
-                return "Metric bands"
+            case ColumnKind.FAMILY:
+                return "Metric families"
             case ColumnKind.ARTIFACT:
                 return "Artifacts"
             case ColumnKind.HISTOGRAM:
@@ -493,8 +494,8 @@ def _suggestions_to_add(
     The suggestions `picked` names, with the charts they would be added as, and the catalog they were made from.
 
     A metric's chart depends on its shape, so only the picked metrics are judged. Artifacts and histograms are built
-    for every uncharted one, since an artifact's chart depends on the artifacts beside it. A band is the chart of the
-    family its key (a template) names.
+    for every uncharted one, since an artifact's chart depends on the artifacts beside it. A family's chart is that of the
+    family its key (a template) names, judged by one of its metrics.
     """
     curr_page = page_model.BasicExperimentPage.model_validate_json(page_json)
     store = get_data_store()
@@ -506,18 +507,28 @@ def _suggestions_to_add(
         listing.delimiter or _DEFAULT_DELIMITER,
         _SPLIT_MODE.validate_python(listing.mode),
     )
+    families = metric_families(catalog.metrics, delimiter)
+    picked_families = {
+        key: families[key] for kind, key in picked if kind is ColumnKind.FAMILY and key in families
+    }
+    single = single_value_metrics(
+        store, experiments, [*metrics, *(keys[0] for keys in picked_families.values())]
+    )
     suggestions = build_suggestions(
         uncharted._replace(metrics=metrics),
         catalog,
-        single_value=single_value_metrics(store, experiments, metrics),
+        single_value=single,
         delimiter=delimiter,
         mode=split_mode,
         lightning=panel_data.any_lightning(store, experiments),
     )
-    bands = [
-        band_suggestion(key, delimiter, split_mode) for kind, key in picked if kind is ColumnKind.SERIES_BAND
+    chosen = [
+        *(
+            family_suggestion(template, keys, single_value=single, delimiter=delimiter, mode=split_mode)
+            for template, keys in picked_families.items()
+        ),
+        *(s for s in suggestions if (s.kind, s.key) in picked),
     ]
-    chosen = [*bands, *(s for s in suggestions if (s.kind, s.key) in picked)]
     # A panel's own drawer lists suggestions moved into it (`suggestions_for_panel`), so they are added there too.
     scope = listing.scope
     return catalog, chosen if scope is None else [s._replace(panel_name=scope) for s in chosen]

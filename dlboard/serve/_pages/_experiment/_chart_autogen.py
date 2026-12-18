@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import typing
+from collections import Counter
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -31,7 +32,7 @@ from dlboard.plugins.charts.file_list import FileListChart
 from dlboard.plugins.charts.git_diff import GitDiffChart
 from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.image_series import ImageChart
-from dlboard.plugins.charts.line_chart import LineChart
+from dlboard.plugins.charts.line_chart import DEFAULT_MAX_METRICS, LineChart
 from dlboard.plugins.charts.plotly_chart import PlotlyChart
 from dlboard.plugins.charts.run_context import RunContextChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
@@ -115,6 +116,7 @@ def panel_name_for_group(group: str, kind: ColumnKind, *, granularity: str | Non
             | ColumnKind.GROUPING
             | ColumnKind.LAYER
             | ColumnKind.SERIES_BAND
+            | ColumnKind.FAMILY
             | ColumnKind.RUN_CONTEXT
         ):
             name = group
@@ -235,26 +237,71 @@ def default_artifact_charts(keys: typing.Iterable[str], catalog: ColumnCatalog) 
     return charts
 
 
-FOLD_AT_KEYS: Final = 12
-"""How many keys must share a template before autogen charts them as one band, not a chart each."""
+FAMILY_MIN_KEYS: Final = 3
+"""How many metrics must share a template (`metric_families`) before autogen charts them as one, not a chart each."""
 
 
-def folded_templates(keys: typing.Iterable[str]) -> dict[str, list[str]]:
+def _templates(key: str, delimiter: str) -> list[str]:
     """
-    The templates that at least `FOLD_AT_KEYS` of `keys` share, with the keys each covers.
+    The templates `key` may be one of a family by: its digits, and the last segment of a key at least three deep.
 
-    A template (`layer_#/grad_norm`, see `family_template`) names those keys and no others, so the band it makes
-    spreads over the family and charts nothing else.
+    `layer_#/grad_norm` (`family_template`) stands for the digits, `test/f1/*` for the classes of a metric: never the
+    metrics of a split (`train/*`).
+    """
+    digits = family_template(key)
+    segments = key.split(delimiter) if delimiter and not KeyPatterns((key,)).wildcards else list[str]()
+    return [
+        *([digits] if digits != key else []),
+        *([delimiter.join([*segments[:-1], "*"])] if len(segments) >= 3 else []),  # noqa: PLR2004 -- a class of a metric
+    ]
+
+
+def metric_families(keys: typing.Sequence[str], delimiter: str) -> dict[str, list[str]]:
+    """
+    The families of `keys`: each template that at least `FAMILY_MIN_KEYS` of them share, with the keys it names.
+
+    A template names its keys and no others, so the chart it makes charts nothing else: digits only ever stand for
+    digits, and a family of a key's last segment is one only if no deeper key starts as they do (`test/f1/*` would name
+    `test/f1/cat/top5` too). A key is of one family at most, the largest it is in.
     """
     by_template: dict[str, list[str]] = {}
     for key in keys:
-        by_template.setdefault(family_template(key), []).append(key)
-    return {template: members for template, members in by_template.items() if len(members) >= FOLD_AT_KEYS}
+        for template in _templates(key, delimiter):
+            by_template.setdefault(template, []).append(key)
+    # How many keys start with each prefix a segment family's template has, to tell whether it names only its own.
+    under = Counter(
+        delimiter.join(segments[:depth]) + delimiter
+        for segments in (key.split(delimiter) for key in keys if delimiter)
+        for depth in range(1, len(segments))
+    )
+    families: dict[str, list[str]] = {}
+    claimed: set[str] = set()
+    for template, members in sorted(by_template.items(), key=lambda item: (-len(item[1]), item[0])):
+        exact = not template.endswith("*") or under[template[:-1]] == len(members)
+        if len(members) >= FAMILY_MIN_KEYS and exact and claimed.isdisjoint(members):
+            families[template] = members
+            claimed.update(members)
+    return families
 
 
-def series_band_chart(pattern: str) -> ChartInstance[typing.Any, typing.Any]:
-    """The band of every metric `pattern` matches, in place of a chart of each of them."""
-    return ChartInstance(chart_type=SeriesBandChart.name, parameters={"metrics": [pattern]})
+def family_panel_name(template: str, delimiter: str, mode: SplitMode) -> str:
+    """The panel a family's chart lands in: the group of what its template names, less a class's wildcard (`test/f1`)."""
+    group = split_group_name(template.removesuffix(f"{delimiter}*"), delimiter, mode)
+    return panel_name_for_group(group, ColumnKind.FAMILY)
+
+
+def family_chart(template: str, *, single_value: bool, size: int) -> ChartInstance[typing.Any, typing.Any]:
+    """
+    The one chart of a family of `size` metrics, in place of a chart of each, by the family's shape.
+
+    A bar chart of each run's value of each if they are single values, else a line of each, or past what a line chart
+    draws (`DEFAULT_MAX_METRICS`) a band of their spread.
+    """
+    if single_value:
+        return ChartInstance(chart_type=BarChart.name, parameters={"metrics": [template]})
+    if size <= DEFAULT_MAX_METRICS:
+        return ChartInstance(chart_type=LineChart.name, parameters={"metrics": [template], "x_axis": "step"})
+    return ChartInstance(chart_type=SeriesBandChart.name, parameters={"metrics": [template]})
 
 
 def _exclude_pattern(word: str) -> re.Pattern[str]:
@@ -308,19 +355,18 @@ def group_keys_into_panels(
     Only the keys `keep` keeps are grouped, so a panel it leaves empty is not there at all.
     """
     panels: dict[str, list[tuple[str, ColumnKind]]] = {}
-    folded = folded_templates(catalog.metrics)
-    folded_keys = {key for members in folded.values() for key in members}
+    families = metric_families(catalog.metrics, delimiter)
+    in_family = {key for members in families.values() for key in members}
     for column in catalog.metrics:
-        if column in folded_keys:
+        if column in in_family:
             continue
         granularity = lightning_granularity(column) if lightning else None
         group = split_group_name(column, delimiter, mode)
         panel_name = panel_name_for_group(group, ColumnKind.METRIC, granularity=granularity)
         panels.setdefault(panel_name, []).append((column, ColumnKind.METRIC))
-    for template in folded:
-        group = split_group_name(template, delimiter, mode)
-        panels.setdefault(panel_name_for_group(group, ColumnKind.SERIES_BAND), []).append(
-            (template, ColumnKind.SERIES_BAND)
+    for template in families:
+        panels.setdefault(family_panel_name(template, delimiter, mode), []).append(
+            (template, ColumnKind.FAMILY)
         )
     # A run's uncommitted changes are part of what produced it: their diff goes beside the runs' context, after it.
     with_context: list[tuple[str, ColumnKind]] = []
@@ -354,7 +400,7 @@ def panel_to_open(panels: typing.Sequence[PanelInstance[typing.Any, typing.Any]]
 
 AUTO_MAX_CHARTS: Final = 1000
 """
-Most charts auto-generate makes at once. Keys that are not one family, so cannot fold into a band, would otherwise make a
+Most charts auto-generate makes at once. Keys that are not one family, so cannot fold into one chart, would otherwise make a
 chart each, and a page of thousands of charts. The keys left out stay uncharted, so "Suggest charts" still reaches them.
 """
 
@@ -365,7 +411,7 @@ def limit_panel_groups(
     """
     At most `limit` charts of `groups`, and how many charts were left out.
 
-    A band, an artifact or a histogram is one chart for a whole family or a whole key, so they are kept first and the
+    A family, an artifact or a histogram is one chart for a whole family or a whole key, so they are kept first and the
     metrics, a chart each, take what is left. What is kept stays in its order.
     """
     entries = [(panel, entry) for panel, entries in groups.items() for entry in entries]
@@ -401,8 +447,14 @@ def build_auto_panels(  # noqa: PLR0913
     artifact_charts = {
         a.label: a.chart for a in default_artifact_charts(catalog.artifact_chart_types, catalog)
     }
+    families = metric_families(catalog.metrics, delimiter)
+    charted = [(key, kind) for entries in groups.values() for key, kind in entries]
+    # A family is judged by one of its metrics: they share a name, and so how they were logged.
     single = single_value(
-        [key for entries in groups.values() for key, kind in entries if kind is ColumnKind.METRIC]
+        [
+            *(key for key, kind in charted if kind is ColumnKind.METRIC),
+            *(families[key][0] for key, kind in charted if kind is ColumnKind.FAMILY),
+        ]
     )
     run_context = default_run_context_chart()
 
@@ -414,11 +466,17 @@ def build_auto_panels(  # noqa: PLR0913
                 return artifact_charts[key]
             case ColumnKind.HISTOGRAM:
                 return default_chart_for_histogram(key)
-            case ColumnKind.SERIES_BAND:
-                return series_band_chart(key)
+            case ColumnKind.FAMILY:
+                return family_chart(key, single_value=families[key][0] in single, size=len(families[key]))
             case ColumnKind.RUN_CONTEXT if run_context is not None:
                 return run_context
-            case ColumnKind.HPARAM | ColumnKind.GROUPING | ColumnKind.LAYER | ColumnKind.RUN_CONTEXT:
+            case (
+                ColumnKind.HPARAM
+                | ColumnKind.GROUPING
+                | ColumnKind.LAYER
+                | ColumnKind.RUN_CONTEXT
+                | ColumnKind.SERIES_BAND
+            ):
                 msg = f"no chart is generated for a {kind} key"
                 raise ValueError(msg)
 
@@ -492,7 +550,7 @@ def find_charted_keys(
 
 SuggestionKind = Literal[
     ColumnKind.METRIC,
-    ColumnKind.SERIES_BAND,
+    ColumnKind.FAMILY,
     ColumnKind.ARTIFACT,
     ColumnKind.HISTOGRAM,
     ColumnKind.RUN_CONTEXT,
@@ -539,13 +597,20 @@ def visible_suggestions(
             return sorted(matching, key=lambda s: (s.panel_name, s.key))
 
 
-def band_suggestion(template: str, delimiter: str, mode: SplitMode) -> Suggestion:
-    """The suggestion of one band for the family `template` names (see `folded_templates`)."""
+def family_suggestion(
+    template: str,
+    members: typing.Sequence[str],
+    *,
+    single_value: frozenset[str],
+    delimiter: str,
+    mode: SplitMode,
+) -> Suggestion:
+    """The suggestion of one chart of the family `template` names (`metric_families`), by its shape (`family_chart`)."""
     return Suggestion(
         key=template,
-        kind=ColumnKind.SERIES_BAND,
-        panel_name=panel_name_for_group(split_group_name(template, delimiter, mode), ColumnKind.SERIES_BAND),
-        chart=series_band_chart(template),
+        kind=ColumnKind.FAMILY,
+        panel_name=family_panel_name(template, delimiter, mode),
+        chart=family_chart(template, single_value=members[0] in single_value, size=len(members)),
     )
 
 
@@ -562,10 +627,14 @@ def build_suggestions(  # noqa: PLR0913
     Turn uncharted keys into ready-to-add `Suggestion`s, grouped the same way as auto-populate.
 
     `single_value` says which metrics are single-valued (a bar chart), and `catalog` which chart type displays each
-    artifact key, exactly as they do for `build_auto_panels`. A family of at least `FOLD_AT_KEYS` metrics is one band
-    suggested for all of them (the key of a `SERIES_BAND` suggestion is its template), not a line chart for each.
+    artifact key, exactly as they do for `build_auto_panels`. A family of the catalog's metrics (`metric_families`) none of
+    which is charted yet is one chart suggested for all of them (the key of a `FAMILY` suggestion is its template), not a
+    chart each.
     """
-    families = folded_templates(uncharted.metrics)
+    left = set(uncharted.metrics)
+    families = {
+        t: keys for t, keys in metric_families(catalog.metrics, delimiter).items() if left.issuperset(keys)
+    }
     folded = {key for members in families.values() for key in members}
     suggestions = [
         Suggestion(
@@ -581,7 +650,10 @@ def build_suggestions(  # noqa: PLR0913
         for column in uncharted.metrics
         if column not in folded
     ]
-    suggestions.extend(band_suggestion(template, delimiter, mode) for template in families)
+    suggestions.extend(
+        family_suggestion(template, members, single_value=single_value, delimiter=delimiter, mode=mode)
+        for template, members in families.items()
+    )
     suggestions.extend(
         Suggestion(
             key=artifact.label,

@@ -291,7 +291,7 @@ def _console_output(config: _Sweep) -> list[bytes]:
 
 
 _CLASSES = 12
-"""How many classes the sweep's per-class accuracy is logged for: enough to fold into one band (`FOLD_AT_KEYS`)."""
+"""How many classes the sweep's per-class accuracy is logged for: a family, drawn as one band of its spread."""
 
 
 def _per_class_accuracy(
