@@ -20,6 +20,7 @@ from dlboard.models import (
     Artifact,
     ChartInstance,
     ChartType,
+    ChartTypeRegistry,
     ColumnKind,
     KeyPatterns,
     OverlayKey,
@@ -39,6 +40,8 @@ from dlboard.plugins.charts.series_band import SeriesBandChart
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from pydantic import BaseModel
 
     from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog
 
@@ -117,6 +120,7 @@ def panel_name_for_group(group: str, kind: ColumnKind, *, granularity: str | Non
             | ColumnKind.LAYER
             | ColumnKind.SERIES_BAND
             | ColumnKind.FAMILY
+            | ColumnKind.CLAIMED
             | ColumnKind.RUN_CONTEXT
         ):
             name = group
@@ -237,6 +241,54 @@ def default_artifact_charts(keys: typing.Iterable[str], catalog: ColumnCatalog) 
     return charts
 
 
+class ClaimedChart(typing.NamedTuple):
+    """A chart a chart type made of some keys it claimed (`ChartType.claim_keys`)."""
+
+    key: str
+    """The first key it covers: what it is listed as, and whose panel it lands in."""
+    kind: Literal[ColumnKind.METRIC, ColumnKind.ARTIFACT]
+    """The kind of that key, which names the panel (`panel_name_for_group`)."""
+    chart: ChartInstance[typing.Any, typing.Any]
+    metrics: frozenset[str]
+    """Every metric it charts."""
+    artifacts: frozenset[str]
+    """Every artifact key it charts."""
+
+    def panel_name(self, delimiter: str, mode: SplitMode) -> str:
+        """The panel it lands in: that of its first key."""
+        return panel_name_for_group(split_group_name(self.key, delimiter, mode), self.kind)
+
+
+def claimed_charts(metrics: typing.Sequence[str], artifacts: typing.Sequence[str]) -> list[ClaimedChart]:
+    """
+    The charts the registered chart types claim of these keys (`ChartType.claim_keys`), in the order they registered.
+
+    Each is offered the keys none before it claimed, and a claim of a key it was not offered (or of none) is refused, so
+    a key is charted once.
+    """
+    free_metrics, free_artifacts = set(metrics), set(artifacts)
+    claimed: list[ClaimedChart] = []
+    for chart_type in ChartTypeRegistry.chart_types():
+        offered = [k for k in metrics if k in free_metrics], [k for k in artifacts if k in free_artifacts]
+        for claim in chart_type.claim_keys(*offered):
+            if not claim.metrics <= free_metrics or not claim.artifacts <= free_artifacts:
+                continue
+            first = next((k for k in metrics if k in claim.metrics), None)
+            key, kind = (
+                (first, ColumnKind.METRIC)
+                if first is not None
+                else (next((k for k in artifacts if k in claim.artifacts), None), ColumnKind.ARTIFACT)
+            )
+            if key is None:
+                continue
+            free_metrics -= claim.metrics
+            free_artifacts -= claim.artifacts
+            parameters: BaseModel = claim.parameters
+            chart = ChartInstance(chart_type=chart_type.name, parameters=parameters.model_dump(mode="json"))
+            claimed.append(ClaimedChart(key, kind, chart, claim.metrics, claim.artifacts))
+    return claimed
+
+
 FAMILY_MIN_KEYS: Final = 3
 """How many metrics must share a template (`metric_families`) before autogen charts them as one, not a chart each."""
 
@@ -336,13 +388,14 @@ class KeyFilter(typing.NamedTuple):
         )
 
 
-def group_keys_into_panels(
+def group_keys_into_panels(  # noqa: PLR0913
     catalog: ColumnCatalog,
     *,
     delimiter: str,
     mode: SplitMode,
     lightning: bool = False,
     keep: KeyFilter = KeyFilter(),  # noqa: B008 -- immutable
+    claims: typing.Sequence[ClaimedChart] = (),
 ) -> dict[str, list[tuple[str, ColumnKind]]]:
     """
     Every known metric/artifact key, grouped by `delimiter`/`mode` under the panel it'd land in.
@@ -355,10 +408,13 @@ def group_keys_into_panels(
     Only the keys `keep` keeps are grouped, so a panel it leaves empty is not there at all.
     """
     panels: dict[str, list[tuple[str, ColumnKind]]] = {}
-    families = metric_families(catalog.metrics, delimiter)
+    covered = frozenset[str]().union(*(claim.metrics for claim in claims))
+    families = {
+        t: keys for t, keys in metric_families(catalog.metrics, delimiter).items() if covered.isdisjoint(keys)
+    }
     in_family = {key for members in families.values() for key in members}
     for column in catalog.metrics:
-        if column in in_family:
+        if column in in_family or column in covered:
             continue
         granularity = lightning_granularity(column) if lightning else None
         group = split_group_name(column, delimiter, mode)
@@ -368,9 +424,13 @@ def group_keys_into_panels(
         panels.setdefault(family_panel_name(template, delimiter, mode), []).append(
             (template, ColumnKind.FAMILY)
         )
+    for claim in claims:
+        panels.setdefault(claim.panel_name(delimiter, mode), []).append((claim.key, ColumnKind.CLAIMED))
     # A run's uncommitted changes are part of what produced it: their diff goes beside the runs' context, after it.
     with_context: list[tuple[str, ColumnKind]] = []
-    for artifact in default_artifact_charts(catalog.artifact_chart_types, catalog):
+    claimed_artifacts = frozenset[str]().union(*(claim.artifacts for claim in claims))
+    unclaimed_artifacts = [key for key in catalog.artifact_chart_types if key not in claimed_artifacts]
+    for artifact in default_artifact_charts(unclaimed_artifacts, catalog):
         if artifact.group_key == RUN_CONTEXT_DIFF_KEY:
             with_context.append((artifact.label, ColumnKind.ARTIFACT))
             continue
@@ -441,9 +501,13 @@ def build_auto_panels(  # noqa: PLR0913
     `single_value` says which of the metrics given to it are single-valued (a bar chart). It is asked about the metrics
     that are charted, after `AUTO_MAX_CHARTS` has left the rest out, so judging a key's shape costs what the page shows.
     """
+    claims = claimed_charts(catalog.metrics, list(catalog.artifact_chart_types))
     groups, _ = limit_panel_groups(
-        group_keys_into_panels(catalog, delimiter=delimiter, mode=mode, lightning=lightning, keep=keep)
+        group_keys_into_panels(
+            catalog, delimiter=delimiter, mode=mode, lightning=lightning, keep=keep, claims=claims
+        )
     )
+    claimed = {claim.key: claim.chart for claim in claims}
     artifact_charts = {
         a.label: a.chart for a in default_artifact_charts(catalog.artifact_chart_types, catalog)
     }
@@ -468,6 +532,8 @@ def build_auto_panels(  # noqa: PLR0913
                 return default_chart_for_histogram(key)
             case ColumnKind.FAMILY:
                 return family_chart(key, single_value=families[key][0] in single, size=len(families[key]))
+            case ColumnKind.CLAIMED:
+                return claimed[key]
             case ColumnKind.RUN_CONTEXT if run_context is not None:
                 return run_context
             case (
@@ -551,6 +617,7 @@ def find_charted_keys(
 SuggestionKind = Literal[
     ColumnKind.METRIC,
     ColumnKind.FAMILY,
+    ColumnKind.CLAIMED,
     ColumnKind.ARTIFACT,
     ColumnKind.HISTOGRAM,
     ColumnKind.RUN_CONTEXT,
@@ -630,12 +697,16 @@ def build_suggestions(  # noqa: PLR0913
     artifact key, exactly as they do for `build_auto_panels`. A family of the catalog's metrics (`metric_families`) none of
     which is charted yet is one chart suggested for all of them (the key of a `FAMILY` suggestion is its template), not a
     chart each.
+    Keys a registered chart type claims (`claimed_charts`) are suggested as its charts, before any of this.
     """
-    left = set(uncharted.metrics)
+    claims = claimed_charts(uncharted.metrics, uncharted.artifacts)
+    claimed_metrics = frozenset[str]().union(*(claim.metrics for claim in claims))
+    claimed_artifacts = frozenset[str]().union(*(claim.artifacts for claim in claims))
+    left = set(uncharted.metrics) - claimed_metrics
     families = {
         t: keys for t, keys in metric_families(catalog.metrics, delimiter).items() if left.issuperset(keys)
     }
-    folded = {key for members in families.values() for key in members}
+    folded = claimed_metrics.union(*families.values())
     suggestions = [
         Suggestion(
             key=column,
@@ -655,6 +726,10 @@ def build_suggestions(  # noqa: PLR0913
         for template, members in families.items()
     )
     suggestions.extend(
+        Suggestion(claim.key, ColumnKind.CLAIMED, claim.panel_name(delimiter, mode), claim.chart)
+        for claim in claims
+    )
+    suggestions.extend(
         Suggestion(
             key=artifact.label,
             kind=ColumnKind.ARTIFACT,
@@ -663,7 +738,9 @@ def build_suggestions(  # noqa: PLR0913
             ),
             chart=artifact.chart,
         )
-        for artifact in default_artifact_charts(uncharted.artifacts, catalog)
+        for artifact in default_artifact_charts(
+            [k for k in uncharted.artifacts if k not in claimed_artifacts], catalog
+        )
     )
     suggestions.extend(
         Suggestion(

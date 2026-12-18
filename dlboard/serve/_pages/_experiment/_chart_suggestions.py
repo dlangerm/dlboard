@@ -38,7 +38,7 @@ from dlboard.serve._pages._experiment._chart_autogen import (
     SuggestSort,
     build_auto_panels,
     build_suggestions,
-    family_suggestion,
+    claimed_charts,
     find_charted_keys,
     find_uncharted_keys,
     group_keys_into_panels,
@@ -331,6 +331,23 @@ def _pager(
     ]
 
 
+def _section_title(kind: SuggestionKind) -> str:
+    """The heading over the drawer's suggestions of `kind`."""
+    match kind:
+        case ColumnKind.METRIC:
+            return "Metrics"
+        case ColumnKind.FAMILY:
+            return "Metric families"
+        case ColumnKind.CLAIMED:
+            return "Plugin charts"
+        case ColumnKind.ARTIFACT:
+            return "Artifacts"
+        case ColumnKind.HISTOGRAM:
+            return "Histograms"
+        case ColumnKind.RUN_CONTEXT:
+            return "Run context"
+
+
 def _render_suggestions(page: _Page[Suggestion], *, filtered_out_all: bool = False) -> Component:
     """
     The suggestion rows, each a checkbox (for the selection) plus a one-click add, and Previous/Next to turn the page.
@@ -365,19 +382,6 @@ def _render_suggestions(page: _Page[Suggestion], *, filtered_out_all: bool = Fal
             wrap="nowrap",
         )
 
-    def _title(kind: SuggestionKind) -> str:
-        match kind:
-            case ColumnKind.METRIC:
-                return "Metrics"
-            case ColumnKind.FAMILY:
-                return "Metric families"
-            case ColumnKind.ARTIFACT:
-                return "Artifacts"
-            case ColumnKind.HISTOGRAM:
-                return "Histograms"
-            case ColumnKind.RUN_CONTEXT:
-                return "Run context"
-
     # One pass, straight into the sections it will be rendered in.
     sections: dict[SuggestionKind, list[Component]] = {kind: [] for kind in get_args(SuggestionKind)}
     for s in page.items:
@@ -393,7 +397,7 @@ def _render_suggestions(page: _Page[Suggestion], *, filtered_out_all: bool = Fal
             part
             for kind, rows in sections.items()
             if rows
-            for part in (dmc.Text(_title(kind), fw=600, size="sm", mt="sm"), *rows)
+            for part in (dmc.Text(_section_title(kind), fw=600, size="sm", mt="sm"), *rows)
         ]
         + _pager(page, SUGGEST_PREV_ID, SUGGEST_NEXT_ID),
         gap="xs",
@@ -493,42 +497,33 @@ def _suggestions_to_add(
     """
     The suggestions `picked` names, with the charts they would be added as, and the catalog they were made from.
 
-    A metric's chart depends on its shape, so only the picked metrics are judged. Artifacts and histograms are built
-    for every uncharted one, since an artifact's chart depends on the artifacts beside it. A family's chart is that of the
-    family its key (a template) names, judged by one of its metrics.
+    They are those the drawer lists (`build_suggestions` of every uncharted key), but a metric's chart depends on its
+    shape, so the picked metrics, and one metric of each picked family, are judged.
     """
     curr_page = page_model.BasicExperimentPage.model_validate_json(page_json)
     store = get_data_store()
     experiments = page_experiments(store, curr_page)
     catalog = ColumnCatalog.of_page(store, curr_page)
     uncharted = find_uncharted_keys(curr_page.panels, catalog)
-    metrics = [key for kind, key in picked if kind is ColumnKind.METRIC]
     delimiter, split_mode = (
         listing.delimiter or _DEFAULT_DELIMITER,
         _SPLIT_MODE.validate_python(listing.mode),
     )
     families = metric_families(catalog.metrics, delimiter)
-    picked_families = {
-        key: families[key] for kind, key in picked if kind is ColumnKind.FAMILY and key in families
-    }
-    single = single_value_metrics(
-        store, experiments, [*metrics, *(keys[0] for keys in picked_families.values())]
-    )
+    judged = [
+        key if kind is ColumnKind.METRIC else families[key][0]
+        for kind, key in picked
+        if kind is ColumnKind.METRIC or (kind is ColumnKind.FAMILY and key in families)
+    ]
     suggestions = build_suggestions(
-        uncharted._replace(metrics=metrics),
+        uncharted,
         catalog,
-        single_value=single,
+        single_value=single_value_metrics(store, experiments, judged),
         delimiter=delimiter,
         mode=split_mode,
         lightning=panel_data.any_lightning(store, experiments),
     )
-    chosen = [
-        *(
-            family_suggestion(template, keys, single_value=single, delimiter=delimiter, mode=split_mode)
-            for template, keys in picked_families.items()
-        ),
-        *(s for s in suggestions if (s.kind, s.key) in picked),
-    ]
+    chosen = [s for s in suggestions if (s.kind, s.key) in picked]
     # A panel's own drawer lists suggestions moved into it (`suggestions_for_panel`), so they are added there too.
     scope = listing.scope
     return catalog, chosen if scope is None else [s._replace(panel_name=scope) for s in chosen]
@@ -561,6 +556,7 @@ def _auto_groups(grouping: _AutoPreviewCtx | _AutoPopulateCtx) -> tuple[ColumnCa
             mode=_SPLIT_MODE.validate_python(grouping.mode),
             lightning=panel_data.any_lightning(store, page_experiments(store, page)),
             keep=KeyFilter.of(grouping.filter_text, grouping.exclude),
+            claims=claimed_charts(catalog.metrics, list(catalog.artifact_chart_types)),
         )
     )
     return catalog, groups, left_out

@@ -214,7 +214,7 @@ class ColumnCatalog:
                 return list(self.histograms)
             case ColumnKind.HPARAM:
                 return list(self.hparams)
-            case ColumnKind.SERIES_BAND | ColumnKind.FAMILY | ColumnKind.RUN_CONTEXT:
+            case ColumnKind.SERIES_BAND | ColumnKind.FAMILY | ColumnKind.CLAIMED | ColumnKind.RUN_CONTEXT:
                 msg = f"no field is populated from a {kind} column"
                 raise ValueError(msg)
             case ColumnKind.GROUPING:
