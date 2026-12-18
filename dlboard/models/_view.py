@@ -86,6 +86,8 @@ class ColumnKind(StrEnum):
     HISTOGRAM = "histogram"
     SERIES_BAND = "series_band"
     """The spread of several metrics' values at each step of a grid. No chart field is populated from one."""
+    FAMILY = "family"
+    """Metrics one template names (`test/f1/*`), which auto-generate and its suggestions chart as one. No chart field is populated from one, and no dataframe column is tagged with it."""
     HPARAM = "hparam"
     RUN_CONTEXT = "run_context"
     """What produced each run (`RunContext`), which a chart reads whole. No chart field is populated from one."""

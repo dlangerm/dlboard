@@ -65,7 +65,7 @@ def _uncharted(total: int) -> list[autogen.Suggestion]:
             key=f"m{i:04}",
             kind=ColumnKind.METRIC,
             panel_name="p",
-            chart=autogen.default_chart_for_metric(f"m{i:04}"),
+            charts=(autogen.default_chart_for_metric(f"m{i:04}"),),
         )
         for i in range(total)
     ]

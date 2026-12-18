@@ -228,7 +228,7 @@ Subclass `ChartType` and implement its abstract methods:
     The grid has fewer cells over many metrics, to keep the read to `BAND_PROBE_BUDGET` probes (`request.cells_for`).
     The read is an ordered probe of the index for each metric, run and grid cell, so it costs the metrics matched, not the steps a run trained, and a run that logs every 50 steps is covered as well as one that logs every step.
     Each cell is a stretch of steps ending at the one shown (the grid's cells run end to end), and a metric counts in it with its newest write there.
-    `plugins/charts/series_band.py` is the reference chart (`_band_traces.nested_band` draws the five traces of a spread, as the histogram chart's bands view does), and autogen uses it for a family of metrics that share a template (`layer_0/grad_norm` to `layer_99/grad_norm`, once there are at least 12 of them).
+    `plugins/charts/series_band.py` is the reference chart (`_band_traces.nested_band` draws the five traces of a spread, as the histogram chart's bands view does), and autogen uses it for a family of more series than a line chart draws (`layer_0/grad_norm` to `layer_99/grad_norm`), where a smaller family is a line chart of each, the classes of a metric (`test/f1/*`) a line chart each up to 50, and a family of single values a bar chart.
 
     Draw a run in `series_color(run_id)` and, for a line, dashed as `series_dash(run_id)` (its `dasharray` for an SVG or Recharts line, its `plotly` for Plotly's `line.dash`): the palette has eight colors, so runs eight apart share one and are told apart by their dash.
     Label a run where no line is, a caption or a table's header, with `series_swatch_class(run_id)`, a short line in the same color and dash.

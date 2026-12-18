@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.browser
 
-_KEYS = [f"loss/head_{head}" for head in range(6)]
+# Not a family (`metric_families`): no digits, and two parts deep, so a chart each.
+_KEYS = [f"loss/{part}" for part in ("total", "ce", "kl", "aux", "reg", "recon")]
 
 
 @pytest.mark.parametrize(("viewport", "per_row"), [(1920, 3), (3440, 6)])
