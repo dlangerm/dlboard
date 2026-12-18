@@ -856,12 +856,12 @@ def test_a_chart_of_its_own_x_axis_is_refused_so_a_page_drawing_by_epoch_leaves_
     assert loss.drawn_with(page).parameters["x_axis"] == "epoch"
 
 
-def test_line_chart_gives_its_value_axis_room_for_ticks_and_no_title_of_its_own() -> None:
+def test_line_chart_draws_its_value_axis_inside_the_plot_and_no_title_of_its_own() -> None:
     chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step"), _metrics_df(5))
 
     assert "yAxisLabel" not in _props(chart)
     y_axis = _props(chart)["yAxisProps"]
-    assert y_axis["width"] == VALUE_AXIS_WIDTH
+    assert y_axis["mirror"] is True
     js_source = Path(line_chart.__file__).with_name("line_chart_tooltip.js").read_text()
     assert f"window.dashMantineFunctions.{y_axis['tickFormatter']['function']} =" in js_source
 

@@ -32,7 +32,6 @@ from dlboard.models import (
 )
 from dlboard.plugins.charts._axis_label import (
     DEFAULT_MAX_AXIS_LABEL_CHARS,
-    VALUE_AXIS_WIDTH,
     MaxAxisLabelChars,
     fit_axis_label,
 )
@@ -171,12 +170,32 @@ def _placeable(df: pd.DataFrame, column: str, y_scale: YScale) -> tuple[pd.DataF
             return df[placeable], [dmc.Text(note, size="xs", c="dimmed")] if unplaceable else []
 
 
+_VALUE_AXIS: typing.Final = {
+    "width": 1,
+    "mirror": True,
+    "tickLine": False,
+    "tick": {
+        "fontSize": 12,
+        "fill": "currentColor",
+        "style": {
+            "paintOrder": "stroke",
+            "stroke": "var(--mantine-color-body)",
+            "strokeWidth": 3,
+            "strokeLinejoin": "round",
+        },
+    },
+}
+"""
+The value (y) axis, drawn inside the plot: each tick label just right of its left edge, centred on its gridline, which
+a halo of the page's background clears from behind the label.
+The axis takes 1 px (Recharts draws nothing for one of 0), so the plot starts at the chart's left edge however long its
+labels are: Recharts 2 can't size an axis to its labels, and a fixed width left a gap beside a short one.
+"""
+
+
 def _y_axis_props(y_scale: YScale) -> dict[str, typing.Any]:
-    """The value axis: its width and tick format, and for a log scale the scale and a domain of the data's own range."""
-    props: dict[str, typing.Any] = {
-        "width": VALUE_AXIS_WIDTH,
-        "tickFormatter": {"function": "lineChartValueTick"},
-    }
+    """The value axis: drawn inside the plot, with its tick format, and for a log scale the data's own range."""
+    props = _VALUE_AXIS | {"tickFormatter": {"function": "lineChartValueTick"}}
     match y_scale:
         case "linear":
             return props
@@ -600,12 +619,12 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
             # sampled at different rates) don't share row counts, so index-based
             # sync (Recharts' default) lines up the wrong points across charts.
             #
-            # Recharts' default margins are too tight for the ticks at the edges, which crowd the plot area
-            # (and the next chart over, once several sit side by side); give every edge breathing room.
+            # The margin leaves room for half a tick label at the top and the right, where the highest value and the
+            # last x tick are drawn centred on the plot's edge; none on the left, where the value axis is inside.
             lineChartProps={
                 "syncId": parameters.x_axis,
                 "syncMethod": "value",
-                "margin": {"left": 10, "right": 20, "top": 10, "bottom": 10},
+                "margin": {"left": 0, "right": 20, "top": 7, "bottom": 10},
             },
         )
         return titled(parameters.title, plot, *notes)
