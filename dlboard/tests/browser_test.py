@@ -534,14 +534,9 @@ def _current_page_model(page: Page, experiment_id: int) -> BasicExperimentPage:
 
 
 class _Charted(BaseModel, extra="ignore"):
-    """What an auto-generated chart charts: a line chart's `column`, or the first of a bar chart's `metrics`."""
+    """What an auto-generated chart charts: its one metric, first of its `metrics`."""
 
-    column: str = ""
-    metrics: list[str] = []
-
-    @property
-    def metric(self) -> str:
-        return self.column or self.metrics[0]
+    metrics: list[str]
 
 
 def _ungrouped_chart_columns(page: Page, experiment_id: int) -> list[str]:
@@ -552,7 +547,7 @@ def _ungrouped_chart_columns(page: Page, experiment_id: int) -> list[str]:
     `_session_app_is_current` makes `get_system_data_store()` resolve `dlboard_app` here.
     """
     panel = next(p for p in _current_page_model(page, experiment_id).panels if p.name == "Ungrouped")
-    return [_Charted.model_validate(c.parameters).metric for c in panel.charts]
+    return [_Charted.model_validate(c.parameters).metrics[0] for c in panel.charts]
 
 
 def test_drag_and_drop_reorders_charts_within_a_panel(
@@ -840,7 +835,7 @@ def test_assign_panel_to_a_new_tab_and_switch_back(
 def _panel_chart_columns(page: Page, experiment_id: int, panel_name: str) -> list[str]:
     """Like `_ungrouped_chart_columns`, but for any named panel."""
     panel = next(p for p in _current_page_model(page, experiment_id).panels if p.name == panel_name)
-    return [_Charted.model_validate(c.parameters).metric for c in panel.charts]
+    return [_Charted.model_validate(c.parameters).metrics[0] for c in panel.charts]
 
 
 def test_new_tab_without_panels_gets_an_empty_panel_that_accepts_a_dragged_chart(
@@ -4436,7 +4431,7 @@ def test_switching_the_editor_to_a_chart_in_another_panel_moves_the_outline_and_
     expect(first).not_to_have_attribute("data-dl-editing", "")
     expect(first.locator(".dl-chart-draft")).to_be_empty()  # the first chart is as it was saved
     expect(first.locator(".dl-chart-body .mantine-LineChart-root")).to_have_css("height", "300px")
-    expect(dock.get_by_label("Column *")).to_have_value("b/loss")
+    expect(dock.locator(".mantine-Pill-label")).to_have_text(["b/loss"])
     # The second is drawn from its own form, not the first's (which had a height of 500).
     expect(second.locator(".dl-chart-draft .mantine-LineChart-root")).to_have_css("height", "300px")
     assert console_errors == []
@@ -4469,14 +4464,16 @@ def test_a_key_picker_lists_a_page_of_thousands_of_metrics_and_finds_the_rest_as
     dock = page.get_by_role("complementary", name="Chart settings")
     dock.get_by_label("Chart type").click()
     page.get_by_role("option", name="line", exact=True).click()
-    column = dock.get_by_label("Column *")
-    column.click()
-    expect(page.get_by_role("option", name="layer_0000/grad_norm")).to_be_visible()
+    metrics = dock.get_by_label("Metrics *")
+    metrics.click()
+    expect(
+        page.get_by_role("option", name="layer_0000/*", exact=True)
+    ).to_be_visible()  # a pattern field offers patterns first
     expect(page.get_by_role("option", name="layer_2999/grad_norm")).to_have_count(0)  # past the first page
 
-    column.press_sequentially("2999")
+    metrics.press_sequentially("2999")
     page.get_by_role("option", name="layer_2999/grad_norm").click()
-    expect(column).to_have_value("layer_2999/grad_norm")
+    expect(dock.locator(".mantine-Pill-label")).to_have_text(["layer_2999/grad_norm"])
     assert console_errors == []
 
 
@@ -4498,8 +4495,9 @@ def test_a_chart_is_added_from_the_dock_with_its_preview_there_and_lands_at_the_
     expect(dock.locator("#chart-editor-title")).to_have_text("Add chart")
     dock.get_by_label("Chart type").click()
     page.get_by_role("option", name="line", exact=True).click()
-    dock.get_by_label("Column *").click()
+    dock.get_by_label("Metrics *").click()
     page.get_by_role("option", name="train/acc").click()
+    page.keyboard.press("Escape")  # a list of metrics stays open for another
     dock.get_by_label("X axis *").click()
     page.get_by_role("option", name="step", exact=True).click()
 

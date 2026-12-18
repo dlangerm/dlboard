@@ -158,6 +158,7 @@ class DocScreenshot(StrEnum):
     RETENTION = "retention"
     PLOTLY_CHART = "plotly-chart"
     BAR_CHART = "bar-chart"
+    LINE_CHART_METRICS = "line-chart-metrics"
     RUN_CONTEXT_CHART = "run-context-chart"
     # Last, and in this order: each seeds what it shows as it is staged (console output, system metrics, tags, files, a
     # family of metrics), which the shots before it must not show.
@@ -183,6 +184,7 @@ _CHARTS_SHOWN: dict[DocScreenshot, frozenset[str]] = {
     DocScreenshot.HISTOGRAM_CHART: frozenset({"histogram"}),
     DocScreenshot.PLOTLY_CHART: frozenset({"plotly"}),
     DocScreenshot.BAR_CHART: frozenset({"bar"}),
+    DocScreenshot.LINE_CHART_METRICS: frozenset({"line"}),
     DocScreenshot.RUN_CONTEXT_CHART: frozenset({"run_context"}),
     DocScreenshot.HPARAM_CHARTS: frozenset({"scatter", "parallel_coordinates"}),
     DocScreenshot.CONSOLE_CHART: frozenset({"console"}),
@@ -914,6 +916,17 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             _open_view(page, demo, dlboard_app, "Bars", [bars])
             panel = page.locator(".dl-panel-body")
             expect(panel.locator(".recharts-bar-rectangle path")).to_have_count(len(_SWEEP))
+            page.mouse.move(0, _VIEWPORT["height"] - 1)
+            return panel
+        case DocScreenshot.LINE_CHART_METRICS:
+            # Both losses of every run on one chart: a color per loss, and a dash per run.
+            losses = models.ChartInstance[Any, Any](
+                chart_type="line",
+                parameters={"metrics": ["loss/*"], "x_axis": "step", "height": 300, "width": 620},
+            )
+            _open_view(page, demo, dlboard_app, "Losses", [losses])
+            panel = page.locator(".dl-panel-body")
+            expect(panel.locator(".recharts-line")).to_have_count(2 * len(_SWEEP))
             page.mouse.move(0, _VIEWPORT["height"] - 1)
             return panel
         case DocScreenshot.RUN_CONTEXT_CHART:

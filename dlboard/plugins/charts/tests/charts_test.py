@@ -92,7 +92,7 @@ def test_downsample_grouped_downsamples_each_group_on_its_own(sizes: list[int], 
 def test_a_line_chart_samples_to_no_fewer_points_than_sampling_can_pick() -> None:
     """Fewer than the first, the last and one between left a series unsampled, the opposite of what it asked for."""
     with pytest.raises(ValidationError):
-        LineChartSettings(column="loss", x_axis="step", max_points=MIN_MAX_POINTS - 1)
+        LineChartSettings(metrics=["loss"], x_axis="step", max_points=MIN_MAX_POINTS - 1)
 
 
 @pytest.mark.parametrize(
@@ -108,7 +108,7 @@ def test_a_thinned_line_over_the_steps_or_their_times_reads_a_sample_of_a_long_s
     x_axis: str, sample: bool, reduction: MetricReduction
 ) -> None:
     """Against another metric, a sample of each would pair their values only where their steps met: it reads every step."""
-    settings = LineChartSettings(column="loss", x_axis=x_axis, sample=sample)
+    settings = LineChartSettings(metrics=["loss"], x_axis=x_axis, sample=sample)
 
     assert LineChart.data_request(settings).reductions.default is reduction
 
@@ -203,7 +203,9 @@ def _metrics_df(points_per_run: int, n_runs: int = 2) -> pd.DataFrame:
 
 def test_line_chart_render_sample_bounds_points() -> None:
     df = _metrics_df(2000)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", sample=True, max_points=50), df)
+    chart = LineChart.render(
+        LineChartSettings(metrics=["loss"], x_axis="step", sample=True, max_points=50), df
+    )
     assert len(_props(chart)["data"]) <= 50
 
 
@@ -219,7 +221,7 @@ def test_a_line_chart_that_read_far_more_points_than_it_draws_says_how_many(
 ) -> None:
     """It is slow for what it shows, and only the logging can make it cheaper (`docs/client.md`)."""
     chart = LineChart.render(
-        LineChartSettings(column="loss", x_axis="step", max_points=max_points), _metrics_df(2000)
+        LineChartSettings(metrics=["loss"], x_axis="step", max_points=max_points), _metrics_df(2000)
     )
 
     notes = [str(props(node)["children"]) for node in chart._traverse() if isinstance(node, dmc.Text)]
@@ -228,13 +230,13 @@ def test_a_line_chart_that_read_far_more_points_than_it_draws_says_how_many(
 
 def test_line_chart_render_no_sample_keeps_all_points() -> None:
     df = _metrics_df(2000)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", sample=False), df)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step", sample=False), df)
     assert len(_props(chart)["data"]) == 2000
 
 
 def test_line_chart_render_series_and_datakey() -> None:
     df = _metrics_df(20, n_runs=3)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step"), df)
     props = _props(chart)
     assert props["dataKey"] == "step"
     assert {s["name"] for s in props["series"]} == {"1", "2", "3"}
@@ -242,7 +244,7 @@ def test_line_chart_render_series_and_datakey() -> None:
 
 def test_line_chart_series_label_defaults_to_run_id_without_a_run_name_column() -> None:
     df = _metrics_df(5, n_runs=2)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step"), df)
     labels = {s["name"]: s["label"] for s in _props(chart)["series"]}
     assert labels == {"1": "Run 1", "2": "Run 2"}
 
@@ -252,7 +254,7 @@ def test_line_chart_series_label_uses_the_run_name_column_when_present() -> None
     to label by name instead of bare id -- `line_chart.py` must read it, not just carry it along."""
     df = _metrics_df(5, n_runs=2)
     df[RUN_NAME_COLUMN] = df["run_id"].map({1: "uptight-yak", 2: "abstract-goldfish"})
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step"), df)
     labels = {s["name"]: s["label"] for s in _props(chart)["series"]}
     assert labels == {"1": "uptight-yak", "2": "abstract-goldfish"}
 
@@ -272,7 +274,7 @@ def test_line_chart_never_shows_a_run_where_it_did_not_log(logged: dict[int, set
             for step in steps
         ]
     )
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", sample=False), df)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step", sample=False), df)
 
     rows: list[dict[str, float]] = _props(chart)["data"]
     assert [row["step"] for row in rows] == sorted(set().union(*logged.values()))
@@ -295,7 +297,7 @@ def test_line_chart_syncs_by_value_not_index() -> None:
     tooltip/crosshair at mismatched x-values. syncMethod="value" fixes that.
     """
     df = _metrics_df(20)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step"), df)
     props = _props(chart)
     assert props["lineChartProps"]["syncMethod"] == "value"
     assert props["lineChartProps"]["syncId"] == "step"
@@ -325,7 +327,7 @@ def test_line_chart_over_a_shared_x_value_keeps_every_run_and_draws_a_run_of_one
             for step, lr in enumerate(run_lrs)
         ]
     )
-    chart = LineChart.render(LineChartSettings(column="grad_norm", x_axis="lr"), df)
+    chart = LineChart.render(LineChartSettings(metrics=["grad_norm"], x_axis="lr"), df)
     plot = _props(chart)
     assert [series["name"] for series in plot["series"]] == [str(run_id) for run_id in lrs]
     for run_id, run_lrs in lrs.items():
@@ -343,20 +345,20 @@ def test_line_chart_x_axis_defaults_to_numeric_scale() -> None:
     actual value by default.
     """
     df = _metrics_df(20)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), df)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step"), df)
     assert _props(chart)["xAxisProps"] == {"type": "number"}
 
 
 def test_line_chart_x_axis_type_is_configurable() -> None:
     df = _metrics_df(20)
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", x_axis_type="category"), df)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step", x_axis_type="category"), df)
     assert _props(chart)["xAxisProps"] == {"type": "category"}
 
 
 @pytest.mark.parametrize(
     "settings",
     [
-        LineChartSettings(column="loss", x_axis="timestamp_utc", x_axis_type="date", sample=False),
+        LineChartSettings(metrics=["loss"], x_axis="timestamp_utc", x_axis_type="date", sample=False),
         BarChartSettings(metrics=["loss"], x_axis="timestamp_utc", x_axis_type="date"),
     ],
     ids=["line", "bar"],
@@ -401,7 +403,7 @@ def test_line_chart_x_axis_type_date_converts_timestamps_to_epoch_millis() -> No
         timestamp_utc=["2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z"] * 2
     )
     chart = LineChart.render(
-        LineChartSettings(column="loss", x_axis="timestamp_utc", x_axis_type="date", sample=False), df
+        LineChartSettings(metrics=["loss"], x_axis="timestamp_utc", x_axis_type="date", sample=False), df
     )
     props = _props(chart)
 
@@ -444,7 +446,7 @@ def test_line_chart_x_axis_type_time_formats_as_a_duration() -> None:
     """
     df = _metrics_df(3).assign(elapsed_seconds=[0, 65, 130] * 2)
     chart = LineChart.render(
-        LineChartSettings(column="loss", x_axis="elapsed_seconds", x_axis_type="time", sample=False), df
+        LineChartSettings(metrics=["loss"], x_axis="elapsed_seconds", x_axis_type="time", sample=False), df
     )
     props = _props(chart)
 
@@ -470,7 +472,7 @@ def test_line_chart_render_does_not_mutate_input_dataframe() -> None:
     )
     before = df.copy()
 
-    LineChart.render(LineChartSettings(column="loss", x_axis="timestamp_utc", x_axis_type="date"), df)
+    LineChart.render(LineChartSettings(metrics=["loss"], x_axis="timestamp_utc", x_axis_type="date"), df)
 
     pd.testing.assert_frame_equal(df, before)
 
@@ -484,9 +486,9 @@ def test_line_chart_date_x_axis_does_not_corrupt_a_later_chart_sharing_the_dataf
         epoch=[0, 0, 1] * 3,
     )
 
-    expected = LineChart.render(LineChartSettings(column="epoch", x_axis="step"), df.copy())
-    LineChart.render(LineChartSettings(column="loss", x_axis="timestamp_utc", x_axis_type="date"), df)
-    actual = LineChart.render(LineChartSettings(column="epoch", x_axis="step"), df)
+    expected = LineChart.render(LineChartSettings(metrics=["epoch"], x_axis="step"), df.copy())
+    LineChart.render(LineChartSettings(metrics=["loss"], x_axis="timestamp_utc", x_axis_type="date"), df)
+    actual = LineChart.render(LineChartSettings(metrics=["epoch"], x_axis="step"), df)
 
     assert _props(actual)["data"] == _props(expected)["data"]
     assert _props(actual)["series"] == _props(expected)["series"]
@@ -500,8 +502,8 @@ def test_line_chart_sampled_siblings_share_x_values_for_syncing() -> None:
     n = 2000
     df = _metrics_df(n).assign(acc=lambda d: (d["loss"] * -1 + 3).round(2))
 
-    loss_chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", max_points=50), df)
-    acc_chart = LineChart.render(LineChartSettings(column="acc", x_axis="step", max_points=50), df)
+    loss_chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step", max_points=50), df)
+    acc_chart = LineChart.render(LineChartSettings(metrics=["acc"], x_axis="step", max_points=50), df)
 
     loss_steps = {row["step"] for row in _props(loss_chart)["data"]}
     acc_steps = {row["step"] for row in _props(acc_chart)["data"]}
@@ -513,7 +515,7 @@ def test_line_chart_averages_a_sampled_x_axis_that_repeats_within_a_run() -> Non
     steps = 2000
     df = _metrics_df(steps, n_runs=1).assign(epoch=lambda d: d["step"] // 10, loss=lambda d: d["step"] % 10)
 
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="epoch", max_points=20), df)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="epoch", max_points=20), df)
 
     data = _props(chart)["data"]
     assert 3 <= len(data) <= 20
@@ -772,12 +774,12 @@ def test_bar_chart_syncs_by_value_not_index() -> None:
 
 
 def test_line_chart_natural_width_derives_from_height() -> None:
-    settings = LineChartSettings(column="loss", x_axis="step", height=180)
+    settings = LineChartSettings(metrics=["loss"], x_axis="step", height=180)
     assert LineChart.natural_width(settings) == round(180 * 16 / 9)
 
 
 def test_line_chart_natural_width_override() -> None:
-    settings = LineChartSettings(column="loss", x_axis="step", height=180, width=500)
+    settings = LineChartSettings(metrics=["loss"], x_axis="step", height=180, width=500)
     assert LineChart.natural_width(settings) == 500
 
 
@@ -800,7 +802,7 @@ def test_line_chart_shortens_a_long_x_axis_name_to_the_chosen_axis_title_length(
     df[LONG_METRIC] = df["step"]
 
     chart = LineChart.render(
-        LineChartSettings(column="loss", x_axis=LONG_METRIC, max_axis_label_chars=limit), df
+        LineChartSettings(metrics=["loss"], x_axis=LONG_METRIC, max_axis_label_chars=limit), df
     )
 
     label = _props(chart)["xAxisLabel"]
@@ -855,7 +857,7 @@ def test_a_chart_of_its_own_x_axis_is_refused_so_a_page_drawing_by_epoch_leaves_
 
 
 def test_line_chart_gives_its_value_axis_room_for_ticks_and_no_title_of_its_own() -> None:
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step"), _metrics_df(5))
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step"), _metrics_df(5))
 
     assert "yAxisLabel" not in _props(chart)
     y_axis = _props(chart)["yAxisProps"]
@@ -867,7 +869,7 @@ def test_line_chart_gives_its_value_axis_room_for_ticks_and_no_title_of_its_own(
 def test_line_chart_tooltip_is_titled_with_the_whole_metric_name() -> None:
     df = _metrics_df(20, n_runs=1).rename(columns={"loss": LONG_METRIC})
 
-    chart = LineChart.render(LineChartSettings(column=LONG_METRIC, x_axis="step"), df)
+    chart = LineChart.render(LineChartSettings(metrics=[LONG_METRIC], x_axis="step"), df)
 
     assert _props(chart)["tooltipProps"]["chartTitle"] == LONG_METRIC
 
@@ -890,7 +892,7 @@ def test_bar_chart_gives_its_value_axis_room_for_ticks_only_when_the_values_are_
 
 
 def _line(df: pd.DataFrame) -> dmc.Stack:
-    return LineChart.render(LineChartSettings(column=LONG_METRIC, x_axis="step"), df)
+    return LineChart.render(LineChartSettings(metrics=[LONG_METRIC], x_axis="step"), df)
 
 
 def _bar(df: pd.DataFrame) -> dmc.Stack:

@@ -33,7 +33,14 @@ from dlboard.plugins.charts._axis_label import (
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
-from dlboard.plugins.charts._grouping import frame_column, latest_per_run, metric_columns
+from dlboard.plugins.charts._grouping import (
+    column_as_metrics,
+    frame_column,
+    latest_per_run,
+    metric_columns,
+    metric_labels,
+    names_several,
+)
 from dlboard.plugins.charts._legend import Legend, runs_legend
 from dlboard.plugins.charts.line_chart import not_against_itself
 from dlboard.serve import AssetKind, series_color, serve_asset
@@ -89,25 +96,16 @@ class BarChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_doc
     @model_validator(mode="before")
     @classmethod
     def _column_is_one_metric(cls, data: object) -> object:  # dlboard-ignore[forbid-string-ignore]
-        """A bar chart saved before it drew several metrics named its one as `column`."""
-        if isinstance(data, dict) and "column" in data:
-            saved = typing.cast("dict[str, object]", data)
-            return {**{k: v for k, v in saved.items() if k != "column"}, "metrics": [saved["column"]]}
-        return data
+        return column_as_metrics(data)
 
     @model_validator(mode="after")
     def _distinct_axes(self) -> typing.Self:
         for metric in self.metrics:
             not_against_itself(metric, self.x_axis)
-        if self.x_axis and self.several:
+        if self.x_axis and names_several(self.metrics):
             msg = "A bar chart of several metrics has a group for each: leave its x axis blank"
             raise ValueError(msg)
         return self
-
-    @property
-    def several(self) -> bool:
-        """Whether it may draw more than one metric: it names several, or a pattern."""
-        return len(self.metrics) > 1 or bool(KeyPatterns(tuple(self.metrics)).wildcards)
 
     @property
     def title(self) -> str:
@@ -149,20 +147,6 @@ def _per_run_values(
     return rows.rename(columns={column: _VALUE})
 
 
-def _metric_labels(asked: list[str], keys: list[str]) -> list[str]:
-    """
-    What the group of each metric of `keys` is called: its key, or what the wildcards of the one pattern asked stood for.
-
-    `test/f1/*` names `test/f1/cat` "cat"; two metrics it would call alike are called by their keys.
-    """
-    patterns = KeyPatterns(tuple(asked))
-    if len(asked) == 1 and patterns.wildcards:
-        captured = ["/".join(patterns.capture(key) or (key,)) for key in keys]
-        if len(set(captured)) == len(captured):
-            return captured
-    return keys
-
-
 def _bars(
     dataframe: pd.DataFrame, parameters: BarChartSettings, metrics: list[str], x_col: str | None
 ) -> pd.DataFrame:
@@ -171,7 +155,7 @@ def _bars(
         (metric,) = metrics
         rows = _per_run_values(dataframe, metric, x_col, parameters.aggregation)
         return rows.assign(**{_GROUP: rows[x_col]})
-    labels = _metric_labels(parameters.metrics, metrics)
+    labels = metric_labels(parameters.metrics, metrics)
     return pd.concat(
         [
             _per_run_values(dataframe, metric, None, parameters.aggregation).assign(**{_GROUP: label})
@@ -287,7 +271,11 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
         # A group that is a run is told by its name, not its id.
         ticks = _run_labels(wide[_GROUP], dataframe) if by_run_name else wide[_GROUP].tolist()
         # Groups of metrics are what the one pattern names, or the metrics.
-        x_title = "run" if by_run_name else parameters.x_axis or (drawn if parameters.several else "metric")
+        x_title = (
+            "run"
+            if by_run_name
+            else parameters.x_axis or (drawn if names_several(parameters.metrics) else "metric")
+        )
         tick_key = parameters.x_axis or _METRIC_TICK
 
         # Carried on each row (not a real plotted column) so the tooltip's labelFormatter --

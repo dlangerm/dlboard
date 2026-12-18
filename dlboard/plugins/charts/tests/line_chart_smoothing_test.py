@@ -17,13 +17,13 @@ if TYPE_CHECKING:
 
 def _rendered(values: Sequence[float], **settings: Any) -> dict[str, Any]:  # noqa: ANN401
     frame = pd.DataFrame({"run_id": 7, "step": range(len(values)), "loss": list(values)})
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", **settings), frame)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step", **settings), frame)
     return props(next(node for node in chart._traverse() if isinstance(node, dmc.LineChart)))
 
 
 def _texts(values: Sequence[float], **settings: Any) -> list[str]:  # noqa: ANN401
     frame = pd.DataFrame({"run_id": 7, "step": range(len(values)), "loss": list(values)})
-    chart = LineChart.render(LineChartSettings(column="loss", x_axis="step", **settings), frame)
+    chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step", **settings), frame)
     return [str(node.children) for node in chart._traverse() if isinstance(node, dmc.Text)]
 
 

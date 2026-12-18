@@ -133,7 +133,7 @@ def default_chart_for_metric(
     """
     if single_value:
         return ChartInstance(chart_type=BarChart.name, parameters={"metrics": [column], "x_axis": "run_id"})
-    return ChartInstance(chart_type=LineChart.name, parameters={"column": column, "x_axis": "step"})
+    return ChartInstance(chart_type=LineChart.name, parameters={"metrics": [column], "x_axis": "step"})
 
 
 def default_chart_for_histogram(key: str) -> ChartInstance[typing.Any, typing.Any]:

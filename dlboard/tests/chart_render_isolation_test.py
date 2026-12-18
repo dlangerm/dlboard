@@ -35,10 +35,11 @@ def _chart_in(item: Any) -> Any:  # noqa: ANN401
 @pytest.mark.parametrize(
     ("broken", "named_in_alert"),
     [
-        # A chart referencing a column that isn't present (e.g. a bad manual edit).
+        # A chart over a column that isn't present (e.g. a bad manual edit of its x axis). A metric that isn't is no
+        # error: the chart says nothing was logged for it.
         pytest.param(
             ChartInstance[Any, Any](
-                chart_type="line", parameters={"column": "does_not_exist", "x_axis": "step"}
+                chart_type="line", parameters={"metrics": ["loss"], "x_axis": "does_not_exist"}
             ),
             "does_not_exist",
             id="missing-column",
@@ -69,9 +70,9 @@ def test_broken_chart_renders_as_error_alert_without_raising(
 def test_broken_chart_does_not_prevent_sibling_charts_from_rendering() -> None:
     df = pd.DataFrame({"run_id": [1], "step": [0], "loss": [0.5]})
     broken = ChartInstance[Any, Any](
-        chart_type="line", parameters={"column": "does_not_exist", "x_axis": "step"}
+        chart_type="line", parameters={"metrics": ["loss"], "x_axis": "does_not_exist"}
     )
-    working = ChartInstance[Any, Any](chart_type="line", parameters={"column": "loss", "x_axis": "step"})
+    working = ChartInstance[Any, Any](chart_type="line", parameters={"metrics": ["loss"], "x_axis": "step"})
     panel = PanelInstance[Any, Any](name="p", charts=[broken, working])
 
     stacks = _render_panel_charts(panel, OneFrame(df))
