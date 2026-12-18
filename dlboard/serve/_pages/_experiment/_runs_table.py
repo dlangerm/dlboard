@@ -84,7 +84,6 @@ from dlboard.serve._pages._run_list._columns import (
     name_column_def,
     run_fields,
     status_column_def,
-    value_column_def,
 )
 from dlboard.serve._pages._run_list._columns_picker import (
     ColumnsPickerIds,
@@ -257,9 +256,8 @@ def _build_hparam_datatable(
         name_column_def(swatch=True),
         pin_column_def(),
         status_column_def(),
-        *(value_column_def(rows, key) for key in selected),
     ]
-    return run_grid(table_id, column_defs, rows, picked, swatches=True)
+    return run_grid(table_id, column_defs, rows, picked, swatches=True, values=selected)
 
 
 def _render_hparam_panel(

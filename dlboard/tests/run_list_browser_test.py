@@ -374,7 +374,8 @@ def test_the_run_list_gives_the_name_its_room_and_scrolls_past_the_columns_that_
 ) -> None:
     """
     How a run ended is a mark, which leaves its name the room; added columns are never squeezed past a width, the grid
-    scrolling sideways instead (#968). The Run column's filter finds a run by how it ended, as the mark has none.
+    scrolling sideways instead (#968), and a name too long for its column wraps (#969). The Run column's filter finds a
+    run by how it ended, as the mark has none.
     """
     keys = [f"val/precision_at_{threshold}" for threshold in ("0.25", "0.5", "0.75", "0.9")]
     _create_project_and_experiment(page, live_server_url, "Room Experiment")
@@ -413,6 +414,12 @@ def test_the_run_list_gives_the_name_its_room_and_scrolls_past_the_columns_that_
     assert grid.locator(".ag-body-horizontal-scroll-viewport").evaluate(
         "el => el.scrollWidth > el.clientWidth"
     )
+    # Its names wrap, and the table is tall enough for every row under them: nothing to scroll down to (#969).
+    name = grid.get_by_role("columnheader", name=keys[0]).locator(".ag-header-cell-text")
+    assert name.evaluate(
+        "el => el.getBoundingClientRect().height > 2 * parseFloat(getComputedStyle(el).fontSize)"
+    )
+    assert grid.locator(".ag-body-viewport").evaluate("el => el.scrollHeight <= el.clientHeight")
 
     grid.evaluate(
         "(el, column) => window.dash_ag_grid.getApi(el.id).setFilterModel("
