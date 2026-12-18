@@ -43,7 +43,12 @@ from dlboard.plugins.charts._grouping import column_as_metrics, metric_columns, 
 from dlboard.plugins.charts._legend import Legend, runs_legend
 from dlboard.plugins.charts._run_groups import grouped_traces, groups_of
 from dlboard.plugins.charts._sampling import DEFAULT_MAX_POINTS, MIN_MAX_POINTS, shared_sample_grid
-from dlboard.plugins.charts._themed_figure import plotly_layout, register_themed_graphs, themed_graph
+from dlboard.plugins.charts._themed_figure import (
+    chart_height,
+    plotly_layout,
+    register_themed_graphs,
+    themed_graph,
+)
 from dlboard.serve import AssetKind, SeriesDash, series_color, series_dash, serve_asset
 
 if typing.TYPE_CHECKING:
@@ -445,7 +450,6 @@ def _grouped(parameters: LineChartSettings, dataframe: pd.DataFrame, chart_id: s
         lines.pivot, parameters.x_axis, groups, parameters.group_by, parameters.max_groups
     )
     layout = plotly_layout(
-        parameters.height,
         xaxis={
             "title": {"text": parameters.x_axis},
             "type": {"date": "date", "category": "category"}.get(parameters.x_axis_type, "linear"),
@@ -468,7 +472,10 @@ def _grouped(parameters: LineChartSettings, dataframe: pd.DataFrame, chart_id: s
         *lines.notes,
     ]
     graph = themed_graph(
-        _GROUPED_KIND, (chart_id, parameters), {"data": traces, "layout": layout}, parameters.height
+        _GROUPED_KIND,
+        (chart_id, parameters),
+        {"data": traces, "layout": layout},
+        chart_height(parameters.height),
     )
     return titled(parameters.title, graph, *notes)
 
@@ -556,7 +563,7 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
         label_formatter = _TOOLTIP_LABEL_FORMATTER.get(parameters.x_axis_type, "lineChartTooltipLabel")
 
         plot = dmc.LineChart(
-            h=parameters.height,
+            h=chart_height(parameters.height),
             data=data,  # pyrefly: ignore [bad-argument-type]
             dataKey=parameters.x_axis,
             series=series,  # pyrefly: ignore [bad-argument-type]

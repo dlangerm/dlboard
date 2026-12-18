@@ -87,9 +87,22 @@ colors are CSS variables, which Plotly cannot read: the browser resolves them (`
 """
 
 
-def themed_graph(kind: str, chart: tuple[str, BaseModel], figure: Figure, height: int) -> html.Div:
+def chart_height(height: int) -> str:
+    """
+    A chart's `height` setting as the CSS length it is drawn at: shorter on a compact page.
+
+    The page's density (`_density.py`) sets `--dl-chart-scale` (`_shell.css`), so a chart need not know it, and a chart
+    saved at 300 px is drawn at 200 on a compact page and 300 on a comfortable one.
+    """
+    return f"calc({height}px * var(--dl-chart-scale, 1))"
+
+
+def themed_graph(kind: str, chart: tuple[str, BaseModel], figure: Figure, height: str) -> html.Div:
     """
     A graph of `kind` (a chart type's own) drawing `figure` in the theme; register `kind` with `register_themed_graphs`.
+
+    It is `height` tall (a CSS length, as `chart_height` gives), and the figure fills it: a figure's own height is not
+    drawn (`dcc.Graph`'s `responsive`).
 
     Its ids are one per `chart`, its id and settings (`chart_instance`).
     """
@@ -100,11 +113,11 @@ def themed_graph(kind: str, chart: tuple[str, BaseModel], figure: Figure, height
             dcc.Store(id={"type": f"{kind}-figure", "instance": instance}, data=figure),
             dcc.Graph(
                 id={"type": f"{kind}-graph", "instance": instance},
-                figure={"data": [], "layout": {"height": height}},
+                figure={"data": [], "layout": {}},
                 # A WebGL trace (parallel coordinates') picks the line under the cursor on a canvas of 1 pixel a pixel:
                 # at Plotly's 2 it reads the wrong pixel, and no line is ever under the cursor.
                 config={"displayModeBar": False, "responsive": True, "plotGlPixelRatio": 1},
-                style={"height": f"{height}px", "width": "100%"},
+                style={"height": height, "width": "100%"},
             ),
         ]
     )
@@ -120,16 +133,15 @@ def register_themed_graphs(app: Dash, kind: str) -> None:
     )
 
 
-def plotly_layout(height: int, **layout: typing.Any) -> Figure:  # noqa: ANN401 -- Plotly's own layout JSON
+def plotly_layout(**layout: typing.Any) -> Figure:  # noqa: ANN401 -- Plotly's own layout JSON
     """
     A layout in `THEME`, its legend above the plot to the right; `layout` adds to it.
 
     A chart says whether it is drawn (`showlegend`, from its `Legend` setting); held to `LEGEND_MAX_HEIGHT`, a legend of
-    many leaves the plot its height.
+    many leaves the plot its height. The figure fills its graph (`themed_graph`), so it sets no height of its own.
     """
     return {
         "template": THEME,
-        "height": height,
         "margin": {"l": 10, "r": 20, "t": 10, "b": 10},
         "legend": {
             "orientation": "h",

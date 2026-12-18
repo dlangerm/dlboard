@@ -4349,6 +4349,12 @@ def _log_two_metrics(live_server_url: str, experiment_id: int) -> None:
     )
 
 
+def _compact_height(saved_px: int) -> re.Pattern[str]:
+    """The CSS height of a chart saved `saved_px` tall on a compact page, the default: two thirds of it, to a pixel."""
+    drawn = round(saved_px * 2 / 3)
+    return re.compile(rf"^({drawn - 1}|{drawn})(\.\d+)?px$")
+
+
 def test_a_chart_being_edited_is_drawn_in_its_own_card_beside_the_page_and_cancelling_restores_it(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
@@ -4368,7 +4374,7 @@ def test_a_chart_being_edited_is_drawn_in_its_own_card_beside_the_page_and_cance
     edited, other = charts.nth(0), charts.nth(1)
     saved = edited.locator(".dl-chart-body .mantine-LineChart-root")
     drawn = edited.locator(".dl-chart-draft .mantine-LineChart-root")
-    expect(saved).to_have_css("height", "300px")
+    expect(saved).to_have_css("height", _compact_height(300))
     dock = page.get_by_role("complementary", name="Chart settings")
     expect(dock).to_be_hidden()
 
@@ -4378,7 +4384,7 @@ def test_a_chart_being_edited_is_drawn_in_its_own_card_beside_the_page_and_cance
     dock.get_by_role("button", name="Display").click()
     dock.get_by_label("Height").fill("500")
 
-    expect(drawn).to_have_css("height", "500px")  # the card shows the draft...
+    expect(drawn).to_have_css("height", _compact_height(500))  # the card shows the draft...
     expect(saved).to_be_hidden()  # ...and not the saved chart, which is still there under it
     expect(other).to_be_visible()  # the rest of the page stays in view
 
@@ -4386,7 +4392,7 @@ def test_a_chart_being_edited_is_drawn_in_its_own_card_beside_the_page_and_cance
 
     expect(dock).to_be_hidden()
     expect(edited.locator(".dl-chart-draft")).to_be_empty()
-    expect(saved).to_have_css("height", "300px")
+    expect(saved).to_have_css("height", _compact_height(300))
     assert console_errors == []
 
 
@@ -4422,7 +4428,9 @@ def test_switching_the_editor_to_a_chart_in_another_panel_moves_the_outline_and_
     first.get_by_role("button", name="Edit chart").click()
     dock.get_by_role("button", name="Display").click()
     dock.get_by_label("Height").fill("500")
-    expect(first.locator(".dl-chart-draft .mantine-LineChart-root")).to_have_css("height", "500px")
+    expect(first.locator(".dl-chart-draft .mantine-LineChart-root")).to_have_css(
+        "height", _compact_height(500)
+    )
 
     second.hover()
     second.get_by_role("button", name="Edit chart").click()
@@ -4430,10 +4438,14 @@ def test_switching_the_editor_to_a_chart_in_another_panel_moves_the_outline_and_
     expect(second).to_have_attribute("data-dl-editing", "")
     expect(first).not_to_have_attribute("data-dl-editing", "")
     expect(first.locator(".dl-chart-draft")).to_be_empty()  # the first chart is as it was saved
-    expect(first.locator(".dl-chart-body .mantine-LineChart-root")).to_have_css("height", "300px")
+    expect(first.locator(".dl-chart-body .mantine-LineChart-root")).to_have_css(
+        "height", _compact_height(300)
+    )
     expect(dock.locator(".mantine-Pill-label")).to_have_text(["b/loss"])
     # The second is drawn from its own form, not the first's (which had a height of 500).
-    expect(second.locator(".dl-chart-draft .mantine-LineChart-root")).to_have_css("height", "300px")
+    expect(second.locator(".dl-chart-draft .mantine-LineChart-root")).to_have_css(
+        "height", _compact_height(300)
+    )
     assert console_errors == []
 
 

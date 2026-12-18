@@ -28,7 +28,13 @@ from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._empty_chart import nothing_logged
 from dlboard.plugins.charts._grouping import frame_column, latest_per_run, run_names
 from dlboard.plugins.charts._legend import Legend
-from dlboard.plugins.charts._themed_figure import BORDER, plotly_layout, register_themed_graphs, themed_graph
+from dlboard.plugins.charts._themed_figure import (
+    BORDER,
+    chart_height,
+    plotly_layout,
+    register_themed_graphs,
+    themed_graph,
+)
 from dlboard.serve import series_color
 
 if typing.TYPE_CHECKING:
@@ -116,7 +122,6 @@ class ScatterChart(ChartType[ScatterSettings, pd.DataFrame, dmc.Stack], frozen=T
             for run, at_x, at_y in zip(runs, per_run[x], per_run[y], strict=True)
         ]
         layout = plotly_layout(
-            parameters.height,
             xaxis=_axis(parameters.x, parameters.x_scale, per_run[x]),
             yaxis=_axis(parameters.y, parameters.y_scale, per_run[y]),
             hovermode="closest",
@@ -132,7 +137,7 @@ class ScatterChart(ChartType[ScatterSettings, pd.DataFrame, dmc.Stack], frozen=T
             _KIND,
             (context.chart_id, parameters),
             {"data": traces, "layout": layout},
-            parameters.height,
+            chart_height(parameters.height),
         )
         return titled(title, graph, *notes)
 

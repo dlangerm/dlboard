@@ -45,6 +45,8 @@
   --mantine-spacing-md: 0.75rem;
   --mantine-spacing-lg: 1rem;
   --mantine-spacing-xl: 1.5rem;
+  /* And its charts two thirds as tall (`chart_height`), so a screen holds another row of them. */
+  --dl-chart-scale: 0.6667;
 }
 
 /* And every table's rows and headers, which ag-grid sizes from its own grid unit rather than Mantine's spacing. */

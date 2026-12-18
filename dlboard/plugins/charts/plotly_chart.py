@@ -54,7 +54,7 @@ from dlboard.plugins.charts._step_window import (
     read_around,
     runs_by_experiment,
 )
-from dlboard.plugins.charts._themed_figure import THEME
+from dlboard.plugins.charts._themed_figure import THEME, chart_height
 from dlboard.plugins.charts.image_series import slider_marks
 from dlboard.serve import (
     ClientsideScript,
@@ -395,12 +395,12 @@ def _thinned_note(runs: int, most: int) -> dmc.Text:
     )
 
 
-def _graph(instance: str, run: str, height: int) -> dcc.Graph:
+def _graph(instance: str, run: str, height: str) -> dcc.Graph:
     return dcc.Graph(
         id={"type": _GRAPH, "instance": instance, "run": run},
         figure=_EMPTY_FIGURE,
         config=_GRAPH_CONFIG,
-        style={"height": f"{height}px", "width": "100%"},
+        style={"height": height, "width": "100%"},
     )
 
 
@@ -417,7 +417,7 @@ def _run_grids(
         return dmc.Stack(
             [
                 dmc.Text(run.name, size="sm", fw=600, className=run.swatch),
-                _graph(instance, str(run_id), parameters.height),
+                _graph(instance, str(run_id), chart_height(parameters.height)),
             ],
             gap=4,
         )
@@ -503,7 +503,7 @@ class PlotlyChart(ChartType[PlotlySettings, pd.DataFrame, dmc.Stack], frozen=Tru
                     else []
                 ),
                 *(
-                    [_graph(instance, COMBINED_RUNS, parameters.height)]
+                    [_graph(instance, COMBINED_RUNS, chart_height(parameters.height))]
                     if parameters.combine_runs
                     else _run_grids(figures, parameters, instance, context)
                 ),

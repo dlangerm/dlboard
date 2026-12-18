@@ -273,6 +273,8 @@ A number setting is typed into a box.
 One whose value is found by trying it is better slid: mark it `Slider(step=...)`, as the line chart's `smoothing: Annotated[float, DISPLAY_SECTION, Slider(step=0.01)] = Field(0.0, ge=0, le=0.99)`.
 Its `ge` and `le` are the slider's ends (a slider with either missing is refused when the chart type is listed), and the chart is drawn again as the slider is let go, not at every step it passes.
 
+A compact page (the account menu's **Density**) draws the built-in charts two thirds of their `height`: draw yours at `calc(<height>px * var(--dl-chart-scale, 1))` to follow it.
+
 A panel's or a page's **Chart settings** set a setting for all their charts at once, and the form offers every setting of the chart types in reach that may be set so (`ParameterField.layerable`): any Display or Advanced one, and a Data one only if marked `LAYERED` (the x axis of the line, bar and image charts, `x_axis: Annotated[str, LAYERED]`), since a Data setting says what a chart draws and one value of it for every chart would draw the same chart in each.
 A table, or a list of name patterns, never.
 Two chart types that name a setting alike share its field, so name a setting as the built-in charts do (`height`, `x_axis`, `smoothing`) where it means the same thing.
