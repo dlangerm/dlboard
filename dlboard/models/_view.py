@@ -88,6 +88,8 @@ class ColumnKind(StrEnum):
     """The spread of several metrics' values at each step of a grid. No chart field is populated from one."""
     FAMILY = "family"
     """Metrics one template names (`test/f1/*`), which auto-generate and its suggestions chart as one. No chart field is populated from one, and no dataframe column is tagged with it."""
+    CLAIMED = "claimed"
+    """Keys a chart type claims (`ChartType.claim_keys`), which auto-generate and its suggestions chart as it says. No chart field is populated from one, and no dataframe column is tagged with it."""
     HPARAM = "hparam"
     RUN_CONTEXT = "run_context"
     """What produced each run (`RunContext`), which a chart reads whole. No chart field is populated from one."""
@@ -239,6 +241,17 @@ class ViewerState(BaseModel, typing.Generic[_Parameters], frozen=True):
         """`parameters` (the chart's settings) with this state made its own: what "Save as default" saves."""
 
 
+@dataclasses.dataclass(frozen=True)
+class ChartClaim(typing.Generic[_Parameters]):
+    """A chart a chart type would make of some logged keys (`ChartType.claim_keys`), and the keys it covers."""
+
+    parameters: _Parameters
+    metrics: frozenset[str] = frozenset()
+    """The metrics it charts, which no other chart is made of."""
+    artifacts: frozenset[str] = frozenset()
+    """The artifact keys it charts, which no other chart is made of."""
+
+
 class ChartType(ABC, BaseModel, typing.Generic[_Parameters, _Dataframe, _Chart], frozen=True, extra="forbid"):
     """A type of chart."""
 
@@ -313,6 +326,23 @@ class ChartType(ABC, BaseModel, typing.Generic[_Parameters, _Dataframe, _Chart],
         Defaults to `False`, so a chart type that does not display artifacts need not say anything.
         """
         return False
+
+    @classmethod
+    def claim_keys(
+        cls,
+        metrics: typing.Sequence[str],  # noqa: ARG003
+        artifacts: typing.Sequence[str],  # noqa: ARG003
+    ) -> list[ChartClaim[_Parameters]]:
+        """
+        The charts of this type that auto-generating and suggesting charts make of these logged keys, none charted yet.
+
+        Each claim covers the keys it charts, and nothing else charts them then: a confusion matrix of every cell of
+        `val/cm/#,#` in place of a chart of each cell, say, or one chart of a run's predictions beside their targets.
+        Every registered chart type is asked, in the order they were registered (a deployment's plugins, in the
+        order it lists them), before the built-in grouping, and is offered only the keys none before it claimed. A chart
+        lands in the panel the first key it covers would. Defaults to none.
+        """
+        return []
 
     @classmethod
     def can_display_run_context(cls) -> bool:
@@ -473,6 +503,11 @@ class ChartTypeRegistry:
         if chart_type_name not in cls._all_charts:
             raise UnknownChartTypeError(chart_type_name)
         return cls._all_charts[chart_type_name]
+
+    @classmethod
+    def chart_types(cls) -> list[type[ChartType[typing.Any, typing.Any, typing.Any]]]:
+        """Every registered chart type, in the order they were first registered."""
+        return list(cls._all_charts.values())
 
     @classmethod
     def get_registered_chart_types(cls) -> dict[str, dict[str, ParameterField]]:

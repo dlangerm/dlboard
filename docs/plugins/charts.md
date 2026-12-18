@@ -248,6 +248,11 @@ Subclass `ChartType` and implement its abstract methods:
 - `field_column_kinds()` — map each parameter field to the `ColumnKind` (metric/artifact/hparam) that populates it, so the settings UI knows what to offer as choices.
 - `can_display_artifact(artifact) -> bool` (optional, `False` by default) — say which logged artifacts this chart type can display.
   Auto-generating and suggesting charts give an artifact key the first built-in chart type that says yes; an artifact no chart type claims simply gets no generated chart.
+- `claim_keys(metrics, artifacts) -> list[ChartClaim]` (optional, none by default) — the charts of this type that auto-generating and suggesting charts make of these uncharted keys, each a `ChartClaim` of its settings and the metrics and artifact keys it charts.
+  A confusion matrix of every cell of `val/cm/#,#` in place of a line chart of each cell, say, or one chart of a run's predictions beside their targets.
+  Every registered chart type is asked, in the order the deployment lists its plugins and before the built-in grouping and metric families, and is offered only the keys no type before it claimed, so a key is charted once.
+  The artifact keys offered are those some chart type can display (`can_display_artifact`), and a claim of a key it was not offered is refused whole.
+  A claimed chart lands in the panel the first key it charts would, and its `data_request` must name those keys, or they are still uncharted and suggested again.
 - `can_display_run_context() -> bool` (optional, `False` by default) — say that this chart type, with its default settings, shows what produced each run.
   An experiment any of whose runs recorded a context gets a chart of the first built-in chart type that says yes, in a "Run context" panel, and an artifact that chart type claims is left to it rather than charted on its own.
 - `plots(parameters, runs, context) -> int` (optional, 1 by default) — how many plots the chart draws when its panel draws `runs` runs, each of which counts against the panel's charts per page.
