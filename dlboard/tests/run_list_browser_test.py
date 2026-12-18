@@ -9,6 +9,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+import pendulum
 import pytest
 from playwright.sync_api import expect
 
@@ -17,8 +18,14 @@ from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.models import RUN_NAME_COLUMN
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._ids import METRIC_CONTENT_ID
-from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
+from dlboard.serve._pages._experiment._runs_table import (
+    NAVBAR_HPARAM_COL_SELECT_ID,
+    NAVBAR_HPARAM_COLUMNS_TOGGLE_ID,
+    NAVBAR_HPARAM_CONFIRM_COLS_ID,
+    NAVBAR_HPARAM_DATATABLE_ID,
+)
 from dlboard.serve._pages._run_list import RunListSurface
+from dlboard.serve._pages._run_list._columns import NAME_MIN_WIDTH, VALUE_MIN_WIDTH
 from dlboard.serve._pages._run_list._ids import bar_id
 from dlboard.tests.browser_test import _auto_generate_charts, _create_project_and_experiment, _log_runs
 
@@ -360,3 +367,64 @@ def test_a_teammates_first_pin_adds_the_menu_that_compares_the_pins_without_draw
     expect(page).to_have_url(re.compile(r"/comparison/\d+$"))
     expect(page.locator("#comparison-members-grid .ag-center-cols-container .ag-row")).to_have_count(1)
     assert console_errors == []
+
+
+def test_the_run_list_gives_the_name_its_room_and_scrolls_past_the_columns_that_fit(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """
+    How a run ended is a mark, which leaves its name the room; added columns are never squeezed past a width, the grid
+    scrolling sideways instead (#968). The Run column's filter finds a run by how it ended, as the mark has none.
+    """
+    keys = [f"val/precision_at_{threshold}" for threshold in ("0.25", "0.5", "0.75", "0.9")]
+    _create_project_and_experiment(page, live_server_url, "Room Experiment")
+    page.locator(".experiment-card").click()
+    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    api = BasicDlboardAPI(live_server_url)
+    runs = _log_runs(api, experiment_id, 2)
+    api.log_metric_batch(
+        [
+            models.LoggedMetrics(
+                experiment_id=experiment_id,
+                run_id=run.id,
+                step=0,
+                metrics=dict.fromkeys(keys, 0.5),
+                timestamp_utc=pendulum.now("UTC"),
+            )
+            for run in runs
+        ]
+    )
+    api.finish_run(runs[0].id, models.RunStatus.FAILED)
+    page.reload()
+    grid = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID}")
+    expect(grid.locator(".dl-status-cell", has_text="✕")).to_have_count(1)
+    assert _header_widths(grid)[RUN_NAME_COLUMN] >= NAME_MIN_WIDTH
+
+    page.locator(f"#{NAVBAR_HPARAM_COLUMNS_TOGGLE_ID}").click()
+    page.locator(f"#{NAVBAR_HPARAM_COL_SELECT_ID}").click()
+    for key in keys:
+        page.get_by_role("option", name=key).click()
+    page.locator(f"#{NAVBAR_HPARAM_CONFIRM_COLS_ID}").click()
+    expect(grid.get_by_role("columnheader", name=keys[0])).to_be_attached()
+
+    widths = _header_widths(grid)
+    assert widths[RUN_NAME_COLUMN] >= NAME_MIN_WIDTH
+    assert all(widths[key] >= VALUE_MIN_WIDTH for key in keys)
+    assert grid.locator(".ag-body-horizontal-scroll-viewport").evaluate(
+        "el => el.scrollWidth > el.clientWidth"
+    )
+
+    grid.evaluate(
+        "(el, column) => window.dash_ag_grid.getApi(el.id).setFilterModel("
+        "{[column]: {filterType: 'text', type: 'contains', filter: 'failed'}})",
+        RUN_NAME_COLUMN,
+    )
+    expect(grid.locator(".ag-center-cols-container .ag-row")).to_have_count(1)
+    assert console_errors == []
+
+
+def _header_widths(grid: Locator) -> dict[str, float]:
+    """Each column's width, by its id: as the grid has it, for a column scrolled out of view is not drawn."""
+    return grid.evaluate(
+        "(el) => Object.fromEntries(window.dash_ag_grid.getApi(el.id).getColumnState().map((c) => [c.colId, c.width]))"
+    )
