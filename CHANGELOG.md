@@ -11,6 +11,46 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Added
+
+* **A bar chart or a line chart draws several metrics, or every metric a pattern names.**
+  A chart's `metrics` names several, or patterns as a table's do (`test/f1/*`): a bar chart with no x axis draws a group for each metric (`cat`, `dog`) and in it a bar for each run, and a line chart draws a line for each run of each metric, a color for each metric and a dash for each run (#972, #973).
+  A line chart draws at most `max_metrics` (12) and says how many it left out.
+  A chart saved with its one `column` loads as `metrics` of that one, and a chart of a pattern counts the metrics it names as charted, so auto-generate and Suggest charts leave them be.
+* **A chart plugin can chart the keys it understands its own way when charts are auto-generated or suggested.**
+  A chart type's `claim_keys` is offered the keys no chart reads yet and returns charts, each with the keys it covers: a confusion matrix of every cell of `val/cm/#,#`, say, in place of a chart of each cell (#975).
+  Types are asked in the order the deployment lists its plugins, before the built-in grouping, and a claimed chart lands in the panel of the first key it covers; see [docs/plugins/charts.md](docs/plugins/charts.md).
+* **The unified `lightning` package (`import lightning as L`) has a logger of its own.**
+  `from dlboard.client.lightning_logger import DLBoardLogger` is the same logger, a `lightning.pytorch.loggers.Logger`, so `L.Trainer` and a type checker take it; `dlboard.client.dlboard_logger` stays the one for `pytorch_lightning` (#993).
+
+### Changed
+
+* **Auto-generate charts a family of metrics together, by its shape.**
+  At least 3 metrics that differ in their digits (`layer_#/grad_norm`), or in the last part of a name three parts deep (`test/f1/*`, a metric's classes), are a family (#974).
+  Single values are one bar chart of them all.
+  As series, a metric's classes are a line chart each in a panel of their own (`test/f1`), up to 50, so a class is compared across runs on its own; other families are one line chart of up to 12 series; past either, a series band.
+  It used to take 12 that differed in their digits alone, and always drew a series band.
+  Suggest charts offers a family as one suggestion, under "Metric families".
+* **A new panel lays its charts out to fill the width.**
+  Its charts take as many equal columns as fit at 400 px, so a 1920 px screen shows three a row and an ultrawide one six or seven (#970).
+  A saved panel keeps the layout it was saved with, and the panel menu switches between Fill, Packed and Grid.
+* **A compact page draws its charts two thirds as tall.**
+  A line, bar, series band, scatter, parallel coordinates or Plotly chart saved at 300 px is drawn at 200 on a compact page, so a screen holds another row of them, and at 300 again on a comfortable one (#971).
+* **The run list gives a run's name its room.**
+  How a run ended is a mark (running, finished, failed, unknown) with how long it took in its hint, and the Run column's filter finds a run by how it ended (`failed`) as well as by its name and tags (#968).
+  A name is never narrower than 160 px, nor an added column than 80: past what fits, the list scrolls sideways.
+* **A grid wraps a column's name over its header instead of cutting it off (#969).**
+* **The sidebar may be dragged to half the window, and its run list fills its height (#967).**
+
+### Fixed
+
+* **The page follows the sidebar's edge as it is dragged.**
+  Mid-drag the sidebar covered the page, or left a gap beside it, until the mouse was let go (#967).
+* **A grid panel's column count has its up and down buttons again.**
+  They went when the panel menu moved into the browser in 0.27; up and down in the field step the count too (#991).
+* **A series band's tooltip shows each time the cursor comes back into its plot, not only the first (#992).**
+* **The pins column's header shows its hint, where hovering it threw an error in the browser and showed nothing (#999).**
+
 ## [0.28.0] - 2026-12-17
 
 ### Changed
