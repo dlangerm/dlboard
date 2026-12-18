@@ -111,7 +111,7 @@ def test_update_panel_changes_only_the_named_panel() -> None:
 
     result = page_model.update_panel(panels, "a", {"layout": "grid", "grid_columns": 2})
 
-    assert {p.name: (p.layout, p.grid_columns) for p in result} == {"a": ("grid", 2), "b": ("packed", 3)}
+    assert {p.name: (p.layout, p.grid_columns) for p in result} == {"a": ("grid", 2), "b": ("fill", 3)}
 
 
 @pytest.mark.parametrize("columns", [0, 7, -1])

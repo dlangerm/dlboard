@@ -1828,7 +1828,7 @@ def test_changes_in_a_saved_view_leave_the_shared_view_alone(
     columns.press("Tab")
     expect(columns).to_have_value("2")
     shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
-    assert {(p.layout, p.grid_columns) for p in shared.panels} == {("packed", 3)}
+    assert {(p.layout, p.grid_columns) for p in shared.panels} == {("fill", 3)}
 
     page.get_by_role("textbox", name="View", exact=True).click()
     page.get_by_role("option", name="Shared view").click()
@@ -2808,6 +2808,9 @@ def test_a_panels_charts_are_paged_and_filtered_by_metric_name(
     page.locator(".dl-panel-item-header", has_text="g").first.click()
     expect(charts).to_have_count(12)
     expect(page).not_to_have_url(re.compile(r"charts="))
+    # Measured once every chart is drawn: a card not yet drawn is shorter, and the page then too short to scroll its
+    # header away, which it stays when the cards grow later.
+    expect(charts.locator(".recharts-surface")).to_have_count(12)
 
     # Nothing sits above the charts: the filter is in the panel's header, and the pager (centered) is
     # under the last chart.
@@ -2826,7 +2829,11 @@ def test_a_panels_charts_are_paged_and_filtered_by_metric_name(
     assert pager_box["y"] >= last_chart_box["y"] + last_chart_box["height"] - 1
     assert abs((pager_box["x"] + pager_box["width"] / 2) - (panel_box["x"] + panel_box["width"] / 2)) < 30
 
-    # Flipping from the bottom of a long page takes you back to the top of it.
+    # Flipping from the bottom of a long page takes you back to the top of it. A window 400 px tall is shorter than a
+    # page of 12 charts however many fit a row and however tall the density draws them, so the page scrolls.
+    page.set_viewport_size(
+        {"width": page.viewport_size["width"] if page.viewport_size else 1280, "height": 400}
+    )
     pager.scroll_into_view_if_needed()
     expect(page.locator(".dl-panel-item-header").first).not_to_be_in_viewport()
     panel.get_by_role("button", name="2", exact=True).click()
