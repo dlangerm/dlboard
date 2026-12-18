@@ -85,6 +85,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A column's name wraps over up to three lines rather than being cut off (`grid`'s `wrapHeaderText`). A metric key has
+   no spaces to wrap at (`val/precision_at_0.5`), so a line breaks anywhere it has to; past three, its hint says it. */
+.ag-theme-quartz .ag-header-cell-text {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
 /* The brand mark in the header: the logo icon on a small primary-color gradient tile. */
 .dl-logo {
   display: inline-flex;

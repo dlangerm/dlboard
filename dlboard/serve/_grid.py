@@ -130,9 +130,10 @@ def grid(  # noqa: PLR0913 -- what every grid sets, each once, beside the rest o
     """
     A `dash_ag_grid.AgGrid` as every table in the app is one: themed to Mantine (dark mode too), and with `tooltips`.
 
-    A grid's own `dashGridOptions`, `defaultColDef` and `style` are merged over these; `class_name` is a class of its
-    own, for its stylesheet to pick it out by. The one way a grid is made (the `forbid_strings` hook refuses a grid made
-    anywhere else), so none goes without the tooltips that say what a cut-off cell holds.
+    Its headers wrap a name too long for its column. A grid's own `dashGridOptions`, `defaultColDef` and `style` are merged
+    over these; `class_name` is a class of its own, for its stylesheet to pick it out by. The one way a grid is made (the
+    `forbid_strings` hook refuses a grid made anywhere else), so none goes without the tooltips that say what a cut-off
+    cell holds.
     """
     options: dict[str, Any]
     columns: dict[str, Any]
@@ -144,7 +145,8 @@ def grid(  # noqa: PLR0913 -- what every grid sets, each once, beside the rest o
             options, columns = dict[str, Any](), dict[str, Any]()
     return dag.AgGrid(  # dlboard-ignore[forbid-string-ignore]
         dashGridOptions={**options, **(dashGridOptions or {})},
-        defaultColDef={**columns, **(defaultColDef or {})},
+        # A column narrower than its name wraps it over the lines it needs (up to three, `_shell.css`), not cut it off.
+        defaultColDef={"wrapHeaderText": True, "autoHeaderHeight": True, **columns, **(defaultColDef or {})},
         className=f"ag-theme-quartz {class_name}".strip(),
         style={**_themed_style(font_size), **(style or {})},
         **kwargs,

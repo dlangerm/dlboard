@@ -61,7 +61,12 @@ def test_a_grid_says_what_a_cut_off_cell_holds_unless_its_columns_say_more(
     made = props(grid(id="g", tooltips=tooltips, defaultColDef={"minWidth": 100}))
 
     assert made["dashGridOptions"].get("tooltipShowMode") == options.get("tooltipShowMode")
-    assert made["defaultColDef"] == {**columns, "minWidth": 100}
+    assert made["defaultColDef"] == {
+        "wrapHeaderText": True,
+        "autoHeaderHeight": True,
+        **columns,
+        "minWidth": 100,
+    }
 
 
 def test_a_columns_header_says_its_whole_name_where_it_is_cut_off() -> None:

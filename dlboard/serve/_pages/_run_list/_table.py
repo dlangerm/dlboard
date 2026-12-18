@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any, Final
 
 from dlboard.models import MetricColumn
@@ -12,10 +13,11 @@ from dlboard.serve._pages._run_list._columns import (
     FOCUSED_FIELD,
     ROW_ID_FIELD,
     SWATCH_FIELD,
+    value_column_def,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Sequence
 
     import dash_ag_grid as dag
 
@@ -26,6 +28,14 @@ MIN_SHOWN_ROWS: Final = 5
 """The fewest rows the table shrinks to under what is above it in the sidebar, if it has that many."""
 BORDERS: Final = 3
 """The grid's top and bottom borders and its header's: a pixel short of them and the body scrolls, its scrollbar over the status."""
+HEADER_LINE_HEIGHT: Final = 16
+"""Each line of a wrapped header (`grid`) past its first, which `ROW_HEIGHT` holds."""
+HEADER_CHARACTERS_PER_LINE: Final = 9
+"""About how many characters of a column's name a line of its header holds, in a column no wider than `VALUE_MIN_WIDTH`."""
+MAX_HEADER_LINES: Final = 3
+"""As many lines as a header wraps over (`_shell.css`)."""
+SCROLLBAR_ROOM: Final = 10
+"""Room under the rows for the sideways scrollbar of columns past what fits (none on a screen whose scrollbars overlay)."""
 
 
 def grid_rows(rows: list[dict[str, Any]], *, swatches: bool) -> list[dict[str, Any]]:
@@ -44,17 +54,21 @@ def grid_rows(rows: list[dict[str, Any]], *, swatches: bool) -> list[dict[str, A
     ]
 
 
-def run_grid(
+def run_grid(  # noqa: PLR0913 -- a run list's columns, rows, selection and swatches, each once
     table_id: str,
     column_defs: list[dict[str, Any]],
     rows: list[dict[str, Any]],
     picked: Collection[int],
     *,
     swatches: bool,
+    values: Sequence[str] = (),
     **options: Any,  # noqa: ANN401 -- more `dashGridOptions`
 ) -> dag.AgGrid:
     """
     `rows` (a run each) as a grid of `column_defs` with a checkbox on each row, `picked` already selected.
+
+    A column follows them for each hyperparameter or metric of `values` (`value_column_def`); past those that fit, the
+    grid scrolls sideways.
 
     Sized to fit its rows (header included, and room for the empty-table overlay), shrunk to the height the sidebar has left
     under what is above it (`_shell.css`), past which it scrolls -- and since it isn't `autoHeight`, ag-grid then only renders
@@ -62,7 +76,13 @@ def run_grid(
     color there as a dot (`swatches`).
     """
     row_height = TWO_LINE_ROW_HEIGHT if any(EXPERIMENT_FIELD in row for row in rows) else ROW_HEIGHT
-    rows_height = ROW_HEIGHT + BORDERS + row_height * max(len(rows), 2)
+    column_defs = [*column_defs, *(value_column_def(rows, key) for key in values)]
+    # The grid sizes its header to the names it wraps: the table is as tall as its rows under the header it will have, its
+    # border and, if it has columns that may not fit, a sideways scrollbar.
+    longest = max((len(column.get("headerName") or "") for column in column_defs), default=0)
+    lines = min(MAX_HEADER_LINES, max(1, math.ceil(longest / HEADER_CHARACTERS_PER_LINE)))
+    frame = ROW_HEIGHT + HEADER_LINE_HEIGHT * (lines - 1) + BORDERS + (SCROLLBAR_ROOM if values else 0)
+    shown = max(len(rows), 2)
     return grid(
         # Its pins and status say more than their cells show, so its columns keep their own tooltips; the run's name,
         # which a narrow sidebar cuts off, has one too (`run_columns`).
@@ -71,8 +91,8 @@ def run_grid(
         style={
             # Less than ag-grid's default padding a side: in a sidebar this narrow it is a third of every column.
             "--ag-cell-horizontal-padding": "8px",
-            "height": f"{rows_height}px",
-            "minHeight": f"{min(rows_height, ROW_HEIGHT + BORDERS + row_height * MIN_SHOWN_ROWS)}px",
+            "height": f"{frame + row_height * shown}px",
+            "minHeight": f"{frame + row_height * min(shown, MIN_SHOWN_ROWS)}px",
             # Out of the sidebar there is nothing to shrink it, and a table of every row would draw every row.
             "maxHeight": "100dvh",
         },

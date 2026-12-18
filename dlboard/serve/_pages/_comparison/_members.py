@@ -75,7 +75,6 @@ from dlboard.serve._pages._run_list._columns import (
     name_column_def,
     run_fields,
     status_column_def,
-    value_column_def,
 )
 from dlboard.serve._pages._run_list._columns_picker import (
     ColumnsPickerIds,
@@ -282,11 +281,11 @@ def render_members(
                     name_column_def(swatch=True),
                     pin_column_def(),
                     status_column_def(),
-                    *(value_column_def(rows, key) for key in columns),
                 ],
                 rows,
                 picked,
                 swatches=True,
+                values=columns,
             )
             if rows
             else dmc.Text(
