@@ -25,7 +25,7 @@ from dlboard import models
 from dlboard.serve import Icon, get_current_user, get_data_store
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, PatternId, StoreId, ValueId
-from dlboard.serve._grid import column_def, infer_column_dtype
+from dlboard.serve._grid import infer_column_dtype
 from dlboard.serve._pages._dash_helpers import (
     CallbackStates,
     notice,
@@ -84,6 +84,7 @@ from dlboard.serve._pages._run_list._columns import (
     name_column_def,
     run_fields,
     status_column_def,
+    value_column_def,
 )
 from dlboard.serve._pages._run_list._columns_picker import (
     ColumnsPickerIds,
@@ -256,7 +257,7 @@ def _build_hparam_datatable(
         name_column_def(swatch=True),
         pin_column_def(),
         status_column_def(),
-        *(column_def(key, infer_column_dtype(rows, key)) for key in selected),
+        *(value_column_def(rows, key) for key in selected),
     ]
     return run_grid(table_id, column_defs, rows, picked, swatches=True)
 

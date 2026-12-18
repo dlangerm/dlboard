@@ -24,6 +24,8 @@ TWO_LINE_ROW_HEIGHT: Final = 46
 """A row of a list of runs of several experiments: the run's name, and under it the experiment it is of."""
 MIN_SHOWN_ROWS: Final = 5
 """The fewest rows the table shrinks to under what is above it in the sidebar, if it has that many."""
+BORDERS: Final = 3
+"""The grid's top and bottom borders and its header's: a pixel short of them and the body scrolls, its scrollbar over the status."""
 
 
 def grid_rows(rows: list[dict[str, Any]], *, swatches: bool) -> list[dict[str, Any]]:
@@ -60,7 +62,7 @@ def run_grid(
     color there as a dot (`swatches`).
     """
     row_height = TWO_LINE_ROW_HEIGHT if any(EXPERIMENT_FIELD in row for row in rows) else ROW_HEIGHT
-    rows_height = ROW_HEIGHT + 2 + row_height * max(len(rows), 2)
+    rows_height = ROW_HEIGHT + BORDERS + row_height * max(len(rows), 2)
     return grid(
         # Its pins and status say more than their cells show, so its columns keep their own tooltips; the run's name,
         # which a narrow sidebar cuts off, has one too (`run_columns`).
@@ -70,7 +72,7 @@ def run_grid(
             # Less than ag-grid's default padding a side: in a sidebar this narrow it is a third of every column.
             "--ag-cell-horizontal-padding": "8px",
             "height": f"{rows_height}px",
-            "minHeight": f"{min(rows_height, ROW_HEIGHT + 2 + row_height * MIN_SHOWN_ROWS)}px",
+            "minHeight": f"{min(rows_height, ROW_HEIGHT + BORDERS + row_height * MIN_SHOWN_ROWS)}px",
             # Out of the sidebar there is nothing to shrink it, and a table of every row would draw every row.
             "maxHeight": "100dvh",
         },

@@ -91,6 +91,7 @@ from dlboard.serve._pages._experiment._runs_table import (
     NAVBAR_HPARAM_DATATABLE_ID,
 )
 from dlboard.serve._pages._experiment._tab_controls import NEW_TAB_PANELS_SELECT_ID, RENAME_TAB_NAME_INPUT_ID
+from dlboard.serve._pages._run_list._columns import DURATION_FIELD
 from dlboard.serve._pages._simple_admin_page import ADMIN_PURGE_CONFIRM_ID
 from dlboard.serve._pages._simple_homepage import NEW_PROJECT_BUTTON_ID, NEW_PROJECT_NAME_ID
 from dlboard.serve._pages._simple_project_page import NEW_EXP_BUTTON_ID, NEW_EXP_NAME_ID
@@ -2619,10 +2620,11 @@ def test_the_runs_table_shows_how_each_run_ended_and_for_how_long(page: Page, li
     page.reload()
 
     rows = page.locator(".dl-run-table .ag-row")
-    expect(rows.filter(has_text="still-going")).to_contain_text("running")
-    expect(rows.filter(has_text="crashed")).to_contain_text("✕ 1h 2m")
-    expect(rows.filter(has_text="all-done")).to_contain_text("3m 23s")
-    expect(rows.filter(has_text="walked-away")).to_contain_text("? 2d 3h")
+    status = f".ag-cell[col-id='{DURATION_FIELD}']"
+    for name, mark in [("still-going", "●"), ("crashed", "✕"), ("all-done", "✓"), ("walked-away", "?")]:
+        expect(rows.filter(has_text=name).locator(status)).to_have_text(mark)
+    rows.filter(has_text="crashed").locator(status).hover()
+    expect(page.locator(".ag-tooltip")).to_have_text("failed after 1h 2m")
 
 
 def test_panel_menu_controls_mount_only_when_the_menu_opens(page: Page, live_server_url: str) -> None:

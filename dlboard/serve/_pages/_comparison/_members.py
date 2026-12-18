@@ -26,7 +26,6 @@ from dlboard import models
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import DivId
-from dlboard.serve._grid import column_def, infer_column_dtype
 from dlboard.serve._pages._comparison import _ids as ids
 from dlboard.serve._pages._dash_helpers import (
     CallbackStates,
@@ -76,6 +75,7 @@ from dlboard.serve._pages._run_list._columns import (
     name_column_def,
     run_fields,
     status_column_def,
+    value_column_def,
 )
 from dlboard.serve._pages._run_list._columns_picker import (
     ColumnsPickerIds,
@@ -282,7 +282,7 @@ def render_members(
                     name_column_def(swatch=True),
                     pin_column_def(),
                     status_column_def(),
-                    *(column_def(key, infer_column_dtype(rows, key)) for key in columns),
+                    *(value_column_def(rows, key) for key in columns),
                 ],
                 rows,
                 picked,

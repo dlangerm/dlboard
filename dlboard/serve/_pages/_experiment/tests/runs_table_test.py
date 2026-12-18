@@ -45,7 +45,7 @@ def _fields(run_id: int, *, drawn: bool = False, focused: bool = False) -> dict[
         "_pins": [],
         "_status": "running",
         "_duration_s": None,
-        "_status_text": "running",
+        "_status_mark": "●",
         "_status_detail": "running",
         "_kept": False,
         "_tags": [],
@@ -192,25 +192,23 @@ def test_the_columns_picker_offers_the_newest_runs_keys_and_keeps_an_older_one_i
         pytest.param(
             models.RunStatus.FINISHED,
             203,
-            ("finished", 203, "3m 23s", "finished after 3m 23s"),
+            ("finished", 203, "✓", "finished after 3m 23s"),
             id="finished",
         ),
-        pytest.param(
-            models.RunStatus.FAILED, 3725, ("failed", 3725, "✕ 1h 2m", "failed after 1h 2m"), id="failed"
-        ),
+        pytest.param(models.RunStatus.FAILED, 3725, ("failed", 3725, "✕", "failed after 1h 2m"), id="failed"),
         pytest.param(
             models.RunStatus.FINISHED,
             2 * 86400 + 3 * 3600,
-            ("finished", 183600, "2d 3h", "finished after 2d 3h"),
+            ("finished", 183600, "✓", "finished after 2d 3h"),
             id="days",
         ),
         pytest.param(
             models.RunStatus.UNKNOWN,
             300,
-            ("unknown", 300, "? 5m 0s", "ended without saying how after 5m 0s"),
+            ("unknown", 300, "?", "ended without saying how after 5m 0s"),
             id="the-script-exited-without-saying-how",
         ),
-        pytest.param(models.RunStatus.RUNNING, None, ("running", None, "running", "running"), id="running"),
+        pytest.param(models.RunStatus.RUNNING, None, ("running", None, "●", "running"), id="running"),
         pytest.param(None, None, (None, None, "", ""), id="a-run-stored-before-status-existed"),
     ],
 )
@@ -222,7 +220,7 @@ def test_build_hparam_rows_shows_how_a_run_ended_and_how_long_it_took(
 
     (row,) = run_table._build_hparam_rows(1, _listed([run]), hparams_by_run={}, latest_metrics={}, pins={})
 
-    assert (row["_status"], row["_duration_s"], row["_status_text"], row["_status_detail"]) == expected
+    assert (row["_status"], row["_duration_s"], row["_status_mark"], row["_status_detail"]) == expected
 
 
 def test_the_runs_table_redraws_when_a_run_finishes() -> None:
@@ -337,7 +335,7 @@ def test_a_run_given_up_as_lost_says_its_process_likely_died() -> None:
 
     (row,) = run_table._build_hparam_rows(1, _listed([run]), hparams_by_run={}, latest_metrics={}, pins={})
 
-    assert (row["_status_text"], row["_status_detail"]) == (
-        "? 5m 0s",
+    assert (row["_status_mark"], row["_status_detail"]) == (
+        "?",
         "lost: it stopped being heard from after 5m 0s, so its process likely died",
     )

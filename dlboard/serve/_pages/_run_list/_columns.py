@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from dlboard import models
 from dlboard.models import RUN_NAME_COLUMN, MetricColumn
 from dlboard.serve._format import format_duration
-from dlboard.serve._grid import EYE_RENDERER, RUN_LINK_RENDERER
+from dlboard.serve._grid import EYE_RENDERER, RUN_LINK_RENDERER, column_def, infer_column_dtype
 from dlboard.serve._pages._dataframe_helpers import run_display_name
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ EXPERIMENT_FIELD: Final = "_experiment"
 FOCUSED_FIELD: Final = "_focused"
 STATUS_FIELD: Final = "_status"
 DURATION_FIELD: Final = "_duration_s"
-STATUS_TEXT_FIELD: Final = "_status_text"
+STATUS_MARK_FIELD: Final = "_status_mark"
 STATUS_DETAIL_FIELD: Final = "_status_detail"
 """Reserved row fields (underscore-prefixed, like `_swatch`): a hyperparameter or metric named "status" can't shadow them."""
 KEPT_FIELD: Final = "_kept"
@@ -32,39 +32,37 @@ TAGS_FIELD: Final = "_tags"
 """The run's tags, by name: drawn after its name (`DlboardRunLink`), and matched by the Run column's filter."""
 
 EYE_COLUMN_WIDTH: Final = 32
-NAME_MIN_WIDTH: Final = 96
-STATUS_MIN_WIDTH: Final = 88
-"""Room for "✕ 1h 2m", and for the "Status" header with its sort mark, in the narrow sidebar a run list lives in."""
-STATUS_MAX_WIDTH: Final = 108
-"""No more than that: the name is what the list is for, and sizing the columns to fit would give this half of what is left."""
-STATUS_STYLES: Final[dict[models.RunStatus, str]] = {
-    models.RunStatus.RUNNING: "var(--mantine-color-blue-5)",
-    models.RunStatus.FINISHED: "var(--mantine-color-dimmed)",
-    models.RunStatus.FAILED: "var(--mantine-color-red-6)",
-    models.RunStatus.UNKNOWN: "var(--mantine-color-yellow-6)",
-}
+NAME_MIN_WIDTH: Final = 160
+"""The name is what the list is for: past this the columns scroll sideways rather than cut it shorter."""
+VALUE_MIN_WIDTH: Final = 80
+"""A hyperparameter's or metric's column: past this the columns scroll sideways rather than squeeze it further."""
+STATUS_WIDTH: Final = 32
+"""A mark of how the run ended (`_status_look`), which leaves the name the room "✕ 1h 2m" took; its hint says how long."""
+
+
+class _StatusLook(NamedTuple):
+    """How a run that ended one way is marked in the list."""
+
+    mark: str
+    color: str
+
+
+def _status_look(status: models.RunStatus) -> _StatusLook:
+    """How a run that ended as `status` is marked in the list, and the mark's color."""
+    match status:
+        case models.RunStatus.RUNNING:
+            return _StatusLook("●", "var(--mantine-color-blue-5)")
+        case models.RunStatus.FINISHED:
+            return _StatusLook("✓", "var(--mantine-color-dimmed)")
+        case models.RunStatus.FAILED:
+            return _StatusLook("✕", "var(--mantine-color-red-6)")
+        case models.RunStatus.UNKNOWN:
+            return _StatusLook("?", "var(--mantine-color-yellow-6)")
 
 
 def _duration_seconds(run: Run) -> int | None:
     """How long the run took, if it has ended."""
     return int((run.ended_at - run.created_at).total_seconds()) if run.ended_at else None
-
-
-def _status_text(run: Run) -> str:
-    """The cell's text, short enough for the sidebar: "running", how long it took, marked if it failed or is unknown."""
-    seconds = _duration_seconds(run)
-    took = "" if seconds is None else format_duration(seconds)
-    match run.status:
-        case None:
-            return ""
-        case models.RunStatus.RUNNING:
-            return "running"
-        case models.RunStatus.FINISHED:
-            return took
-        case models.RunStatus.FAILED:
-            return f"✕ {took}".strip()
-        case models.RunStatus.UNKNOWN:
-            return f"? {took}".strip()
 
 
 def _status_detail(run: Run) -> str:
@@ -91,7 +89,7 @@ def run_fields(run: Run, tags: Sequence[str] = ()) -> dict[str, Any]:
         RUN_NAME_COLUMN: run_display_name(run),
         STATUS_FIELD: run.status.value if run.status else None,
         DURATION_FIELD: _duration_seconds(run),
-        STATUS_TEXT_FIELD: _status_text(run),
+        STATUS_MARK_FIELD: _status_look(run.status).mark if run.status else "",
         STATUS_DETAIL_FIELD: _status_detail(run),
         KEPT_FIELD: run.kept_at is not None,
         TAGS_FIELD: list(tags),
@@ -118,22 +116,23 @@ def name_column_def(*, swatch: bool) -> dict[str, Any]:
     """
     The run's name, as a link to the run (its row's `_href`); with its color in the charts as a dot, if it is drawn there.
 
-    Its tags follow it, and its filter matches them as well as the name: `baseline` keeps the runs tagged that.
+    Its tags follow it, and its filter matches them and how the run ended as well as the name: `baseline` keeps the runs
+    tagged that, `failed` the runs that failed.
     """
     return {
         "field": RUN_NAME_COLUMN,
         "headerName": "Run",
-        "headerTooltip": "The run, and its tags: the filter matches either",
+        "headerTooltip": "The run, and its tags: the filter matches either, or how the run ended",
         "sortable": True,
         "filter": True,
-        # dash-ag-grid reads a function as an expression of its own, not JavaScript: no spread, so the tags are joined on.
+        # dash-ag-grid reads a function as an expression of its own, not JavaScript: no spread, so the rest is joined on.
         "filterValueGetter": {
             "function": f"params.data.{RUN_NAME_COLUMN} + ' ' + (params.data.{TAGS_FIELD} || []).join(' ')"
+            f" + ' ' + (params.data.{STATUS_FIELD} || '')"
         },
         "cellRenderer": RUN_LINK_RENDERER,
         # A sidebar this narrow cuts a long name off: its whole name is its tooltip.
         "tooltipField": RUN_NAME_COLUMN,
-        # The name is what the list is for: it takes what the narrow columns around it leave.
         "minWidth": NAME_MIN_WIDTH,
         # Each run's chart color as a dot before its name, so the list doubles as the legend.
         **({"cellClass": {"function": f"params.data.{SWATCH_FIELD}"}} if swatch else {}),
@@ -141,26 +140,32 @@ def name_column_def(*, swatch: bool) -> dict[str, Any]:
 
 
 def status_column_def() -> dict[str, Any]:
-    """How the run ended and how long it took. Sorts by how long, and filters (as text) by its status."""
+    """How the run ended, as a mark, and how long it took in its hint. Sorts by how long; the Run column filters by it."""
     return {
         "field": DURATION_FIELD,
-        "headerName": "Status",
-        "headerTooltip": "How the run ended, and how long it took",
+        "headerName": "",
+        "headerTooltip": "How the run ended, and how long it took: sorts by how long",
         "sortable": True,
-        "filter": True,
-        "filterValueGetter": {"function": f"params.data.{STATUS_FIELD}"},
-        "valueFormatter": {"function": f"params.data.{STATUS_TEXT_FIELD}"},
+        "filter": False,
+        "valueFormatter": {"function": f"params.data.{STATUS_MARK_FIELD}"},
         "tooltipField": STATUS_DETAIL_FIELD,
-        # The run name gets what is left, but this has to stay readable ("✕ 1h 2m") in a narrow sidebar.
-        "minWidth": STATUS_MIN_WIDTH,
-        "maxWidth": STATUS_MAX_WIDTH,
+        "cellClass": "dl-status-cell",
+        "width": STATUS_WIDTH,
+        "minWidth": STATUS_WIDTH,
+        "maxWidth": STATUS_WIDTH,
+        "suppressSizeToFit": True,
         "cellStyle": {
             "styleConditions": [
                 {
                     "condition": f"params.data.{STATUS_FIELD} == '{status.value}'",
-                    "style": {"color": color},
+                    "style": {"color": _status_look(status).color},
                 }
-                for status, color in STATUS_STYLES.items()
+                for status in models.RunStatus
             ]
         },
     }
+
+
+def value_column_def(rows: list[dict[str, Any]], key: str) -> dict[str, Any]:
+    """A hyperparameter's or metric's column, typed by the values `rows` hold, no narrower than `VALUE_MIN_WIDTH`."""
+    return column_def(key, infer_column_dtype(rows, key), minWidth=VALUE_MIN_WIDTH)

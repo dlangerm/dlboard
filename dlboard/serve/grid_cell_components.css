@@ -96,7 +96,8 @@
   color: var(--mantine-color-text);
 }
 
-.ag-root .ag-cell.dl-eye-cell {
+.ag-root .ag-cell.dl-eye-cell,
+.ag-root .ag-cell.dl-status-cell {
   display: flex;
   align-items: center;
   justify-content: center;
