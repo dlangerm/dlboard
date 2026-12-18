@@ -8,6 +8,7 @@ from collections import Counter
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
+from pydantic import BaseModel
 
 from dlboard.models import (
     CONSOLE_KEY,
@@ -45,6 +46,15 @@ def _panel(name: str, *charts: ChartInstance[object, object]) -> PanelInstance[o
 
 def _line(column: str, x_axis: str = "step") -> ChartInstance[object, object]:
     return ChartInstance[object, object](chart_type="line", parameters={"column": column, "x_axis": x_axis})
+
+
+class _Drawn(BaseModel, extra="ignore"):
+    metrics: list[str]
+
+
+def _drawn(chart: ChartInstance[typing.Any, typing.Any]) -> str:
+    """The metric a generated chart draws, or the pattern of the family it draws."""
+    return _Drawn.model_validate(chart.parameters).metrics[0]
 
 
 def _image(key: str) -> ChartInstance[object, object]:
@@ -134,8 +144,8 @@ def test_build_auto_panels_groups_metrics_by_prefix() -> None:
 
     by_name = {p.name: p for p in panels}
     assert set(by_name) == {"train", "val"}
-    assert {c.parameters["column"] for c in by_name["train"].charts} == {"train/loss", "train/acc"}
-    assert {c.parameters["column"] for c in by_name["val"].charts} == {"val/loss"}
+    assert {_drawn(c) for c in by_name["train"].charts} == {"train/loss", "train/acc"}
+    assert {_drawn(c) for c in by_name["val"].charts} == {"val/loss"}
 
 
 def test_build_auto_panels_groups_metrics_by_suffix() -> None:
@@ -144,7 +154,7 @@ def test_build_auto_panels_groups_metrics_by_suffix() -> None:
 
     by_name = {p.name: p for p in panels}
     assert set(by_name) == {"loss", "acc"}
-    assert {c.parameters["column"] for c in by_name["loss"].charts} == {"train/loss", "val/loss"}
+    assert {_drawn(c) for c in by_name["loss"].charts} == {"train/loss", "val/loss"}
 
 
 def test_build_auto_panels_groups_undelimited_metrics_into_one_shared_panel() -> None:
@@ -153,11 +163,11 @@ def test_build_auto_panels_groups_undelimited_metrics_into_one_shared_panel() ->
 
     by_name = {p.name: p for p in panels}
     assert set(by_name) == {autogen.UNGROUPED_GROUP_NAME, "train"}
-    assert {c.parameters["column"] for c in by_name[autogen.UNGROUPED_GROUP_NAME].charts} == {
+    assert {_drawn(c) for c in by_name[autogen.UNGROUPED_GROUP_NAME].charts} == {
         "loss",
         "accuracy",
     }
-    assert {c.parameters["column"] for c in by_name["train"].charts} == {"train/lr"}
+    assert {_drawn(c) for c in by_name["train"].charts} == {"train/lr"}
 
 
 def test_build_auto_panels_keeps_artifacts_in_their_own_panel_even_on_name_collision() -> None:
@@ -176,7 +186,7 @@ def test_build_auto_panels_default_chart_params() -> None:
     panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
 
     metric_chart = next(c for p in panels for c in p.charts if c.chart_type == "line")
-    assert metric_chart.parameters == {"column": "loss", "x_axis": "step"}
+    assert metric_chart.parameters == {"metrics": ["loss"], "x_axis": "step"}
 
     artifact_chart = next(c for p in panels for c in p.charts if c.chart_type == "image")
     assert artifact_chart.parameters == {"key": "img"}
@@ -242,9 +252,9 @@ def test_build_auto_panels_lightning_splits_step_and_epoch_variants_into_adjacen
 
     by_name = {p.name: p for p in panels}
     assert set(by_name) == {"train (step)", "train (epoch)", "train"}
-    assert {c.parameters["column"] for c in by_name["train (step)"].charts} == {"train/loss_step"}
-    assert {c.parameters["column"] for c in by_name["train (epoch)"].charts} == {"train/loss_epoch"}
-    assert {c.parameters["column"] for c in by_name["train"].charts} == {"train/lr"}
+    assert {_drawn(c) for c in by_name["train (step)"].charts} == {"train/loss_step"}
+    assert {_drawn(c) for c in by_name["train (epoch)"].charts} == {"train/loss_epoch"}
+    assert {_drawn(c) for c in by_name["train"].charts} == {"train/lr"}
 
 
 def test_build_auto_panels_ignores_lightning_suffixes_when_not_lightning() -> None:
@@ -252,7 +262,7 @@ def test_build_auto_panels_ignores_lightning_suffixes_when_not_lightning() -> No
     panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix", lightning=False)
 
     assert [p.name for p in panels] == ["train"]
-    assert {c.parameters["column"] for c in panels[0].charts} == {"train/loss_step", "train/loss_epoch"}
+    assert {_drawn(c) for c in panels[0].charts} == {"train/loss_step", "train/loss_epoch"}
 
 
 def test_build_auto_panels_empty_catalog_produces_no_panels() -> None:
@@ -445,7 +455,7 @@ def test_build_suggestions_pairs_each_key_with_its_default_chart_and_target_pane
             kind=ColumnKind.METRIC,
             panel_name="train",
             chart=ChartInstance[object, object](
-                chart_type="line", parameters={"column": "train/acc", "x_axis": "step"}
+                chart_type="line", parameters={"metrics": ["train/acc"], "x_axis": "step"}
             ),
         ),
         autogen.Suggestion(
@@ -501,7 +511,7 @@ def test_build_suggestions_lightning_splits_panel_by_granularity() -> None:
             kind=ColumnKind.METRIC,
             panel_name="train (epoch)",
             chart=ChartInstance[object, object](
-                chart_type="line", parameters={"column": "train/loss_epoch", "x_axis": "step"}
+                chart_type="line", parameters={"metrics": ["train/loss_epoch"], "x_axis": "step"}
             ),
         )
     ]
@@ -708,13 +718,11 @@ def test_a_band_spreads_over_its_family_only_and_keys_that_only_look_like_it_are
 
     panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
 
-    charts = [
-        (chart.chart_type, chart.parameters.get("column")) for panel in panels for chart in panel.charts
-    ]
+    charts = [(chart.chart_type, _drawn(chart)) for panel in panels for chart in panel.charts]
     assert sorted(charts, key=str) == [
         ("line", "layer_3/attn/grad_norm"),
         ("line", "layer_x/grad_norm"),
-        ("series_band", None),
+        ("series_band", "layer_#/grad_norm"),
     ]
     assert autogen.find_uncharted_keys(panels, catalog).metrics == []
 

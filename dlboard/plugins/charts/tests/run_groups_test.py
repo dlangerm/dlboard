@@ -32,7 +32,7 @@ def _seeds() -> pd.DataFrame:
 
 def _traces(**settings: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     chart = LineChart.render_in(
-        LineChartSettings(column="loss", x_axis="step", group_by="lr", sample=False, **settings),
+        LineChartSettings(metrics=["loss"], x_axis="step", group_by="lr", sample=False, **settings),
         _seeds(),
         RenderContext(),
     )
@@ -87,6 +87,6 @@ def test_groups_past_max_groups_are_left_out_and_counted() -> None:
 
 @pytest.mark.parametrize(("group_by", "hparams"), [("lr", frozenset({"lr"})), ("", frozenset())])
 def test_only_a_grouped_chart_reads_the_hyperparameter(group_by: str, hparams: frozenset[str]) -> None:
-    request = LineChart.data_request(LineChartSettings(column="loss", x_axis="step", group_by=group_by))
+    request = LineChart.data_request(LineChartSettings(metrics=["loss"], x_axis="step", group_by=group_by))
 
     assert request.hparams == hparams

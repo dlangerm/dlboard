@@ -76,7 +76,7 @@ def _render(chart: _Chart, legend: Legend) -> Component:
     match chart:
         case "line":
             rendered = LineChart.render(
-                LineChartSettings(column="loss", x_axis="step", legend=legend), _sweep()
+                LineChartSettings(metrics=["loss"], x_axis="step", legend=legend), _sweep()
             )
         case "bar":
             rendered = BarChart.render(
@@ -85,7 +85,7 @@ def _render(chart: _Chart, legend: Legend) -> Component:
         case "scatter":
             rendered = ScatterChart.render(ScatterSettings(x="lr", y="loss", legend=legend), _sweep())
         case "grouped line":
-            settings = LineChartSettings(column="loss", x_axis="step", group_by="lr", legend=legend)
+            settings = LineChartSettings(metrics=["loss"], x_axis="step", group_by="lr", legend=legend)
             rendered = LineChart.render_in(settings, _sweep(), context)
         case "series band":
             settings = SeriesBandSettings(metrics=["m*"], runs=3, legend=legend)

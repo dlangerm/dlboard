@@ -77,3 +77,30 @@ def metric_columns(dataframe: pd.DataFrame, metrics: Sequence[str]) -> list[str]
         if c not in NO_DATA_COLUMNS and c != RUN_CONTEXT_COLUMN and not c.startswith(_NOT_METRIC_PREFIXES)
     ]
     return KeyPatterns(tuple(metrics)).select([*logged, *bookkeeping], reserved=bookkeeping)
+
+
+def names_several(metrics: Sequence[str]) -> bool:
+    """Whether `metrics` (names and patterns) may name more than one metric: it names several, or a pattern."""
+    return len(metrics) > 1 or bool(KeyPatterns(tuple(metrics)).wildcards)
+
+
+def metric_labels(asked: Sequence[str], keys: list[str]) -> list[str]:
+    """
+    What each metric of `keys` is called in a chart of several: its key, or what the wildcards of the one pattern stood for.
+
+    `test/f1/*` names `test/f1/cat` "cat"; two metrics it would call alike are called by their keys.
+    """
+    patterns = KeyPatterns(tuple(asked))
+    if len(asked) == 1 and patterns.wildcards:
+        captured = ["/".join(patterns.capture(key) or (key,)) for key in keys]
+        if len(set(captured)) == len(captured):
+            return captured
+    return keys
+
+
+def column_as_metrics(data: object) -> object:  # dlboard-ignore[forbid-string-ignore]
+    """A chart's settings as saved before it drew several metrics, when it named its one as `column`: `metrics` of it."""
+    if isinstance(data, dict) and "column" in data:
+        saved = typing.cast("dict[str, object]", data)
+        return {**{k: v for k, v in saved.items() if k != "column"}, "metrics": [saved["column"]]}
+    return data

@@ -10,6 +10,7 @@ from pathlib import Path
 import dash_mantine_components as dmc
 import numpy as np
 import pandas as pd
+from dash import html
 from pydantic import BaseModel, Field, model_validator
 
 from dlboard.models import (
@@ -21,9 +22,11 @@ from dlboard.models import (
     ChartType,
     ColumnKind,
     DataRequest,
+    KeyPatterns,
     MetricColumn,
     MetricReduction,
     MetricReductions,
+    NamePatternList,
     RenderContext,
     Slider,
 )
@@ -36,11 +39,12 @@ from dlboard.plugins.charts._axis_label import (
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
+from dlboard.plugins.charts._grouping import column_as_metrics, metric_columns, metric_labels, names_several
 from dlboard.plugins.charts._legend import Legend, runs_legend
 from dlboard.plugins.charts._run_groups import grouped_traces, groups_of
 from dlboard.plugins.charts._sampling import DEFAULT_MAX_POINTS, MIN_MAX_POINTS, shared_sample_grid
 from dlboard.plugins.charts._themed_figure import plotly_layout, register_themed_graphs, themed_graph
-from dlboard.serve import AssetKind, series_color, series_dash, serve_asset
+from dlboard.serve import AssetKind, SeriesDash, series_color, series_dash, serve_asset
 
 if typing.TYPE_CHECKING:
     from dash import Dash
@@ -72,6 +76,30 @@ def _read_note(read: int, drawn: int) -> dmc.Text:
     )
 
 
+def _metric_key(labels: list[str]) -> dmc.Group:
+    """Which color is which metric, in a chart of several: the run table keys the runs, whose lines are dashed as they are."""
+    return dmc.Group(
+        [
+            dmc.Group(
+                [
+                    html.Span(
+                        style={
+                            "width": 10,
+                            "height": 10,
+                            "borderRadius": "50%",
+                            "background": series_color(index),
+                        }
+                    ),
+                    dmc.Text(label, size="xs"),
+                ],
+                gap=4,
+            )
+            for index, label in enumerate(labels)
+        ],
+        gap="sm",
+    )
+
+
 _TOOLTIP_JS_PATH = Path(__file__).with_name("line_chart_tooltip.js")
 
 _TOOLTIP_CONTENT: typing.Final = "lineChartTooltip"
@@ -98,11 +126,15 @@ _GROUPED_KIND: typing.Final = "grouped-line"
 
 _RAW: typing.Final = "__raw"
 """The suffix of a smoothed run's logged values: its frame column, and its tooltip one (`"<run_id>__raw__y"`)."""
+_VALUE: typing.Final = "__value__"
+"""A line's values, in the frame its lines are drawn from, whichever metric they are of."""
+_LINE: typing.Final = "__line__"
+"""Which line (`_Line.key`) a point of that frame is on."""
 
 
 def _smoothed(df: pd.DataFrame, x_axis: str, column: str, weight: float) -> pd.DataFrame:
     """
-    `df` with each run's `column` smoothed in x order, and what it logged kept beside it (`column + _RAW`).
+    `df` with each line's `column` smoothed in x order, and what it logged kept beside it (`column + _RAW`).
 
     TensorBoard's debiased exponential moving average, which is pandas' `ewm(adjust=True)`: each point a weighted mean of
     the run's points up to it, the latest weighted most. Smoothed here, over every point read, before the line is
@@ -114,9 +146,9 @@ def _smoothed(df: pd.DataFrame, x_axis: str, column: str, weight: float) -> pd.D
     def average(values: pd.Series) -> pd.Series:
         return values.ewm(alpha=1 - weight, adjust=True).mean()
 
-    ordered = df.sort_values(["run_id", x_axis])
+    ordered = df.sort_values([_LINE, x_axis])
     return ordered.assign(
-        **{f"{column}{_RAW}": ordered[column], column: ordered.groupby("run_id")[column].transform(average)}
+        **{f"{column}{_RAW}": ordered[column], column: ordered.groupby(_LINE)[column].transform(average)}
     )
 
 
@@ -147,9 +179,9 @@ def _y_axis_props(y_scale: YScale) -> dict[str, typing.Any]:
 
 def _nearest_fill_pivot(df: pd.DataFrame, x_axis: str, column: str) -> pd.DataFrame:
     """
-    Pivot `df` (long: `[x_axis, "run_id", column]`) into one row per x that *any* run logged at.
+    Pivot `df` (long: `[x_axis, _LINE, column]`) into one row per x that *any* line has a point at.
 
-    Each run gets three columns:
+    Each line (a run's, or with several metrics a run's of one of them) gets three columns, named by it as a run's are:
 
     - `"<run_id>"`, the plotted one: only what the run really logged at that x, empty elsewhere.
       The line is drawn straight between a run's logged points (Mantine's `connectNulls`), not
@@ -170,23 +202,23 @@ def _nearest_fill_pivot(df: pd.DataFrame, x_axis: str, column: str) -> pd.DataFr
     """
     raw = f"{column}{_RAW}"
     values = [column, *([raw] if raw in df.columns else [])]
-    ordered = df.sort_values(["run_id", x_axis], kind="stable")
+    ordered = df.sort_values([_LINE, x_axis], kind="stable")
     all_x = ordered[x_axis].drop_duplicates().sort_values().reset_index(drop=True)
     every, logged = _axis_positions(all_x), _axis_positions(ordered[x_axis])
     logged_x = ordered[x_axis].to_numpy()
     logged_values = {value: ordered[value].to_numpy(dtype=float) for value in values}
-    run_ids, starts = np.unique(ordered["run_id"].to_numpy(), return_index=True)
+    keys, starts = np.unique(ordered[_LINE].to_numpy(), return_index=True)
     result: dict[str, typing.Any] = {x_axis: all_x}
-    for run_id, run in zip(run_ids, np.split(np.arange(len(ordered)), starts[1:]), strict=True):
-        xs = logged[run]
-        nearest = run[_nearest(xs, every)]
+    for key, rows in zip(keys, np.split(np.arange(len(ordered)), starts[1:]), strict=True):
+        xs = logged[rows]
+        nearest = rows[_nearest(xs, every)]
         in_range: np.ndarray = (every >= xs[0]) & (every <= xs[-1])
         logged_here: np.ndarray = logged[nearest] == every
-        result[str(run_id)] = np.where(logged_here, logged_values[column][nearest], np.nan)
-        result[f"{run_id}__y"] = np.where(in_range, logged_values[column][nearest], np.nan)
-        result[f"{run_id}__x"] = pd.Series(logged_x[nearest]).where(in_range)
-        if raw in values:  # a smoothed run's logged value, named in the tooltip beside its smoothed one
-            result[f"{run_id}{_RAW}__y"] = np.where(in_range, logged_values[raw][nearest], np.nan)
+        result[str(key)] = np.where(logged_here, logged_values[column][nearest], np.nan)
+        result[f"{key}__y"] = np.where(in_range, logged_values[column][nearest], np.nan)
+        result[f"{key}__x"] = pd.Series(logged_x[nearest]).where(in_range)
+        if raw in values:  # a smoothed line's logged value, named in the tooltip beside its smoothed one
+            result[f"{key}{_RAW}__y"] = np.where(in_range, logged_values[raw][nearest], np.nan)
     return pd.DataFrame(result)
 
 
@@ -229,7 +261,8 @@ def _to_epoch_millis(column: pd.Series) -> pd.Series:
 class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docstrings=True):
     """Line chart settings."""
 
-    column: str
+    metrics: NamePatternList = Field(min_length=1)
+    """The metrics to draw, a line for each run of each: names, and patterns (`train/loss_*`) for many at once."""
     x_axis: typing.Annotated[str, LAYERED]
     height: typing.Annotated[int, DISPLAY_SECTION] = 300
     width: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None)
@@ -262,11 +295,38 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
         default=12, ge=1, le=24, title="Max groups (Group by)"
     )
     """The most groups drawn, in the order of their values: past a dozen the bands are too many to tell apart."""
+    max_metrics: typing.Annotated[int, ADVANCED_SECTION] = Field(default=12, ge=1, le=24)
+    """The most metrics drawn, in the order they are named: each is a color of its own, and past a dozen they are too many to tell apart."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _column_is_one_metric(cls, data: object) -> object:  # dlboard-ignore[forbid-string-ignore]
+        return column_as_metrics(data)
 
     @model_validator(mode="after")
     def _distinct_axes(self) -> typing.Self:
-        not_against_itself(self.column, self.x_axis)
+        for metric in self.metrics:
+            not_against_itself(metric, self.x_axis)
+        if self.group_by and names_several(self.metrics):
+            msg = "Group by draws the bands of one metric: name one, or leave Group by blank"
+            raise ValueError(msg)
         return self
+
+    @property
+    def title(self) -> str:
+        """What it draws, as its title says it."""
+        return ", ".join(self.metrics)
+
+
+@dataclasses.dataclass(frozen=True, order=True)
+class _Line:
+    """A line of a chart: a run's points of one of its metrics, drawn in the order of the metrics, then the runs."""
+
+    metric: int
+    """Where its metric is in `_Lines.metrics`."""
+    run_id: int
+    key: str
+    """What it is called in the pivot and to the tooltip: its run's id, or with several metrics the run's and metric's."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -274,15 +334,47 @@ class _Lines:
     """The lines a chart draws, however it draws them: each run's points, nearest-filled (`_nearest_fill_pivot`)."""
 
     pivot: pd.DataFrame
-    run_ids: list[int]
+    lines: list[_Line]
+    metrics: list[str]
+    """The metrics drawn: a color each, when there are several."""
     notes: list[dmc.Text]
     single_point: bool
     """Whether a run has a single point, drawn as a dot: there is no line to draw of it."""
 
 
+def _points(
+    dataframe: pd.DataFrame, x_col: str, x_values: pd.Series, metrics: list[str]
+) -> tuple[pd.DataFrame, dict[str, _Line]]:
+    """
+    Each line's points, its run's mean at each x, as `_VALUE` on the line `_LINE`; and the lines, by `_Line.key`.
+
+    A chart of one metric keys its lines by their runs alone, as it always did.
+    """
+    per_metric: list[pd.DataFrame] = []
+    lines: dict[str, _Line] = {}
+    for index, metric in enumerate(metrics):
+        logged = dataframe[["run_id", metric]].assign(**{x_col: x_values}).dropna(subset=[x_col, metric])
+        means = logged.groupby([x_col, "run_id"], as_index=False)[[metric]].mean()
+        suffix = f"_m{index}" if len(metrics) > 1 else ""
+        per_metric.append(
+            means.rename(columns={metric: _VALUE}).assign(
+                **{_LINE: means["run_id"].astype(str) + suffix if suffix else means["run_id"]}
+            )
+        )
+        lines |= {
+            f"{run_id}{suffix}": _Line(index, int(run_id), f"{run_id}{suffix}")
+            for run_id in means["run_id"].unique()
+        }
+    return pd.concat(per_metric, ignore_index=True) if len(per_metric) > 1 else per_metric[0], lines
+
+
 def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | dmc.Stack:
     """The runs' points as the axes place them, smoothed and thinned; or what the chart says instead, if there are none."""
     x_col = parameters.x_axis
+    named = [metric for metric in metric_columns(dataframe, parameters.metrics) if metric != x_col]
+    if not named:
+        return nothing_logged(parameters.title)
+    metrics = named[: parameters.max_metrics]
     x_values = dataframe[x_col]
     if str(x_values.dtype) in ("object", "str"):
         with contextlib.suppress(ValueError, TypeError):
@@ -293,14 +385,20 @@ def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | d
     if (
         not has_x.any()
     ):  # rows, but no x the axis can place (no date, for a date axis): say so, not a blank chart
-        return nothing_to_place(parameters.column, x_col)
+        return nothing_to_place(parameters.title, x_col)
 
-    plotted = dataframe.loc[has_x, ["run_id", "step", parameters.column]].assign(**{x_col: x_values[has_x]})
-    has_value = plotted[parameters.column].notna()
-    read = has_value.sum()
-    df = plotted.loc[has_value].groupby([x_col, "run_id"], as_index=False)[[parameters.column]].mean()
-    df, notes = _placeable(df, parameters.column, parameters.y_scale)
-    df = _smoothed(df, x_col, parameters.column, parameters.smoothing)
+    read = int(dataframe.loc[has_x, metrics].notna().to_numpy().sum())
+    df, known = _points(dataframe, x_col, x_values, metrics)
+    df, notes = _placeable(df, _VALUE, parameters.y_scale)
+    if len(named) > len(metrics):
+        notes.append(
+            dmc.Text(
+                f"{len(named) - len(metrics)} more metrics not drawn: raise max_metrics",
+                size="xs",
+                c="dimmed",
+            )
+        )
+    df = _smoothed(df, x_col, _VALUE, parameters.smoothing)
     if parameters.sample:
         # Sample against every sibling metric column sharing this x-axis, not just this
         # chart's own -- so every chart in the panel picks the same x-values and stays
@@ -311,7 +409,7 @@ def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | d
                 for c, dtype in dataframe.dtypes.items()
                 if c not in _BOOKKEEPING_COLS and c != x_col and pd.api.types.is_numeric_dtype(dtype)
             }
-            | {parameters.column}
+            | set(metrics)
         )
         wide = dataframe.loc[has_x, ["run_id", *value_cols]].assign(**{x_col: x_values[has_x]})
         if wide.duplicated(["run_id", x_col]).any():
@@ -321,16 +419,17 @@ def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | d
         )
         df = df.merge(grid, on=["run_id", parameters.x_axis], how="inner")
     if df.empty:  # every value was one a log scale can't place
-        return titled(parameters.column, nothing_to_place(parameters.column, x_col), *notes)
+        return titled(parameters.title, nothing_to_place(parameters.title, x_col), *notes)
     if read > READ_NOTE_FACTOR * parameters.max_points:
         notes.append(_read_note(read, len(df)))
     return _Lines(
-        pivot=_nearest_fill_pivot(df, x_axis=parameters.x_axis, column=parameters.column),
-        run_ids=sorted(int(run) for run in df["run_id"].unique()),
+        pivot=_nearest_fill_pivot(df, x_axis=parameters.x_axis, column=_VALUE),
+        lines=sorted(known[str(line)] for line in df[_LINE].unique()),
+        metrics=metrics,
         notes=notes,
         # A run with one point (an x-axis its values share, like a learning rate that never changes) has no line to
         # draw, so it is drawn as the dot it is.
-        single_point=bool((df.groupby("run_id").size() == 1).any()),
+        single_point=bool((df.groupby(_LINE).size() == 1).any()),
     )
 
 
@@ -369,7 +468,7 @@ def _grouped(parameters: LineChartSettings, dataframe: pd.DataFrame, chart_id: s
     graph = themed_graph(
         _GROUPED_KIND, (chart_id, parameters), {"data": traces, "layout": layout}, parameters.height
     )
-    return titled(parameters.column, graph, *notes)
+    return titled(parameters.title, graph, *notes)
 
 
 class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
@@ -396,7 +495,7 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
     @typing.override
     def render(cls, parameters: LineChartSettings, dataframe: pd.DataFrame) -> dmc.Stack:
         if dataframe.empty:
-            return nothing_logged(parameters.column)
+            return nothing_logged(parameters.title)
         # `dataframe` is the caller's (a chart's own frame, but a test or a plugin may share one), so this works
         # on the few columns it needs and never writes to it.
         # Captured before the columns below are sliced down to just the plotted ones, and before
@@ -412,17 +511,34 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
         lines = _lines(parameters, dataframe)
         if not isinstance(lines, _Lines):
             return lines
-        run_ids, notes, has_single_point_run = lines.run_ids, lines.notes, lines.single_point
+        notes, has_single_point_run = lines.notes, lines.single_point
         data = lines.pivot.to_dict(orient="records")
+        # Several metrics are a color each, and a run's lines are told apart from the others' by their dash, as a series
+        # band's runs are when its colors are the groups: by the run's place among the chart's, since the first runs by id
+        # are all solid (`series_dash`). One metric's lines are each run's color and dash, as in every chart.
+        several = len(lines.metrics) > 1
+        runs = sorted({line.run_id for line in lines.lines})
+        labels = metric_labels(parameters.metrics, lines.metrics)
         series = [
             {
-                "name": str(run_id),
-                "label": run_names.get(run_id, f"Run {run_id}"),
-                "color": series_color(run_id),
-                "strokeDasharray": series_dash(run_id).dasharray,
+                "name": line.key,
+                "label": " · ".join(
+                    [
+                        run_names.get(line.run_id, f"Run {line.run_id}"),
+                        *([labels[line.metric]] if several else []),
+                    ]
+                ),
+                "color": series_color(line.metric if several else line.run_id),
+                "strokeDasharray": (
+                    list(SeriesDash)[runs.index(line.run_id) % len(SeriesDash)]
+                    if several
+                    else series_dash(line.run_id)
+                ).dasharray,
             }
-            for run_id in run_ids
+            for line in lines.lines
         ]
+        if several and parameters.legend.drawn(needed=True):
+            notes = [_metric_key(labels), *notes]
 
         x_axis_props: dict[str, typing.Any] = {
             "type": "category" if parameters.x_axis_type == "category" else "number"
@@ -467,7 +583,7 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
                 "content": {"function": _TOOLTIP_CONTENT},
                 "labelFormatter": {"function": label_formatter},
                 "xAxisName": parameters.x_axis,
-                "chartTitle": parameters.column,
+                "chartTitle": parameters.title,
                 "series": series,
             },
             # syncMethod="value" matches synced charts by x-axis value rather than
@@ -483,7 +599,7 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
                 "margin": {"left": 10, "right": 20, "top": 10, "bottom": 10},
             },
         )
-        return titled(parameters.column, plot, *notes)
+        return titled(parameters.title, plot, *notes)
 
     @classmethod
     @typing.override
@@ -492,8 +608,10 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
         # A thinned line over the steps (or their times) draws no more of a long series than a sample of it holds. Against
         # another metric it reads every step: a sample of each would pair their values only where their steps met.
         sampled = parameters.sample and parameters.x_axis in (MetricColumn.STEP, MetricColumn.TIMESTAMP_UTC)
+        metrics = KeyPatterns(tuple(parameters.metrics))
         return DataRequest(
-            metrics=frozenset({parameters.column, parameters.x_axis}),
+            metrics=metrics.exact | {parameters.x_axis},
+            metric_patterns=metrics.wildcards,
             hparams=hparams,
             reductions=(
                 MetricReductions(default=MetricReduction.SAMPLED, sample_size=parameters.read_sample_size)
@@ -510,7 +628,7 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
     @classmethod
     @typing.override
     def field_column_kinds(cls) -> dict[str, ColumnKind]:
-        return {"column": ColumnKind.METRIC, "x_axis": ColumnKind.METRIC, "group_by": ColumnKind.HPARAM}
+        return {"metrics": ColumnKind.METRIC, "x_axis": ColumnKind.METRIC, "group_by": ColumnKind.HPARAM}
 
 
 def plug(app: Dash) -> None:

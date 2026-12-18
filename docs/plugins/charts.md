@@ -90,6 +90,8 @@ Settings are grouped into collapsible sections (Data, Display, and a chart type'
 ![The chart editor docked beside the panels, with the chart being edited drawn in its own card](../images/chart-editor.png)
 
 The built-in line charts, and the image series that steps through logged images.
+A line chart's `metrics` may name several, or a pattern (`train/loss_*`): each metric is then a color of its own, named in a key under the chart by what the pattern's `*` or `#` stood for, and each run's lines are told apart by a dash of their own, as a series band's runs are; it draws at most `max_metrics` (12) and says how many it left out.
+A chart of several metrics has no `group_by`, and one saved with one `column` loads as `metrics` of that one.
 A line chart's `smoothing` (0 to 0.99) smooths each run as TensorBoard does, a debiased moving average computed over every point read before the line is thinned, so the curve is the same at any `max_points`; the tooltip names each logged value beside its smoothed one.
 Over the steps or their times, with `sample` on, it reads a series of more than `DLBOARD_SAMPLE_METRICS_OVER` (40,000) values as a sample of its steps (see [Client & logging](../client.md)), and smooths the sample.
 Its `read_sample_size` sets how large the sample is, `DLBOARD_METRIC_SAMPLE_SIZE` (4,096) if blank; a panel's or the page's chart settings can set it for every line chart in them, and a panel reads each series once, at the largest size its charts ask for.
@@ -153,6 +155,10 @@ A bar chart of each run's latest validation loss, a group of bars for each batch
 
 ![A bar chart of validation loss grouped by batch size, a bar per run in its color](../images/bar-chart.png)
 
+A line chart of `loss/*`, both losses of every run, a color for each loss and a dash for each run:
+
+![A line chart of training and validation loss, a color for each and a line per run](../images/line-chart-metrics.png)
+
 What produced each run, a fact a row and a run a column:
 
 ![A run context chart listing each run's commit, command, machine and packages](../images/run-context-chart.png)
@@ -181,12 +187,12 @@ Subclass `ChartType` and implement its abstract methods:
 - `data_request(parameters) -> DataRequest` — everything a chart with these settings reads.
   The panel reads what its charts on screen ask for, once for all of them, and hands each chart a frame of only what it asked for: a row per run and step (or a row per run, for a reduced metric), a column for each metric, `hparam__`, `artifact__` and histogram column it asked for, and the run's name.
   A kind of data the request leaves out is not read for it at all.
-  A line chart is one line:
+  A chart of one metric over an x axis is one line:
 
   ```python
   @classmethod
-  def data_request(cls, parameters: LineChartSettings) -> DataRequest:
-      return DataRequest(metrics=frozenset({parameters.column, parameters.x_axis}))
+  def data_request(cls, parameters: MyChartSettings) -> DataRequest:
+      return DataRequest(metrics=frozenset({parameters.metric, parameters.x_axis}))
   ```
 
   Its fields, all empty by default:

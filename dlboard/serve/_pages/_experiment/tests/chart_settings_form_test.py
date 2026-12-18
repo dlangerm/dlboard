@@ -70,7 +70,7 @@ def test_build_chart_param_form_offers_the_experiments_columns(
         build_chart_param_form("table", None, catalog=ColumnCatalog.load(store, experiment_id))
     )
 
-    assert set(line["column"]["data"]) >= {"loss", "acc"}
+    assert set(line["metrics"]["data"]) >= {"loss", "acc"}
     assert "step" in line["x_axis"]["data"]
     assert set(table["show_metrics"]["data"]) >= {"loss", "acc"}
     assert set(table["show_hparams"]["data"]) == {"*", "lr"}
@@ -85,7 +85,7 @@ def test_a_form_of_several_sections_is_one_accordion_that_opens_only_the_data_se
     items = [_to_props(item) for item in props["children"]]
     assert [item["value"] for item in items] == ["Data", "Display", "Advanced"]
     assert props["value"] == ["Data"]
-    assert set(_props_by_field([accordion])) >= {"column", "x_axis", "height", "sample"}
+    assert set(_props_by_field([accordion])) >= {"metrics", "x_axis", "height", "sample"}
 
 
 class _FlatParams(BaseModel, frozen=True, extra="forbid"):
