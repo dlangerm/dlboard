@@ -79,7 +79,9 @@ def _render(chart: _Chart, legend: Legend) -> Component:
                 LineChartSettings(column="loss", x_axis="step", legend=legend), _sweep()
             )
         case "bar":
-            rendered = BarChart.render(BarChartSettings(column="loss", x_axis="lr", legend=legend), _sweep())
+            rendered = BarChart.render(
+                BarChartSettings(metrics=["loss"], x_axis="lr", legend=legend), _sweep()
+            )
         case "scatter":
             rendered = ScatterChart.render(ScatterSettings(x="lr", y="loss", legend=legend), _sweep())
         case "grouped line":

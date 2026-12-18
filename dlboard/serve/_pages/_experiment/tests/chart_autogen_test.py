@@ -342,6 +342,15 @@ def test_find_uncharted_keys_excludes_already_charted_metrics_and_artifacts() ->
     assert uncharted == autogen.LoggedKeys(metrics=["train/acc"], artifacts=["train/other_img"])
 
 
+def test_a_chart_of_a_pattern_charts_the_metrics_it_names_and_a_table_of_every_metric_charts_none() -> None:
+    catalog = ColumnCatalog(metrics=("test/f1/cat", "test/f1/dog", "loss"))
+    bars = ChartInstance[object, object](chart_type="bar", parameters={"metrics": ["test/f1/*"]})
+    table = ChartInstance[object, object](chart_type="table", parameters={"show_metrics": ["*"]})
+
+    assert autogen.find_uncharted_keys([_panel("f1", bars)], catalog).metrics == ["loss"]
+    assert autogen.find_uncharted_keys([_panel("all", table)], catalog).metrics == list(catalog.metrics)
+
+
 def test_find_uncharted_keys_all_uncharted_when_no_panels() -> None:
     catalog = ColumnCatalog(metrics=("loss",), artifact_chart_types={"img": "image"})
     assert autogen.find_uncharted_keys([], catalog) == autogen.LoggedKeys(metrics=["loss"], artifacts=["img"])
@@ -465,7 +474,7 @@ def test_build_suggestions_single_value_metric_gets_a_bar_chart_across_runs() ->
             kind=ColumnKind.METRIC,
             panel_name=autogen.UNGROUPED_GROUP_NAME,
             chart=ChartInstance[object, object](
-                chart_type="bar", parameters={"column": "final_accuracy", "x_axis": "run_id"}
+                chart_type="bar", parameters={"metrics": ["final_accuracy"], "x_axis": "run_id"}
             ),
         )
     ]

@@ -14,6 +14,9 @@ Both read a row per run (`MetricReduction.LATEST`, and the hyperparameters), so 
 `console.py` shows what a run printed (`models.CONSOLE_KEY`, a chunk per step): each run's newest chunk, read as a `WindowAt.LATEST` window, with Older/Newer reading the chunk beside it alone, and a filter over the lines of the one on show.
 `bar_chart.py` draws a group of bars for each value of its `x_axis` (a hyperparameter, a metric, the step, or the run), and in it a bar for each run that has that value, in the run's color: runs that share a hidden size stand side by side, rather than being merged into one bar.
 A bar's height is the run's last-logged value (`latest`, the default, which reads no more than that) or an `aggregation` (`mean`, `median`, `min`, `max`, `sum`, `count`) of every value it logged in that group, which reads every step as a line chart does.
+Its `metrics` may name several, or a pattern (`test/f1/*`): with its `x_axis` left blank it draws a group for each metric instead, named by what the pattern's `*` or `#` stood for (`cat`, `dog`), so one chart compares every class's F1 across the runs.
+A chart of several metrics refuses an `x_axis`, and a page or panel drawn by one leaves it grouped by metric.
+A bar chart saved with one `column` loads as `metrics` of that one.
 
 ![A scatter of each run's validation loss against its learning rate on a log axis, beside parallel coordinates of the sweep's hyperparameters coloured by that loss](../images/hparam-charts.png)
 

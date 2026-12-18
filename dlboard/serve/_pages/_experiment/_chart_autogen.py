@@ -132,7 +132,7 @@ def default_chart_for_metric(
     value across runs instead -- a line chart of a single point per run isn't a chart at all.
     """
     if single_value:
-        return ChartInstance(chart_type=BarChart.name, parameters={"column": column, "x_axis": "run_id"})
+        return ChartInstance(chart_type=BarChart.name, parameters={"metrics": [column], "x_axis": "run_id"})
     return ChartInstance(chart_type=LineChart.name, parameters={"column": column, "x_axis": "step"})
 
 
@@ -451,6 +451,9 @@ def find_uncharted_keys(
     for request in (chart.data_request() for panel in panels for chart in panel.charts):
         charted_metrics |= request.metrics
         charted_patterns |= {pattern for series in request.series for pattern in series.patterns}
+        # A chart of a pattern (`test/f1/*`) charts the metrics it names; a chart of every metric (a table of `*`) charts
+        # none of them in particular, so they are still auto-generated and suggested.
+        charted_patterns |= set() if request.every_metric else request.metric_patterns
         charted_artifacts |= request.artifacts
         charted_prefixes |= request.artifact_prefixes
         charted_histograms |= request.histograms

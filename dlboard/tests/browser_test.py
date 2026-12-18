@@ -32,6 +32,7 @@ import pendulum
 import pytest
 from PIL import Image as PILImage
 from playwright.sync_api import expect
+from pydantic import BaseModel
 from werkzeug.serving import make_server
 
 from dlboard import models
@@ -532,15 +533,26 @@ def _current_page_model(page: Page, experiment_id: int) -> BasicExperimentPage:
     )
 
 
+class _Charted(BaseModel, extra="ignore"):
+    """What an auto-generated chart charts: a line chart's `column`, or the first of a bar chart's `metrics`."""
+
+    column: str = ""
+    metrics: list[str] = []
+
+    @property
+    def metric(self) -> str:
+        return self.column or self.metrics[0]
+
+
 def _ungrouped_chart_columns(page: Page, experiment_id: int) -> list[str]:
     """
-    The "Ungrouped" panel's charts' `column` params, in order -- reads the persisted page directly,
+    The "Ungrouped" panel's charts' metrics, in order -- reads the persisted page directly,
     since a chart's rendered `data-chart-index` alone can't distinguish *which* chart (they're
     always contiguous 0..N-1 post-render) moved where. Safe to call off the request thread:
     `_session_app_is_current` makes `get_system_data_store()` resolve `dlboard_app` here.
     """
     panel = next(p for p in _current_page_model(page, experiment_id).panels if p.name == "Ungrouped")
-    return [str(c.parameters["column"]) for c in panel.charts]
+    return [_Charted.model_validate(c.parameters).metric for c in panel.charts]
 
 
 def test_drag_and_drop_reorders_charts_within_a_panel(
@@ -828,7 +840,7 @@ def test_assign_panel_to_a_new_tab_and_switch_back(
 def _panel_chart_columns(page: Page, experiment_id: int, panel_name: str) -> list[str]:
     """Like `_ungrouped_chart_columns`, but for any named panel."""
     panel = next(p for p in _current_page_model(page, experiment_id).panels if p.name == panel_name)
-    return [str(c.parameters["column"]) for c in panel.charts]
+    return [_Charted.model_validate(c.parameters).metric for c in panel.charts]
 
 
 def test_new_tab_without_panels_gets_an_empty_panel_that_accepts_a_dragged_chart(

@@ -909,7 +909,7 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             # Each run's latest validation loss, a group of bars per batch size: the two runs at 64 stand side by side.
             bars = models.ChartInstance[Any, Any](
                 chart_type="bar",
-                parameters={"column": "loss/val", "x_axis": "batch_size", "height": 300, "width": 560},
+                parameters={"metrics": ["loss/val"], "x_axis": "batch_size", "height": 300, "width": 560},
             )
             _open_view(page, demo, dlboard_app, "Bars", [bars])
             panel = page.locator(".dl-panel-body")

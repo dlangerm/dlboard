@@ -62,7 +62,7 @@ def test_a_bar_chart_draws_each_run_as_a_bar_of_its_own_in_the_group_of_its_hype
                     name="Bars",
                     charts=[
                         models.ChartInstance(
-                            chart_type="bar", parameters={"column": "loss", "x_axis": "hidden"}
+                            chart_type="bar", parameters={"metrics": ["loss"], "x_axis": "hidden"}
                         )
                     ],
                 )
