@@ -118,13 +118,15 @@ def test_a_panels_chart_settings_draw_its_charts_but_a_locked_one_keeps_its_own(
     saved = _saved_view(page)  # the shared page's panel, in a view of your own
     assert saved.panels[0].chart_settings == {"height": 520}
     assert all("height" not in chart.parameters for chart in saved.panels[0].charts)  # drawn, never saved
-    assert _drawn_taller(page, cards.first, default + 150)
+    assert _drawn_taller(
+        page, cards.first, default + 100
+    )  # 520 against 300, drawn two thirds as tall (compact)
 
     cards.first.hover()
     cards.first.get_by_role("button", name=re.compile("^Lock")).click()
     expect(cards.first.get_by_role("button", name=re.compile("^Locked"))).to_be_visible()  # without a hover
     assert not _drawn_taller(page, cards.first, default + 50)  # its own height again
-    assert _height(cards.nth(1)) > default + 150  # the other one still follows its panel
+    assert _height(cards.nth(1)) > default + 100  # the other one still follows its panel
     locked = _saved_view(page).panels[0].charts[0]
     assert locked.locked
 
@@ -162,7 +164,7 @@ def test_editing_a_setting_its_panel_sets_locks_the_chart_with_the_edit_and_any_
     drawn = _height(cards.first)
     editor = _edit_chart(page, cards.first)
     editor.get_by_role("textbox", name="Height").fill("640")
-    assert _drawn_taller(page, cards.first, drawn + 80)  # its draft, as it will be saved: locked, at 640
+    assert _drawn_taller(page, cards.first, drawn + 50)  # its draft, as it will be saved: locked, at 640
     page.locator(f"#{CHART_EDITOR_SAVE_ID}").click()
     expect(editor).to_be_hidden()
     edited = _saved_view(page).panels[0].charts[0]

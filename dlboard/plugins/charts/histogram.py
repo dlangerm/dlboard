@@ -541,7 +541,7 @@ class HistogramChart(ChartType[HistogramChartSettings, pd.DataFrame, dmc.Stack],
                     _KIND,
                     (context.chart_id, parameters),
                     figure,
-                    _figure_height(len(runs), parameters, layout),
+                    f"{_figure_height(len(runs), parameters, layout)}px",
                 ),
                 # A row's run is not otherwise said: the heatmap's colors are its values', not the run's.
                 *(_run_labels(runs, parameters, layout) if parameters.legend.drawn(needed=True) else []),

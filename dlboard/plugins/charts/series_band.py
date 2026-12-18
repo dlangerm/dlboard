@@ -38,7 +38,12 @@ from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET, serve_chart_to
 from dlboard.plugins.charts._empty_chart import nothing_logged
 from dlboard.plugins.charts._legend import Legend
 from dlboard.plugins.charts._run_groups import group_slots
-from dlboard.plugins.charts._themed_figure import plotly_layout, register_themed_graphs, themed_graph
+from dlboard.plugins.charts._themed_figure import (
+    chart_height,
+    plotly_layout,
+    register_themed_graphs,
+    themed_graph,
+)
 from dlboard.serve import AssetKind, SeriesDash, series_color, series_dash, serve_asset
 
 if typing.TYPE_CHECKING:
@@ -267,14 +272,13 @@ def _figure(
     return traces, hover
 
 
-def _layout(height: int, hover: SeriesBandHover, *, legend: bool) -> dict[str, typing.Any]:
+def _layout(hover: SeriesBandHover, *, legend: bool) -> dict[str, typing.Any]:
     """
     The theme's axes and legend (`_themed_figure`), the legend drawn if `legend`, with Plotly's own hover off.
 
     The tooltip and the cursor's line are `series_band_tooltip.js`'s, reading `hover`.
     """
     return plotly_layout(
-        height,
         xaxis={"title": {"text": "step"}},
         yaxis={"tickformat": ".4~g"},
         hovermode=False,
@@ -325,12 +329,12 @@ class SeriesBandChart(ChartType[SeriesBandSettings, pd.DataFrame, dmc.Stack], fr
         traces, hover = _figure(lines, _run_names(dataframe), title=title, show_mean=parameters.show_mean)
         # The colors are the groups' when there are several (`_figure`), which the run table does not key.
         grouped = len({group for _, group in lines}) > 1
-        layout = _layout(parameters.height, hover, legend=parameters.legend.drawn(needed=grouped))
+        layout = _layout(hover, legend=parameters.legend.drawn(needed=grouped))
         graph = themed_graph(
             _KIND,
             (context.chart_id, parameters),
             {"data": traces, "layout": layout},
-            parameters.height,
+            chart_height(parameters.height),
         )
         return titled(title, html.Div(graph, className="dl-series-band"), _note(lines))
 

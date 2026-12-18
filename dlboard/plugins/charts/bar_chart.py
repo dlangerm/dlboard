@@ -42,6 +42,7 @@ from dlboard.plugins.charts._grouping import (
     names_several,
 )
 from dlboard.plugins.charts._legend import Legend, runs_legend
+from dlboard.plugins.charts._themed_figure import chart_height
 from dlboard.plugins.charts.line_chart import not_against_itself
 from dlboard.serve import AssetKind, series_color, serve_asset
 
@@ -320,7 +321,7 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
         )
 
         plot = dmc.BarChart(
-            h=parameters.height,
+            h=chart_height(parameters.height),
             data=data,  # pyrefly: ignore [bad-argument-type]
             dataKey=tick_key,
             series=series,  # pyrefly: ignore [bad-argument-type]

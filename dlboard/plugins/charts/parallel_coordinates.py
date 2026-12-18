@@ -39,6 +39,7 @@ from dlboard.plugins.charts._themed_figure import (
     FONT,
     SEQUENTIAL,
     TICKS,
+    chart_height,
     plotly_layout,
     register_themed_graphs,
     themed_graph,
@@ -187,7 +188,7 @@ class ParallelCoordinatesChart(
             ],
         )
         layout = plotly_layout(
-            parameters.height, margin={"l": 50, "r": 50, "t": 50, "b": 20}, meta=hover.model_dump(mode="json")
+            margin={"l": 50, "r": 50, "t": 50, "b": 20}, meta=hover.model_dump(mode="json")
         )
         notes = [
             dmc.Text(f"{len(runs)} runs drawn: the panel's", size="xs", c="dimmed"),
@@ -207,7 +208,7 @@ class ParallelCoordinatesChart(
             _KIND,
             (context.chart_id, parameters),
             {"data": [trace], "layout": layout},
-            parameters.height,
+            chart_height(parameters.height),
         )
         return titled(
             f"{parameters.metric} by hyperparameter",
