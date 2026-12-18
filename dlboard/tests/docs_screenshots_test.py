@@ -896,7 +896,8 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             page.mouse.down()
             page.mouse.move(handle["x"] + 243, handle["y"] + 100, steps=8)
             page.mouse.up()
-            run_list = page.locator(f"#{NAVBAR_RUN_LIST_ID}")
+            # What the list holds, not the list itself, which fills the sidebar's height.
+            run_list = page.locator(f"#{NAVBAR_RUN_LIST_ID} > *").first
             page.wait_for_function(
                 f"document.getElementById('{NAVBAR_RUN_LIST_ID}').getBoundingClientRect().width > 500"
             )

@@ -17,7 +17,9 @@ function navbarState(pathname, collapsed, width) {
     const hidden = !hasContent || Boolean(collapsed);
     return [
         {
-            width: width ? Math.min(bounds.max, Math.max(bounds.min, width)) : bounds.default,
+            width: width
+                ? Math.floor(Math.max(bounds.min, Math.min(window.innerWidth * bounds.max_share, width)))
+                : bounds.default,
             breakpoint: "sm",
             collapsed: { mobile: hidden, desktop: hidden },
         },

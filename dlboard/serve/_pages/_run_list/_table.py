@@ -22,7 +22,8 @@ if TYPE_CHECKING:
 ROW_HEIGHT: Final = 34
 TWO_LINE_ROW_HEIGHT: Final = 46
 """A row of a list of runs of several experiments: the run's name, and under it the experiment it is of."""
-MAX_TABLE_HEIGHT: Final = "50vh"
+MIN_SHOWN_ROWS: Final = 5
+"""The fewest rows the table shrinks to under what is above it in the sidebar, if it has that many."""
 
 
 def grid_rows(rows: list[dict[str, Any]], *, swatches: bool) -> list[dict[str, Any]]:
@@ -53,11 +54,13 @@ def run_grid(
     """
     `rows` (a run each) as a grid of `column_defs` with a checkbox on each row, `picked` already selected.
 
-    Sized to fit its rows (header included, and room for the empty-table overlay), up to a cap past which it scrolls -- and
-    since it isn't `autoHeight`, ag-grid then only renders the rows actually in view, so a 500-run sweep costs the DOM what a
-    15-run one does. A run drawn in the charts has its color there as a dot (`swatches`).
+    Sized to fit its rows (header included, and room for the empty-table overlay), shrunk to the height the sidebar has left
+    under what is above it (`_shell.css`), past which it scrolls -- and since it isn't `autoHeight`, ag-grid then only renders
+    the rows actually in view, so a 500-run sweep costs the DOM what a 15-run one does. A run drawn in the charts has its
+    color there as a dot (`swatches`).
     """
     row_height = TWO_LINE_ROW_HEIGHT if any(EXPERIMENT_FIELD in row for row in rows) else ROW_HEIGHT
+    rows_height = ROW_HEIGHT + 2 + row_height * max(len(rows), 2)
     return grid(
         # Its pins and status say more than their cells show, so its columns keep their own tooltips; the run's name,
         # which a narrow sidebar cuts off, has one too (`run_columns`).
@@ -66,7 +69,10 @@ def run_grid(
         style={
             # Less than ag-grid's default padding a side: in a sidebar this narrow it is a third of every column.
             "--ag-cell-horizontal-padding": "8px",
-            "height": f"min({max(len(rows), 2) * row_height + ROW_HEIGHT + 2}px, {MAX_TABLE_HEIGHT})",
+            "height": f"{rows_height}px",
+            "minHeight": f"{min(rows_height, ROW_HEIGHT + 2 + row_height * MIN_SHOWN_ROWS)}px",
+            # Out of the sidebar there is nothing to shrink it, and a table of every row would draw every row.
+            "maxHeight": "100dvh",
         },
         id=table_id,
         columnDefs=column_defs,

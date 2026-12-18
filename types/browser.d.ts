@@ -210,8 +210,8 @@ interface Window {
         go(address: string | URL): void;
     };
 
-    /** How wide the navbar may be, in pixels: `app.py`'s `_NAVBAR_WIDTH`, served ahead of `navbar_resize.js`. */
-    dlNavbarWidth: { min: number; max: number; default: number };
+    /** How wide the navbar may be (`max_share` a share of the window, the rest pixels): `app.py`'s `_NAVBAR_WIDTH`, served ahead of `navbar_resize.js`. */
+    dlNavbarWidth: { min: number; max_share: number; default: number };
 }
 
 /** A chart's viewer state, by its card's `data-dl-view-key` (`_experiment/chart_view_state.js`). */

@@ -61,6 +61,24 @@
   background-color: var(--dl-canvas);
 }
 
+/* The sidebar's run list fills the sidebar's height: what holds the run table is a column that shrinks the table to the
+   height left under what is above it (the actions, the pins), so a long list scrolls inside the table instead of
+   stopping halfway down the sidebar. The table is no shorter than its own `minHeight` (`run_grid`). */
+#navbar-run-list,
+#navbar-run-list :has(.dl-run-table) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#navbar-run-list {
+  height: 100%;
+}
+
+#navbar-run-list .dl-run-table {
+  flex: 0 1 auto;
+}
+
 /* Columns of numbers line up digit for digit. */
 .ag-theme-quartz,
 .dl-tabular {

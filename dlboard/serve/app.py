@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from functools import partial, wraps
 from html import escape
 from pathlib import Path
@@ -88,14 +89,19 @@ _NAVBAR_RESIZE_JS = Path(__file__).with_name("navbar_resize.js")
 
 
 class _NavbarWidth(NamedTuple):
-    """The navbar's width in pixels: what a drag may reach, and what it starts at."""
+    """The navbar's width: what a drag may reach, and what it starts at, in pixels."""
 
     min: int
-    max: int
+    max_share: float
+    """The widest it may be, as a share of the window's width: a fixed cap is a sliver of a wide screen."""
     default: int
 
+    def clamp(self, width: int, viewport: int) -> int:
+        """`width` within the bounds, in a window `viewport` pixels wide: what `navbar_resize.js` and `navbar_state.js` keep it to."""
+        return math.floor(max(self.min, min(viewport * self.max_share, width)))
 
-_NAVBAR_WIDTH = _NavbarWidth(min=260, max=640, default=340)
+
+_NAVBAR_WIDTH = _NavbarWidth(min=260, max_share=0.5, default=340)
 PAGE_LOADING_CLASS = "dl-page-loading"
 
 

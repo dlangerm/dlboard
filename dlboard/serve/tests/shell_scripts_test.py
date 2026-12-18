@@ -71,19 +71,21 @@ def test_the_page_is_painted_in_the_scheme_and_density_it_will_draw_in(
 @given(
     path=st.sampled_from(["/", "/admin", "/project/1", "/experiment/2", "/comparison/3", "/projects"]),
     collapsed=st.none() | st.booleans(),
-    width=st.none() | st.integers(min_value=0, max_value=1000),
+    width=st.none() | st.integers(min_value=0, max_value=3000),
 )
 def test_the_navbar_is_shown_only_where_it_has_something_to_show(
     script_page: ScriptPage, path: str, collapsed: bool | None, width: int | None
 ) -> None:
-    script_page.page.evaluate("(width) => { window.dlNavbarWidth = width; }", _WIDTH._asdict())
+    viewport = script_page.page.evaluate(
+        "(width) => { window.dlNavbarWidth = width; return window.innerWidth; }", _WIDTH._asdict()
+    )
 
     shown = script_page.call(_NAVBAR_STATE_JS.source, path, collapsed, width)
 
     in_project = path.startswith(("/project/", "/experiment/", "/comparison/"))
     hidden = not in_project or bool(collapsed)
     navbar = {
-        "width": min(_WIDTH.max, max(_WIDTH.min, width)) if width else _WIDTH.default,
+        "width": _WIDTH.clamp(width, viewport) if width else _WIDTH.default,
         "breakpoint": "sm",
         "collapsed": {"mobile": hidden, "desktop": hidden},
     }
@@ -100,17 +102,23 @@ def test_the_toggle_flips_the_navbar_once_clicked(
     assert script_page.call(_NAVBAR_TOGGLE_JS.source, clicks, collapsed) == now
 
 
+_HELD = "['--app-shell-navbar-width', '--app-shell-navbar-offset'].map((name) => document.getElementById('appshell').style.getPropertyValue(name))"
+"""The width variables the drag holds on the shell: Mantine's own, which size the navbar and offset the page beside it."""
+
+
 @pytest.mark.parametrize("to_x", [100, 400, 2000])
-def test_a_dragged_navbar_keeps_the_width_it_was_dropped_at_within_its_bounds(
+def test_a_dragged_navbar_moves_the_page_with_it_and_keeps_the_width_it_was_dropped_at(
     script_page: ScriptPage, to_x: int
 ) -> None:
+    """The drag holds the shell's width variables (`_HELD`) until Mantine has taken the dropped width over."""
     page = script_page.page
-    page.evaluate(
+    viewport = page.evaluate(
         """(width) => {
             window.dlNavbarWidth = width;
             document.body.innerHTML =
-                '<nav id="navbar" style="width: 340px; height: 100px"></nav>' +
+                '<div id="appshell"><nav id="navbar" style="width: 340px; height: 100px"></nav></div>' +
                 '<div id="navbar-resize-handle" style="position: fixed; left: 335px; top: 0; width: 10px; height: 100px"></div>';
+            return window.innerWidth;
         }""",
         _WIDTH._asdict(),
     )
@@ -119,11 +127,13 @@ def test_a_dragged_navbar_keeps_the_width_it_was_dropped_at_within_its_bounds(
     page.mouse.move(340, 50)
     page.mouse.down()
     page.mouse.move(to_x, 50)
+    dropped = _WIDTH.clamp(to_x, viewport)
+    assert page.evaluate(_HELD) == [f"{dropped}px"] * 2
     page.mouse.up()
 
-    dropped = min(_WIDTH.max, max(_WIDTH.min, to_x))
-    assert page.evaluate("document.getElementById('navbar').style.width") == f"{dropped}px"
     assert script_page.set_props == [("navbar-width-store", {"data": dropped})]
+    page.evaluate(f"document.documentElement.style.setProperty('--app-shell-navbar-width', '{dropped}px')")
+    page.wait_for_function(f"{_HELD}.every((value) => value === '')")
 
 
 @_ONE_PAGE
