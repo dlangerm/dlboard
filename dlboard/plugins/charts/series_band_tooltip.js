@@ -232,7 +232,9 @@ window.dlSeriesBand = (() => {
     };
 
     const hide = () => {
+        // Forgotten as well as removed: a card off the page can't be replaced by the next, which would never show.
         tip?.remove();
+        tip = undefined;
         cursor.remove();
         if (brought) {
             restyle(brought.graph, brought.hover, null);

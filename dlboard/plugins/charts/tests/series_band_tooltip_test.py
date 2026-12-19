@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from playwright.sync_api import expect
 
 from dlboard.plugins.charts._chart_tooltip import _SCRIPT as _CHART_TOOLTIP
 from dlboard.plugins.charts.series_band import _SCRIPT, SeriesBandHover, _BandLine
@@ -109,3 +110,29 @@ def test_the_tooltip_lists_the_highest_lines_and_brings_out_the_nearest_of_all(
         key=lambda i: (max(lines[i].p25[0] - y, y - lines[i].p75[0], 0), abs(lines[i].median[0] - y)),
     )
     assert said["focus"]["index"] == nearest
+
+
+def test_the_tooltip_shows_again_each_time_the_cursor_comes_back_into_the_plot(
+    script_page: ScriptPage,
+) -> None:
+    """It showed once only: the card it kept once the cursor left, gone from the page, was what the next replaced (#992)."""
+    script_page.page.set_content(
+        '<div class="dl-series-band"><div class="js-plotly-plot">'
+        '<div class="nsewdrag" style="width: 200px; height: 100px"></div></div></div>'
+    )
+    script_page.load(_CHART_TOOLTIP, _SCRIPT)
+    hover = SeriesBandHover(
+        title="m*", fill_opacity=0.1, quartiles_at_rest=True, lines=[_line("a", [0, 10], [0.1, 0.2])]
+    ).model_dump(mode="json")
+    script_page.page.evaluate(
+        """hover => Object.assign(document.querySelector(".js-plotly-plot"),
+            {data: [], layout: {meta: hover, xaxis: {range: [0, 10]}, yaxis: {range: [0, 1]}}})""",
+        hover,
+    )
+    tip = script_page.page.locator(".dl-series-band-tooltip")
+
+    for _ in range(3):
+        script_page.page.mouse.move(60, 50)
+        expect(tip).to_have_count(1)
+        script_page.page.mouse.move(400, 400)
+        expect(tip).to_have_count(0)
