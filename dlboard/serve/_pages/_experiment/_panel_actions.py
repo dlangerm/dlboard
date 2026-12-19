@@ -106,6 +106,8 @@ class PanelMenu(BaseModel, frozen=True, extra="forbid"):
     columns_label: str
     min_columns: int
     max_columns: int
+    step_icon: str
+    """The icon of the buttons that step the column count down, and turned over, up (`Icon.class_name`)."""
 
 
 def _item(command: PanelCommand, label: str, glyph: Icon, *, danger: bool = False) -> PanelMenuItem:
@@ -132,6 +134,7 @@ PANEL_MENU: Final = PanelMenu(
     columns_label="Grid columns",
     min_columns=models.MIN_GRID_COLUMNS,
     max_columns=models.MAX_GRID_COLUMNS,
+    step_icon=Icon.CHEVRON_DOWN.class_name,
 )
 
 

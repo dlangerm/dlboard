@@ -177,6 +177,7 @@ interface PanelMenu {
     columns_label: string;
     min_columns: number;
     max_columns: number;
+    step_icon: string;
 }
 
 /** Commands drawn together, between dividers, under a heading if they have one. */

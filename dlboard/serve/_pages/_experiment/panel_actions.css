@@ -105,3 +105,50 @@
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-sm);
 }
+
+/* The column count and the buttons that step it, up over down, inside its border as a number field's. */
+.dl-panel-menu-columns-field {
+  position: relative;
+}
+
+.dl-panel-menu-columns-field .dl-panel-menu-columns {
+  padding-right: 22px;
+}
+
+.dl-panel-menu-steps {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  display: flex;
+  flex-direction: column;
+  width: 18px;
+  border-left: 1px solid var(--mantine-color-default-border);
+}
+
+.dl-panel-menu-step {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--mantine-color-dimmed);
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.dl-panel-menu-step:hover {
+  color: var(--mantine-color-text);
+  background-color: var(--mantine-color-default-hover);
+}
+
+.dl-panel-menu-step .dl-icon {
+  width: 10px;
+  height: 10px;
+}
+
+/* One icon, a chevron down, turned over for the step up. */
+.dl-panel-menu-step:first-child .dl-icon {
+  transform: rotate(180deg);
+}

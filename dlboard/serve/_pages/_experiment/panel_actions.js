@@ -173,7 +173,47 @@
                     columns.value = String(actions.settings.grid_columns);
                 }
             });
-            shown.push(columns);
+            /** @param {number} by */
+            const step = (by) => {
+                const from = typed() ?? actions.settings.grid_columns;
+                columns.value = String(Math.min(Math.max(from + by, shape.min_columns), shape.max_columns));
+                columns.dispatchEvent(new Event("input"));
+            };
+            // Up and down step the count, as in a number field, rather than move along the menu.
+            columns.addEventListener("keydown", (event) => {
+                if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    step(event.key === "ArrowUp" ? 1 : -1);
+                }
+            });
+            /**
+             * @param {number} by
+             * @param {string} label
+             */
+            const stepper = (by, label) => {
+                const made = /** @type {HTMLButtonElement} */ (
+                    element("button", "dl-panel-menu-step", glyph(shape.step_icon))
+                );
+                made.type = "button";
+                made.tabIndex = -1;
+                made.setAttribute("aria-label", label);
+                made.addEventListener("click", () => step(by));
+                return made;
+            };
+            shown.push(
+                element(
+                    "div",
+                    "dl-panel-menu-columns-field",
+                    columns,
+                    element(
+                        "div",
+                        "dl-panel-menu-steps",
+                        stepper(1, "More columns"),
+                        stepper(-1, "Fewer columns"),
+                    ),
+                ),
+            );
         }
         return element("div", "dl-panel-menu-settings", ...shown);
     };
@@ -223,7 +263,7 @@
         if (!menu) {
             return;
         }
-        const items = [...menu.querySelectorAll("button, input")].filter(
+        const items = [...menu.querySelectorAll("button:not([tabindex='-1']), input")].filter(
             (item) => item instanceof HTMLElement,
         );
         const at = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));

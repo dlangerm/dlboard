@@ -118,6 +118,43 @@ def test_a_column_count_typed_in_is_applied_and_asked_for_only_when_it_is_a_whol
     assert field.input_value() == (typed if count is not None else "3")
 
 
+@pytest.mark.parametrize("start", [PANEL_MENU.min_columns, 3, PANEL_MENU.max_columns])
+@pytest.mark.parametrize(
+    ("way", "by"),
+    [("More columns", 1), ("Fewer columns", -1), ("ArrowUp", 1), ("ArrowDown", -1)],
+)
+def test_the_column_count_steps_by_one_from_its_buttons_or_keys_within_its_range(
+    script_page: ScriptPage, start: int, way: str, by: int
+) -> None:
+    """As a number field's controls: the buttons, or up and down in the field, which stays focused."""
+    actions = _PANEL.model_copy(
+        update={"settings": _PANEL.settings.model_copy(update={"grid_columns": start})}
+    )
+    _page(script_page, actions)
+    field = script_page.page.get_by_role("textbox", name=PANEL_MENU.columns_label)
+
+    if way.startswith("Arrow"):
+        field.focus()
+        script_page.page.keyboard.press(way)
+    else:
+        button = script_page.page.get_by_role("button", name=way)
+        assert button.locator(f".{PANEL_MENU.step_icon}").count() == 1
+        button.click()
+
+    count = min(max(start + by, PANEL_MENU.min_columns), PANEL_MENU.max_columns)
+    asked = actions.model_copy(
+        update={"settings": actions.settings.model_copy(update={"grid_columns": count})}
+    )
+    assert field.input_value() == str(count)
+    assert script_page.set_props == (
+        [(PANEL_GRID.of("train"), {"cols": count}), (PANEL_EDIT_STORE_ID, {"data": asked.model_dump()})]
+        if count != start
+        else []
+    )
+    if way.startswith("Arrow"):
+        assert field.evaluate("field => field === document.activeElement")
+
+
 @pytest.mark.parametrize("way", ["escape", "outside", "button"])
 def test_the_menu_closes_on_escape_a_click_outside_it_or_on_its_button_and_asks_nothing(
     script_page: ScriptPage, way: str
