@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 from dlboard import models
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 UNGROUPED_TAB: typing.Final = ""
 """`PanelInstance.tab`'s default -- panels with no explicit tab all share this one implicit group."""
@@ -66,6 +66,16 @@ def group_panels_by_tab(
     for p in panels:
         groups.setdefault(p.tab, []).append(p)
     return groups
+
+
+def default_tab(panels: Sequence[models.PanelInstance[Any, Any]]) -> str:
+    """
+    The tab a page shows until the viewer picks one: the first that has a panel, or the ungrouped one if none does.
+
+    An experiment that logged only artifacts has its auto-generated panels on their own tab, and would otherwise open on
+    an empty one.
+    """
+    return next((tab for tab, held in group_panels_by_tab(list(panels)).items() if held), UNGROUPED_TAB)
 
 
 def _with_unique_chart_ids(
@@ -219,15 +229,19 @@ def upsert_chart(
 
 
 def add_chart_to_panel_by_name(
-    panels: list[models.PanelInstance[Any, Any]], panel_name: str, chart: models.ChartInstance[Any, Any]
+    panels: list[models.PanelInstance[Any, Any]],
+    panel_name: str,
+    chart: models.ChartInstance[Any, Any],
+    *,
+    tab: str = UNGROUPED_TAB,
 ) -> list[models.PanelInstance[Any, Any]]:
-    """Append `chart` to the panel named `panel_name`, creating that panel if it doesn't exist yet."""
+    """Append `chart` to the panel named `panel_name`, creating that panel on `tab` if it doesn't exist yet."""
     for i, p in enumerate(panels):
         if p.name == panel_name:
             new_panels = list(panels)
             new_panels[i] = p.model_copy(update={"charts": [*p.charts, chart]})
             return new_panels
-    return [*panels, models.PanelInstance(name=panel_name, charts=[chart])]
+    return [*panels, models.PanelInstance(name=panel_name, tab=tab, charts=[chart])]
 
 
 def reorder_panel(

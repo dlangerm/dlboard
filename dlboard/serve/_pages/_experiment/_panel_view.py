@@ -346,7 +346,11 @@ def _page_view(frames: PanelFrames, page: BasicExperimentPage, paging: _paging.P
         value=tab_component_value(active_tab),
         children=[
             _toolbar(
-                [dmc.TabsList([_tab_tab(tab) for tab in tabs]), rename_tab_button, new_tab_button],
+                [
+                    dmc.TabsList([_tab_tab(tab) for tab in tabs], style={"flexWrap": "nowrap"}),
+                    rename_tab_button,
+                    new_tab_button,
+                ],
                 panel_actions,
             ),
             area,
@@ -475,7 +479,9 @@ def _toolbar(tab_controls: list[Component], panel_actions: list[Component]) -> d
     return dmc.Group(
         [dmc.Group(tab_controls, gap="xs", wrap="nowrap"), dmc.Group(panel_actions, gap="xs", wrap="nowrap")],
         justify="space-between",
-        wrap="nowrap",
+        # Too narrow for both (a chart editor open beside them), the actions go under the tabs, rather than the tabs
+        # being squeezed into a column of their own.
+        wrap="wrap",
         gap="xs",
         mb="sm",
     )

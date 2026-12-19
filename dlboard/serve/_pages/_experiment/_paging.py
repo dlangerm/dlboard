@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 import pydantic
 
 from dlboard.models import NO_DATA_COLUMNS, RenderContext
-from dlboard.serve._pages._experiment._page_model import group_panels_by_tab
+from dlboard.serve._pages._experiment._page_model import default_tab, group_panels_by_tab
 from dlboard.serve._url import UrlState
 
 if TYPE_CHECKING:
@@ -115,7 +115,7 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     sizes: PageSizes = pydantic.Field(default_factory=PageSizes)
 
     tab: str | None = None
-    """The tab being shown (`""` for the ungrouped one); `None`, or one with no panel left, shows the first."""
+    """The tab being shown (`""` for the ungrouped one); `None`, or one with no panel left, shows `default_tab`'s."""
 
     open_panels: Annotated[tuple[str, ...] | None, pydantic.BeforeValidator(_load_json)] = pydantic.Field(
         default=None, alias="open"
@@ -176,9 +176,8 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
         return self.charts.get(panel_name, ChartPaging())
 
     def shown_tab(self, panels: Sequence[models.PanelInstance[Any, Any]]) -> str:
-        """The tab being shown: `tab`, if it still has a panel; otherwise the first."""
-        tabs = group_panels_by_tab(list(panels))
-        return self.tab if self.tab in tabs else next(iter(tabs))
+        """The tab being shown: `tab`, if it still has a panel; otherwise `default_tab`'s."""
+        return self.tab if self.tab in group_panels_by_tab(list(panels)) else default_tab(panels)
 
     def opened(self, panels: Sequence[models.PanelInstance[Any, Any]]) -> list[str]:
         """The panels open: `open_panels`, or just the first one until the viewer opens or closes any."""
@@ -197,12 +196,12 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
 
     def normalized(self, panels: Sequence[models.PanelInstance[Any, Any]]) -> Paging:
         """
-        A copy leaving out what is already the default -- the first tab, just the first panel open.
+        A copy leaving out what is already the default -- `default_tab`, just the first panel open.
 
         So the URL only ever carries a choice the viewer made, and two pagings that show the same thing
         compare equal.
         """
-        first_tab = next(iter(group_panels_by_tab(list(panels))))
+        first_tab = default_tab(panels)
         default_open: list[str] = [panels[0].name] if panels else []
         return self.model_copy(
             update={

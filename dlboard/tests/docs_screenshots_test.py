@@ -44,7 +44,7 @@ from dlboard.models import CONSOLE_KEY, RUN_CONTEXT_DIFF_KEY, FileKind
 from dlboard.plugins.retention import _section as retention
 from dlboard.serve import get_system_data_store
 from dlboard.serve._constants import NAVBAR_RESIZE_HANDLE_ID, NAVBAR_RUN_LIST_ID
-from dlboard.serve._pages._experiment._chart_autogen import ARTIFACT_PANEL_SUFFIX
+from dlboard.serve._pages._experiment._chart_autogen import ARTIFACT_PANEL_SUFFIX, AutoTab
 from dlboard.serve._pages._experiment._ids import PAGE_EXPERIMENT_ID
 from dlboard.serve._pages._experiment._notes import NOTES_THREAD_ID
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
@@ -655,6 +655,7 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             return page
         case DocScreenshot.IMAGE_SERIES:
             _open_charted_experiment(page, demo)
+            page.get_by_role("tab", name=AutoTab.ARTIFACTS).click()
             page.get_by_text(f"samples{ARTIFACT_PANEL_SUFFIX}").click()
             panel = page.locator(".dl-panel-body", has=page.locator("img"))
             expect(panel).to_be_visible()
@@ -671,6 +672,7 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             return panel
         case DocScreenshot.IMAGE_VIEWER:
             _open_charted_experiment(page, demo)
+            page.get_by_role("tab", name=AutoTab.ARTIFACTS).click()
             page.get_by_text(f"samples{ARTIFACT_PANEL_SUFFIX}").click()
             page.locator(".dl-image-series-thumb").first.click()
             dialog = page.get_by_role("dialog")
