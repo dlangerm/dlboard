@@ -11,6 +11,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-19
+
 ### Added
 
 * **A bar chart or a line chart draws several metrics, or every metric a pattern names.**
