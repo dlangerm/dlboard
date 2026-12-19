@@ -11,6 +11,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-19
+
 ### Changed
 
 * **Auto-generate puts each kind of chart on a tab of its own.**
