@@ -22,6 +22,7 @@ from dlboard.models import (
 )
 from dlboard.models._view import ChartInstance, ColumnKind, PanelInstance
 from dlboard.plugins.charts.bar_chart import BarChart
+from dlboard.plugins.charts.console import ConsoleChart
 from dlboard.plugins.charts.file_list import FileListChart
 from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.image_series import ImageChart
@@ -38,6 +39,7 @@ ImageChart.register(allow_override=True)
 BarChart.register(allow_override=True)
 FileListChart.register(allow_override=True)
 RunContextChart.register(allow_override=True)
+ConsoleChart.register(allow_override=True)
 
 
 def _panel(name: str, *charts: ChartInstance[object, object]) -> PanelInstance[object, object]:
@@ -280,10 +282,12 @@ def _once_each(*drawn: list[str]) -> tuple[str, ...]:
 # Names that share their prefixes, suffixes, digit and class families, and a family big enough to fold into a band.
 _NAMES = st.text(alphabet="ab1/", min_size=1, max_size=5)
 _FAMILY = st.integers(0, DEFAULT_MAX_METRICS + 2).map(_family)
+# Metric names that have panels of their own whatever the split, among the rest.
+_METRIC_NAMES = _NAMES | st.sampled_from(["epoch", "a/Epoch", "system/a", "system/b1"])
 
 
 @given(
-    metrics=st.builds(_once_each, st.lists(_NAMES, max_size=20), _FAMILY),
+    metrics=st.builds(_once_each, st.lists(_METRIC_NAMES, max_size=20), _FAMILY),
     artifacts=st.dictionaries(
         _NAMES | _NAMES.map("ckpt/{}.ckpt".format), st.sampled_from(["image", "files"])
     ),
@@ -310,8 +314,8 @@ _WORDS = st.text(alphabet="ab1/*, ", max_size=6)
 
 
 @given(
-    metrics=st.builds(_once_each, st.lists(_NAMES, max_size=20), _FAMILY),
-    artifacts=st.dictionaries(_NAMES, st.sampled_from(["image", "files"])),
+    metrics=st.builds(_once_each, st.lists(_METRIC_NAMES, max_size=20), _FAMILY),
+    artifacts=st.dictionaries(_NAMES | st.just(CONSOLE_KEY), st.sampled_from(["image", "files"])),
     histograms=st.lists(_NAMES, unique=True, max_size=4).map(tuple),
     text=_WORDS,
     exclude=_WORDS,
@@ -332,8 +336,8 @@ def test_auto_generate_keeps_what_suggest_charts_lists_for_the_same_filter_and_e
         suggestions, text=text, exclude=exclude, sort=autogen.SuggestSort.NAME
     )
 
-    assert {(key, panel) for panel, keys in groups.items() for key, _kind in keys} == {
-        (s.key, s.panel_name) for s in listed
+    assert {(key, panel, tab) for panel, (tab, keys) in groups.items() for key, _kind in keys} == {
+        (s.key, s.panel_name, s.tab) for s in listed
     }
 
 
@@ -393,7 +397,11 @@ def test_the_auto_generate_preview_counts_a_directory_of_files_as_one_chart() ->
 
     groups = autogen.group_keys_into_panels(catalog, delimiter="/", mode="prefix")
 
-    assert groups == {"checkpoints (artifacts)": [("checkpoints/", ColumnKind.ARTIFACT)]}
+    assert groups == {
+        "checkpoints (artifacts)": autogen.PanelKeys(
+            autogen.AutoTab.ARTIFACTS, [("checkpoints/", ColumnKind.ARTIFACT)]
+        )
+    }
 
 
 def test_keys_under_a_charted_prefix_are_not_suggested_again() -> None:
@@ -409,18 +417,53 @@ def test_keys_under_a_charted_prefix_are_not_suggested_again() -> None:
     assert [(s.key, s.charts[0].parameters) for s in suggestions] == [("other/", {"key_prefix": "other/"})]
 
 
-def test_runs_that_recorded_a_context_get_a_chart_of_it_and_their_changes_a_diff_beside_it() -> None:
-    """In one panel, not a `context/` one of its own for the diff, which is part of what produced the runs."""
+@pytest.mark.parametrize("delimiter", ["/", "_"])
+@pytest.mark.parametrize(
+    ("key", "lightning", "progress"),
+    [
+        pytest.param("epoch", True, True, id="lightning"),
+        pytest.param("epoch", False, True, id="a-plain-loop"),
+        pytest.param("train/epoch", False, True, id="hugging-face-trainer"),
+        pytest.param("Epoch", False, True, id="capitalised"),
+        pytest.param("train_loss_epoch", True, False, id="a-loss-per-epoch"),
+        pytest.param("epochs_seen", False, False, id="not-the-epoch"),
+    ],
+)
+def test_the_epoch_has_a_panel_of_its_own_however_it_was_logged(
+    key: str, lightning: bool, progress: bool, delimiter: str
+) -> None:
+    """Not only as Lightning logs it: a training loop of any kind counts its epochs, whatever splits the rest."""
+    panel = autogen.metric_panel(key, delimiter, "prefix", lightning=lightning)
+
+    assert (panel == autogen.PROGRESS_PANEL) is progress
+
+
+@pytest.mark.parametrize(("mode", "group"), [("prefix", "train"), ("suffix", "x")])
+def test_auto_generate_puts_each_kind_of_key_on_a_tab_of_its_own(mode: autogen.SplitMode, group: str) -> None:
+    """
+    The metrics stay on the tab a page opens on, and what a run is rather than what it learned goes on the Run tab.
+
+    A run's changes go beside its context, as part of what produced it; its console and its epoch (keys of no group, that
+    would otherwise be "Ungrouped") in panels of their own, as does every system metric, however the rest are split.
+    """
     catalog = ColumnCatalog(
-        metrics=("loss",), artifact_chart_types={RUN_CONTEXT_DIFF_KEY: "git_diff"}, run_context=True
+        metrics=("train/x", autogen.EPOCH_METRIC, "system/cpu.utilization", "system/hw.gpu.utilization/gpu0"),
+        artifact_chart_types={"train/x": "image", CONSOLE_KEY: "console", RUN_CONTEXT_DIFF_KEY: "git_diff"},
+        histograms=("train/x",),
+        run_context=True,
     )
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = autogen.build_auto_panels(catalog, delimiter="/", mode=mode)
 
-    assert {p.name: [c.chart_type for c in p.charts] for p in panels} == {
-        autogen.UNGROUPED_GROUP_NAME: ["line"],
-        autogen.RUN_CONTEXT_PANEL: ["run_context", "git_diff"],
-    }
+    assert [(p.tab, p.name, [c.chart_type for c in p.charts]) for p in panels] == [
+        ("", group, ["line"]),
+        ("Artifacts", f"{group} (artifacts)", ["image"]),
+        ("Histograms", f"{group} (histograms)", ["histogram"]),
+        ("System", "System", ["line", "line"]),
+        ("Run", "Run context", ["run_context", "git_diff"]),
+        ("Run", "Console", ["console"]),
+        ("Run", "Progress", ["line"]),
+    ]
     assert autogen.find_uncharted_keys(panels, catalog) == autogen.LoggedKeys(metrics=[], artifacts=[])
 
 
@@ -433,7 +476,7 @@ def test_the_runs_context_is_suggested_until_a_chart_shows_it() -> None:
 
     assert (suggestion.kind, suggestion.panel_name, suggestion.charts[0].chart_type) == (
         ColumnKind.RUN_CONTEXT,
-        autogen.RUN_CONTEXT_PANEL,
+        autogen.RUN_CONTEXT_PANEL.name,
         "run_context",
     )
     assert not autogen.find_uncharted_keys([_panel("p", *suggestion.charts)], catalog).run_context
@@ -465,6 +508,7 @@ def test_build_suggestions_pairs_each_key_with_its_default_chart_and_target_pane
             kind=ColumnKind.ARTIFACT,
             panel_name=f"train{autogen.ARTIFACT_PANEL_SUFFIX}",
             charts=(ChartInstance[object, object](chart_type="image", parameters={"key": "train/sample"}),),
+            tab=autogen.AutoTab.ARTIFACTS,
         ),
     ]
 

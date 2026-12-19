@@ -254,7 +254,7 @@ Subclass `ChartType` and implement its abstract methods:
   The artifact keys offered are those some chart type can display (`can_display_artifact`), and a claim of a key it was not offered is refused whole.
   A claimed chart lands in the panel the first key it charts would, and its `data_request` must name those keys, or they are still uncharted and suggested again.
 - `can_display_run_context() -> bool` (optional, `False` by default) — say that this chart type, with its default settings, shows what produced each run.
-  An experiment any of whose runs recorded a context gets a chart of the first built-in chart type that says yes, in a "Run context" panel, and an artifact that chart type claims is left to it rather than charted on its own.
+  An experiment any of whose runs recorded a context gets a chart of the first built-in chart type that says yes, in a "Run context" panel on the "Run" tab, and an artifact that chart type claims is left to it rather than charted on its own.
 - `plots(parameters, runs, context) -> int` (optional, 1 by default) — how many plots the chart draws when its panel draws `runs` runs, each of which counts against the panel's charts per page.
   The histogram chart draws a heatmap row per run, at most `context.page_size` of them, so with ten runs drawn it counts as ten charts, and a page of histograms draws no more plots than a page of line charts.
   A chart heavier than a whole page is a page of its own.

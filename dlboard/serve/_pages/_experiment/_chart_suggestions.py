@@ -527,11 +527,10 @@ How many panels the preview lists on a page. Each is a handful of Mantine compon
 Previous/Next turn the rest, as the suggestions drawer does. The heading counts every panel and chart.
 """
 
-_PanelGroups = dict[str, list[tuple[str, ColumnKind]]]
-"""The panels auto-generate would make, by name, with the key and kind of each chart in them."""
 
-
-def _auto_groups(grouping: _AutoPreviewCtx | _AutoPopulateCtx) -> tuple[ColumnCatalog, _PanelGroups, int]:
+def _auto_groups(
+    grouping: _AutoPreviewCtx | _AutoPopulateCtx,
+) -> tuple[ColumnCatalog, _chart_autogen.PanelGroups, int]:
     """The catalog of the page `grouping` is of, the panels auto-generate would make of it, and the charts it leaves out."""
     store = get_data_store()
     page = page_model.BasicExperimentPage.model_validate_json(grouping.page_json)
@@ -550,18 +549,20 @@ def _auto_groups(grouping: _AutoPreviewCtx | _AutoPopulateCtx) -> tuple[ColumnCa
 
 
 def _preview_page(
-    groups: _PanelGroups, number: int | None
-) -> _Page[tuple[str, list[tuple[str, ColumnKind]]]]:
+    groups: _chart_autogen.PanelGroups, number: int | None
+) -> _Page[tuple[str, _chart_autogen.PanelKeys]]:
     return _Page.of(list(groups.items()), number, _PREVIEW_PANELS_PER_PAGE)
 
 
-def _render_auto_preview(groups: _PanelGroups, *, page: int | None = 1, left_out: int = 0) -> Component:
+def _render_auto_preview(
+    groups: _chart_autogen.PanelGroups, *, page: int | None = 1, left_out: int = 0
+) -> Component:
     """
     What "Create charts" would add: page `page` of its panels (`_PREVIEW_PANELS_PER_PAGE` each), with the keys in each.
 
     `left_out` counts the charts past the limit, which "Create charts" leaves for "Suggest charts" to add.
     """
-    n_charts = sum(len(keys) for keys in groups.values())
+    n_charts = sum(len(keys) for _tab, keys in groups.values())
     listed = _preview_page(groups, page)
     return dmc.Stack(
         [
@@ -574,7 +575,20 @@ def _render_auto_preview(groups: _PanelGroups, *, page: int | None = 1, left_out
                                 dmc.Group(
                                     [
                                         dmc.Text(panel_name, size="sm", fw=600),
-                                        dmc.Badge(_plural(len(keys), "chart"), variant="light", size="sm"),
+                                        dmc.Group(
+                                            [
+                                                dmc.Text(
+                                                    tab or page_model.UNGROUPED_TAB_LABEL,
+                                                    size="xs",
+                                                    c="dimmed",
+                                                ),
+                                                dmc.Badge(
+                                                    _plural(len(keys), "chart"), variant="light", size="sm"
+                                                ),
+                                            ],
+                                            gap="xs",
+                                            wrap="nowrap",
+                                        ),
                                     ],
                                     justify="space-between",
                                     wrap="nowrap",
@@ -588,7 +602,7 @@ def _render_auto_preview(groups: _PanelGroups, *, page: int | None = 1, left_out
                             px="sm",
                             py="xs",
                         )
-                        for panel_name, keys in listed.items
+                        for panel_name, (tab, keys) in listed.items
                     ],
                     gap="xs",
                 ),
@@ -709,6 +723,8 @@ def _register_auto_populate(app: Dash) -> None:
             auto_populate_ctx.paging_json,
             edits.PageEdit(
                 panels=lambda _panels: panels,
+                # An experiment of artifacts alone has nothing on the default tab: it opens on its first panel's.
+                tab=panels[0].tab if panels else None,
                 open_panels=_chart_autogen.panel_to_open(panels),
             ),
         )
@@ -763,7 +779,7 @@ def _add_charts(page_json: str, paging_json: str, chosen: list[_chart_autogen.Su
     def add_all(panels: list[Any]) -> list[Any]:
         for s in chosen:
             for chart in s.charts:
-                panels = page_model.add_chart_to_panel_by_name(panels, s.panel_name, chart)
+                panels = page_model.add_chart_to_panel_by_name(panels, s.panel_name, chart, tab=s.tab)
         return panels
 
     page, container = edits.commit(page_json, paging_json, edits.PageEdit(panels=add_all))

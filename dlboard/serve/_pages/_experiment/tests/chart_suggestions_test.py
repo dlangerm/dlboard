@@ -28,7 +28,10 @@ def _nodes(node: Any) -> list[dict[str, Any]]:  # noqa: ANN401
 
 
 def _preview(n_panels: int, page: int = 1) -> list[dict[str, Any]]:
-    groups = {f"panel {i}": [(f"key{i}", ColumnKind.METRIC)] for i in range(n_panels)}
+    groups = {
+        f"panel {i}": autogen.PanelKeys(autogen.AutoTab.METRICS, [(f"key{i}", ColumnKind.METRIC)])
+        for i in range(n_panels)
+    }
     return _nodes(json.loads(cast("str", to_json(suggestions._render_auto_preview(groups, page=page)))))
 
 
@@ -127,7 +130,9 @@ def test_the_exclude_patterns_leave_out_what_they_match(exclude: str, left_out: 
 
 
 def test_the_preview_says_how_many_charts_auto_generate_left_out() -> None:
-    preview = suggestions._render_auto_preview({"p": [("a", ColumnKind.METRIC)]}, left_out=7)
+    preview = suggestions._render_auto_preview(
+        {"p": autogen.PanelKeys(autogen.AutoTab.METRICS, [("a", ColumnKind.METRIC)])}, left_out=7
+    )
     texts = [n["props"]["children"] for n in _nodes(json.loads(cast("str", to_json(preview))))]
 
     assert "7 more charts not made here: Suggest charts can add them." in texts

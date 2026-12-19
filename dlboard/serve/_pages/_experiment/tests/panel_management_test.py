@@ -188,9 +188,9 @@ def test_reorder_chart_moves_it_before_or_after_the_target_and_nothing_else(
 def test_add_chart_to_panel_by_name_creates_panel_when_missing() -> None:
     chart = ChartInstance[Any, Any](chart_type="line", parameters={"column": "loss", "x_axis": "step"})
 
-    panels = page_model.add_chart_to_panel_by_name([], "train", chart)
+    panels = page_model.add_chart_to_panel_by_name([], "train", chart, tab="Artifacts")
 
-    assert [p.name for p in panels] == ["train"]
+    assert [(p.name, p.tab) for p in panels] == [("train", "Artifacts")]
     assert panels[0].charts == [chart]
 
 

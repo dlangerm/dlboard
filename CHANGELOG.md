@@ -11,6 +11,17 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Changed
+
+* **Auto-generate puts each kind of chart on a tab of its own.**
+  Metrics stay on the tab the page opens on; artifacts, histograms and system metrics each get a tab (*Artifacts*, *Histograms*, *System*), and what a run is rather than what it learned goes on a *Run* tab.
+  A run's console output is a *Console* panel and its epoch a *Progress* panel there, beside *Run context*, where both used to land in "Ungrouped".
+  An epoch is a metric whose name's last `/` part is `epoch`, in any case, from any training loop: `epoch` as Lightning or a plain loop logs it, `train/epoch` as Hugging Face's Trainer does.
+  Every system metric is one *System* panel, whichever way the rest are split.
+  A chart Suggest charts adds that starts a panel starts it on the same tab, and the auto-generate preview names each panel's tab.
+  A page with nothing on its default tab (an experiment that logged only artifacts) opens on the first tab that has a panel.
+  Too narrow for its tabs and panel actions in one row (a chart editor open beside it), the page puts the actions under the tabs, where it used to stack the tabs in a column.
+
 ## [0.29.0] - 2026-12-19
 
 ### Added

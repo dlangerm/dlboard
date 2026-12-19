@@ -294,6 +294,20 @@ def test_only_a_tab_or_open_panels_the_viewer_chose_goes_in_the_url() -> None:
     assert (chosen.shown_tab(panels), chosen.opened(panels)) == ("Images", [])
 
 
+def test_a_page_with_nothing_on_the_default_tab_opens_on_the_first_tab_with_a_panel() -> None:
+    """An experiment that logged only artifacts: auto-generate puts them on their own tab, and a link opens there."""
+    panels = [
+        PanelInstance[Any, Any](name="a", tab="Artifacts"),
+        PanelInstance[Any, Any](name="b", tab="Run"),
+    ]
+
+    opened = paging.Paging()
+
+    assert (opened.shown_tab(panels), opened.opened(panels)) == ("Artifacts", ["a"])
+    assert opened.viewing(tab="Artifacts").normalized(panels) == paging.Paging()
+    assert paging.Paging().shown_tab([]) == ""
+
+
 def test_a_focus_is_in_the_address_and_is_cleared_with_none() -> None:
     focused = paging.Paging.from_request({"run": "17"}, None)
 
