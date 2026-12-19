@@ -6,5 +6,6 @@ extra) at import time, to subclass its `Logger`. Re-exporting `DLBoardLogger` fr
 own `__init__.py` would mean every client install needs lightning just to reach anything else
 under `dlboard.client` (or `dlboard.client.artifacts`) -- importing any submodule always runs its
 parent's `__init__.py` first. Import it from its own module instead:
-`from dlboard.client.dlboard_logger import DLBoardLogger`.
+`from dlboard.client.dlboard_logger import DLBoardLogger`, or with the unified `lightning` package
+`from dlboard.client.lightning_logger import DLBoardLogger`.
 """

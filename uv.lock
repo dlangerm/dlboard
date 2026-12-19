@@ -5,30 +5,30 @@ resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
     "python_full_version >= '3.14' and sys_platform == 'emscripten' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
     "python_full_version >= '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
-    "python_full_version == '3.13.*' and sys_platform == 'win32' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
-    "python_full_version == '3.13.*' and sys_platform == 'emscripten' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
-    "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
-    "python_full_version < '3.13' and sys_platform == 'win32' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
-    "python_full_version < '3.13' and sys_platform == 'emscripten' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
-    "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
     "python_full_version >= '3.14' and sys_platform == 'win32' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version >= '3.14' and sys_platform == 'emscripten' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version >= '3.14' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version >= '3.14' and sys_platform == 'darwin' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
+    "python_full_version >= '3.14' and sys_platform == 'win32' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
+    "python_full_version >= '3.14' and sys_platform == 'emscripten' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
+    "python_full_version >= '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
+    "python_full_version == '3.13.*' and sys_platform == 'win32' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
+    "python_full_version == '3.13.*' and sys_platform == 'emscripten' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
+    "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
     "python_full_version == '3.13.*' and sys_platform == 'win32' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version == '3.13.*' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version == '3.13.*' and sys_platform == 'darwin' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
+    "python_full_version == '3.13.*' and sys_platform == 'win32' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
+    "python_full_version == '3.13.*' and sys_platform == 'emscripten' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
+    "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
+    "python_full_version < '3.13' and sys_platform == 'win32' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
+    "python_full_version < '3.13' and sys_platform == 'emscripten' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
+    "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda'",
     "python_full_version < '3.13' and sys_platform == 'win32' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version < '3.13' and sys_platform == 'emscripten' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version < '3.13' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version < '3.13' and sys_platform == 'darwin' and extra == 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
-    "python_full_version >= '3.14' and sys_platform == 'win32' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
-    "python_full_version >= '3.14' and sys_platform == 'emscripten' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
-    "python_full_version >= '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
-    "python_full_version == '3.13.*' and sys_platform == 'win32' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
-    "python_full_version == '3.13.*' and sys_platform == 'emscripten' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
-    "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version < '3.13' and sys_platform == 'win32' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version < '3.13' and sys_platform == 'emscripten' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'group-14-dlboard-client-cpu' and extra != 'group-14-dlboard-client-cuda'",
@@ -48,6 +48,7 @@ members = [
 dev = [
     { name = "boto3", specifier = ">=1.40" },
     { name = "hypothesis", specifier = ">=6.170.15" },
+    { name = "lightning", specifier = ">=2.6" },
     { name = "matplotlib", specifier = ">=3.10" },
     { name = "nvidia-ml-py", specifier = ">=12.535" },
     { name = "opentelemetry-exporter-otlp-proto-grpc", specifier = ">=1.25" },
@@ -2018,6 +2019,28 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/a9/c4/1407df7512a5b36cc79840e01710dc575733c461b13ab866cae77eaf87f3/kiwisolver-1.5.1-graalpy312-graalpy250_312_native-macosx_11_0_arm64.whl", hash = "sha256:482676e5bd48d70ac99d9fc78863469845421e01184fa83f1f9366dc49f7e974", size = 134002, upload-time = "2026-08-28T10:28:08.881Z" },
     { url = "https://files.pythonhosted.org/packages/16/45/c37a21ad5c0ab581a93c55ad544721aaa1f0ae94edb29c6a678a23d013e6/kiwisolver-1.5.1-graalpy312-graalpy250_312_native-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:072bdb15a3c19a5b5dbc8f8fb1f4e1884bf4f3507eeb4cc6334401274d37a5c0", size = 194292, upload-time = "2026-08-28T10:28:11.06Z" },
     { url = "https://files.pythonhosted.org/packages/a6/c1/69f00d627949580e43d57af0aa465df46868d7c29801c137a55374101294/kiwisolver-1.5.1-graalpy312-graalpy250_312_native-win_amd64.whl", hash = "sha256:a5a00665d1a0e26763a7338d7e911d4598fbc1d50dd0d6b7919b7dc6c5d6569f", size = 73362, upload-time = "2026-08-28T10:28:12.449Z" },
+]
+
+[[package]]
+name = "lightning"
+version = "2.6.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "fsspec", extra = ["http"] },
+    { name = "lightning-utilities" },
+    { name = "packaging" },
+    { name = "pytorch-lightning" },
+    { name = "pyyaml" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-14-dlboard-client-cpu') or (extra == 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'group-14-dlboard-client-cpu' or extra == 'group-14-dlboard-client-cuda'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-14-dlboard-client-cpu') or (extra == 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda')" },
+    { name = "torchmetrics" },
+    { name = "tqdm" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/39/b8/fbf1469d917c3ed3b22e00ab3a852fb9a5f85b9dc7f7060eedc3449098e7/lightning-2.6.6.tar.gz", hash = "sha256:1c6329e241f8a85f29fedead89c1ee138b36caa08de60c260c6a7eaee81c8295", size = 659902, upload-time = "2026-09-10T09:41:03.009Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/12/43/7da7fe42f254ce57777d1a86eece3f86d1b3329fc568d48e2bc16c8b7ebc/lightning-2.6.6-py3-none-any.whl", hash = "sha256:2bcbd6ee840071cd076c7dc9953d7ac1040df92f1c5fa76583aae644f037ab85", size = 849265, upload-time = "2026-09-10T09:41:00.882Z" },
 ]
 
 [[package]]
@@ -4065,18 +4088,18 @@ resolution-markers = [
 dependencies = [
     { name = "cuda-bindings", marker = "(python_full_version < '3.15' and sys_platform == 'linux' and extra != 'group-14-dlboard-client-cpu') or (extra == 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda')" },
     { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' and extra != 'group-14-dlboard-client-cpu') or (extra == 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda')" },
-    { name = "filelock" },
-    { name = "fsspec" },
-    { name = "jinja2" },
-    { name = "networkx" },
+    { name = "filelock", marker = "extra != 'group-14-dlboard-client-cpu' or extra == 'group-14-dlboard-client-cuda'" },
+    { name = "fsspec", marker = "extra != 'group-14-dlboard-client-cpu' or extra == 'group-14-dlboard-client-cuda'" },
+    { name = "jinja2", marker = "extra != 'group-14-dlboard-client-cpu' or extra == 'group-14-dlboard-client-cuda'" },
+    { name = "networkx", marker = "extra != 'group-14-dlboard-client-cpu' or extra == 'group-14-dlboard-client-cuda'" },
     { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' and extra != 'group-14-dlboard-client-cpu') or (extra == 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda')" },
     { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' and extra != 'group-14-dlboard-client-cpu') or (extra == 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda')" },
     { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' and extra != 'group-14-dlboard-client-cpu') or (extra == 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda')" },
     { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' and extra != 'group-14-dlboard-client-cpu') or (extra == 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda')" },
-    { name = "setuptools" },
-    { name = "sympy" },
+    { name = "setuptools", marker = "extra != 'group-14-dlboard-client-cpu' or extra == 'group-14-dlboard-client-cuda'" },
+    { name = "sympy", marker = "extra != 'group-14-dlboard-client-cpu' or extra == 'group-14-dlboard-client-cuda'" },
     { name = "triton", marker = "(python_full_version < '3.16' and sys_platform == 'linux' and extra != 'group-14-dlboard-client-cpu') or (extra == 'group-14-dlboard-client-cpu' and extra == 'group-14-dlboard-client-cuda')" },
-    { name = "typing-extensions" },
+    { name = "typing-extensions", marker = "extra != 'group-14-dlboard-client-cpu' or extra == 'group-14-dlboard-client-cuda'" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/17/24/7b9b755e8c4dd2395c6a94bab6a4ed8aded1735ff2538bc63cbba8abeddd/torch-2.15.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:593e5fd0c204284890d1c3dff643be34e549e1d24523e13402510f960d4da438", size = 138558517, upload-time = "2026-10-28T15:16:35.918Z" },

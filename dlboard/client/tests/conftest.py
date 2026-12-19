@@ -11,7 +11,7 @@ import pytest
 from dlboard import models
 from dlboard._telemetry import system
 from dlboard._wire import Identity
-from dlboard.client import _context, dlboard_logger, run
+from dlboard.client import _context, _logger_core, run
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -157,7 +157,7 @@ def fake_api(monkeypatch: pytest.MonkeyPatch) -> FakeAPI:
         return api
 
     monkeypatch.setattr(run, "connect", _connect)
-    monkeypatch.setattr(dlboard_logger, "connect", _connect)
+    monkeypatch.setattr(_logger_core, "connect", _connect)
     monkeypatch.setattr(_context, "collect", api.collect)
     monkeypatch.setattr(system, "start", api.start_sampling)
     return api

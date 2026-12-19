@@ -4,6 +4,7 @@
 
 `dlboard.client.run` (`dlboard/client/run.py`) logs a run from any training loop: plain PyTorch, the HF `Trainer`, JAX, anything.
 `dlboard.client.dlboard_logger.DLBoardLogger` is the same thing as a `pytorch_lightning.loggers.Logger`, to drop into a `Trainer` like any other PL logger.
+With the unified `lightning` package (`import lightning as L`), import it from `dlboard.client.lightning_logger` instead: the same logger, a `lightning.pytorch.loggers.Logger`, which is what `L.Trainer` (and a type checker) takes.
 Either talks to a running dlboard server over REST via `BasicDlboardAPI` (`dlboard/client/_rest_api.py`), and spawns two daemon subprocesses that batch metrics and artifacts off multiprocessing queues and flush them on an interval, so training is never blocked on network I/O.
 
 ## When you'd need this

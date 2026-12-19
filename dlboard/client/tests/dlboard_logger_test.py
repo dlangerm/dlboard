@@ -17,7 +17,7 @@ from pytorch_lightning.demos.boring_classes import BoringModel
 from pytorch_lightning.utilities import rank_zero_only
 
 from dlboard import models
-from dlboard.client import dlboard_logger
+from dlboard.client import _logger_core
 from dlboard.client.artifacts.file import File
 from dlboard.client.dlboard_logger import DLBoardLogger, DLBoardLoggerSettings
 
@@ -146,7 +146,7 @@ def test_a_non_zero_rank_makes_no_server_calls_and_logs_nothing(
         msg = f"a non-zero rank must not talk to the server ({server_url})"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(dlboard_logger, "connect", _no_api)
+    monkeypatch.setattr(_logger_core, "connect", _no_api)
     monkeypatch.setattr(rank_zero_only, "rank", 1, raising=False)
 
     logger = DLBoardLogger.from_names("proj", run_id=7)

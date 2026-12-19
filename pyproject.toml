@@ -10,6 +10,9 @@
 dev = [
   "boto3>=1.40",
   "hypothesis>=6.170.15",
+  # The unified Lightning package (`import lightning as L`), for `dlboard/client/lightning_logger.py`: as
+  # `pytorch-lightning` below, only for this repo's own tests and type checks.
+  "lightning>=2.6",
   # Test-only: `client.artifacts.figure` takes anything with matplotlib's `savefig` signature
   # structurally, so neither distribution depends on it -- but its tests render real figures.
   "matplotlib>=3.10",
@@ -309,6 +312,9 @@ ignore_names = [
   # (see `dlboard.serve.resolve_plugins`/`dlboard.serve.app.app`), never by a literal `.plug(`
   # call vulture's static analysis can see.
   "plug",
+  # `_logger_core._LightningLogger.after_save_checkpoint` -- the Lightning `Logger` hook a ModelCheckpoint callback
+  # calls, declared on the stand-in base the shared logger is type-checked against; never called by our own code.
+  "after_save_checkpoint",
   # `AppState.artifact_purge_progress_at` -- no longer read or written since background tasks took over purging, and
   # kept as a column until the release after next drops it (expand/contract, `docs/compatibility.md`).
   "artifact_purge_progress_at",

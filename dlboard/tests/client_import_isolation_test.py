@@ -15,6 +15,8 @@ from __future__ import annotations
 import subprocess
 import sys
 
+import pytest
+
 _SERVER_ONLY_PACKAGES = (
     "dash",
     "dash_mantine_components",
@@ -29,6 +31,7 @@ _SERVER_ONLY_PACKAGES = (
 _CLIENT_ONLY_PACKAGES = (
     "torch",
     "pytorch_lightning",
+    "lightning",
     "lightning_fabric",
 )
 
@@ -50,6 +53,7 @@ builtins.__import__ = _guarded
 def test_importing_the_client_never_needs_the_server_stack() -> None:
     script = """
 from dlboard.client.dlboard_logger import DLBoardLogger, DLBoardLoggerSettings
+from dlboard.client.lightning_logger import DLBoardLogger as LightningLogger
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.client.artifacts.image import Image
 from dlboard.client.artifacts.link import Link
@@ -68,6 +72,20 @@ from dlboard.client.run import Run, RunSettings, init
 print("ok")
 """
     result = _run_with_blocked_imports((*_SERVER_ONLY_PACKAGES, *_CLIENT_ONLY_PACKAGES), script)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
+
+
+@pytest.mark.parametrize(
+    ("module", "other"),
+    [("dlboard_logger", ("lightning",)), ("lightning_logger", ("pytorch_lightning", "lightning_fabric"))],
+)
+def test_each_logger_needs_only_its_own_lightning(module: str, other: tuple[str, ...]) -> None:
+    """`pytorch_lightning` and `lightning` are two installs of one package, and a project has the one it uses."""
+    result = _run_with_blocked_imports(
+        (*_SERVER_ONLY_PACKAGES, *other), f"import dlboard.client.{module}\nprint('ok')"
+    )
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "ok"
@@ -132,6 +150,8 @@ except ValueError as exc:
 def test_a_client_with_tracing_off_never_loads_opentelemetry() -> None:
     script = """
 import sys
+
+import pytest
 from dlboard._telemetry.traces import SpanKind, carrier, flush, span, trace_ids
 with span("work", SpanKind.INTERNAL):
     assert carrier() == {} and trace_ids() is None
@@ -166,6 +186,8 @@ except ValueError as exc:
 def test_a_client_without_the_system_or_gpu_extra_samples_nothing_and_loads_no_opentelemetry() -> None:
     script = """
 import sys
+
+import pytest
 from dlboard._telemetry.system import SystemMetricsSettings, start
 assert start(SystemMetricsSettings(), print) is None
 assert not [name for name in sys.modules if name.split(".")[0] in ("opentelemetry", "psutil", "pynvml")]

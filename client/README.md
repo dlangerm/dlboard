@@ -28,5 +28,7 @@ logger = DLBoardLogger.from_names("my-project", "my-experiment", "a description"
 trainer = pl.Trainer(logger=logger)
 ```
 
+With the unified `lightning` package (`import lightning as L`), import `DLBoardLogger` from `dlboard.client.lightning_logger` instead: it is the same logger, subclassing `lightning.pytorch.loggers.Logger`, which is what `L.Trainer` takes.
+
 You'll also need a dlboard server to point it at — either `pip install dlboard` (the separate server package, which includes this client) and `dlboard serve local` for a single-machine setup, or a shared deployment your team already runs.
 See the [project README](https://github.com/dlangerm/dlboard#readme) for the full picture, and [docs/client.md](https://github.com/dlangerm/dlboard/blob/main/docs/client.md) for setup, authentication, and logging custom artifact types.
