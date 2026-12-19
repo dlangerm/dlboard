@@ -343,19 +343,22 @@ window.dashAgGridComponentFunctions.DlboardPins = (props) => {
 };
 
 /**
- * A run's pins in its tooltip: a pin in each colour and who pinned it in that colour.
- * @param {{ value: PinCell[] | null }} props
+ * A run's pins in its tooltip: a pin in each colour and who pinned it in that colour. ag-grid draws the column header's hint
+ * with this too, handing it the hint's text, which is shown as it is.
+ * @param {{ value: PinCell[] | string | null }} props
  */
 window.dashAgGridComponentFunctions.DlboardPinsTooltip = (props) =>
     h(
         "div",
         { className: "dl-pins-tooltip" },
-        (props.value ?? []).map((pin) =>
-            h(
-                "div",
-                { key: pin.color, className: "dl-pins-tooltip-row" },
-                h("span", { className: "dl-icon dl-icon-pin", style: { backgroundColor: pin.css } }),
-                h("span", null, pin.who.join(", ")),
-            ),
-        ),
+        typeof props.value === "string"
+            ? props.value
+            : (props.value ?? []).map((pin) =>
+                  h(
+                      "div",
+                      { key: pin.color, className: "dl-pins-tooltip-row" },
+                      h("span", { className: "dl-icon dl-icon-pin", style: { backgroundColor: pin.css } }),
+                      h("span", null, pin.who.join(", ")),
+                  ),
+              ),
     );

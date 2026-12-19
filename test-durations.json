@@ -2986,6 +2986,7 @@
   "dlboard/serve/tests/grid_scripts_test.py::test_an_eye_asks_to_hide_a_drawn_run_and_draw_a_hidden_one[chromium-None-Show this run-draw]": 0.29970755399972404,
   "dlboard/serve/tests/grid_scripts_test.py::test_an_eye_asks_to_hide_a_drawn_run_and_draw_a_hidden_one[chromium-True-Hide this run-hide]": 0.2561881640001502,
   "dlboard/serve/tests/grid_scripts_test.py::test_pins_open_an_editor_that_toggles_yours_and_stays_open_as_its_cell_is_redrawn[chromium]": 0.3797732040000028,
+  "dlboard/serve/tests/grid_scripts_test.py::test_the_pins_columns_header_hint_is_shown_by_the_pins_tooltip_as_its_text[chromium]": 0.8718649629881838,
   "dlboard/serve/tests/grid_test.py::test_a_columns_header_says_its_whole_name_where_it_is_cut_off": 0.0011105159937869757,
   "dlboard/serve/tests/grid_test.py::test_a_grid_is_themed_with_a_class_and_style_of_its_own_merged_over_the_themes": 0.004377709003165364,
   "dlboard/serve/tests/grid_test.py::test_a_grid_says_what_a_cut_off_cell_holds_unless_its_columns_say_more[columns' own-options1-columns1]": 0.001356187989586033,

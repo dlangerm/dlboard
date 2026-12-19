@@ -256,3 +256,12 @@ def test_a_pins_tooltip_says_who_pinned_the_run_in_each_colour(script_page: Scri
     _render(script_page, PINS_TOOLTIP, value=[_RED, _BLUE])
 
     assert script_page.page.locator(".dl-pins-tooltip-row").all_text_contents() == ["me, ann", "ann"]
+
+
+def test_the_pins_columns_header_hint_is_shown_by_the_pins_tooltip_as_its_text(
+    script_page: ScriptPage,
+) -> None:
+    """ag-grid draws a column's `headerTooltip` with the column's own `tooltipComponent`, handing it the hint's text."""
+    _render(script_page, PINS_TOOLTIP, value="Pins: click a run's pin")
+
+    assert script_page.page.locator(".dl-pins-tooltip").text_content() == "Pins: click a run's pin"
