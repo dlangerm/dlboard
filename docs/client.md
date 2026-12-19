@@ -199,7 +199,7 @@ For a long run, log less often rather than expecting every step to be cheap:
   Past that (or past 50 classes) they are a band of their spread.
   A band costs one read per key, run and grid cell, so its grid is at most 64 cells (fewer over thousands of keys, to keep a read to about a second) and it reads the newest run by default.
   To see a family's parts, group the band by the part of the name that tells them apart (`accuracy/#,#/*` by 2 is a band per class).
-  Auto-generate makes at most 200 charts at once: the keys past that stay uncharted, and Suggest charts can add them.
+  Auto-generate makes at most 1,000 charts at once: the keys past that stay uncharted, and Suggest charts can add them.
   Auto-generate also takes the filter and exclude Suggest charts does (`loss`, or `grad, val/*` to leave keys out), so it charts only the keys they keep.
 
 **If the server (or your network) is down.**
