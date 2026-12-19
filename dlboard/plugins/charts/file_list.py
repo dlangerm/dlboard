@@ -10,22 +10,7 @@ import dash_mantine_components as dmc
 import pandas as pd
 from pydantic import BaseModel, Field, model_validator
 
-from dlboard.models import (
-    DISPLAY_SECTION,
-    FILE_KIND_TAG,
-    RUN_NAME_COLUMN,
-    Artifact,
-    ChartType,
-    ColumnKind,
-    DataRequest,
-    MetricColumn,
-    Quantity,
-    TagValue,
-    artifact_column,
-    artifact_keys_in,
-    artifact_tags_column,
-    format_tag_value,
-)
+from dlboard import models
 from dlboard.plugins.charts._artifact_tags import parse_tags
 from dlboard.serve import AssetKind, serve_asset
 from dlboard.serve._grid import NUMERIC, SCORE_FORMATTER, TEXT, column_def, grid
@@ -55,11 +40,11 @@ class FileListSettings(BaseModel, frozen=True, extra="forbid", use_attribute_doc
     """One artifact key, e.g. `model.onnx`."""
     key_prefix: str = Field(default="")
     """Every artifact key that starts with this, e.g. `checkpoints/` for all of a run's checkpoints -- including any logged later. Use instead of `key`."""
-    page_size: typing.Annotated[int, DISPLAY_SECTION] = Field(default=10, ge=1)
+    page_size: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=10, ge=1)
     """How many files each page of the list shows."""
-    height: typing.Annotated[int, DISPLAY_SECTION] = Field(default=300)
+    height: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=300)
     """Unused: the list is paged, so it grows to fit its page instead of scrolling. Kept so charts saved with a height still load."""
-    width: typing.Annotated[int, DISPLAY_SECTION] = Field(default=560)
+    width: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=560)
     """Overall chart width in px."""
 
     @model_validator(mode="after")
@@ -77,26 +62,32 @@ class FileListSettings(BaseModel, frozen=True, extra="forbid", use_attribute_doc
 
 def _file_rows(parameters: FileListSettings, dataframe: pd.DataFrame) -> list[dict[str, Any]]:
     """One row per logged file, in run then step order, from the wide per-key columns of a panel dataframe."""
-    keys = artifact_keys_in(
+    keys = models.artifact_keys_in(
         dataframe.columns, parameters.key or parameters.key_prefix, prefix=bool(parameters.key_prefix)
     )
     rows: list[dict[str, Any]] = []
     for key in keys:
-        column, tags_column = artifact_column(key), artifact_tags_column(key)
+        column, tags_column = models.artifact_column(key), models.artifact_tags_column(key)
         # Only the file's own columns: a family of keys is a column each, and a row of every one of them per file made
         # a list of 10,000 checkpoints take 17 s to draw.
-        own = [MetricColumn.RUN_ID, MetricColumn.STEP, column, tags_column, RUN_NAME_COLUMN]
+        own = [
+            models.MetricColumn.RUN_ID,
+            models.MetricColumn.STEP,
+            column,
+            tags_column,
+            models.RUN_NAME_COLUMN,
+        ]
         for file in dataframe.loc[
             dataframe[column].notna(), [c for c in own if c in dataframe.columns]
         ].to_dict("records"):
             tags = parse_tags(file.get(tags_column))
-            run_id = int(file[MetricColumn.RUN_ID])
-            run_name = file.get(RUN_NAME_COLUMN)
+            run_id = int(file[models.MetricColumn.RUN_ID])
+            run_name = file.get(models.RUN_NAME_COLUMN)
             rows.append(
                 {
                     "run": run_name if isinstance(run_name, str) else f"Run {run_id}",
                     "file": f"[{key.rpartition('/')[2]}]({file[column]})",
-                    "step": int(file[MetricColumn.STEP]),
+                    "step": int(file[models.MetricColumn.STEP]),
                     "score": _score(tags),
                     "group": _group_of(tags),
                     "run_id": run_id,
@@ -105,20 +96,20 @@ def _file_rows(parameters: FileListSettings, dataframe: pd.DataFrame) -> list[di
     return sorted(rows, key=lambda row: (row["run_id"], row["step"], row["file"]))
 
 
-def _score(tags: dict[str, TagValue]) -> float | None:
+def _score(tags: dict[str, models.TagValue]) -> float | None:
     try:
         score = tags[_SCORE_KEY]
-        return float(score.value if isinstance(score, Quantity) else score)
+        return float(score.value if isinstance(score, models.Quantity) else score)
     except (KeyError, ValueError):
         return None
 
 
-def _group_of(tags: dict[str, TagValue]) -> str:
+def _group_of(tags: dict[str, models.TagValue]) -> str:
     """What kind of file this is, for grouping: a checkpoint's own tag, else the file kind it was logged as."""
     if tag := tags.get(_TAG_KEY):
-        tag = format_tag_value(tag)
+        tag = models.format_tag_value(tag)
         return _GROUP_LABELS.get(tag, tag.replace("_", " ").title())
-    return format_tag_value(tags.get(FILE_KIND_TAG, "")).title() or _UNTAGGED_GROUP
+    return models.format_tag_value(tags.get(models.FILE_KIND_TAG, "")).title() or _UNTAGGED_GROUP
 
 
 def _grid(rows: list[dict[str, Any]], *, page_size: int) -> dag.AgGrid:
@@ -152,7 +143,7 @@ def _group_tab(group: str, count: int) -> dmc.TabsTab:
     )
 
 
-class FileListChart(ChartType[FileListSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
+class FileListChart(models.ChartType[FileListSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
     """
     Files logged as artifacts (checkpoints, ...) by run and step, each with a download link.
 
@@ -169,9 +160,9 @@ class FileListChart(ChartType[FileListSettings, pd.DataFrame, dmc.Stack], frozen
 
     @typing.override
     @classmethod
-    def can_display_artifact(cls, artifact: Artifact) -> bool:
-        """Files: what was logged with a file kind (`FILE_KIND_TAG`), whatever kinds a later client adds."""
-        return FILE_KIND_TAG in artifact.tags
+    def can_display_artifact(cls, artifact: models.Artifact) -> bool:
+        """Files: what was logged with a file kind (`models.FILE_KIND_TAG`), whatever kinds a later client adds."""
+        return models.FILE_KIND_TAG in artifact.tags
 
     @typing.override
     @classmethod
@@ -208,8 +199,8 @@ class FileListChart(ChartType[FileListSettings, pd.DataFrame, dmc.Stack], frozen
 
     @typing.override
     @classmethod
-    def data_request(cls, parameters: FileListSettings) -> DataRequest:
-        return DataRequest(
+    def data_request(cls, parameters: FileListSettings) -> models.DataRequest:
+        return models.DataRequest(
             artifacts=frozenset({parameters.key} if parameters.key else ()),
             artifact_prefixes=frozenset({parameters.key_prefix} if parameters.key_prefix else ()),
         )
@@ -221,8 +212,8 @@ class FileListChart(ChartType[FileListSettings, pd.DataFrame, dmc.Stack], frozen
 
     @typing.override
     @classmethod
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
-        return {"key": ColumnKind.ARTIFACT}
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
+        return {"key": models.ColumnKind.ARTIFACT}
 
 
 def plug(app: dash.Dash) -> None:

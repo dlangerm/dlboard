@@ -21,25 +21,10 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Annotated, Any, Final, Protocol, cast
 
 import numpy as np
-from pydantic import (
-    BaseModel,
-    Field,
-    JsonValue,
-    NonNegativeInt,
-    StringConstraints,
-    field_validator,
-    model_validator,
-)
+import pydantic
 
+from dlboard import models
 from dlboard.client._arrays import ArrayLike, TensorLike, to_numpy
-from dlboard.models import (
-    PLOTLY_DATA_EXTENSION,
-    PLOTLY_FIGURE_EXTENSION,
-    PLOTLY_METRICS_TAG,
-    NewArtifact,
-    TagValue,
-    plotly_data_key,
-)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -61,13 +46,13 @@ class ToPlotlyJson(Protocol):
         ...
 
 
-AttributePath = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$")]
+AttributePath = Annotated[str, pydantic.StringConstraints(pattern=r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$")]
 """A trace attribute, dotted the way plotly names a nested one: `x`, `z`, `marker.color`."""
 
-ColumnName = Annotated[str, StringConstraints(min_length=1)]
+ColumnName = Annotated[str, pydantic.StringConstraints(min_length=1)]
 
 
-class MetricBinding(BaseModel, frozen=True, extra="forbid"):
+class MetricBinding(pydantic.BaseModel, frozen=True, extra="forbid"):
     """A trace attribute filled from a metric the run logs (`metric("train/loss")`), not from `PlotlyData` (#620)."""
 
     metric: ColumnName
@@ -86,15 +71,16 @@ from which metric (`metric`).
 """
 
 
-class _Figure(BaseModel, frozen=True, extra="allow"):
+class _Figure(pydantic.BaseModel, frozen=True, extra="allow"):
     """What a figure must be for a chart to draw it: plotly's JSON, with its traces, and the bindings of a template."""
 
     data: list[dict[str, Any]]
     dlboard_bindings: dict[
-        NonNegativeInt, Annotated[dict[AttributePath, ColumnName | MetricBinding], Field(min_length=1)]
+        pydantic.NonNegativeInt,
+        Annotated[dict[AttributePath, ColumnName | MetricBinding], pydantic.Field(min_length=1)],
     ] = {}
 
-    @model_validator(mode="after")
+    @pydantic.model_validator(mode="after")
     def _bound_traces_exist(self) -> _Figure:
         if missing := sorted(trace for trace in self.dlboard_bindings if trace >= len(self.data)):
             msg = f"bindings name traces {missing}, but the figure has {len(self.data)}"
@@ -113,7 +99,7 @@ class _Figure(BaseModel, frozen=True, extra="allow"):
         )
 
 
-def _array_values(array: np.ndarray) -> list[JsonValue]:
+def _array_values(array: np.ndarray) -> list[pydantic.JsonValue]:
     """`array` as nested lists of plain values, with NaN and infinities as `None` (JSON's `null`, a gap to plotly)."""
     if array.dtype.kind == "f":
         values = array.astype(object)
@@ -122,7 +108,7 @@ def _array_values(array: np.ndarray) -> list[JsonValue]:
     return [_jsonable(value) for value in array.tolist()]
 
 
-def _jsonable(value: object) -> JsonValue:  # dlboard-ignore[forbid-string-ignore]
+def _jsonable(value: object) -> pydantic.JsonValue:  # dlboard-ignore[forbid-string-ignore]
     """`value` (anything a figure holds) with every array, tensor and numpy scalar in it as plain values, NaN as `None`."""
     match value:
         case str() | bool() | int() | None:
@@ -143,11 +129,11 @@ def _jsonable(value: object) -> JsonValue:  # dlboard-ignore[forbid-string-ignor
             raise TypeError(msg)
 
 
-def _encoded(document: JsonValue) -> bytes:
+def _encoded(document: pydantic.JsonValue) -> bytes:
     return json.dumps(document, allow_nan=False, separators=(",", ":")).encode()
 
 
-class PlotlyFigure(BaseModel, frozen=True, extra="forbid"):
+class PlotlyFigure(pydantic.BaseModel, frozen=True, extra="forbid"):
     """A Plotly figure, as plotly's JSON, to log to the backend; a template if it binds traces to data."""
 
     key: str
@@ -156,7 +142,7 @@ class PlotlyFigure(BaseModel, frozen=True, extra="forbid"):
     """The figure, as plotly's JSON."""
     step: int = 0
     """The global step of the trainer. Leave it at 0 for a figure logged once."""
-    tags: Mapping[str, TagValue] = {}
+    tags: Mapping[str, models.TagValue] = {}
     """Tags for the figure, for use by plugins."""
 
     @classmethod
@@ -167,7 +153,7 @@ class PlotlyFigure(BaseModel, frozen=True, extra="forbid"):
         step: int = 0,
         *,
         bind: Bindings | None = None,
-        tags: Mapping[str, TagValue] | None = None,
+        tags: Mapping[str, models.TagValue] | None = None,
     ) -> PlotlyFigure:
         """
         Encode `figure` right now -- it's mutable, and may be changed straight after logging.
@@ -194,16 +180,18 @@ class PlotlyFigure(BaseModel, frozen=True, extra="forbid"):
         if checked.dlboard_bindings:
             raw[BINDINGS_MEMBER] = checked.model_dump(mode="json")[BINDINGS_MEMBER]
         # The server never reads the figure: the metrics it binds go in a tag, so a chart knows to read them with it.
-        metrics: dict[str, TagValue] = (
-            {PLOTLY_METRICS_TAG: json.dumps(names)} if (names := checked.metrics()) else {}
+        metrics: dict[str, models.TagValue] = (
+            {models.PLOTLY_METRICS_TAG: json.dumps(names)} if (names := checked.metrics()) else {}
         )
         return cls(key=key, data=_encoded(raw), step=step, tags={**(tags or {}), **metrics})
 
-    def to_artifact(self, local_temp: Path, run_id: int, experiment_id: int) -> tuple[NewArtifact, Path]:
+    def to_artifact(
+        self, local_temp: Path, run_id: int, experiment_id: int
+    ) -> tuple[models.NewArtifact, Path]:
         """Convert this artifact."""
-        target = local_temp / f"{uuid.uuid4()}{PLOTLY_FIGURE_EXTENSION}"
+        target = local_temp / f"{uuid.uuid4()}{models.PLOTLY_FIGURE_EXTENSION}"
         target.write_bytes(self.data)
-        obj = NewArtifact(
+        obj = models.NewArtifact(
             key=self.key,
             fname=target.name,
             run_id=run_id,
@@ -222,7 +210,7 @@ def _column(name: str, values: ArrayLike | Sequence[str] | float) -> np.ndarray:
     return array
 
 
-class PlotlyData(BaseModel, frozen=True, extra="forbid"):
+class PlotlyData(pydantic.BaseModel, frozen=True, extra="forbid"):
     """
     One step's data for the Plotly template logged under `template`, a column of values for each name its bindings use.
 
@@ -235,12 +223,12 @@ class PlotlyData(BaseModel, frozen=True, extra="forbid"):
     """The key of the template this data is drawn into."""
     step: int
     """The global step of the trainer."""
-    columns: Annotated[Mapping[str, list[Any]], Field(min_length=1)]
+    columns: Annotated[Mapping[str, list[Any]], pydantic.Field(min_length=1)]
     """Each column's values: a number, a list, an array or tensor of one or two dimensions, or a list of strings."""
-    tags: Mapping[str, TagValue] = {}
+    tags: Mapping[str, models.TagValue] = {}
     """Tags for the data, for use by plugins."""
 
-    @field_validator("columns", mode="before")
+    @pydantic.field_validator("columns", mode="before")
     @classmethod
     def _as_plain_columns(
         cls, columns: Mapping[str, ArrayLike | Sequence[str] | float]
@@ -253,14 +241,16 @@ class PlotlyData(BaseModel, frozen=True, extra="forbid"):
 
     @property
     def key(self) -> str:
-        """What the data is logged under: after its template's key (`plotly_data_key`), where the chart finds it."""
-        return plotly_data_key(self.template)
+        """What the data is logged under: after its template's key (`models.plotly_data_key`), where the chart finds it."""
+        return models.plotly_data_key(self.template)
 
-    def to_artifact(self, local_temp: Path, run_id: int, experiment_id: int) -> tuple[NewArtifact, Path]:
+    def to_artifact(
+        self, local_temp: Path, run_id: int, experiment_id: int
+    ) -> tuple[models.NewArtifact, Path]:
         """Convert this artifact."""
-        target = local_temp / f"{uuid.uuid4()}{PLOTLY_DATA_EXTENSION}"
+        target = local_temp / f"{uuid.uuid4()}{models.PLOTLY_DATA_EXTENSION}"
         target.write_bytes(_encoded({"columns": dict(self.columns)}))
-        obj = NewArtifact(
+        obj = models.NewArtifact(
             key=self.key,
             fname=target.name,
             run_id=run_id,

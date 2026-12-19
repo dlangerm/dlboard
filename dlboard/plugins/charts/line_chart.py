@@ -13,23 +13,7 @@ import pandas as pd
 from dash import html
 from pydantic import BaseModel, Field, model_validator
 
-from dlboard.models import (
-    ADVANCED_SECTION,
-    DISPLAY_SECTION,
-    LAYERED,
-    MIN_SAMPLE_SIZE,
-    RUN_NAME_COLUMN,
-    ChartType,
-    ColumnKind,
-    DataRequest,
-    KeyPatterns,
-    MetricColumn,
-    MetricReduction,
-    MetricReductions,
-    NamePatternList,
-    RenderContext,
-    Slider,
-)
+from dlboard import models
 from dlboard.plugins.charts._axis_label import (
     DEFAULT_MAX_AXIS_LABEL_CHARS,
     VALUE_AXIS_WIDTH,
@@ -54,7 +38,7 @@ from dlboard.serve import AssetKind, SeriesDash, series_color, series_dash, serv
 if typing.TYPE_CHECKING:
     from dash import Dash
 
-_BOOKKEEPING_COLS = frozenset({MetricColumn.RUN_ID, MetricColumn.TIMESTAMP_UTC})
+_BOOKKEEPING_COLS = frozenset({models.MetricColumn.RUN_ID, models.MetricColumn.TIMESTAMP_UTC})
 
 
 READ_NOTE_FACTOR: typing.Final = 4
@@ -268,41 +252,47 @@ def _to_epoch_millis(column: pd.Series) -> pd.Series:
 class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docstrings=True):
     """Line chart settings."""
 
-    metrics: NamePatternList = Field(min_length=1)
+    metrics: models.NamePatternList = Field(min_length=1)
     """The metrics to draw, a line for each run of each: names, and patterns (`train/loss_*`) for many at once."""
-    x_axis: typing.Annotated[str, LAYERED]
-    height: typing.Annotated[int, DISPLAY_SECTION] = 300
-    width: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None)
+    x_axis: typing.Annotated[str, models.LAYERED]
+    height: typing.Annotated[int, models.DISPLAY_SECTION] = 300
+    width: typing.Annotated[int | None, models.DISPLAY_SECTION] = Field(default=None)
     """Overall chart width in px. Leave blank to size it automatically from height."""
-    sample: typing.Annotated[bool, ADVANCED_SECTION] = Field(default=True)
+    sample: typing.Annotated[bool, models.ADVANCED_SECTION] = Field(default=True)
     """Downsample each run's series, keeping its peaks and valleys, so huge series stay smooth to render."""
-    max_points: typing.Annotated[int, ADVANCED_SECTION] = Field(default=DEFAULT_MAX_POINTS, ge=MIN_MAX_POINTS)
+    max_points: typing.Annotated[int, models.ADVANCED_SECTION] = Field(
+        default=DEFAULT_MAX_POINTS, ge=MIN_MAX_POINTS
+    )
     """Target point count per run when sample is enabled. A series of more than `DLBOARD_SAMPLE_METRICS_OVER` (40,000) values is read as a sample of at most its read sample size, so no more of it is drawn."""
-    read_sample_size: typing.Annotated[int | None, ADVANCED_SECTION] = Field(default=None, ge=MIN_SAMPLE_SIZE)
+    read_sample_size: typing.Annotated[int | None, models.ADVANCED_SECTION] = Field(
+        default=None, ge=models.MIN_SAMPLE_SIZE
+    )
     """How many values of a series of more than `DLBOARD_SAMPLE_METRICS_OVER` (40,000) to read, at most (and at least half as many), evenly over its steps; blank for the server's `DLBOARD_METRIC_SAMPLE_SIZE` (4,096). More catches more of the spikes between sampled steps, and reads longer: a sample at least as large as a series reads it whole. A panel's or the page's chart settings can set it for every line chart in them, and a panel reads each series once, at the largest size its charts ask for."""
     max_axis_label_chars: typing.Annotated[
-        MaxAxisLabelChars, DISPLAY_SECTION, Field(title="Max axis label characters")
+        MaxAxisLabelChars, models.DISPLAY_SECTION, Field(title="Max axis label characters")
     ] = DEFAULT_MAX_AXIS_LABEL_CHARS
     """Longest axis title, in characters. A longer metric name is shortened to its last characters behind an ellipsis, so it stays inside the chart; raise it for a taller or wider chart."""
-    x_axis_type: typing.Annotated[typing.Literal["number", "category", "date", "time"], DISPLAY_SECTION] = (
-        Field(default="number")
-    )
+    x_axis_type: typing.Annotated[
+        typing.Literal["number", "category", "date", "time"], models.DISPLAY_SECTION
+    ] = Field(default="number")
     """"number" spaces points by their actual value (step 10 sits 10x as far from 0 as step 1); "category" gives every distinct x value equal spacing regardless of its size; "date" treats the axis as a timestamp (e.g. timestamp_utc), showing real calendar dates; "time" treats it as an elapsed duration in seconds, showing it as h:mm:ss."""
-    smoothing: typing.Annotated[float, DISPLAY_SECTION, Slider(step=0.01)] = Field(
+    smoothing: typing.Annotated[float, models.DISPLAY_SECTION, models.Slider(step=0.01)] = Field(
         default=0.0, ge=0.0, le=0.99
     )
     """Smooths each run's line as TensorBoard does (a debiased moving average): 0 is off, 0.9 smooths a lot. The tooltip names each logged value beside its smoothed one."""
-    y_scale: typing.Annotated[YScale, DISPLAY_SECTION] = Field(default="linear")
+    y_scale: typing.Annotated[YScale, models.DISPLAY_SECTION] = Field(default="linear")
     """"log" for values spread over orders of magnitude (a loss early and late in training). It can't place a value at or below 0: those are left out, and the chart says how many."""
-    group_by: typing.Annotated[str, DISPLAY_SECTION] = Field(default="")
+    group_by: typing.Annotated[str, models.DISPLAY_SECTION] = Field(default="")
     """A hyperparameter (`lr`): a line per value of it, the mean of its runs in a band from the lowest to the highest. Leave blank for a line per run."""
-    legend: typing.Annotated[Legend, DISPLAY_SECTION] = Legend.AUTO
+    legend: typing.Annotated[Legend, models.DISPLAY_SECTION] = Legend.AUTO
     """"auto" names the groups with Group by, and draws no legend of a line per run: the run table keys each run by its color, and the tooltip names it."""
-    max_groups: typing.Annotated[int, ADVANCED_SECTION] = Field(
+    max_groups: typing.Annotated[int, models.ADVANCED_SECTION] = Field(
         default=12, ge=1, le=24, title="Max groups (Group by)"
     )
     """The most groups drawn, in the order of their values: past a dozen the bands are too many to tell apart."""
-    max_metrics: typing.Annotated[int, ADVANCED_SECTION] = Field(default=DEFAULT_MAX_METRICS, ge=1, le=24)
+    max_metrics: typing.Annotated[int, models.ADVANCED_SECTION] = Field(
+        default=DEFAULT_MAX_METRICS, ge=1, le=24
+    )
     """The most metrics drawn, in the order they are named: each is a color of its own, and past a dozen they are too many to tell apart."""
 
     @model_validator(mode="before")
@@ -480,7 +470,7 @@ def _grouped(parameters: LineChartSettings, dataframe: pd.DataFrame, chart_id: s
     return titled(parameters.title, graph, *notes)
 
 
-class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
+class LineChart(models.ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
     """a line chart."""
 
     name: typing.ClassVar[str] = "line"
@@ -493,7 +483,7 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
     @classmethod
     @typing.override
     def render_in(
-        cls, parameters: LineChartSettings, dataframe: pd.DataFrame, context: RenderContext
+        cls, parameters: LineChartSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         """A line per run, or with `group_by` a band and a mean line per group of runs (`_run_groups`)."""
         if dataframe.empty or not parameters.group_by:
@@ -510,11 +500,11 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
         # Captured before the columns below are sliced down to just the plotted ones, and before
         # `_nearest_fill_pivot` rebuilds the frame from scratch -- `run_name` doesn't survive
         # either. A run with no name in the merged dataframe (an older, pre-auto-naming
-        # row -- see `RUN_NAME_COLUMN`) falls back to its bare id, same as everywhere else that
+        # row -- see `models.RUN_NAME_COLUMN`) falls back to its bare id, same as everywhere else that
         # reads `run.name`.
         run_names: dict[typing.Any, typing.Any] = (
-            dataframe.drop_duplicates("run_id").set_index("run_id")[RUN_NAME_COLUMN].to_dict()
-            if RUN_NAME_COLUMN in dataframe.columns
+            dataframe.drop_duplicates("run_id").set_index("run_id")[models.RUN_NAME_COLUMN].to_dict()
+            if models.RUN_NAME_COLUMN in dataframe.columns
             else {}
         )
         lines = _lines(parameters, dataframe)
@@ -612,20 +602,25 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
 
     @classmethod
     @typing.override
-    def data_request(cls, parameters: LineChartSettings) -> DataRequest:
+    def data_request(cls, parameters: LineChartSettings) -> models.DataRequest:
         hparams = frozenset({parameters.group_by} if parameters.group_by else ())
         # A thinned line over the steps (or their times) draws no more of a long series than a sample of it holds. Against
         # another metric it reads every step: a sample of each would pair their values only where their steps met.
-        sampled = parameters.sample and parameters.x_axis in (MetricColumn.STEP, MetricColumn.TIMESTAMP_UTC)
-        metrics = KeyPatterns(tuple(parameters.metrics))
-        return DataRequest(
+        sampled = parameters.sample and parameters.x_axis in (
+            models.MetricColumn.STEP,
+            models.MetricColumn.TIMESTAMP_UTC,
+        )
+        metrics = models.KeyPatterns(tuple(parameters.metrics))
+        return models.DataRequest(
             metrics=metrics.exact | {parameters.x_axis},
             metric_patterns=metrics.wildcards,
             hparams=hparams,
             reductions=(
-                MetricReductions(default=MetricReduction.SAMPLED, sample_size=parameters.read_sample_size)
+                models.MetricReductions(
+                    default=models.MetricReduction.SAMPLED, sample_size=parameters.read_sample_size
+                )
                 if sampled
-                else MetricReductions()
+                else models.MetricReductions()
             ),
         )
 
@@ -636,8 +631,12 @@ class LineChart(ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], frozen=Tr
 
     @classmethod
     @typing.override
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
-        return {"metrics": ColumnKind.METRIC, "x_axis": ColumnKind.METRIC, "group_by": ColumnKind.HPARAM}
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
+        return {
+            "metrics": models.ColumnKind.METRIC,
+            "x_axis": models.ColumnKind.METRIC,
+            "group_by": models.ColumnKind.HPARAM,
+        }
 
 
 def plug(app: Dash) -> None:

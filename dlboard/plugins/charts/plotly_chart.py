@@ -20,50 +20,16 @@ from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from structlog.stdlib import get_logger
 
+from dlboard import models, serve
 from dlboard._compat import StrEnum
-from dlboard.models import (
-    ADVANCED_SECTION,
-    DEFAULT_RENDER_CONTEXT,
-    DISPLAY_SECTION,
-    PLOTLY_FIGURE_EXTENSION,
-    RUN_NAME_COLUMN,
-    Artifact,
-    ArtifactWindow,
-    ChartType,
-    ColumnKind,
-    DataRequest,
-    MetricColumn,
-    RenderContext,
-    WindowAt,
-    artifact_column,
-    artifact_display_name,
-    artifact_logged_column,
-    opening_span,
-    plotly_data_key,
-    thinned,
-)
+from dlboard.plugins.charts import _step_window
 from dlboard.plugins.charts._empty_chart import nothing_logged
 from dlboard.plugins.charts._instance import chart_instance
 from dlboard.plugins.charts._plotly_colors import serve_plotly_colors
 from dlboard.plugins.charts._sampling import shared_sample_grid
 from dlboard.plugins.charts._step_slider import lock_step_sliders, step_slider
-from dlboard.plugins.charts._step_window import (
-    WINDOW_JS,
-    LoadedSteps,
-    answer_window_ask,
-    read_around,
-    runs_by_experiment,
-)
 from dlboard.plugins.charts._themed_figure import THEME, chart_height
 from dlboard.plugins.charts.image_series import slider_marks
-from dlboard.serve import (
-    ClientsideScript,
-    allow_resources_from,
-    allow_resources_from_anywhere,
-    series_color,
-    series_dash,
-    series_swatch_class,
-)
 
 if typing.TYPE_CHECKING:
     from dlboard.models import DataStore
@@ -102,17 +68,17 @@ class PlotlySettings(BaseModel, frozen=True, extra="forbid", use_attribute_docst
     """The key the figure, or the template, is logged under."""
     data_steps: StreamMode = StreamMode.ACCUMULATE
     """For a template, which steps of the data logged into it are drawn: every one, the latest, or one at a time."""
-    combine_runs: Annotated[bool, DISPLAY_SECTION] = False
+    combine_runs: Annotated[bool, models.DISPLAY_SECTION] = False
     """Draw every run's traces in one figure, a legend group each, rather than a figure per run."""
-    height: Annotated[int, DISPLAY_SECTION] = Field(default=360, ge=100)
+    height: Annotated[int, models.DISPLAY_SECTION] = Field(default=360, ge=100)
     """Height of each figure, in px."""
-    width: Annotated[int | None, DISPLAY_SECTION] = None
+    width: Annotated[int | None, models.DISPLAY_SECTION] = None
     """Overall chart width in px. Leave blank to size it from the height and the panel's columns."""
-    use_figure_theme: Annotated[bool, DISPLAY_SECTION] = False
+    use_figure_theme: Annotated[bool, models.DISPLAY_SECTION] = False
     """Draw the figure in the theme it was logged with, rather than in the page's colors."""
-    keep_view_across_steps: Annotated[bool, DISPLAY_SECTION] = True
+    keep_view_across_steps: Annotated[bool, models.DISPLAY_SECTION] = True
     """Keep where you zoomed and panned, and the traces you hid, as the slider moves to another step."""
-    max_data_steps: Annotated[int, ADVANCED_SECTION] = Field(default=DEFAULT_MAX_DATA_STEPS, ge=1)
+    max_data_steps: Annotated[int, models.ADVANCED_SECTION] = Field(default=DEFAULT_MAX_DATA_STEPS, ge=1)
     """The most steps of a template's data drawn per run when every step's is: a longer run is thinned to every 2nd, 4th, ... step, and its latest."""
     metrics: list[str] = Field(default_factory=list)
     """The metrics a template's traces are bound to, read with it (auto-generate fills them in from the template)."""
@@ -123,7 +89,7 @@ class _RunFigures(BaseModel, frozen=True, extra="forbid"):
     swatch: str
     color: str
     dash: str
-    """As Plotly's `line.dash` (`series_dash`): how a figure that combines every run's traces draws this run's."""
+    """As Plotly's `line.dash` (`serve.series_dash`): how a figure that combines every run's traces draws this run's."""
     urls: dict[int, str]
     """By step: the run's figure, or for a template the data it logged."""
     metric_steps: list[int] = Field(default_factory=list)
@@ -145,27 +111,29 @@ def _metric_series(dataframe: pd.DataFrame, metrics: list[str], at: dict[int, li
     has its series sampled as a line chart's are (`shared_sample_grid`), so a long run costs the browser no more than a
     line chart. `step` is no metric of its own: a binding to it is filled from the steps.
     """
-    present = [m for m in metrics if m != MetricColumn.STEP and m in dataframe.columns]
+    present = [m for m in metrics if m != models.MetricColumn.STEP and m in dataframe.columns]
     if not present:
         return {}
-    keys = [MetricColumn.RUN_ID, MetricColumn.STEP]
+    keys = [models.MetricColumn.RUN_ID, models.MetricColumn.STEP]
     rows = dataframe.loc[dataframe[present].notna().any(axis=1), [*keys, *present]].astype(
-        {MetricColumn.RUN_ID: "int64", MetricColumn.STEP: "int64"}
+        {models.MetricColumn.RUN_ID: "int64", models.MetricColumn.STEP: "int64"}
     )
-    alone = rows[~rows[MetricColumn.RUN_ID].isin(list(at))]
+    alone = rows[~rows[models.MetricColumn.RUN_ID].isin(list(at))]
     aligned = pd.DataFrame(
         [(run, step) for run, steps in at.items() for step in steps], columns=keys, dtype="int64"
-    ).sort_values(MetricColumn.STEP)
+    ).sort_values(models.MetricColumn.STEP)
     for m in present:
-        logged = rows.loc[rows[m].notna(), [*keys, m]].sort_values(MetricColumn.STEP)
-        aligned = pd.merge_asof(aligned, logged, on=MetricColumn.STEP, by=MetricColumn.RUN_ID)
-    sampled = alone.merge(shared_sample_grid(alone, MetricColumn.STEP, MetricColumn.RUN_ID, present), on=keys)
+        logged = rows.loc[rows[m].notna(), [*keys, m]].sort_values(models.MetricColumn.STEP)
+        aligned = pd.merge_asof(aligned, logged, on=models.MetricColumn.STEP, by=models.MetricColumn.RUN_ID)
+    sampled = alone.merge(
+        shared_sample_grid(alone, models.MetricColumn.STEP, models.MetricColumn.RUN_ID, present), on=keys
+    )
     series: _Series = {}
-    every = pd.concat([sampled, aligned]).drop_duplicates(keys).sort_values(MetricColumn.STEP)
-    for run_id, group in every.groupby(MetricColumn.RUN_ID):
+    every = pd.concat([sampled, aligned]).drop_duplicates(keys).sort_values(models.MetricColumn.STEP)
+    for run_id, group in every.groupby(models.MetricColumn.RUN_ID):
         values = group[present].astype(float).to_numpy()
         series[int(cast("int", run_id))] = (  # pyrefly: ignore [unnecessary-type-conversion]
-            group[MetricColumn.STEP].astype(int).tolist(),
+            group[models.MetricColumn.STEP].astype(int).tolist(),
             {m: [None if math.isnan(v) else v for v in values[:, i].tolist()] for i, m in enumerate(present)},
         )
     return series
@@ -177,7 +145,7 @@ class RemoteResources(BaseSettings, frozen=True):
 
     A figure is logged by anyone who can log to a project and drawn by the browser of everyone who opens its charts, so
     a picture or a map it names on a server of its own would tell that server who looked, and from where. The page's CSP
-    is what refuses it (`allow_resources_from`), whatever in the figure names the URL: this says what `plug` lets in.
+    is what refuses it (`serve.allow_resources_from`), whatever in the figure names the URL: this says what `plug` lets in.
     """
 
     model_config = SettingsConfigDict(env_prefix="DLBOARD_PLOTLY_")
@@ -216,7 +184,7 @@ its slider goes to every step logged, and the steps around where it is are read 
 """
 
 
-class _LoadedWindow(LoadedSteps, frozen=True, extra="forbid"):
+class _LoadedWindow(_step_window.LoadedSteps, frozen=True, extra="forbid"):
     """The steps a chart with a slider has the figures (or a template's data) of, and what it reads the next with."""
 
     key: str
@@ -227,14 +195,14 @@ def _logged_steps(dataframe: pd.DataFrame, key: str) -> dict[int, list[int]]:
     """
     Each run's steps `key` logged at, in order: every one for a frame read through a window, though not every one's URL.
 
-    For a frame that read every step (`artifact_logged_column` absent), the steps of the URLs read.
+    For a frame that read every step (`models.artifact_logged_column` absent), the steps of the URLs read.
     """
-    column = artifact_logged_column(key)
+    column = models.artifact_logged_column(key)
     if column not in dataframe.columns:
         return {run: list(urls) for run, urls in _logged(dataframe, key).items()}
-    rows = dataframe.loc[dataframe[column].notna(), [MetricColumn.RUN_ID, MetricColumn.STEP]]
+    rows = dataframe.loc[dataframe[column].notna(), [models.MetricColumn.RUN_ID, models.MetricColumn.STEP]]
     steps: dict[int, list[int]] = {}
-    for run_id, step in rows.drop_duplicates().sort_values(MetricColumn.STEP).itertuples(index=False):
+    for run_id, step in rows.drop_duplicates().sort_values(models.MetricColumn.STEP).itertuples(index=False):
         steps.setdefault(int(run_id), []).append(int(step))
     return steps
 
@@ -257,20 +225,22 @@ _EMPTY_FIGURE: Final[dict[str, Any]] = {
 
 def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
     """What to call each run of the frame that has a name; a run with none is called by its id."""
-    if RUN_NAME_COLUMN not in dataframe.columns:
+    if models.RUN_NAME_COLUMN not in dataframe.columns:
         return {}
-    rows = dataframe.drop_duplicates(MetricColumn.RUN_ID)[[MetricColumn.RUN_ID, RUN_NAME_COLUMN]]
+    rows = dataframe.drop_duplicates(models.MetricColumn.RUN_ID)[
+        [models.MetricColumn.RUN_ID, models.RUN_NAME_COLUMN]
+    ]
     return {int(run_id): name for run_id, name in rows.itertuples(index=False) if isinstance(name, str)}
 
 
 def _logged(dataframe: pd.DataFrame, key: str) -> dict[int, dict[int, str]]:
     """The URL of each run's artifact under `key` at each step it logged one, by run and step, in step order."""
-    col = artifact_column(key)
+    col = models.artifact_column(key)
     if col not in dataframe.columns:
         return {}
     urls: dict[int, dict[int, str]] = {}
-    rows = dataframe.loc[dataframe[col].notna(), [MetricColumn.RUN_ID, MetricColumn.STEP, col]]
-    for run_id, step, url in rows.sort_values(MetricColumn.STEP).itertuples(index=False):
+    rows = dataframe.loc[dataframe[col].notna(), [models.MetricColumn.RUN_ID, models.MetricColumn.STEP, col]]
+    for run_id, step, url in rows.sort_values(models.MetricColumn.STEP).itertuples(index=False):
         urls.setdefault(int(run_id), {})[int(step)] = str(url)
     return urls
 
@@ -292,7 +262,7 @@ def _streamed(
         case StreamMode.ACCUMULATE:
             if windowed:
                 return data
-            kept = {run: thinned(list(urls), parameters.max_data_steps) for run, urls in data.items()}
+            kept = {run: models.thinned(list(urls), parameters.max_data_steps) for run, urls in data.items()}
             return {run: {step: data[run][step] for step in steps} for run, steps in kept.items()}
 
 
@@ -302,11 +272,11 @@ def _figures(
     """
     What the browser draws, from the frame: each run's figures, or for a template each run's data; `None` for neither.
 
-    A key is a template once data has been logged into it (`plotly_data_key`), or the chart reads metrics its traces are
+    A key is a template once data has been logged into it (`models.plotly_data_key`), or the chart reads metrics its traces are
     bound to: its figure is the newest run's latest, and each run is drawn from the data and the metrics it logged. With
     them, the window of steps the chart has, for a slider that can go past it.
     """
-    data_key = plotly_data_key(parameters.key)
+    data_key = models.plotly_data_key(parameters.key)
     figures = _logged(dataframe, parameters.key)
     data = _logged(dataframe, data_key)
     if not figures:
@@ -314,7 +284,7 @@ def _figures(
     newest = figures[max(figures)]
     template = newest[max(newest)] if data or parameters.metrics else None
     logged_data = _logged_steps(dataframe, data_key)
-    drawn = _streamed(data, parameters, windowed=artifact_logged_column(data_key) in dataframe.columns)
+    drawn = _streamed(data, parameters, windowed=models.artifact_logged_column(data_key) in dataframe.columns)
     # The metrics a template binds, at the steps of its data it draws: every one logged, for a slider over them.
     at = (
         logged_data
@@ -344,10 +314,10 @@ def _figures(
     steps = sorted({step for run_steps in logged.values() for step in run_steps}) or read or [max(newest)]
     # A run with nothing in the window yet is drawn too, once the slider gets to its steps.
     by_run = {run: by_run.get(run, {}) for run in sorted({*by_run, *logged})}
-    runs = runs_by_experiment(dataframe)
+    runs = _step_window.runs_by_experiment(dataframe)
     # Its bounds are the first steps', not those of the figures read: a run's figure at the start of them may be before
     # or after them (`steps_around`).
-    span = opening_span(steps, PLOTLY_WINDOW_STEPS)
+    span = models.opening_span(steps, PLOTLY_WINDOW_STEPS)
     window = (
         _LoadedWindow(
             first=span.first,
@@ -359,16 +329,16 @@ def _figures(
         and read
         and span is not None
         and runs is not None
-        and artifact_logged_column(slider_key) in dataframe.columns
+        and models.artifact_logged_column(slider_key) in dataframe.columns
         else None
     )
     return _Figures(
         runs={
             run_id: _RunFigures(
                 name=names.get(run_id, f"Run {run_id}"),
-                swatch=series_swatch_class(run_id),
-                color=series_color(run_id),
-                dash=series_dash(run_id).plotly,
+                swatch=serve.series_swatch_class(run_id),
+                color=serve.series_color(run_id),
+                dash=serve.series_dash(run_id).plotly,
                 urls=urls,
                 metric_steps=series[run_id][0] if run_id in series else [],
                 metrics=series[run_id][1] if run_id in series else {},
@@ -405,7 +375,7 @@ def _graph(instance: str, run: str, height: str) -> dcc.Graph:
 
 
 def _run_grids(
-    figures: _Figures, parameters: PlotlySettings, instance: str, context: RenderContext
+    figures: _Figures, parameters: PlotlySettings, instance: str, context: models.RenderContext
 ) -> list[Any]:
     """A figure per run, a page of `context.page_size` runs at a time, laid out in the panel's columns."""
     pages = [
@@ -440,7 +410,7 @@ def _run_grids(
     return grids
 
 
-class PlotlyChart(ChartType[PlotlySettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
+class PlotlyChart(models.ChartType[PlotlySettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
     """A logged Plotly figure, interactive: one per run, or every run's in one, with a slider over the steps logged."""
 
     name: typing.ClassVar[str] = "plotly"
@@ -452,19 +422,19 @@ class PlotlyChart(ChartType[PlotlySettings, pd.DataFrame, dmc.Stack], frozen=Tru
 
     @typing.override
     @classmethod
-    def can_display_artifact(cls, artifact: Artifact) -> bool:
+    def can_display_artifact(cls, artifact: models.Artifact) -> bool:
         """Figures logged as `PlotlyFigure`s, by their extension."""
-        return artifact.fname.endswith(PLOTLY_FIGURE_EXTENSION)
+        return artifact.fname.endswith(models.PLOTLY_FIGURE_EXTENSION)
 
     @typing.override
     @classmethod
     def render(cls, parameters: PlotlySettings, dataframe: pd.DataFrame) -> dmc.Stack:
-        return cls.render_in(parameters, dataframe, DEFAULT_RENDER_CONTEXT)
+        return cls.render_in(parameters, dataframe, models.DEFAULT_RENDER_CONTEXT)
 
     @typing.override
     @classmethod
     def render_in(
-        cls, parameters: PlotlySettings, dataframe: pd.DataFrame, context: RenderContext
+        cls, parameters: PlotlySettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         drawn = _figures(parameters, dataframe)
         if drawn is None:
@@ -474,7 +444,9 @@ class PlotlyChart(ChartType[PlotlySettings, pd.DataFrame, dmc.Stack], frozen=Tru
         first = figures.steps[0]
         return dmc.Stack(
             [
-                dmc.Text(artifact_display_name(parameters.key), fw=700, style={"overflowWrap": "anywhere"}),
+                dmc.Text(
+                    models.artifact_display_name(parameters.key), fw=700, style={"overflowWrap": "anywhere"}
+                ),
                 dcc.Store(id={"type": _DATA, "instance": instance}, data=figures.model_dump(mode="json")),
                 # The step on show: the slider's, or the one step logged when there is no slider.
                 dcc.Store(id={"type": _STEP, "instance": instance}, data=first),
@@ -514,33 +486,37 @@ class PlotlyChart(ChartType[PlotlySettings, pd.DataFrame, dmc.Stack], frozen=Tru
 
     @typing.override
     @classmethod
-    def data_request(cls, parameters: PlotlySettings) -> DataRequest:
+    def data_request(cls, parameters: PlotlySettings) -> models.DataRequest:
         # The data logged into the key, if it is a template, is under a key of its own. Neither is read at every step it
         # was logged at (#619): the figures a window at a time, and a template's data at the steps it draws.
-        data_key = plotly_data_key(parameters.key)
+        data_key = models.plotly_data_key(parameters.key)
         match parameters.data_steps:
             case StreamMode.SCRUB:
-                data_window = ArtifactWindow(data_key, PLOTLY_WINDOW_STEPS)
+                data_window = models.ArtifactWindow(data_key, PLOTLY_WINDOW_STEPS)
             case StreamMode.LATEST:
-                data_window = ArtifactWindow(data_key, 1, at=WindowAt.LATEST)
+                data_window = models.ArtifactWindow(data_key, 1, at=models.WindowAt.LATEST)
             case StreamMode.ACCUMULATE:
-                data_window = ArtifactWindow(data_key, parameters.max_data_steps, at=WindowAt.THINNED)
-        return DataRequest(
+                data_window = models.ArtifactWindow(
+                    data_key, parameters.max_data_steps, at=models.WindowAt.THINNED
+                )
+        return models.DataRequest(
             # `step` is bound to the steps, not read as a metric.
-            metrics=frozenset(parameters.metrics) - {MetricColumn.STEP},
+            metrics=frozenset(parameters.metrics) - {models.MetricColumn.STEP},
             artifacts=frozenset({parameters.key}),
             artifact_prefixes=frozenset({data_key}),
-            artifact_windows=frozenset({ArtifactWindow(parameters.key, PLOTLY_WINDOW_STEPS), data_window}),
+            artifact_windows=frozenset(
+                {models.ArtifactWindow(parameters.key, PLOTLY_WINDOW_STEPS), data_window}
+            ),
         )
 
     @typing.override
     @classmethod
     def natural_width(cls, parameters: PlotlySettings) -> int:
-        return cls.natural_width_in(parameters, DEFAULT_RENDER_CONTEXT)
+        return cls.natural_width_in(parameters, models.DEFAULT_RENDER_CONTEXT)
 
     @typing.override
     @classmethod
-    def natural_width_in(cls, parameters: PlotlySettings, context: RenderContext) -> int:
+    def natural_width_in(cls, parameters: PlotlySettings, context: models.RenderContext) -> int:
         figure_width = round(parameters.height * 4 / 3)
         return parameters.width or (
             figure_width if parameters.combine_runs else context.columns * figure_width
@@ -548,21 +524,23 @@ class PlotlyChart(ChartType[PlotlySettings, pd.DataFrame, dmc.Stack], frozen=Tru
 
     @typing.override
     @classmethod
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
-        return {"key": ColumnKind.ARTIFACT, "metrics": ColumnKind.METRIC}
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
+        return {"key": models.ColumnKind.ARTIFACT, "metrics": models.ColumnKind.METRIC}
 
 
-_FIGURES_JS: Final = ClientsideScript(Path(__file__).with_name("plotly_chart.js"))
-_STEP_JS: Final = ClientsideScript(Path(__file__).with_name("plotly_chart_step.js"))
+_FIGURES_JS: Final = serve.ClientsideScript(Path(__file__).with_name("plotly_chart.js"))
+_STEP_JS: Final = serve.ClientsideScript(Path(__file__).with_name("plotly_chart_step.js"))
 # The image chart's paging, whatever the chart.
-_PAGE_JS: Final = ClientsideScript(Path(__file__).with_name("image_series_page.js"))
+_PAGE_JS: Final = serve.ClientsideScript(Path(__file__).with_name("image_series_page.js"))
 
 
 def read_window(
     store: DataStore[...], window: _LoadedWindow, step: int
 ) -> tuple[Patch, _LoadedWindow] | None:
     """Each run's figures (or a scrubbed template's data) at the steps around `step`, in place of the window it had."""
-    read = read_around(store, window.runs, ArtifactWindow(window.key, PLOTLY_WINDOW_STEPS), step)
+    read = _step_window.read_around(
+        store, window.runs, models.ArtifactWindow(window.key, PLOTLY_WINDOW_STEPS), step
+    )
     if read is None:
         return None
     artifacts, shown = read
@@ -579,15 +557,15 @@ def plug(app: dash.Dash) -> None:
     serve_plotly_colors(app)
     remote = RemoteResources()
     if remote.remote_resources:
-        allow_resources_from_anywhere(app)
+        serve.allow_resources_from_anywhere(app)
         if remote.map_tiles is not None:
             _log.warning(
                 "DLBOARD_PLOTLY_MAP_TILES is ignored: DLBOARD_PLOTLY_REMOTE_RESOURCES lets maps load their own"
             )
     elif remote.map_tiles is not None:
-        allow_resources_from(app, remote.map_tiles)
+        serve.allow_resources_from(app, remote.map_tiles)
     app.clientside_callback(
-        WINDOW_JS.source,
+        _step_window.WINDOW_JS.source,
         dash.Output({"type": _WINDOW_ASKED, "instance": dash.MATCH}, "data"),
         dash.Input(step_slider(PlotlyChart.name, dash.MATCH), "value"),
         dash.State({"type": _WINDOW, "instance": dash.MATCH}, "data"),
@@ -604,7 +582,7 @@ def plug(app: dash.Dash) -> None:
         asked: dict[str, Any] | None, loaded: dict[str, Any] | None
     ) -> tuple[Patch, dict[str, Any]]:
         """The figures of the steps around the one the slider went to, in place of the window the chart had."""
-        return answer_window_ask(read_window, _LoadedWindow, asked, loaded)
+        return _step_window.answer_window_ask(read_window, _LoadedWindow, asked, loaded)
 
     app.clientside_callback(
         _FIGURES_JS.source,

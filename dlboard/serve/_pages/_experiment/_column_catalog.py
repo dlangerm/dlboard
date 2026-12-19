@@ -9,14 +9,7 @@ from dataclasses import dataclass, field
 
 from flask import has_app_context
 
-from dlboard.models import (
-    SUMMARY_RUNS,
-    ColumnKind,
-    MetricColumn,
-    OverlayKey,
-    layer_kind,
-    plotly_template_metrics,
-)
+from dlboard import models
 from dlboard.serve._backend._app_slot import AppSlot, current_dash_app
 from dlboard.serve._pages._experiment._chart_autogen import default_artifact_chart
 from dlboard.serve._pages._experiment._shown_runs import page_scope
@@ -24,7 +17,6 @@ from dlboard.serve._pages._experiment._shown_runs import page_scope
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from dlboard.models import DataStore
     from dlboard.serve._pages._experiment._kept_reads import KeptReads
     from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 
@@ -55,15 +47,17 @@ def first_matches(names: Iterable[str], search: str, limit: int = KEY_PICKER_LIM
 
 
 def summary_hparam_keys(
-    store: DataStore[...], experiment_id: int, runs: frozenset[int] | None = None
+    store: models.DataStore[...], experiment_id: int, runs: frozenset[int] | None = None
 ) -> list[str]:
     """
-    The hyperparameter keys a picker offers: those of the newest `SUMMARY_RUNS` runs, the same bound as the metric keys'.
+    The hyperparameter keys a picker offers: those of the newest `models.SUMMARY_RUNS` runs, the same bound as the metric keys'.
 
     Of `runs` alone, if given: a comparison offers the keys of the runs it holds, not of the experiment's newest.
     Never every run's: runs are unbounded, and every picker that lists keys would read them all, on each keystroke.
     """
-    newest = frozenset(run.id for run in store.get_runs(experiment_id, limit=SUMMARY_RUNS, run_ids=runs))
+    newest = frozenset(
+        run.id for run in store.get_runs(experiment_id, limit=models.SUMMARY_RUNS, run_ids=runs)
+    )
     return sorted(
         {key for h in store.fetch_hyperparams(experiment_id, run_ids=newest) for key in h.hparams_dict}
     )
@@ -88,13 +82,13 @@ class ColumnCatalog:
     histograms: tuple[str, ...] = ()
     hparams: tuple[str, ...] = ()
     template_metrics: dict[str, tuple[str, ...]] = field(default_factory=dict[str, tuple[str, ...]])
-    """The metrics each Plotly template binds its traces to, by its key (`plotly_template_metrics`): a chart reads them."""
+    """The metrics each Plotly template binds its traces to, by its key (`models.plotly_template_metrics`): a chart reads them."""
     run_context: bool = False
     """Whether any run recorded what produced it (`DataStore.has_run_contexts`): what offers a chart of that."""
 
     @classmethod
     def load(
-        cls, store: DataStore[...], experiment_id: int, runs: frozenset[int] | None = None
+        cls, store: models.DataStore[...], experiment_id: int, runs: frozenset[int] | None = None
     ) -> ColumnCatalog:
         """
         An experiment's names; its hyperparameter keys those of `runs` alone, if given (see `summary_hparam_keys`).
@@ -109,18 +103,20 @@ class ColumnCatalog:
             artifact_chart_types={
                 a.key: chart_type for a in artifacts if (chart_type := default_artifact_chart(a)) is not None
             },
-            layers=tuple(sorted({a.key for a in artifacts if layer_kind(a.tags, a.fname) is not None})),
+            layers=tuple(
+                sorted({a.key for a in artifacts if models.layer_kind(a.tags, a.fname) is not None})
+            ),
             histograms=tuple(store.summarize_histogram_keys(experiment_id)),
             hparams=tuple(summary_hparam_keys(store, experiment_id, runs)),
             template_metrics={
-                a.key: metrics for a in artifacts if (metrics := plotly_template_metrics(a.tags))
+                a.key: metrics for a in artifacts if (metrics := models.plotly_template_metrics(a.tags))
             },
             run_context=store.has_run_contexts(experiment_id),
         )
 
     @classmethod
     def of_comparison_part(
-        cls, store: DataStore[...], experiment_id: int, runs: frozenset[int]
+        cls, store: models.DataStore[...], experiment_id: int, runs: frozenset[int]
     ) -> ColumnCatalog:
         """
         What `load` gives for `runs` of an experiment, kept until a write to the experiment, which bumps its `revision`.
@@ -162,7 +158,7 @@ class ColumnCatalog:
         )
 
     @classmethod
-    def of_page(cls, store: DataStore[...], page: BasicExperimentPage) -> ColumnCatalog:
+    def of_page(cls, store: models.DataStore[...], page: BasicExperimentPage) -> ColumnCatalog:
         """
         Every name `page`'s charts can be configured with: its experiment's, or the experiments' of the runs a comparison draws.
 
@@ -189,40 +185,53 @@ class ColumnCatalog:
     def _drawn_over_images(self) -> frozenset[str]:
         """The artifact keys that are an overlay of an image that is logged too: its chart draws them, so they are no choice."""
         keys = frozenset(self.artifacts)
-        return frozenset(k for k in keys if (overlay := OverlayKey.parse(k)) and overlay.image_key in keys)
+        return frozenset(
+            k for k in keys if (overlay := models.OverlayKey.parse(k)) and overlay.image_key in keys
+        )
 
     @functools.cached_property
     def _pictures_with_overlays(self) -> frozenset[str]:
         """The keys of pictures that have overlays logged over them: a picture the chart is of, not a layer to add to it."""
-        overlays = (OverlayKey.parse(key) for key in self.artifacts)
+        overlays = (models.OverlayKey.parse(key) for key in self.artifacts)
         return frozenset(overlay.image_key for overlay in overlays if overlay is not None)
 
-    def options(self, kind: ColumnKind) -> list[str]:
+    def options(self, kind: models.ColumnKind) -> list[str]:
         """The choices for a chart field of `kind` -- `step`/`timestamp_utc` being common metric x-axes."""
         match kind:
-            case ColumnKind.METRIC:
-                return [*self.metrics, MetricColumn.STEP, MetricColumn.TIMESTAMP_UTC] if self.metrics else []
-            case ColumnKind.ARTIFACT:
+            case models.ColumnKind.METRIC:
+                return (
+                    [*self.metrics, models.MetricColumn.STEP, models.MetricColumn.TIMESTAMP_UTC]
+                    if self.metrics
+                    else []
+                )
+            case models.ColumnKind.ARTIFACT:
                 return [key for key in self.artifacts if key not in self._drawn_over_images]
-            case ColumnKind.LAYER:
+            case models.ColumnKind.LAYER:
                 return [
                     key
                     for key in self.layers
-                    if OverlayKey.parse(key) is None and key not in self._pictures_with_overlays
+                    if models.OverlayKey.parse(key) is None and key not in self._pictures_with_overlays
                 ]
-            case ColumnKind.HISTOGRAM:
+            case models.ColumnKind.HISTOGRAM:
                 return list(self.histograms)
-            case ColumnKind.HPARAM:
+            case models.ColumnKind.HPARAM:
                 return list(self.hparams)
-            case ColumnKind.SERIES_BAND | ColumnKind.FAMILY | ColumnKind.CLAIMED | ColumnKind.RUN_CONTEXT:
+            case (
+                models.ColumnKind.SERIES_BAND
+                | models.ColumnKind.FAMILY
+                | models.ColumnKind.CLAIMED
+                | models.ColumnKind.RUN_CONTEXT
+            ):
                 msg = f"no field is populated from a {kind} column"
                 raise ValueError(msg)
-            case ColumnKind.GROUPING:
-                return sorted({MetricColumn.RUN_ID, *self.options(ColumnKind.METRIC), *self.hparams})
+            case models.ColumnKind.GROUPING:
+                return sorted(
+                    {models.MetricColumn.RUN_ID, *self.options(models.ColumnKind.METRIC), *self.hparams}
+                )
 
 
 def single_value_metrics(
-    store: DataStore[...], experiment_ids: Iterable[int], keys: Iterable[str]
+    store: models.DataStore[...], experiment_ids: Iterable[int], keys: Iterable[str]
 ) -> frozenset[str]:
     """
     The `keys` every run logged at most once, in every one of `experiment_ids`: a natural fit for a bar chart, not a line chart.

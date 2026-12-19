@@ -12,62 +12,12 @@ import pandas as pd
 from dash import MATCH, Input, Output, Patch, State, dcc, html
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
+from dlboard import models
 from dlboard._compat import StrEnum
-from dlboard.models import (
-    DEFAULT_RENDER_CONTEXT,
-    DEFAULT_TAG_PRECISION,
-    DISPLAY_SECTION,
-    EXPERIMENT_COLUMN,
-    LAYERED,
-    RUN_NAME_COLUMN,
-    Artifact,
-    ArtifactSize,
-    ArtifactWindow,
-    ChartType,
-    ColumnChoices,
-    ColumnKind,
-    DataRequest,
-    FixedRows,
-    MetricColumn,
-    RenderContext,
-    SettingsSection,
-    SizeUnit,
-    TagDisplay,
-    TimeUnit,
-    ViewerState,
-    artifact_column,
-    artifact_display_name,
-    artifact_fname_column,
-    artifact_logged_column,
-    artifact_tags_column,
-    is_inlineable_artifact,
-    opening_span,
-    overlay_key,
-)
+from dlboard.plugins.charts import _layers, _picture_viewer, _step_window
 from dlboard.plugins.charts._artifact_tags import format_tags, format_tags_caption
 from dlboard.plugins.charts._instance import chart_instance
-from dlboard.plugins.charts._layers import (
-    DrawnLayer,
-    drawn_layers,
-    is_overlay_of,
-    layer_label,
-    overlay_keys_of,
-)
-from dlboard.plugins.charts._picture_viewer import (
-    LayerDefault,
-    ViewerIds,
-    enlarged_view,
-    layered_chart_attributes,
-    serve_picture_viewer,
-)
 from dlboard.plugins.charts._step_slider import lock_step_sliders, step_slider
-from dlboard.plugins.charts._step_window import (
-    WINDOW_JS,
-    LoadedSteps,
-    answer_window_ask,
-    read_around,
-    runs_by_experiment,
-)
 from dlboard.serve import (
     AssetKind,
     ClientsideScript,
@@ -78,10 +28,9 @@ from dlboard.serve import (
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from dlboard.models import DataStore
 
 MAX_SLIDER_LABELS = 10
-VIEWER_IDS: typing.Final = ViewerIds("image-series")
+VIEWER_IDS: typing.Final = _picture_viewer.ViewerIds("image-series")
 """The ids of an image chart's enlarged view."""
 
 
@@ -109,9 +58,9 @@ class LayerStyle(BaseModel, frozen=True, extra="forbid", use_attribute_docstring
     """How opaque the layer is, from 0 (invisible) to 1 (the default)."""
 
 
-LAYERS_SECTION = SettingsSection("Layers", opened=True)
+LAYERS_SECTION = models.SettingsSection("Layers", opened=True)
 """What is drawn over each picture."""
-TAGS_SECTION = SettingsSection("Tags")
+TAGS_SECTION = models.SettingsSection("Tags")
 """How the tags under each picture are shown."""
 
 
@@ -119,23 +68,23 @@ class ImageChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_d
     """Image chart settings."""
 
     key: str
-    x_axis: Annotated[str, LAYERED] = "step"
-    height: Annotated[int, DISPLAY_SECTION] = 220
-    width: Annotated[int | None, DISPLAY_SECTION] = Field(default=None)
+    x_axis: Annotated[str, models.LAYERED] = "step"
+    height: Annotated[int, models.DISPLAY_SECTION] = 220
+    width: Annotated[int | None, models.DISPLAY_SECTION] = Field(default=None)
     """Overall chart width in px. Leave blank to size it automatically from height (the default). Unrelated to native_size below, which only affects individual thumbnails."""
-    native_size: Annotated[bool, DISPLAY_SECTION] = Field(default=False)
+    native_size: Annotated[bool, models.DISPLAY_SECTION] = Field(default=False)
     """Show each thumbnail at its logged resolution (capped by height, never upscaled) instead of stretching small images to fill the thumbnail box. Only affects individual thumbnails, not the chart's overall width above."""
     layers: Annotated[dict[str, LayerStyle], LAYERS_SECTION] = Field(default_factory=dict)
     """
     Every layer drawn over each picture, bottom first, a row per artifact key: the overlays logged over it, then any other artifact added by its key. A hidden layer is in the legend but drawn only when a viewer shows it; an off layer is neither. Overlays logged later are drawn too.
     """
-    tag_precision: Annotated[int, TAGS_SECTION] = Field(default=DEFAULT_TAG_PRECISION, ge=1, le=15)
+    tag_precision: Annotated[int, TAGS_SECTION] = Field(default=models.DEFAULT_TAG_PRECISION, ge=1, le=15)
     """Significant digits the numbers in an image's caption (its tags) are shown with."""
-    tag_time_unit: Annotated[TimeUnit | None, TAGS_SECTION] = Field(default=None)
+    tag_time_unit: Annotated[models.TimeUnit | None, TAGS_SECTION] = Field(default=None)
     """Show tags logged as a duration in this unit, whatever unit they were logged in. Leave blank to pick the largest unit that fits each one."""
-    tag_size_unit: Annotated[SizeUnit | None, TAGS_SECTION] = Field(default=None)
+    tag_size_unit: Annotated[models.SizeUnit | None, TAGS_SECTION] = Field(default=None)
     """Show tags logged as a data size in this unit, whatever unit they were logged in. Leave blank to pick the largest unit that fits each one."""
-    tag_display: Annotated[dict[str, TagDisplay], TAGS_SECTION] = Field(default_factory=dict)
+    tag_display: Annotated[dict[str, models.TagDisplay], TAGS_SECTION] = Field(default_factory=dict)
     """Display settings for particular tags, a row per tag name, taking the place of the chart's tag precision and unit settings for that tag. Leave a cell blank to keep the chart's own setting."""
 
     @model_validator(mode="before")
@@ -171,13 +120,13 @@ class ImageChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_d
         return {
             key: style
             for key, style in layers.items()
-            if not is_overlay_of(key, info.data.get("key")) or style != LayerStyle()
+            if not _layers.is_overlay_of(key, info.data.get("key")) or style != LayerStyle()
         }
 
     @property
-    def tag_defaults(self) -> TagDisplay:
+    def tag_defaults(self) -> models.TagDisplay:
         """How every tag is shown unless `tag_display` names it."""
-        return TagDisplay(
+        return models.TagDisplay(
             precision=self.tag_precision, time_unit=self.tag_time_unit, size_unit=self.tag_size_unit
         )
 
@@ -188,7 +137,7 @@ class ViewedLayer(BaseModel, frozen=True, extra="forbid"):
     hidden: bool
 
 
-class ImageViewerState(ViewerState[ImageChartSettings], frozen=True, extra="forbid"):
+class ImageViewerState(models.ViewerState[ImageChartSettings], frozen=True, extra="forbid"):
     """What a viewer changed in an image chart without editing it: which layers they showed or hid."""
 
     layers: dict[str, ViewedLayer] = Field(default_factory=dict)
@@ -227,12 +176,14 @@ def _layer_keys(parameters: ImageChartSettings, columns: Iterable[str]) -> list[
     """
     The artifact key of each layer drawn over the pictures, bottom first.
 
-    The layers are every overlay logged over the picture (`overlay_key`; one logged after the chart was made is a layer
+    The layers are every overlay logged over the picture (`models.overlay_key`; one logged after the chart was made is a layer
     too), in key order, then the other artifacts the `layers` rows name, in row order. An off layer is none of them.
     """
     present = set(columns)
-    overlays = overlay_keys_of(parameters.key, present)
-    others = [key for key in parameters.layers if key not in overlays and artifact_column(key) in present]
+    overlays = _layers.overlay_keys_of(parameters.key, present)
+    others = [
+        key for key in parameters.layers if key not in overlays and models.artifact_column(key) in present
+    ]
     return [
         key
         for key in (*overlays, *others)
@@ -242,11 +193,11 @@ def _layer_keys(parameters: ImageChartSettings, columns: Iterable[str]) -> list[
 
 def _layers_by_picture(
     pictures: pd.DataFrame, picture_col: str, layers: list[str]
-) -> dict[str, list[DrawnLayer]]:
+) -> dict[str, list[_layers.DrawnLayer]]:
     """Each picture's layers, by its URL: only the pictures with a layer at their own step, the rest are left out."""
     if not layers:
         return {}
-    drawn = ((row[picture_col], drawn_layers(row, layers)) for row in pictures.to_dict("records"))
+    drawn = ((row[picture_col], _layers.drawn_layers(row, layers)) for row in pictures.to_dict("records"))
     return {url: layers_of for url, layers_of in drawn if layers_of}
 
 
@@ -270,7 +221,7 @@ class _Pictures(BaseModel, frozen=True, extra="forbid"):
     """By run, then by step: the caption of its picture's tags; no run, for a chart whose pictures have none."""
     per_run_tags: dict[str, dict[str, dict[str, str]]] = {}
     """By run, then by step: its picture's tags, by name, for the enlarged view's table."""
-    overlays: dict[str, list[DrawnLayer]] = {}
+    overlays: dict[str, list[_layers.DrawnLayer]] = {}
     """What is drawn over each picture, by the picture's URL."""
 
 
@@ -280,7 +231,7 @@ def _pictures(
     """What the browser draws each run's picture at a step from, for the steps of `pictures`."""
     if pictures.empty:
         return _Pictures()
-    col, tag_col = artifact_column(parameters.key), artifact_tags_column(parameters.key)
+    col, tag_col = models.artifact_column(parameters.key), models.artifact_tags_column(parameters.key)
     urls: dict[str, dict[str, str]] = {}
     captions: dict[str, dict[str, str]] = {}
     tags: dict[str, dict[str, dict[str, str]]] = {}
@@ -305,13 +256,13 @@ def _pictures(
     )
 
 
-def _window(parameters: ImageChartSettings) -> ArtifactWindow:
+def _window(parameters: ImageChartSettings) -> models.ArtifactWindow:
     """The pictures a chart over the step reads a window of steps of at a time, with their layers and overlays."""
-    return ArtifactWindow(
+    return models.ArtifactWindow(
         parameters.key,
         IMAGE_WINDOW_STEPS,
         with_keys=frozenset(parameters.layers),
-        with_prefixes=frozenset({overlay_key(parameters.key)}),
+        with_prefixes=frozenset({models.overlay_key(parameters.key)}),
     )
 
 
@@ -347,13 +298,13 @@ class _ImageSeriesData(_Pictures, frozen=True, extra="forbid"):
     grid: _GridLayout
 
 
-class _LoadedWindow(LoadedSteps, frozen=True, extra="forbid"):
+class _LoadedWindow(_step_window.LoadedSteps, frozen=True, extra="forbid"):
     """The steps whose pictures an image chart that reads a window of them has, and what it reads the next with."""
 
     settings: ImageChartSettings
 
 
-class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
+class ImageChart(models.ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
     """Scroll through images logged at each step, one column per run, paginated."""
 
     name: typing.ClassVar[str] = "image"
@@ -365,25 +316,25 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
 
     @classmethod
     @typing.override
-    def can_display_artifact(cls, artifact: Artifact) -> bool:
+    def can_display_artifact(cls, artifact: models.Artifact) -> bool:
         """Images a browser shows inline (PNG, JPEG, GIF, WebP)."""
-        return is_inlineable_artifact(artifact.fname)
+        return models.is_inlineable_artifact(artifact.fname)
 
     @classmethod
     @typing.override
     def render(cls, parameters: ImageChartSettings, dataframe: pd.DataFrame) -> dmc.Stack:
-        return cls.render_in(parameters, dataframe, DEFAULT_RENDER_CONTEXT)
+        return cls.render_in(parameters, dataframe, models.DEFAULT_RENDER_CONTEXT)
 
     @classmethod
     @typing.override
     def render_in(
-        cls, parameters: ImageChartSettings, dataframe: pd.DataFrame, context: RenderContext
+        cls, parameters: ImageChartSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
-        col = artifact_column(parameters.key)
+        col = models.artifact_column(parameters.key)
         x_col = parameters.x_axis
         # A chart that reads a window of its pictures is handed every step its key logged, with the window's pictures.
-        windowed = artifact_logged_column(parameters.key) in dataframe.columns
-        logged = artifact_logged_column(parameters.key) if windowed else col
+        windowed = models.artifact_logged_column(parameters.key) in dataframe.columns
+        logged = models.artifact_logged_column(parameters.key) if windowed else col
         if logged not in dataframe.columns:
             return dmc.Stack([dmc.Text(f"No artifacts logged for key '{parameters.key}'", c="dimmed")])
 
@@ -391,17 +342,21 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
         layer_cols = [
             c
             for key in layers
-            for c in (artifact_column(key), artifact_fname_column(key), artifact_tags_column(key))
+            for c in (
+                models.artifact_column(key),
+                models.artifact_fname_column(key),
+                models.artifact_tags_column(key),
+            )
             if c in dataframe.columns
         ]
-        has_names = RUN_NAME_COLUMN in dataframe.columns
+        has_names = models.RUN_NAME_COLUMN in dataframe.columns
         select_cols = [
             "run_id",
             x_col,
-            *(c for c in (col, artifact_tags_column(parameters.key)) if c in dataframe.columns),
+            *(c for c in (col, models.artifact_tags_column(parameters.key)) if c in dataframe.columns),
             *layer_cols,
-            *([RUN_NAME_COLUMN] if has_names else []),
-            *([EXPERIMENT_COLUMN] if EXPERIMENT_COLUMN in dataframe.columns else []),
+            *([models.RUN_NAME_COLUMN] if has_names else []),
+            *([models.EXPERIMENT_COLUMN] if models.EXPERIMENT_COLUMN in dataframe.columns else []),
         ]
 
         df = (
@@ -416,7 +371,9 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
         all_steps = sorted(df[x_col].unique().tolist())
         per_run_steps = {str(rid): g[x_col].tolist() for rid, g in df.groupby("run_id")}
         per_run_names: dict[str, str] = (
-            {str(rid): g[RUN_NAME_COLUMN].iloc[0] for rid, g in df.groupby("run_id")} if has_names else {}
+            {str(rid): g[models.RUN_NAME_COLUMN].iloc[0] for rid, g in df.groupby("run_id")}
+            if has_names
+            else {}
         )
         pictures = df[df[col].notna()] if col in df.columns else df.iloc[:0]
         drawn = _pictures(pictures, parameters, layers, x_col)
@@ -424,8 +381,8 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
         # The steps whose pictures were read, and what reads the next ones, for a chart that reads a window of them.
         # Its bounds are the first steps', not those of the pictures read: a run's picture at the start of them may be
         # before or after them (`steps_around`).
-        runs = runs_by_experiment(df)
-        span = opening_span(all_steps, IMAGE_WINDOW_STEPS)
+        runs = _step_window.runs_by_experiment(df)
+        span = models.opening_span(all_steps, IMAGE_WINDOW_STEPS)
         window = (
             _LoadedWindow(first=span.first, last=span.last, runs=runs, settings=parameters).model_dump(
                 mode="json"
@@ -447,7 +404,7 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
             native_size=parameters.native_size,
             layered=bool(layers),
             tagged=has_tags,
-            thumbnail_query=f"size={ArtifactSize.THUMBNAIL}",
+            thumbnail_query=f"size={models.ArtifactSize.THUMBNAIL}",
         )
         grid = html.Div(
             id={"type": "image-series-grid", "instance": inst},
@@ -480,17 +437,19 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
         # What each layer is when the viewer has changed nothing, by its key, with the name the legend shows for it: the
         # browser applies the viewer's changes over it.
         defaults = {
-            key: LayerDefault(
+            key: _picture_viewer.LayerDefault(
                 hidden=style.visibility is LayerVisibility.HIDDEN,
                 opacity=style.opacity,
-                label=layer_label(key, parameters.key),
+                label=_layers.layer_label(key, parameters.key),
             )
             for key in layers
             if (style := parameters.layers.get(key, LayerStyle()))
         }
         return dmc.Stack(
             [
-                dmc.Text(artifact_display_name(parameters.key), fw=700, style={"overflowWrap": "anywhere"}),
+                dmc.Text(
+                    models.artifact_display_name(parameters.key), fw=700, style={"overflowWrap": "anywhere"}
+                ),
                 dcc.Store(
                     id={"type": "image-series-data", "instance": inst},
                     data=_ImageSeriesData(
@@ -522,17 +481,17 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
                 # them; the slider going outside it asks for the next (`step_window.js`).
                 dcc.Store(id={"type": "image-series-window", "instance": inst}, data=window),
                 dcc.Store(id={"type": "image-series-window-request", "instance": inst}),
-                enlarged_view(
+                _picture_viewer.enlarged_view(
                     VIEWER_IDS,
                     inst,
-                    artifact_display_name(parameters.key),
+                    models.artifact_display_name(parameters.key),
                     has_legend=bool(layers),
                     steps=True,
                 ),
             ],
             gap="sm",
             className="dl-image-series dl-layered-chart",
-            **layered_chart_attributes(inst, context.viewer_state_key, defaults),
+            **_picture_viewer.layered_chart_attributes(inst, context.viewer_state_key, defaults),
         )
 
     @classmethod
@@ -542,21 +501,25 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
 
     @classmethod
     @typing.override
-    def fixed_table_rows(cls, parameters: ImageChartSettings, choices: ColumnChoices) -> FixedRows:
+    def fixed_table_rows(
+        cls, parameters: ImageChartSettings, choices: models.ColumnChoices
+    ) -> models.FixedRows:
         """Every overlay logged over the picture is a row of the Layers table, by its name: it is drawn whether or not it is saved."""
-        overlays = sorted(key for key in choices.artifact_keys() if is_overlay_of(key, parameters.key))
-        return {"layers": {key: layer_label(key, parameters.key) for key in overlays}}
+        overlays = sorted(
+            key for key in choices.artifact_keys() if _layers.is_overlay_of(key, parameters.key)
+        )
+        return {"layers": {key: _layers.layer_label(key, parameters.key) for key in overlays}}
 
     @classmethod
     @typing.override
-    def data_request(cls, parameters: ImageChartSettings) -> DataRequest:
-        by_step = parameters.x_axis == MetricColumn.STEP
-        return DataRequest(
+    def data_request(cls, parameters: ImageChartSettings) -> models.DataRequest:
+        by_step = parameters.x_axis == models.MetricColumn.STEP
+        return models.DataRequest(
             metrics=frozenset() if by_step else frozenset({parameters.x_axis}),
             # The keys the layers name too: they are charted here, so auto-generate does not give them charts of their own.
             artifacts=frozenset({parameters.key, *parameters.layers}),
             # Every overlay logged over the picture, including ones logged after the chart was made.
-            artifact_prefixes=frozenset({overlay_key(parameters.key)}),
+            artifact_prefixes=frozenset({models.overlay_key(parameters.key)}),
             # Its slider goes to every step; the pictures are read a window of steps at a time (#364), with their layers
             # and overlays. Over a metric, its slider moves in the metric's values, not steps, so every picture is read.
             artifact_windows=frozenset({_window(parameters)} if by_step else ()),
@@ -565,20 +528,20 @@ class ImageChart(ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], frozen=
     @classmethod
     @typing.override
     def natural_width(cls, parameters: ImageChartSettings) -> int:
-        return cls.natural_width_in(parameters, DEFAULT_RENDER_CONTEXT)
+        return cls.natural_width_in(parameters, models.DEFAULT_RENDER_CONTEXT)
 
     @classmethod
     @typing.override
-    def natural_width_in(cls, parameters: ImageChartSettings, context: RenderContext) -> int:
+    def natural_width_in(cls, parameters: ImageChartSettings, context: models.RenderContext) -> int:
         return parameters.width or context.columns * (parameters.height + 40)
 
     @classmethod
     @typing.override
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
         return {
-            "key": ColumnKind.ARTIFACT,
-            "layers": ColumnKind.LAYER,
-            "x_axis": ColumnKind.METRIC,
+            "key": models.ColumnKind.ARTIFACT,
+            "layers": models.ColumnKind.LAYER,
+            "x_axis": models.ColumnKind.METRIC,
         }
 
 
@@ -591,17 +554,17 @@ _GRID_HELPER_PATH = Path(__file__).with_name("image_series_grid.js")
 
 
 def read_window(
-    store: DataStore[...], window: _LoadedWindow, step: int
+    store: models.DataStore[...], window: _LoadedWindow, step: int
 ) -> tuple[Patch, _LoadedWindow] | None:
     """The pictures of the steps around `step`, in place of the window the chart had; `None` if no run logged any."""
     settings = window.settings
-    read = read_around(store, window.runs, _window(settings), step)
+    read = _step_window.read_around(store, window.runs, _window(settings), step)
     if read is None:
         return None
     artifacts, shown = read
-    col = artifact_column(settings.key)
+    col = models.artifact_column(settings.key)
     pictures = artifacts[artifacts[col].notna()] if col in artifacts.columns else pd.DataFrame()
-    drawn = _pictures(pictures, settings, _layer_keys(settings, artifacts.columns), MetricColumn.STEP)
+    drawn = _pictures(pictures, settings, _layer_keys(settings, artifacts.columns), models.MetricColumn.STEP)
     patch = Patch()
     for name, value in drawn.model_dump(mode="json").items():
         patch[name] = value
@@ -620,13 +583,13 @@ def _register_window_reads(app: dash.Dash) -> None:
         asked: dict[str, Any] | None, loaded: dict[str, Any] | None
     ) -> tuple[Patch, dict[str, Any]]:
         """The pictures of the steps around the one the slider went to, in place of the window the chart had."""
-        return answer_window_ask(read_window, _LoadedWindow, asked, loaded)
+        return _step_window.answer_window_ask(read_window, _LoadedWindow, asked, loaded)
 
 
 def plug(app: dash.Dash) -> None:
     """Plugin: registers the chart type, and its clientside callbacks for scrubbing, captions, pagination and overlays."""
     ImageChart.register(allow_override=True)
-    serve_picture_viewer(app)
+    _picture_viewer.serve_picture_viewer(app)
     serve_asset(app, AssetKind.STYLESHEET, _CSS_PATH.name, _CSS_PATH.read_bytes())
     serve_asset(app, AssetKind.SCRIPT, _GRID_HELPER_PATH.name, _GRID_HELPER_PATH.read_bytes())
     # The enlarged view shows the run's picture at the slider's step, with its title, tags and timeline, while it is open. It sets
@@ -660,7 +623,7 @@ def plug(app: dash.Dash) -> None:
     )
     # A chart that reads a window of its pictures asks for the next when its slider leaves the one it has (#364).
     app.clientside_callback(
-        WINDOW_JS.source,
+        _step_window.WINDOW_JS.source,
         dash.Output({"type": "image-series-window-request", "instance": dash.MATCH}, "data"),
         dash.Input(step_slider(ImageChart.name, dash.MATCH), "value"),
         dash.State({"type": "image-series-window", "instance": dash.MATCH}, "data"),

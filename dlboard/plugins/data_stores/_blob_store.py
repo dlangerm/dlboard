@@ -41,20 +41,9 @@ from dlboard._telemetry import Attributes, attribute
 from dlboard._telemetry.traces import SpanKind, TraceKey, carrier, flush, span
 from dlboard.plugins.data_stores._thumbnails import is_picture, make_thumbnail, thumbnail_ref
 from dlboard.plugins.data_stores._upload_journal import Held, UploadJournal
-from dlboard.serve import get_system_data_store, set_artifact_store, wait_for_data_store
+from dlboard.serve import get_system_data_store, set_artifact_store, telemetry, wait_for_data_store
 from dlboard.serve._custodian import Task, in_custodian, register_task
 from dlboard.serve._logging import configure_logging
-from dlboard.serve.telemetry import (
-    AttributeKey,
-    Counter,
-    Histogram,
-    NoAttributes,
-    ObservedGauge,
-    Outcome,
-    OutcomeAttributes,
-    Unit,
-    instrument_libraries,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -123,16 +112,18 @@ class _Rejection(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class _RejectionAttributes(Attributes):
-    reason: _Rejection = attribute(AttributeKey.REJECTION_REASON)
+    reason: _Rejection = attribute(telemetry.AttributeKey.REJECTION_REASON)
 
 
-_REJECTIONS = Counter[_RejectionAttributes](
+_REJECTIONS = telemetry.Counter[_RejectionAttributes](
     "dlboard.artifact.write_queue.rejections",
-    Unit.UPLOADS,
+    telemetry.Unit.UPLOADS,
     "Uploads turned away with a 503 because the blob writer could not take them.",
 )
-_RESTARTS = Counter[NoAttributes](
-    "dlboard.artifact.writer.restarts", Unit.WORKERS, "Blob writers started again after the one before died."
+_RESTARTS = telemetry.Counter[telemetry.NoAttributes](
+    "dlboard.artifact.writer.restarts",
+    telemetry.Unit.WORKERS,
+    "Blob writers started again after the one before died.",
 )
 
 
@@ -151,25 +142,29 @@ class _IngestTrace(Attributes):
 
 
 # With `_BLOB_WRITES`, these cover an upload's whole way from the request that staged it to its ref being recorded.
-_STAGING = Histogram[NoAttributes](
-    "dlboard.artifact.stage.duration", Unit.SECONDS, "How long a request took to stage one uploaded file."
+_STAGING = telemetry.Histogram[telemetry.NoAttributes](
+    "dlboard.artifact.stage.duration",
+    telemetry.Unit.SECONDS,
+    "How long a request took to stage one uploaded file.",
 )
-_WRITE_QUEUE_WAIT = Histogram[NoAttributes](
+_WRITE_QUEUE_WAIT = telemetry.Histogram[telemetry.NoAttributes](
     "dlboard.artifact.write_queue.wait",
-    Unit.SECONDS,
+    telemetry.Unit.SECONDS,
     "How long a staged upload waited for the writer to take it.",
 )
-_BLOB_WRITES = Histogram[OutcomeAttributes](
-    "dlboard.artifact.blob.write.duration", Unit.SECONDS, "How long the writer took to store one artifact."
+_BLOB_WRITES = telemetry.Histogram[telemetry.OutcomeAttributes](
+    "dlboard.artifact.blob.write.duration",
+    telemetry.Unit.SECONDS,
+    "How long the writer took to store one artifact.",
 )
-_INGEST_QUEUE_WAIT = Histogram[NoAttributes](
+_INGEST_QUEUE_WAIT = telemetry.Histogram[telemetry.NoAttributes](
     "dlboard.artifact.ingest_queue.wait",
-    Unit.SECONDS,
+    telemetry.Unit.SECONDS,
     "How long a written artifact waited for the batch that recorded its ref, the batching itself included.",
 )
-_INGESTS = Histogram[OutcomeAttributes](
+_INGESTS = telemetry.Histogram[telemetry.OutcomeAttributes](
     "dlboard.artifact.ingest.duration",
-    Unit.SECONDS,
+    telemetry.Unit.SECONDS,
     "How long recording one batch of written artifacts' refs took.",
 )
 
@@ -194,9 +189,9 @@ class _StageAttributes(Attributes):
     stage: _Stage = attribute(_StageLabel.STAGE)
 
 
-_QUEUED = ObservedGauge[_StageAttributes](
+_QUEUED = telemetry.ObservedGauge[_StageAttributes](
     "dlboard.artifact.queue.depth",
-    Unit.UPLOADS,
+    telemetry.Unit.UPLOADS,
     "Uploads waiting at each stage of their way to being stored: to be written, to be tried again, to be recorded.",
 )
 
@@ -326,7 +321,7 @@ def _attempt(backend: BlobBackend, upload: _Upload) -> _Saved | _Gone | None:
     """
     a = upload.artifact
     started = time.perf_counter()
-    outcome = Outcome.FAILURE
+    outcome = telemetry.Outcome.FAILURE
     try:
         # The request that uploaded this is long gone: the trace crossed the queue in the item.
         with span(
@@ -346,12 +341,12 @@ def _attempt(backend: BlobBackend, upload: _Upload) -> _Saved | _Gone | None:
             elif not backend.exists(upload.ref):
                 return _Gone(upload.staged.name)
             write_trace = carrier()
-        outcome = Outcome.SUCCESS
+        outcome = telemetry.Outcome.SUCCESS
     except Exception:  # noqa: BLE001 -- nothing may kill the writer, and every upload is tried again
         _log.exception("Failed to write an artifact's blob; trying again later", ref=str(upload.ref))
         return None
     finally:
-        _BLOB_WRITES.record(time.perf_counter() - started, OutcomeAttributes(outcome=outcome))
+        _BLOB_WRITES.record(time.perf_counter() - started, telemetry.OutcomeAttributes(outcome=outcome))
     artifact = models.Artifact.model_validate(
         a.model_dump() | {"ref": str(upload.ref), "has_thumbnail": has_thumbnail}
     )
@@ -369,7 +364,7 @@ def _write_blobs(
     # which prints every frame's locals, including whatever credentials `backend.write` was holding.
     configure_logging()
     # Likewise a fresh interpreter for tracing: this process is dlboard's alone, so it patches boto here.
-    instrument_libraries()
+    telemetry.instrument_libraries()
     # A Ctrl-C reaches this process too (same process group); it must keep writing until the server
     # process tells it to stop with a `None`, or the blobs still queued would be lost on shutdown.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -683,7 +678,7 @@ class BlobArtifactStore(models.ArtifactStore[BlobBackend, int, Path]):
             return
         waited = [_waited_since(item.written_at) for item in saved]
         started = time.perf_counter()
-        outcome = Outcome.FAILURE
+        outcome = telemetry.Outcome.FAILURE
         try:
             with span(
                 "dlboard.blob.ingest",
@@ -692,9 +687,9 @@ class BlobArtifactStore(models.ArtifactStore[BlobBackend, int, Path]):
                 links=[item.trace for item in saved],
             ) as active:
                 self._record_refs(store, saved, active)
-            outcome = Outcome.SUCCESS
+            outcome = telemetry.Outcome.SUCCESS
         finally:
-            _INGESTS.record(time.perf_counter() - started, OutcomeAttributes(outcome=outcome))
+            _INGESTS.record(time.perf_counter() - started, telemetry.OutcomeAttributes(outcome=outcome))
         # Only once recorded: `ship_batches` retries a batch that failed, and each artifact waited once.
         for wait in waited:
             _INGEST_QUEUE_WAIT.record(wait)

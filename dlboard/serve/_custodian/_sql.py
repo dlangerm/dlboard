@@ -16,14 +16,7 @@ import sqlalchemy as sa
 from pydantic import BaseModel
 
 from dlboard.serve import sql
-from dlboard.serve._custodian._models import (
-    Custodian,
-    NewWorkItem,
-    RunEnded,
-    TaskOutcome,
-    TaskState,
-    WorkItem,
-)
+from dlboard.serve._custodian import _models
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
@@ -60,14 +53,14 @@ class SQLTaskStore:
 
     def ensure_tasks(self, names: Collection[str]) -> None:
         """Give each task a row, once, as a custodian starts: every write after is a single `UPDATE` of it."""
-        states = self.tables[TaskState]
+        states = self.tables[_models.TaskState]
         self._execute(
             self._insert_ignoring_conflicts(states).values([{"name": name, "progress": {}} for name in names])
         )
 
     def claim_task(self, name: str, holder: str, *, until: datetime) -> bool:
         """One conditional `UPDATE`: of custodians asking at once, only one gets a lease no one holds."""
-        states = self.tables[TaskState]
+        states = self.tables[_models.TaskState]
         claimed = self._execute(
             sa.update(states)
             .where(
@@ -84,7 +77,7 @@ class SQLTaskStore:
         return bool(claimed)
 
     def release_task(self, name: str, holder: str) -> None:
-        states = self.tables[TaskState]
+        states = self.tables[_models.TaskState]
         self._execute(
             sa.update(states)
             .where(states.c.name == name, states.c.holder == holder)
@@ -93,7 +86,7 @@ class SQLTaskStore:
 
     def start_task_run(self, name: str) -> None:
         """Record the start of a run: a request made before it is answered by it, so it is cleared."""
-        states = self.tables[TaskState]
+        states = self.tables[_models.TaskState]
         self._execute(
             sa.update(states)
             .where(states.c.name == name)
@@ -101,43 +94,43 @@ class SQLTaskStore:
         )
 
     def finish_task_run(
-        self, name: str, outcome: TaskOutcome, *, error: str | None, progress: dict[str, Any] | None
+        self, name: str, outcome: _models.TaskOutcome, *, error: str | None, progress: dict[str, Any] | None
     ) -> None:
         """Record the end of a run."""
-        states = self.tables[TaskState]
+        states = self.tables[_models.TaskState]
         now = pendulum.now(pendulum.UTC)
         values: dict[sa.Column[Any], Any] = {
             states.c.last_finished_at: now,
             states.c.last_outcome: outcome.value,
             states.c.last_error: error,
         }
-        if outcome is TaskOutcome.SUCCESS:
+        if outcome is _models.TaskOutcome.SUCCESS:
             values[states.c.last_succeeded_at] = now
         if progress is not None:
             values[states.c.progress] = progress
         self._execute(sa.update(states).where(states.c.name == name).values(values))
 
     def record_task_progress(self, name: str, progress: dict[str, Any]) -> None:
-        states = self.tables[TaskState]
+        states = self.tables[_models.TaskState]
         self._execute(sa.update(states).where(states.c.name == name).values({states.c.progress: progress}))
 
     def request_task_run(self, name: str) -> None:
         """Ask for a run: from a web process, which may ask before any custodian has given the task its row."""
         self.ensure_tasks([name])
-        states = self.tables[TaskState]
+        states = self.tables[_models.TaskState]
         self._execute(
             sa.update(states)
             .where(states.c.name == name)
             .values({states.c.requested_at: pendulum.now(pendulum.UTC)})
         )
 
-    def task_states(self) -> list[TaskState]:
-        states = self.tables[TaskState]
-        return self._fetch(TaskState, sa.select(states).order_by(states.c.name))
+    def task_states(self) -> list[_models.TaskState]:
+        states = self.tables[_models.TaskState]
+        return self._fetch(_models.TaskState, sa.select(states).order_by(states.c.name))
 
     def beat(self, holder: str, *, host: str, pid: int, started_at: datetime) -> None:
         """One statement a beat; a custodian's first adds its row, and forgets the custodians gone a week."""
-        custodians = self.tables[Custodian]
+        custodians = self.tables[_models.Custodian]
         now = pendulum.now(pendulum.UTC)
         if self._execute(
             sa.update(custodians)
@@ -154,35 +147,35 @@ class SQLTaskStore:
         # One row a start of a process: those not seen for a week are history nobody reads.
         self._execute(sa.delete(custodians).where(custodians.c.heartbeat_at < now - _FORGOTTEN_AFTER))
 
-    def custodians(self, *, seen_since: datetime) -> list[Custodian]:
-        custodians = self.tables[Custodian]
+    def custodians(self, *, seen_since: datetime) -> list[_models.Custodian]:
+        custodians = self.tables[_models.Custodian]
         return self._fetch(
-            Custodian,
+            _models.Custodian,
             sa.select(custodians)
             .where(custodians.c.heartbeat_at >= seen_since)
             .order_by(custodians.c.heartbeat_at.desc()),
         )
 
-    def enqueue_work(self, items: Iterable[NewWorkItem]) -> None:
-        work = self.tables[WorkItem]
+    def enqueue_work(self, items: Iterable[_models.NewWorkItem]) -> None:
+        work = self.tables[_models.WorkItem]
         for batch in itertools.batched((sql.row_values(item) for item in items), _BATCH):
             self._execute(self._insert_ignoring_conflicts(work).values(list(batch)))
 
     def queue_on_run_end(self, kinds: frozenset[str]) -> None:
         self._run_end_work = kinds
 
-    def _queue_run_ends(self, conn: sa.Connection, ends: Iterable[RunEnded]) -> None:
+    def _queue_run_ends(self, conn: sa.Connection, ends: Iterable[_models.RunEnded]) -> None:
         """Queue each end once for every kind of run-end work, on `conn`: in the transaction that records the ends."""
-        work = self.tables[WorkItem]
+        work = self.tables[_models.WorkItem]
         items = (
-            NewWorkItem(kind=kind, key=end.key, payload=end.model_dump(mode="json"))
+            _models.NewWorkItem(kind=kind, key=end.key, payload=end.model_dump(mode="json"))
             for end in ends
             for kind in self._run_end_work
         )
         for batch in itertools.batched((sql.row_values(item) for item in items), _BATCH):
             conn.execute(self._insert_ignoring_conflicts(work).values(list(batch)))
 
-    def claim_work(self, kind: str, holder: str, *, limit: int, until: datetime) -> list[WorkItem]:
+    def claim_work(self, kind: str, holder: str, *, limit: int, until: datetime) -> list[_models.WorkItem]:
         """
         Claim a batch in one `UPDATE` of the ids a materialized CTE picks.
 
@@ -192,7 +185,7 @@ class SQLTaskStore:
         LOCKED` each run can pass over rows a racing claimer just locked and pick others, so a claim of `limit` could
         come back with more (#670).
         """
-        work = self.tables[WorkItem]
+        work = self.tables[_models.WorkItem]
         now = pendulum.now(pendulum.UTC)
         due = (
             sa.select(work.c.id)
@@ -208,7 +201,7 @@ class SQLTaskStore:
             .prefix_with("MATERIALIZED")
         )
         claimed = self._fetch(
-            WorkItem,
+            _models.WorkItem,
             sa.update(work)
             .where(work.c.id.in_(sa.select(due.c.id)))
             .values(
@@ -220,7 +213,7 @@ class SQLTaskStore:
 
     def renew_work(self, holder: str, *, until: datetime) -> None:
         """Extend every claim `holder` still holds: one `UPDATE` a beat while it works, so a long run is not claimed twice."""
-        work = self.tables[WorkItem]
+        work = self.tables[_models.WorkItem]
         self._execute(
             sa.update(work)
             .where(work.c.claimed_by == holder, work.c.claimed_until > pendulum.now(pendulum.UTC))
@@ -228,12 +221,12 @@ class SQLTaskStore:
         )
 
     def complete_work(self, item_ids: Collection[int]) -> None:
-        work = self.tables[WorkItem]
+        work = self.tables[_models.WorkItem]
         for batch in itertools.batched(sorted(item_ids), _BATCH):
             self._execute(sa.delete(work).where(work.c.id.in_(batch)))
 
     def retry_work(self, item_id: int, *, error: str, due_at: datetime) -> None:
-        work = self.tables[WorkItem]
+        work = self.tables[_models.WorkItem]
         self._execute(
             sa.update(work)
             .where(work.c.id == item_id)
@@ -248,12 +241,12 @@ class SQLTaskStore:
         )
 
     def count_work(self, kind: str) -> int:
-        work = self.tables[WorkItem]
+        work = self.tables[_models.WorkItem]
         ((count,),) = self._execute(sa.select(sa.func.count()).select_from(work).where(work.c.kind == kind))
         return count
 
     def queued_work(self, kind: str, keys: Collection[str]) -> dict[str, str | None]:
-        work = self.tables[WorkItem]
+        work = self.tables[_models.WorkItem]
         return {
             key: last_error
             for batch in itertools.batched(sorted(set(keys)), _BATCH)
@@ -264,7 +257,7 @@ class SQLTaskStore:
 
     def work_kinds(self) -> set[str]:
         """A loose index scan of an index that leads with `kind`: hops from each kind to the next, never reading its items."""
-        work = self.tables[WorkItem]
+        work = self.tables[_models.WorkItem]
         kinds = sa.select(sa.func.min(work.c.kind).label("kind")).cte("kinds", recursive=True)
         following = sa.select(sa.func.min(work.c.kind)).where(work.c.kind > kinds.c.kind).scalar_subquery()
         kinds = kinds.union_all(sa.select(following).where(kinds.c.kind.is_not(None)))
@@ -272,7 +265,7 @@ class SQLTaskStore:
 
     def drop_work(self, kind: str) -> int:
         """A chunk at a time, each its own transaction, so a long queue never holds the database for its whole length."""
-        work = self.tables[WorkItem]
+        work = self.tables[_models.WorkItem]
         dropped = 0
         while chunk := self._execute(
             sa.delete(work)
@@ -283,15 +276,15 @@ class SQLTaskStore:
         return dropped
 
     def drop_task_state(self, name: str) -> None:
-        states = self.tables[TaskState]
+        states = self.tables[_models.TaskState]
         self._execute(sa.delete(states).where(states.c.name == name))
 
 
-TASK_TABLES: Final[tuple[type[BaseModel], ...]] = (TaskState, Custodian, WorkItem)
+TASK_TABLES: Final[tuple[type[BaseModel], ...]] = (_models.TaskState, _models.Custodian, _models.WorkItem)
 """The tables `SQLTaskStore` keeps its state in, added to every SQL store's schema (`TABLES`)."""
 
 TASK_UNIQUE_COLUMNS: Final[dict[type[BaseModel], list[tuple[str, ...]]]] = {
-    TaskState: [("name",)],
-    Custodian: [("holder",)],
-    WorkItem: [("kind", "key")],
+    _models.TaskState: [("name",)],
+    _models.Custodian: [("holder",)],
+    _models.WorkItem: [("kind", "key")],
 }

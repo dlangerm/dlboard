@@ -19,6 +19,7 @@ from structlog.stdlib import get_logger
 
 from dlboard.serve import ClientsideScript, get_data_store
 from dlboard.serve._pages._dash_helpers import CallbackStates, TriggeredId
+from dlboard.serve._pages._experiment import _paging, _panel_view
 from dlboard.serve._pages._experiment._ids import (
     PANEL_PAGING_ID,
     STATE_PAGE_STORAGE,
@@ -30,36 +31,7 @@ from dlboard.serve._pages._experiment._page_repository import (
     load_page,
     ref_of,
 )
-from dlboard.serve._pages._experiment._paging import (
-    SIZES_COOKIE,
-    PageSizes,
-    Paging,
-    next_chart_paging,
-    next_panel_paging,
-    visible_chart_indexes,
-    visible_open_panels,
-)
 from dlboard.serve._pages._experiment._panel_data import drawn_paging, panel_frames
-from dlboard.serve._pages._experiment._panel_view import (
-    CHART_FILTER,
-    CHART_PAGE_SIZE_ID,
-    CHART_PAGER,
-    CHART_PAGER_SLOT,
-    LOADED_PANELS_STORE_ID,
-    PANEL_ACCORDION,
-    PANEL_AREA_ID,
-    PANEL_CONTENT,
-    PANEL_FILTER_ID,
-    PANEL_PAGE_SIZE_ID,
-    PANEL_PAGER_ID,
-    PANEL_TABS_ID,
-    RENAME_TAB_BUTTON_ID,
-    chart_pager,
-    clamped_paging,
-    panel_area_children,
-    render_panel_content,
-    tab_from_component_value,
-)
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
@@ -87,50 +59,50 @@ class _ShownPage(CallbackStates):
 
 
 class _PageChartsCtx(_ShownPage):
-    filter_ids: Annotated[list[dict[str, str]], State(CHART_FILTER.all(), "id")]
-    pager_ids: Annotated[list[dict[str, str]], State(CHART_PAGER.all(), "id")]
-    slot_ids: Annotated[list[dict[str, str]], State(CHART_PAGER_SLOT.all(), "id")]
-    content_ids: Annotated[list[dict[str, str]], State(PANEL_CONTENT.all(), "id")]
-    loaded: Annotated[list[str] | None, State(LOADED_PANELS_STORE_ID, "data")]
+    filter_ids: Annotated[list[dict[str, str]], State(_panel_view.CHART_FILTER.all(), "id")]
+    pager_ids: Annotated[list[dict[str, str]], State(_panel_view.CHART_PAGER.all(), "id")]
+    slot_ids: Annotated[list[dict[str, str]], State(_panel_view.CHART_PAGER_SLOT.all(), "id")]
+    content_ids: Annotated[list[dict[str, str]], State(_panel_view.PANEL_CONTENT.all(), "id")]
+    loaded: Annotated[list[str] | None, State(_panel_view.LOADED_PANELS_STORE_ID, "data")]
 
 
 class _PagePanelsCtx(_ShownPage):
-    q: Annotated[str | None, Input(PANEL_FILTER_ID, "value", allow_optional=True)]
-    size: Annotated[str | None, Input(PANEL_PAGE_SIZE_ID, "value", allow_optional=True)]
-    chart_size: Annotated[str | None, Input(CHART_PAGE_SIZE_ID, "value", allow_optional=True)]
-    tabs_value: Annotated[str | None, Input(PANEL_TABS_ID, "value", allow_optional=True)]
-    rendered_accordions: Annotated[list[_AccordionID], State(PANEL_ACCORDION.all(), "id")]
+    q: Annotated[str | None, Input(_panel_view.PANEL_FILTER_ID, "value", allow_optional=True)]
+    size: Annotated[str | None, Input(_panel_view.PANEL_PAGE_SIZE_ID, "value", allow_optional=True)]
+    chart_size: Annotated[str | None, Input(_panel_view.CHART_PAGE_SIZE_ID, "value", allow_optional=True)]
+    tabs_value: Annotated[str | None, Input(_panel_view.PANEL_TABS_ID, "value", allow_optional=True)]
+    rendered_accordions: Annotated[list[_AccordionID], State(_panel_view.PANEL_ACCORDION.all(), "id")]
 
 
 class _OpenedPanelsCtx(_ShownPage):
-    panel_ids: Annotated[list[dict[str, str]], State(PANEL_CONTENT.all(), "id")]
-    loaded: Annotated[list[str] | None, State(LOADED_PANELS_STORE_ID, "data")]
+    panel_ids: Annotated[list[dict[str, str]], State(_panel_view.PANEL_CONTENT.all(), "id")]
+    loaded: Annotated[list[str] | None, State(_panel_view.LOADED_PANELS_STORE_ID, "data")]
 
 
 def _register_paging(app: Dash) -> None:
     """Which page of panels is showing: the filter, pagers, page size and tab, and the address bar mirroring them."""
 
     @app.callback(
-        Output(PANEL_AREA_ID, "children"),
+        Output(_panel_view.PANEL_AREA_ID, "children"),
         Output(PANEL_PAGING_ID, "data", allow_duplicate=True),
-        Output(LOADED_PANELS_STORE_ID, "data", allow_duplicate=True),
-        Input(PANEL_PAGER_ID, "value", allow_optional=True),
+        Output(_panel_view.LOADED_PANELS_STORE_ID, "data", allow_duplicate=True),
+        Input(_panel_view.PANEL_PAGER_ID, "value", allow_optional=True),
         _PagePanelsCtx.states(),
         prevent_initial_call=True,
-        running=[(Output(PANEL_AREA_ID, "style"), {"opacity": 0.5}, {"opacity": 1})],
+        running=[(Output(_panel_view.PANEL_AREA_ID, "style"), {"opacity": 0.5}, {"opacity": 1})],
     )
     def page_panels(
         pager_value: int | None, states: dict[str, Any]
     ) -> tuple[list[Component], str, list[str]]:
         """Show the page of panels a filter, pager, page size or tab change asks for."""
         panel_ctx = _PagePanelsCtx.model_validate(states)
-        paging = Paging.model_validate_json(panel_ctx.paging_json)
+        paging = _paging.Paging.model_validate_json(panel_ctx.paging_json)
         rendered_accordions = panel_ctx.rendered_accordions
         rendered_tab = rendered_accordions[0].tab if rendered_accordions else ""
         tabs_value = panel_ctx.tabs_value
-        tab = tab_from_component_value(tabs_value) if tabs_value else rendered_tab
+        tab = _panel_view.tab_from_component_value(tabs_value) if tabs_value else rendered_tab
         try:
-            sizes = PageSizes.model_validate(
+            sizes = _paging.PageSizes.model_validate(
                 {
                     "panels": int(panel_ctx.size or paging.sizes.panels),
                     "charts": int(panel_ctx.chart_size or paging.sizes.charts),
@@ -139,7 +111,7 @@ def _register_paging(app: Dash) -> None:
         except (ValueError, ValidationError):
             raise PreventUpdate from None
 
-        requested = next_panel_paging(
+        requested = _paging.next_panel_paging(
             paging,
             q=panel_ctx.q or "",
             pager_value=pager_value,
@@ -156,34 +128,36 @@ def _register_paging(app: Dash) -> None:
         # `runs_drawn` never reaches the browser, so both sides of the comparison below get it alike.
         paging = drawn_paging(store, page, paging)
         requested = requested.drawing(paging.runs_drawn)
-        new_paging = clamped_paging(page, tab, requested.viewing(tab=tab)).normalized(page.panels)
+        new_paging = _panel_view.clamped_paging(page, tab, requested.viewing(tab=tab)).normalized(page.panels)
         # A control mounting reports its current value back as a "change" -- nothing to do for that.
         if new_paging == paging and tab == rendered_tab:
             raise PreventUpdate
         if new_paging.sizes != paging.sizes:
             # Dash's `has_context` wrapper hides `response`'s property type from pyrefly.
             cast("Any", ctx).response.set_cookie(
-                SIZES_COOKIE,
+                _paging.SIZES_COOKIE,
                 new_paging.sizes.model_dump_json(),
                 max_age=_SIZES_COOKIE_MAX_AGE,
                 samesite="Lax",
             )
-        open_panels = visible_open_panels(page.panels, tab, new_paging)
+        open_panels = _paging.visible_open_panels(page.panels, tab, new_paging)
         return (
-            panel_area_children(panel_frames(store, page, new_paging, open_panels), page, tab, new_paging),
+            _panel_view.panel_area_children(
+                panel_frames(store, page, new_paging, open_panels), page, tab, new_paging
+            ),
             new_paging.model_dump_json(),
             open_panels,
         )
 
     @app.callback(
-        Output(CHART_PAGER_SLOT.all(), "children"),
-        Output(PANEL_CONTENT.all(), "children", allow_duplicate=True),
+        Output(_panel_view.CHART_PAGER_SLOT.all(), "children"),
+        Output(_panel_view.PANEL_CONTENT.all(), "children", allow_duplicate=True),
         Output(PANEL_PAGING_ID, "data", allow_duplicate=True),
-        Input(CHART_FILTER.all(), "value"),
-        Input(CHART_PAGER.all(), "value"),
+        Input(_panel_view.CHART_FILTER.all(), "value"),
+        Input(_panel_view.CHART_PAGER.all(), "value"),
         _PageChartsCtx.states(),
         prevent_initial_call=True,
-        running=[(Output(PANEL_AREA_ID, "style"), {"opacity": 0.5}, {"opacity": 1})],
+        running=[(Output(_panel_view.PANEL_AREA_ID, "style"), {"opacity": 0.5}, {"opacity": 1})],
     )
     def page_panel_charts(
         filter_values: list[str | None], pager_values: list[int], states: dict[str, Any]
@@ -192,8 +166,8 @@ def _register_paging(app: Dash) -> None:
         chart_ctx = _PageChartsCtx.model_validate(states)
         filter_ids, pager_ids = chart_ctx.filter_ids, chart_ctx.pager_ids
         slot_ids, content_ids = chart_ctx.slot_ids, chart_ctx.content_ids
-        paging = Paging.model_validate_json(chart_ctx.paging_json)
-        requested = next_chart_paging(
+        paging = _paging.Paging.model_validate_json(chart_ctx.paging_json)
+        requested = _paging.next_chart_paging(
             paging,
             filters={pid["panel"]: value or "" for pid, value in zip(filter_ids, filter_values, strict=True)},
             pagers={pid["panel"]: value for pid, value in zip(pager_ids, pager_values, strict=True)},
@@ -213,22 +187,23 @@ def _register_paging(app: Dash) -> None:
         }
         for name in changed:
             chart_paging = requested.chart_paging(name)
-            number = visible_chart_indexes(panel_by_name[name], requested).number
+            number = _paging.visible_chart_indexes(panel_by_name[name], requested).number
             requested = requested.with_charts(name, chart_paging.model_copy(update={"page": number}))
 
         redrawn = changed & set(chart_ctx.loaded or [])
         frames = panel_frames(store, page, requested, redrawn)
         return (
             [
-                chart_pager(
-                    panel_by_name[pid["panel"]], visible_chart_indexes(panel_by_name[pid["panel"]], requested)
+                _panel_view.chart_pager(
+                    panel_by_name[pid["panel"]],
+                    _paging.visible_chart_indexes(panel_by_name[pid["panel"]], requested),
                 )
                 if pid["panel"] in changed
                 else no_update
                 for pid in slot_ids
             ],
             [
-                render_panel_content(frames, panel_by_name[pid["panel"]], requested)
+                _panel_view.render_panel_content(frames, panel_by_name[pid["panel"]], requested)
                 if pid["panel"] in redrawn
                 else no_update
                 for pid in content_ids
@@ -253,10 +228,10 @@ def register_panel_area_callbacks(app: Dash) -> None:
 
     @app.callback(
         Output(PANEL_PAGING_ID, "data", allow_duplicate=True),
-        Input(PANEL_ACCORDION.all(), "value"),
+        Input(_panel_view.PANEL_ACCORDION.all(), "value"),
         State(PANEL_PAGING_ID, "data"),
         State(STATE_PAGE_STORAGE, "data"),
-        State(PANEL_CONTENT.all(), "id"),
+        State(_panel_view.PANEL_CONTENT.all(), "id"),
         prevent_initial_call=True,
     )
     def remember_open_panels(
@@ -266,7 +241,7 @@ def register_panel_area_callbacks(app: Dash) -> None:
         shown_panels: list[dict[str, str]],
     ) -> str:
         """Record which panels are open in the paging -- and so the URL -- never in the page itself."""
-        paging = Paging.model_validate_json(paging_json)
+        paging = _paging.Paging.model_validate_json(paging_json)
         panels = BasicExperimentPage.model_validate_json(page_json).panels
         # Only the panels on screen are in `open_values`; the open state of every other panel (on another
         # page or tab) is carried over untouched.
@@ -283,9 +258,9 @@ def register_panel_area_callbacks(app: Dash) -> None:
         return paging.viewing(open_panels=now_open).normalized(panels).model_dump_json()
 
     @app.callback(
-        Output(PANEL_CONTENT.all(), "children"),
-        Output(LOADED_PANELS_STORE_ID, "data"),
-        Input(PANEL_ACCORDION.all(), "value"),
+        Output(_panel_view.PANEL_CONTENT.all(), "children"),
+        Output(_panel_view.LOADED_PANELS_STORE_ID, "data"),
+        Input(_panel_view.PANEL_ACCORDION.all(), "value"),
         _OpenedPanelsCtx.states(),
         prevent_initial_call=True,
     )
@@ -299,7 +274,7 @@ def register_panel_area_callbacks(app: Dash) -> None:
         if not newly_opened:
             raise PreventUpdate
 
-        paging = Paging.model_validate_json(opened.paging_json)
+        paging = _paging.Paging.model_validate_json(opened.paging_json)
         store = get_data_store()
         # `ref_of`, not `STATE_VIEW_ID`: this accordion
         # remount can itself be the tail end of an edit that just branched into a new view.
@@ -310,7 +285,7 @@ def register_panel_area_callbacks(app: Dash) -> None:
         rendered = newly_opened & panel_by_name.keys()
         frames = panel_frames(store, page, paging, rendered)
         outputs = [
-            render_panel_content(frames, panel_by_name[pid["panel"]], paging)
+            _panel_view.render_panel_content(frames, panel_by_name[pid["panel"]], paging)
             if pid["panel"] in rendered
             else no_update
             for pid in opened.panel_ids
@@ -322,6 +297,6 @@ def register_panel_area_callbacks(app: Dash) -> None:
     # update client-side too, not just from this render's initial `disabled=`.
     app.clientside_callback(
         _ACTIVE_TAB_DISABLES_RENAME_JS.source,
-        Output(RENAME_TAB_BUTTON_ID, "disabled"),
-        Input(PANEL_TABS_ID, "value"),
+        Output(_panel_view.RENAME_TAB_BUTTON_ID, "disabled"),
+        Input(_panel_view.PANEL_TABS_ID, "value"),
     )

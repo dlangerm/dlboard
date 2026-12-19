@@ -28,13 +28,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExport
 from opentelemetry.trace import Link, Status, StatusCode
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dlboard._telemetry.traces import (
-    OtlpProtocol,
-    SpanKind,
-    TracesExporter,
-    TracesExporterSettings,
-    traces_protocol,
-)
+from dlboard._telemetry import traces
 from dlboard._version import __version__
 
 if TYPE_CHECKING:
@@ -44,17 +38,16 @@ if TYPE_CHECKING:
     from opentelemetry.trace import Span, Tracer
     from opentelemetry.util.types import AttributeValue
 
-    from dlboard._telemetry.traces import Carrier
 
 _FLUSH_TIMEOUT_MS: Final = 5000
 """How long `flush` may wait for the collector: a down endpoint must not hold up a shutdown."""
 
 _KINDS: Final = {
-    SpanKind.INTERNAL: trace.SpanKind.INTERNAL,
-    SpanKind.CLIENT: trace.SpanKind.CLIENT,
-    SpanKind.SERVER: trace.SpanKind.SERVER,
-    SpanKind.PRODUCER: trace.SpanKind.PRODUCER,
-    SpanKind.CONSUMER: trace.SpanKind.CONSUMER,
+    traces.SpanKind.INTERNAL: trace.SpanKind.INTERNAL,
+    traces.SpanKind.CLIENT: trace.SpanKind.CLIENT,
+    traces.SpanKind.SERVER: trace.SpanKind.SERVER,
+    traces.SpanKind.PRODUCER: trace.SpanKind.PRODUCER,
+    traces.SpanKind.CONSUMER: trace.SpanKind.CONSUMER,
 }
 
 
@@ -65,14 +58,16 @@ def make_exporter() -> SpanExporter:
     A function so a test can put its own in its place. The gRPC one is imported only when chosen: grpcio is an extra of
     its own (`otel-grpc`), checked for at startup.
     """
-    match traces_protocol(TracesExporterSettings().traces_exporter):
-        case OtlpProtocol.GRPC:
+    match traces.traces_protocol(traces.TracesExporterSettings().traces_exporter):
+        case traces.OtlpProtocol.GRPC:
             from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
                 OTLPSpanExporter as GrpcSpanExporter,
             )
 
             return GrpcSpanExporter()
-        case OtlpProtocol.HTTP_PROTOBUF | OtlpProtocol.HTTP_JSON | None:  # JSON is refused at startup
+        case (
+            traces.OtlpProtocol.HTTP_PROTOBUF | traces.OtlpProtocol.HTTP_JSON | None
+        ):  # JSON is refused at startup
             return OTLPSpanExporter()
 
 
@@ -150,10 +145,10 @@ class Traces:
     def start(
         self,
         name: str,
-        kind: SpanKind,
+        kind: traces.SpanKind,
         attributes: Mapping[str, AttributeValue] | None,
-        parent: Carrier | None,
-        links: Sequence[Carrier],
+        parent: traces.Carrier | None,
+        links: Sequence[traces.Carrier],
     ) -> Opened:
         """Start a span as the current one: a child of `parent`'s context if given, else of the one open here."""
         # Extracted onto an empty context: a carrier that names nothing must not turn into "whatever is open here".
@@ -171,14 +166,14 @@ class Traces:
         )
         return Opened(span, context.attach(trace.set_span_in_context(span, parent_context)))
 
-    def carrier(self) -> Carrier:
+    def carrier(self) -> traces.Carrier:
         """
         The current context in the wire format `OTEL_PROPAGATORS` names (W3C `traceparent` unless told otherwise).
 
         Through the API's propagate module, so a mesh that standardises on `b3` or `xray` joins the trace, and the
         server's Flask extraction, which uses the same, reads what the client wrote. Nothing is installed globally.
         """
-        headers: Carrier = {}
+        headers: traces.Carrier = {}
         inject(headers)
         return headers
 
@@ -246,11 +241,11 @@ def build_traces(default_service_name: str, *, enabled: bool, owns_process: bool
         resource=resource(os.getpid(), default_service_name),
         shutdown_on_exit=False,  # `PerProcess` closes it, where a worker's exit actually runs
     )
-    exporters = TracesExporterSettings().traces_exporter
-    if TracesExporter.NONE not in exporters:
-        if traces_protocol(exporters) is not None:
+    exporters = traces.TracesExporterSettings().traces_exporter
+    if traces.TracesExporter.NONE not in exporters:
+        if traces.traces_protocol(exporters) is not None:
             provider.add_span_processor(BatchSpanProcessor(make_exporter()))
-        if TracesExporter.CONSOLE in exporters:
+        if traces.TracesExporter.CONSOLE in exporters:
             provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
     if owns_process and not isinstance(current, TracerProvider):
         trace.set_tracer_provider(provider)

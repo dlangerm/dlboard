@@ -1,7 +1,7 @@
 """
 A run's console output (`dlboard.client._console`), a chunk at a time: each run's newest chunk first, then older ones.
 
-The panel reads each run's newest chunk alone (`WindowAt.LATEST`), with which steps it logged; the browser fetches the
+The panel reads each run's newest chunk alone (`models.WindowAt.LATEST`), with which steps it logged; the browser fetches the
 chunk on show by its URL and draws it (`console.js`): a JSON line (structlog's, say) with its level and message pulled
 out, anything else as a terminal would show it -- its colours (ANSI escapes) drawn, and a line redrawn in place (a
 progress bar's carriage returns) as it was last drawn. Only the lines in view are in the page, so a long chunk scrolls
@@ -23,40 +23,15 @@ from dash import dcc, html
 from dash.exceptions import PreventUpdate
 from pydantic import BaseModel, Field, JsonValue
 
-from dlboard.models import (
-    CONSOLE_KEY,
-    DISPLAY_SECTION,
-    EXPERIMENT_COLUMN,
-    RUN_NAME_COLUMN,
-    ArtifactWindow,
-    ChartType,
-    ColumnKind,
-    DataRequest,
-    MetricColumn,
-    RenderContext,
-    StepRange,
-    WindowAt,
-    artifact_column,
-    artifact_logged_column,
-    artifact_tags_column,
-)
+from dlboard import models, serve
 from dlboard.plugins.charts._artifact_tags import parse_tags
 from dlboard.plugins.charts._instance import chart_instance
-from dlboard.serve import (
-    AssetKind,
-    ClientsideScript,
-    build_artifacts_dataframe,
-    get_data_store,
-    series_swatch_class,
-    serve_asset,
-    tooltip,
-)
 from dlboard.serve._pages._dash_helpers import require_triggered_id
 
 if typing.TYPE_CHECKING:
     from dlboard.models import Artifact, DataStore
 
-_JS: Final = ClientsideScript(Path(__file__).with_name("console.js"))
+_JS: Final = serve.ClientsideScript(Path(__file__).with_name("console.js"))
 _CSS_PATH: Final = Path(__file__).with_name("console.css")
 _RUN_OPTION_JS_PATH: Final = Path(__file__).with_name("console_run_option.js")
 RUN_OPTION_FUNCTION: Final = "consoleRunOption"
@@ -85,15 +60,15 @@ class ConsoleOrder(StrEnum):
 class ConsoleChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docstrings=True):
     """Console settings."""
 
-    key: str = CONSOLE_KEY
+    key: str = models.CONSOLE_KEY
     """The artifact key the console is logged under."""
     order: ConsoleOrder = ConsoleOrder.NEWEST_FIRST
     """Newest first (the newest chunk, its latest line at the top) or oldest first (the first chunk, as printed)."""
-    height: typing.Annotated[int, DISPLAY_SECTION] = Field(default=360, ge=120)
+    height: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=360, ge=120)
     """Height of the text, in px; a longer chunk scrolls."""
-    wrap: typing.Annotated[bool, DISPLAY_SECTION] = True
+    wrap: typing.Annotated[bool, models.DISPLAY_SECTION] = True
     """Wrap a line longer than the chart is wide onto the next; off, a long line scrolls sideways."""
-    width: typing.Annotated[int, DISPLAY_SECTION] = Field(default=760, ge=320)
+    width: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=760, ge=320)
     """Width in px where the panel packs its charts; in a grid, the chart fills its cell."""
 
 
@@ -152,14 +127,14 @@ class _Opening(BaseModel, frozen=True, extra="forbid"):
     runs: dict[str, Shown]
 
 
-def _opening_window(parameters: ConsoleChartSettings) -> ArtifactWindow:
+def _opening_window(parameters: ConsoleChartSettings) -> models.ArtifactWindow:
     """The one chunk of each run the panel reads the URL of: its newest, or its first (`ConsoleOrder`)."""
     match parameters.order:
         case ConsoleOrder.NEWEST_FIRST:
-            at = WindowAt.LATEST
+            at = models.WindowAt.LATEST
         case ConsoleOrder.OLDEST_FIRST:
-            at = WindowAt.EARLIEST
-    return ArtifactWindow(parameters.key, 1, at=at)
+            at = models.WindowAt.EARLIEST
+    return models.ArtifactWindow(parameters.key, 1, at=at)
 
 
 def opening_chunks(parameters: ConsoleChartSettings, dataframe: pd.DataFrame) -> dict[int, Shown]:
@@ -167,25 +142,25 @@ def opening_chunks(parameters: ConsoleChartSettings, dataframe: pd.DataFrame) ->
     The chunk each run opens on, the one the panel read the URL of, by run id, the newest run first.
 
     Newest first as the Runs table lists them, so the run still printing is the one the chart opens on: by id, which a
-    run is given as it is created. The frame lists every chunk each run logged (`artifact_logged_column`), which says
+    run is given as it is created. The frame lists every chunk each run logged (`models.artifact_logged_column`), which says
     where the run's first and newest are.
     """
-    url_column = artifact_column(parameters.key)
+    url_column = models.artifact_column(parameters.key)
     if dataframe.empty or url_column not in dataframe.columns:
         return {}
-    tags_column = artifact_tags_column(parameters.key)
-    logged_column = artifact_logged_column(parameters.key)
+    tags_column = models.artifact_tags_column(parameters.key)
+    logged_column = models.artifact_logged_column(parameters.key)
     logged = dataframe[dataframe[logged_column].notna()] if logged_column in dataframe else dataframe
     steps: dict[int, list[int]] = {}
-    for run, step in logged[[MetricColumn.RUN_ID, MetricColumn.STEP]].itertuples(index=False):
+    for run, step in logged[[models.MetricColumn.RUN_ID, models.MetricColumn.STEP]].itertuples(index=False):
         steps.setdefault(int(run), []).append(int(step))
-    opening = dataframe[dataframe[url_column].notna()].drop_duplicates(MetricColumn.RUN_ID)
+    opening = dataframe[dataframe[url_column].notna()].drop_duplicates(models.MetricColumn.RUN_ID)
     found = {
-        (run := int(row[MetricColumn.RUN_ID])): Shown(
-            experiment_id=int(row[EXPERIMENT_COLUMN]),
+        (run := int(row[models.MetricColumn.RUN_ID])): Shown(
+            experiment_id=int(row[models.EXPERIMENT_COLUMN]),
             run_id=run,
             key=parameters.key,
-            step=(step := int(row[MetricColumn.STEP])),
+            step=(step := int(row[models.MetricColumn.STEP])),
             url=str(row[url_column]),
             tags=dict(parse_tags(row[tags_column])) if tags_column in opening.columns else {},
             first_step=min(steps.get(run, [step])),
@@ -197,9 +172,11 @@ def opening_chunks(parameters: ConsoleChartSettings, dataframe: pd.DataFrame) ->
 
 
 def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
-    if RUN_NAME_COLUMN not in dataframe.columns:
+    if models.RUN_NAME_COLUMN not in dataframe.columns:
         return {}
-    named = dataframe.drop_duplicates(MetricColumn.RUN_ID)[[MetricColumn.RUN_ID, RUN_NAME_COLUMN]].dropna()
+    named = dataframe.drop_duplicates(models.MetricColumn.RUN_ID)[
+        [models.MetricColumn.RUN_ID, models.RUN_NAME_COLUMN]
+    ].dropna()
     return {int(run): str(name) for run, name in named.itertuples(index=False)}
 
 
@@ -213,9 +190,9 @@ def paged(store: DataStore[...], shown: Shown, way: _PageWay) -> Shown | None:
     run = frozenset({shown.run_id})
     match way:
         case _PageWay.OLDER:
-            span = StepRange(max(0, shown.step - SEEK_STEPS), shown.step - 1)
+            span = models.StepRange(max(0, shown.step - SEEK_STEPS), shown.step - 1)
         case _PageWay.NEWER:
-            span = StepRange(shown.step + 1, shown.step + SEEK_STEPS)
+            span = models.StepRange(shown.step + 1, shown.step + SEEK_STEPS)
         case _PageWay.OLDEST | _PageWay.NEWEST:
             logged = store.artifact_steps(shown.experiment_id, key=shown.key, run_ids=run).get(
                 shown.run_id, []
@@ -224,7 +201,7 @@ def paged(store: DataStore[...], shown: Shown, way: _PageWay) -> Shown | None:
                 return None
             shown = shown.model_copy(update={"first_step": logged[0], "last_step": logged[-1]})
             end = logged[0] if way is _PageWay.OLDEST else logged[-1]
-            span = StepRange(end, end)
+            span = models.StepRange(end, end)
     if span.last < span.first:
         return None
     found = {
@@ -237,7 +214,7 @@ def paged(store: DataStore[...], shown: Shown, way: _PageWay) -> Shown | None:
     if not found:
         return None
     step = max(found) if way is _PageWay.OLDER else min(found)
-    url = str(build_artifacts_dataframe([found[step]])[artifact_column(shown.key)].iloc[0])
+    url = str(serve.build_artifacts_dataframe([found[step]])[models.artifact_column(shown.key)].iloc[0])
     return shown.model_copy(
         update={
             "step": step,
@@ -250,7 +227,9 @@ def paged(store: DataStore[...], shown: Shown, way: _PageWay) -> Shown | None:
     )
 
 
-class ConsoleChart(ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
+class ConsoleChart(
+    models.ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"
+):
     """A run's console output, a chunk at a time, with a filter over the lines of the one on show."""
 
     name: typing.ClassVar[str] = "console"
@@ -263,18 +242,18 @@ class ConsoleChart(ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], fro
     @typing.override
     @classmethod
     def can_display_artifact(cls, artifact: Artifact) -> bool:
-        """A run's console output: what the client logs under `CONSOLE_KEY`."""
-        return artifact.key == CONSOLE_KEY
+        """A run's console output: what the client logs under `models.CONSOLE_KEY`."""
+        return artifact.key == models.CONSOLE_KEY
 
     @typing.override
     @classmethod
     def render(cls, parameters: ConsoleChartSettings, dataframe: pd.DataFrame) -> dmc.Stack:
-        return cls.render_in(parameters, dataframe, RenderContext())
+        return cls.render_in(parameters, dataframe, models.RenderContext())
 
     @typing.override
     @classmethod
     def render_in(
-        cls, parameters: ConsoleChartSettings, dataframe: pd.DataFrame, context: RenderContext
+        cls, parameters: ConsoleChartSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         opening = opening_chunks(parameters, dataframe)
         if not opening:
@@ -296,7 +275,7 @@ class ConsoleChart(ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], fro
                                 {
                                     "value": str(run),
                                     "label": names.get(run, f"Run {run}"),
-                                    "swatch": series_swatch_class(run),
+                                    "swatch": serve.series_swatch_class(run),
                                 }
                                 for run in opening
                             ],
@@ -304,7 +283,7 @@ class ConsoleChart(ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], fro
                             renderOption={"function": RUN_OPTION_FUNCTION},
                             leftSection=html.Span(
                                 id={"type": _RUN_SWATCH, "instance": instance},
-                                className=series_swatch_class(first.run_id),
+                                className=serve.series_swatch_class(first.run_id),
                             ),
                             allowDeselect=False,
                             size="xs",
@@ -327,7 +306,7 @@ class ConsoleChart(ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], fro
                     [
                         dmc.Group(
                             [
-                                tooltip(
+                                serve.tooltip(
                                     dmc.Button(
                                         label,
                                         id={"type": _PAGE, "instance": instance, "way": way},
@@ -370,9 +349,9 @@ class ConsoleChart(ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], fro
 
     @typing.override
     @classmethod
-    def data_request(cls, parameters: ConsoleChartSettings) -> DataRequest:
+    def data_request(cls, parameters: ConsoleChartSettings) -> models.DataRequest:
         # Every step a run logged is listed, but only the chunk it opens on read: the rest are read one at a time.
-        return DataRequest(
+        return models.DataRequest(
             artifacts=frozenset({parameters.key}), artifact_windows=frozenset({_opening_window(parameters)})
         )
 
@@ -383,15 +362,15 @@ class ConsoleChart(ChartType[ConsoleChartSettings, pd.DataFrame, dmc.Stack], fro
 
     @typing.override
     @classmethod
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
-        return {"key": ColumnKind.ARTIFACT}
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
+        return {"key": models.ColumnKind.ARTIFACT}
 
 
 def plug(app: dash.Dash) -> None:
     """Plugin: registers the chart type, the callbacks that pick and page its chunks, and the script that draws one."""
     ConsoleChart.register(allow_override=True)
-    serve_asset(app, AssetKind.STYLESHEET, _CSS_PATH.name, _CSS_PATH.read_bytes())
-    serve_asset(app, AssetKind.SCRIPT, _RUN_OPTION_JS_PATH.name, _RUN_OPTION_JS_PATH.read_bytes())
+    serve.serve_asset(app, serve.AssetKind.STYLESHEET, _CSS_PATH.name, _CSS_PATH.read_bytes())
+    serve.serve_asset(app, serve.AssetKind.SCRIPT, _RUN_OPTION_JS_PATH.name, _RUN_OPTION_JS_PATH.read_bytes())
 
     @app.callback(
         dash.Output({"type": _SHOWN, "instance": dash.MATCH}, "data", allow_duplicate=True),
@@ -405,7 +384,7 @@ def plug(app: dash.Dash) -> None:
         runs = _Opening.model_validate(opening).runs
         if run is None or run not in runs:
             raise PreventUpdate
-        return runs[run].model_dump(), series_swatch_class(int(run))
+        return runs[run].model_dump(), serve.series_swatch_class(int(run))
 
     @app.callback(
         dash.Output({"type": _SHOWN, "instance": dash.MATCH}, "data", allow_duplicate=True),
@@ -417,7 +396,7 @@ def plug(app: dash.Dash) -> None:
         """A pager button: the chunk it goes to from the one on show, of its run."""
         on_show = Shown.model_validate(shown)
         del clicks
-        found = paged(get_data_store(), on_show, require_triggered_id(_PageId).way)
+        found = paged(serve.get_data_store(), on_show, require_triggered_id(_PageId).way)
         if found is None:
             raise PreventUpdate
         return found.model_dump()

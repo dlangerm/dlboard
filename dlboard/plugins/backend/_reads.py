@@ -17,17 +17,7 @@ from flask import request
 from pydantic import AwareDatetime, Base64UrlBytes, BaseModel, PositiveInt
 from werkzeug.exceptions import BadRequest, NotFound
 
-from dlboard import models
-from dlboard._wire import (
-    ArtifactInfo,
-    LatestValue,
-    MetricPoint,
-    Read,
-    Resource,
-    RunHyperparams,
-    create_path,
-    read_path,
-)
+from dlboard import _wire, models
 from dlboard.plugins.backend._answers import answer, page
 from dlboard.serve import get_data_store
 
@@ -188,7 +178,7 @@ def run_hyperparams(entity_id: int) -> Response:
     """A run's hyperparameters, as it logged them: one object, empty if it logged none."""
     run = _run(entity_id)
     logged = get_data_store().fetch_hyperparams(run.experiment_id, run_ids=frozenset({run.id}))
-    return answer(RunHyperparams(next((hyperparams.hparams_dict for hyperparams in logged), {})))
+    return answer(_wire.RunHyperparams(next((hyperparams.hparams_dict for hyperparams in logged), {})))
 
 
 def run_summary(entity_id: int) -> Response:
@@ -205,7 +195,7 @@ def run_summary(entity_id: int) -> Response:
         .latest_per_run()
         .get(run.id, {})
     )
-    return page([LatestValue(key=key, value=latest[key]) for key in keys if key in latest], next_cursor)
+    return page([_wire.LatestValue(key=key, value=latest[key]) for key in keys if key in latest], next_cursor)
 
 
 def run_series(entity_id: int) -> Response:
@@ -220,7 +210,9 @@ def run_series(entity_id: int) -> Response:
         limit=size + 1,
     )
     shown, next_cursor = _paged(rows, size, lambda row: _ValueAfter(step=row.step, id=row.id))
-    points = [MetricPoint(step=row.step, value=row.value, timestamp_utc=row.timestamp_utc) for row in shown]
+    points = [
+        _wire.MetricPoint(step=row.step, value=row.value, timestamp_utc=row.timestamp_utc) for row in shown
+    ]
     return page(points, next_cursor)
 
 
@@ -236,17 +228,21 @@ def run_artifacts(entity_id: int) -> Response:
         limit=size + 1,
     )
     shown, next_cursor = _paged(rows, size, lambda row: _ArtifactAfter(step=row.step, id=row.id or 0))
-    return page([ArtifactInfo.model_validate(row, from_attributes=True) for row in shown], next_cursor)
+    return page([_wire.ArtifactInfo.model_validate(row, from_attributes=True) for row in shown], next_cursor)
 
 
 READ_ROUTES: Final[tuple[tuple[str, list[str], Callable[..., Response]], ...]] = (
-    (create_path(Resource.PROJECTS), ["GET"], projects),
-    (read_path(Resource.PROJECTS, Read.EXPERIMENTS), ["GET"], project_experiments),
-    (read_path(Resource.EXPERIMENTS, Read.RUNS), ["GET"], experiment_runs),
-    (read_path(Resource.EXPERIMENTS, Read.METRIC_KEYS), ["GET"], experiment_metric_keys),
-    (read_path(Resource.EXPERIMENTS, Read.ARTIFACT_KEYS), ["GET"], experiment_artifact_keys),
-    (read_path(Resource.RUNS, Read.HYPERPARAMS), ["GET"], run_hyperparams),
-    (read_path(Resource.RUNS, Read.SUMMARY), ["GET"], run_summary),
-    (read_path(Resource.RUNS, Read.SERIES), ["GET"], run_series),
-    (read_path(Resource.RUNS, Read.ARTIFACTS), ["GET"], run_artifacts),
+    (_wire.create_path(_wire.Resource.PROJECTS), ["GET"], projects),
+    (_wire.read_path(_wire.Resource.PROJECTS, _wire.Read.EXPERIMENTS), ["GET"], project_experiments),
+    (_wire.read_path(_wire.Resource.EXPERIMENTS, _wire.Read.RUNS), ["GET"], experiment_runs),
+    (_wire.read_path(_wire.Resource.EXPERIMENTS, _wire.Read.METRIC_KEYS), ["GET"], experiment_metric_keys),
+    (
+        _wire.read_path(_wire.Resource.EXPERIMENTS, _wire.Read.ARTIFACT_KEYS),
+        ["GET"],
+        experiment_artifact_keys,
+    ),
+    (_wire.read_path(_wire.Resource.RUNS, _wire.Read.HYPERPARAMS), ["GET"], run_hyperparams),
+    (_wire.read_path(_wire.Resource.RUNS, _wire.Read.SUMMARY), ["GET"], run_summary),
+    (_wire.read_path(_wire.Resource.RUNS, _wire.Read.SERIES), ["GET"], run_series),
+    (_wire.read_path(_wire.Resource.RUNS, _wire.Read.ARTIFACTS), ["GET"], run_artifacts),
 )

@@ -12,38 +12,14 @@ from structlog.stdlib import get_logger
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import NotFound
 
-from dlboard import models
+from dlboard import _wire, models, serve
 from dlboard._content_encoding import ContentEncoding
 from dlboard._telemetry import Attributes, attribute
 from dlboard._telemetry.traces import SpanKind, span
 from dlboard._version import __version__
-from dlboard._wire import (
-    METADATA_PART_SUFFIX,
-    WHOAMI_PATH,
-    FinishRun,
-    GetOrCreateExperiment,
-    GetOrCreateProject,
-    Identity,
-    MarkRun,
-    Resource,
-    RunCall,
-    RunToken,
-    create_path,
-    entity_path,
-    get_or_create_path,
-    run_path,
-)
 from dlboard.models import DataStore
 from dlboard.plugins.backend._answers import answer, body
 from dlboard.plugins.backend._reads import READ_ROUTES
-from dlboard.serve import (
-    allow_run_tokens,
-    find_run_scope,
-    get_artifact_store,
-    get_current_user,
-    get_data_store,
-    mint_run_token,
-)
 from dlboard.serve.telemetry import AttributeKey, Counter, NoAttributes, Tally, Unit
 
 _log = get_logger(__name__)
@@ -104,14 +80,14 @@ def handle_create_experiment(
 
 
 def handle_get_or_create_project(
-    store: DataStore[...], asked: GetOrCreateProject, actor: models.User
+    store: DataStore[...], asked: _wire.GetOrCreateProject, actor: models.User
 ) -> models.Project:
     """Get or create a project by name, attributed to `actor` if it's newly created."""
     return store.get_or_create_project(asked.name, asked.description, created_by=actor.id)
 
 
 def handle_get_or_create_experiment(
-    store: DataStore[...], asked: GetOrCreateExperiment, actor: models.User
+    store: DataStore[...], asked: _wire.GetOrCreateExperiment, actor: models.User
 ) -> models.Experiment:
     """Get or create an experiment by name within a project, attributed to `actor` if newly created."""
     return store.get_or_create_experiment(
@@ -126,7 +102,7 @@ def handle_create_run(store: DataStore[...], new: models.NewRun, actor: models.U
     return created
 
 
-def handle_finish_run(store: DataStore[...], run_id: int, finish: FinishRun) -> models.Run:
+def handle_finish_run(store: DataStore[...], run_id: int, finish: _wire.FinishRun) -> models.Run:
     """Record that run `run_id`'s client is done, as and when it reports. 404 as `handle_get_run`."""
     if store.get_run(run_id) is None:
         raise NotFound
@@ -135,7 +111,9 @@ def handle_finish_run(store: DataStore[...], run_id: int, finish: FinishRun) -> 
     return finished
 
 
-def handle_mark_run(store: DataStore[...], run_id: int, mark: MarkRun, actor: models.User) -> models.Run:
+def handle_mark_run(
+    store: DataStore[...], run_id: int, mark: _wire.MarkRun, actor: models.User
+) -> models.Run:
     """
     Keep, pin and/or tag run `run_id` as `actor`, and say how the run stands. 404 as `handle_get_run`.
 
@@ -246,13 +224,13 @@ def handle_restore_artifact(store: DataStore[...], artifact_id: int, actor: mode
 
 def whoami() -> Response:
     """Who this request was authenticated as, plus this server's version -- the client's handshake."""
-    user = get_current_user()
+    user = serve.get_current_user()
     return answer(
-        Identity(
+        _wire.Identity(
             id=user.id,
             username=user.username,
             server_version=__version__,
-            run_id=find_run_scope(),
+            run_id=serve.find_run_scope(),
             # Every app takes them: `dlboard.serve._backend._compression`.
             accepted_encodings=tuple(ContentEncoding),
         )
@@ -263,49 +241,53 @@ def log_batch() -> Response:
     """Log a batch of metrics, each validated as it is stored (a list of `LoggedMetrics`)."""
     sent = _BATCH.validate_python(request.json)
     batch = Tally((models.LoggedMetrics.model_validate(metric) for metric in sent), weigh=_values_in)
-    get_data_store().log_metrics(batch)
+    serve.get_data_store().log_metrics(batch)
     _METRIC_VALUES.add(batch.total)
     return answer()
 
 
 def log_hyperparams() -> Response:
     """Log the hyperparameters for an experiment."""
-    return answer(get_data_store().log_hyperparams(body(models.NewHyperParams)))
+    return answer(serve.get_data_store().log_hyperparams(body(models.NewHyperParams)))
 
 
 def record_run_context() -> Response:
     """Record what produced a run: its commit, command, packages and machine. A run keeps the first one."""
-    return answer(get_data_store().record_run_context(body(models.NewRunContext)))
+    return answer(serve.get_data_store().record_run_context(body(models.NewRunContext)))
 
 
 def create_experiment() -> Response:
     """Create a new experiment for a project."""
-    return answer(handle_create_experiment(get_data_store(), body(models.NewExperiment), get_current_user()))
+    return answer(
+        handle_create_experiment(serve.get_data_store(), body(models.NewExperiment), serve.get_current_user())
+    )
 
 
 def create_run() -> Response:
     """Create a new run for an experiment."""
-    return answer(handle_create_run(get_data_store(), body(models.NewRun), get_current_user()))
+    return answer(handle_create_run(serve.get_data_store(), body(models.NewRun), serve.get_current_user()))
 
 
 def get_run(entity_id: int) -> Response:
     """Look up an existing run by id."""
-    return answer(handle_get_run(get_data_store(), entity_id))
+    return answer(handle_get_run(serve.get_data_store(), entity_id))
 
 
 def finish_run(entity_id: int) -> Response:
     """A run's client reports it is done (finished or failed)."""
-    return answer(handle_finish_run(get_data_store(), entity_id, body(FinishRun)))
+    return answer(handle_finish_run(serve.get_data_store(), entity_id, body(_wire.FinishRun)))
 
 
 def mark_run(entity_id: int) -> Response:
     """A run's client pins and/or keeps it, as it is launched."""
-    return answer(handle_mark_run(get_data_store(), entity_id, body(MarkRun), get_current_user()))
+    return answer(
+        handle_mark_run(serve.get_data_store(), entity_id, body(_wire.MarkRun), serve.get_current_user())
+    )
 
 
 def heartbeat(entity_id: int) -> Response:
     """A run's client says it is alive, between batches. 404 for a run that is gone, as `handle_get_run`."""
-    store = get_data_store()
+    store = serve.get_data_store()
     if store.get_run(entity_id) is None:
         raise NotFound
     store.heartbeat(entity_id)
@@ -314,32 +296,38 @@ def heartbeat(entity_id: int) -> Response:
 
 def run_token(entity_id: int) -> Response:
     """A run token for run `entity_id`, as the request's user: for a job to log to the run with, and nothing else."""
-    store = get_data_store()
+    store = serve.get_data_store()
     if store.get_run(entity_id) is None:
         raise NotFound
-    token, raw = mint_run_token(store, get_current_user(), entity_id)
+    token, raw = serve.mint_run_token(store, serve.get_current_user(), entity_id)
     expires_at = token.expires_at
-    if expires_at is None:  # `mint_run_token` always sets it
+    if expires_at is None:  # `serve.mint_run_token` always sets it
         raise ValueError(token)
-    return answer(RunToken(token=raw, run_id=entity_id, expires_at=expires_at))
+    return answer(_wire.RunToken(token=raw, run_id=entity_id, expires_at=expires_at))
 
 
 def create_project() -> Response:
     """Create a new project."""
-    return answer(handle_create_project(get_data_store(), body(models.NewProject), get_current_user()))
+    return answer(
+        handle_create_project(serve.get_data_store(), body(models.NewProject), serve.get_current_user())
+    )
 
 
 def get_or_create_project() -> Response:
     """Get or create a project by name."""
     return answer(
-        handle_get_or_create_project(get_data_store(), body(GetOrCreateProject), get_current_user())
+        handle_get_or_create_project(
+            serve.get_data_store(), body(_wire.GetOrCreateProject), serve.get_current_user()
+        )
     )
 
 
 def get_or_create_experiment() -> Response:
     """Get or create an experiment by name within a project."""
     return answer(
-        handle_get_or_create_experiment(get_data_store(), body(GetOrCreateExperiment), get_current_user())
+        handle_get_or_create_experiment(
+            serve.get_data_store(), body(_wire.GetOrCreateExperiment), serve.get_current_user()
+        )
     )
 
 
@@ -357,13 +345,13 @@ def log_artifact() -> Response:
     pairs = Tally(
         (
             models.NewArtifact.model_validate_json(part.stream.read().decode()),
-            files[name.removesuffix(METADATA_PART_SUFFIX)],
+            files[name.removesuffix(_wire.METADATA_PART_SUFFIX)],
         )
         for name, part in files.items()
         if part.content_type == "application/json"
     )
     try:
-        handle_log_artifacts(get_artifact_store(), pairs, get_current_user())
+        handle_log_artifacts(serve.get_artifact_store(), pairs, serve.get_current_user())
         _ARTIFACTS.add(pairs.total)
         _ARTIFACT_BYTES.add(request.content_length or 0)
     finally:
@@ -374,7 +362,7 @@ def log_artifact() -> Response:
 def link_artifact() -> Response:
     """Register a batch of already-stored artifacts by ref, with no bytes uploaded."""
     links = _LINKS.validate_python(request.json)
-    handle_link_artifacts(get_data_store(), get_artifact_store(), links, get_current_user())
+    handle_link_artifacts(serve.get_data_store(), serve.get_artifact_store(), links, serve.get_current_user())
     return answer()
 
 
@@ -384,37 +372,49 @@ def _entity_route(
     """The route that makes `change` (a delete or a restore) to the entity its path names, as the request's user."""
 
     def route(entity_id: int) -> Response:
-        change(get_data_store(), entity_id, get_current_user())
+        change(serve.get_data_store(), entity_id, serve.get_current_user())
         return answer()
 
     return route
 
 
 _ROUTES: tuple[tuple[str, list[str], Callable[..., Response]], ...] = (
-    (WHOAMI_PATH, ["GET"], whoami),
-    (create_path(Resource.METRICS), ["POST"], log_batch),
-    (create_path(Resource.HYPERPARAMS), ["POST"], log_hyperparams),
-    (create_path(Resource.RUN_CONTEXTS), ["POST"], record_run_context),
-    (create_path(Resource.EXPERIMENTS), ["POST"], create_experiment),
-    (create_path(Resource.RUNS), ["POST"], create_run),
-    (create_path(Resource.PROJECTS), ["POST"], create_project),
-    (get_or_create_path(Resource.PROJECTS), ["POST"], get_or_create_project),
-    (get_or_create_path(Resource.EXPERIMENTS), ["POST"], get_or_create_experiment),
-    (create_path(Resource.ARTIFACTS), ["POST"], log_artifact),
-    (create_path(Resource.ARTIFACT_LINKS), ["POST"], link_artifact),
-    (entity_path(Resource.PROJECTS), ["DELETE"], _entity_route(handle_delete_project)),
-    (f"{entity_path(Resource.PROJECTS)}/restore", ["POST"], _entity_route(handle_restore_project)),
-    (entity_path(Resource.EXPERIMENTS), ["DELETE"], _entity_route(handle_delete_experiment)),
-    (f"{entity_path(Resource.EXPERIMENTS)}/restore", ["POST"], _entity_route(handle_restore_experiment)),
-    (entity_path(Resource.RUNS), ["GET"], get_run),
-    (entity_path(Resource.RUNS), ["DELETE"], _entity_route(handle_delete_run)),
-    (run_path(RunCall.FINISH), ["POST"], finish_run),
-    (run_path(RunCall.MARK), ["POST"], mark_run),
-    (run_path(RunCall.HEARTBEAT), ["POST"], heartbeat),
-    (run_path(RunCall.TOKEN), ["POST"], run_token),
-    (f"{entity_path(Resource.RUNS)}/restore", ["POST"], _entity_route(handle_restore_run)),
-    (entity_path(Resource.ARTIFACTS), ["DELETE"], _entity_route(handle_delete_artifact)),
-    (f"{entity_path(Resource.ARTIFACTS)}/restore", ["POST"], _entity_route(handle_restore_artifact)),
+    (_wire.WHOAMI_PATH, ["GET"], whoami),
+    (_wire.create_path(_wire.Resource.METRICS), ["POST"], log_batch),
+    (_wire.create_path(_wire.Resource.HYPERPARAMS), ["POST"], log_hyperparams),
+    (_wire.create_path(_wire.Resource.RUN_CONTEXTS), ["POST"], record_run_context),
+    (_wire.create_path(_wire.Resource.EXPERIMENTS), ["POST"], create_experiment),
+    (_wire.create_path(_wire.Resource.RUNS), ["POST"], create_run),
+    (_wire.create_path(_wire.Resource.PROJECTS), ["POST"], create_project),
+    (_wire.get_or_create_path(_wire.Resource.PROJECTS), ["POST"], get_or_create_project),
+    (_wire.get_or_create_path(_wire.Resource.EXPERIMENTS), ["POST"], get_or_create_experiment),
+    (_wire.create_path(_wire.Resource.ARTIFACTS), ["POST"], log_artifact),
+    (_wire.create_path(_wire.Resource.ARTIFACT_LINKS), ["POST"], link_artifact),
+    (_wire.entity_path(_wire.Resource.PROJECTS), ["DELETE"], _entity_route(handle_delete_project)),
+    (
+        f"{_wire.entity_path(_wire.Resource.PROJECTS)}/restore",
+        ["POST"],
+        _entity_route(handle_restore_project),
+    ),
+    (_wire.entity_path(_wire.Resource.EXPERIMENTS), ["DELETE"], _entity_route(handle_delete_experiment)),
+    (
+        f"{_wire.entity_path(_wire.Resource.EXPERIMENTS)}/restore",
+        ["POST"],
+        _entity_route(handle_restore_experiment),
+    ),
+    (_wire.entity_path(_wire.Resource.RUNS), ["GET"], get_run),
+    (_wire.entity_path(_wire.Resource.RUNS), ["DELETE"], _entity_route(handle_delete_run)),
+    (_wire.run_path(_wire.RunCall.FINISH), ["POST"], finish_run),
+    (_wire.run_path(_wire.RunCall.MARK), ["POST"], mark_run),
+    (_wire.run_path(_wire.RunCall.HEARTBEAT), ["POST"], heartbeat),
+    (_wire.run_path(_wire.RunCall.TOKEN), ["POST"], run_token),
+    (f"{_wire.entity_path(_wire.Resource.RUNS)}/restore", ["POST"], _entity_route(handle_restore_run)),
+    (_wire.entity_path(_wire.Resource.ARTIFACTS), ["DELETE"], _entity_route(handle_delete_artifact)),
+    (
+        f"{_wire.entity_path(_wire.Resource.ARTIFACTS)}/restore",
+        ["POST"],
+        _entity_route(handle_restore_artifact),
+    ),
     *READ_ROUTES,
 )
 
@@ -423,7 +423,7 @@ _RUN_CALLS: Final = frozenset(
     | {get_run, finish_run, mark_run, heartbeat}
 )
 """
-The routes a run's client calls once its run exists: the only ones a run token reaches (`allow_run_tokens`).
+The routes a run's client calls once its run exists: the only ones a run token reaches (`serve.allow_run_tokens`).
 
 Not a run's creation, nor a project's or an experiment's: a run token comes with its run. What each does is held to that
 run by `AuthorizingDataStore`, as most of them name it in their body rather than their path.
@@ -463,7 +463,7 @@ def _error_response(err: Exception) -> tuple[dict[str, str], HTTPStatus, dict[st
 def plug(app: dash.Dash) -> None:
     """Register this module's REST routes and its error -> HTTP status mappings onto `app`."""
     for path, methods, view_func in _ROUTES:
-        # `_ROUTES` paths are prefix-relative (no leading slash, see `create_path`/`entity_path`)
+        # `_ROUTES` paths are prefix-relative (no leading slash, see `_wire.create_path`/`_wire.entity_path`)
         # -- mirrors how Dash's own `@dash.hooks.route`-registered routes get mounted, so this
         # still works under a non-default `routes_pathname_prefix`.
         prefix = str(app.config.routes_pathname_prefix)  # pyrefly: ignore [unknown-argument-type]
@@ -473,6 +473,6 @@ def plug(app: dash.Dash) -> None:
         endpoint = f"{' '.join(methods)} {full_path}"
         app.server.add_url_rule(full_path, endpoint=endpoint, view_func=view_func, methods=methods)
         if view_func in _RUN_CALLS:
-            allow_run_tokens(app, endpoint)
+            serve.allow_run_tokens(app, endpoint)
     for kind, _status in _ERROR_STATUSES:
         app.server.errorhandler(kind)(_error_response)

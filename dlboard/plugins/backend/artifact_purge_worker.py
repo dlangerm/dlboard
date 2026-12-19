@@ -24,16 +24,8 @@ from structlog.stdlib import get_logger
 from dlboard import models
 from dlboard._compat import StrEnum
 from dlboard.models import Scope
-from dlboard.serve import get_system_artifact_store, get_system_data_store
+from dlboard.serve import _custodian, get_system_artifact_store, get_system_data_store
 from dlboard.serve._backend._purge_work import REQUESTED_BY, BlobDeletion, EntityPurge, PurgeWork
-from dlboard.serve._custodian import (
-    Task,
-    TaskMode,
-    WorkRule,
-    get_system_task_store,
-    register_task,
-    register_work_kind,
-)
 from dlboard.serve.telemetry import Counter, Outcome, OutcomeAttributes, Unit
 
 if TYPE_CHECKING:
@@ -106,7 +98,7 @@ def _drain(
             done += len(finished)
         if not items:
             break
-    ctx.report(backlog=get_system_task_store(ctx.app).count_work(kind), done=done, failed=failed)
+    ctx.report(backlog=_custodian.get_system_task_store(ctx.app).count_work(kind), done=done, failed=failed)
     return _Drained(done, failed)
 
 
@@ -166,32 +158,36 @@ def _purge_entities(ctx: TaskContext) -> None:
     drained = _drain(ctx, PurgeWork.ENTITY, purge, act_paces=True)
     if drained.done:
         _log.info("Purged from the Trash", purged=drained.done, failed=drained.failed)
-        get_system_task_store(ctx.app).request_task_run(PurgeTask.BLOBS)  # the blobs they left, at once
+        _custodian.get_system_task_store(ctx.app).request_task_run(
+            PurgeTask.BLOBS
+        )  # the blobs they left, at once
 
 
 def plug(app: Dash) -> None:
     """Register the two purge tasks, and let an admin's request queue an entity purge."""
-    register_task(
+    _custodian.register_task(
         app,
-        Task(
+        _custodian.Task(
             name=PurgeTask.BLOBS,
             run_once=_delete_blobs,
             every=_EVERY,
-            mode=TaskMode.SHARED,
+            mode=_custodian.TaskMode.SHARED,
             claims=frozenset({PurgeWork.BLOB}),
         ),
     )
-    register_task(
+    _custodian.register_task(
         app,
-        Task(
+        _custodian.Task(
             name=PurgeTask.ENTITIES,
             run_once=_purge_entities,
             every=_EVERY,
-            mode=TaskMode.SHARED,
+            mode=_custodian.TaskMode.SHARED,
             claims=frozenset({PurgeWork.ENTITY}),
         ),
     )
-    register_work_kind(
+    _custodian.register_work_kind(
         app,
-        WorkRule(kind=PurgeWork.ENTITY, scope=Scope.PURGE, task=PurgeTask.ENTITIES, actor_field=REQUESTED_BY),
+        _custodian.WorkRule(
+            kind=PurgeWork.ENTITY, scope=Scope.PURGE, task=PurgeTask.ENTITIES, actor_field=REQUESTED_BY
+        ),
     )

@@ -13,16 +13,7 @@ from dlboard.models import ActivityStats, NewExperiment, ProjectRole, Scope, has
 from dlboard.serve import Icon, get_current_user, get_data_store, get_project_role, icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, ValueId
-from dlboard.serve._pages._card_grid import (
-    PAGE_SIZE,
-    CardGrid,
-    CardQuery,
-    Cards,
-    CardSource,
-    card_grid,
-    redraw_cards,
-    register_card_grid,
-)
+from dlboard.serve._pages import _card_grid
 from dlboard.serve._pages._comparison._cards import COMPARISON_CARDS
 from dlboard.serve._pages._dash_helpers import entity_card, register_tab_url
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name
@@ -85,15 +76,19 @@ def _experiment_card(experiment: Experiment, stats: ActivityStats) -> Component:
     )
 
 
-def _read_experiments(store: DataStore[...], project_id: int, name_contains: str, offset: int) -> Cards:
-    found = store.search_experiments(project_id, name_contains=name_contains, limit=PAGE_SIZE, offset=offset)
+def _read_experiments(
+    store: DataStore[...], project_id: int, name_contains: str, offset: int
+) -> _card_grid.Cards:
+    found = store.search_experiments(
+        project_id, name_contains=name_contains, limit=_card_grid.PAGE_SIZE, offset=offset
+    )
     stats = store.get_experiment_stats(project_id, experiment_ids=[e.id for e in found.experiments])
-    return Cards(
+    return _card_grid.Cards(
         found.total, [_experiment_card(e, stats.get(e.id, ActivityStats())) for e in found.experiments]
     )
 
 
-def _no_experiments(project_id: int, query: CardQuery) -> Component:
+def _no_experiments(project_id: int, query: _card_grid.CardQuery) -> Component:
     """None matches the filter; or there are none yet, so how to log the first."""
     if query.q:
         return dmc.Text("No experiment matches.", c="dimmed", size="sm")
@@ -102,8 +97,8 @@ def _no_experiments(project_id: int, query: CardQuery) -> Component:
     )
 
 
-EXPERIMENT_CARDS = CardSource(
-    grid=CardGrid.EXPERIMENTS, label="Experiments", read=_read_experiments, empty=_no_experiments
+EXPERIMENT_CARDS = _card_grid.CardSource(
+    grid=_card_grid.CardGrid.EXPERIMENTS, label="Experiments", read=_read_experiments, empty=_no_experiments
 )
 """The project page's experiments, the newest first."""
 
@@ -152,12 +147,22 @@ def render_project_page(project_id: int, query: Mapping[str, str]) -> list[Compo
         (
             ProjectPageTab.EXPERIMENTS,
             "Experiments",
-            card_grid(EXPERIMENT_CARDS, store, project_id, CardQuery.of(CardGrid.EXPERIMENTS, query)),
+            _card_grid.card_grid(
+                EXPERIMENT_CARDS,
+                store,
+                project_id,
+                _card_grid.CardQuery.of(_card_grid.CardGrid.EXPERIMENTS, query),
+            ),
         ),
         (
             ProjectPageTab.COMPARISONS,
             "Comparisons",
-            card_grid(COMPARISON_CARDS, store, project_id, CardQuery.of(CardGrid.COMPARISONS, query)),
+            _card_grid.card_grid(
+                COMPARISON_CARDS,
+                store,
+                project_id,
+                _card_grid.CardQuery.of(_card_grid.CardGrid.COMPARISONS, query),
+            ),
         ),
         *([(ProjectPageTab.SHARING, "Sharing", members)] if members is not None else []),
         *((tab.key, tab.label, drawn) for tab, drawn in project_tabs(project)),
@@ -222,9 +227,9 @@ def render_project_page(project_id: int, query: Mapping[str, str]) -> list[Compo
 
 def register(app: Dash) -> None:
     """Wire the project page's create/edit/delete actions, and the sidebar of pinned runs."""
-    register_card_grid(app, EXPERIMENT_CARDS)
-    register_card_grid(app, COMPARISON_CARDS)
-    experiments = CardGrid.EXPERIMENTS
+    _card_grid.register_card_grid(app, EXPERIMENT_CARDS)
+    _card_grid.register_card_grid(app, COMPARISON_CARDS)
+    experiments = _card_grid.CardGrid.EXPERIMENTS
 
     @app.callback(
         Output(experiments.list_id, "children", allow_duplicate=True),
@@ -255,7 +260,7 @@ def register(app: Dash) -> None:
             NewExperiment(project_id=project_id, name=name.strip(), created_by=get_current_user().id)
         )
         # The new experiment is the newest: the first page, unfiltered, shows it, on the Experiments tab.
-        cards = redraw_cards(EXPERIMENT_CARDS, store, project_id, CardQuery())
+        cards = _card_grid.redraw_cards(EXPERIMENT_CARDS, store, project_id, _card_grid.CardQuery())
         return *cards, "", "", None, str(ProjectPageTab.EXPERIMENTS)
 
     def _fetch_project_header(project_id: int) -> tuple[str, str]:

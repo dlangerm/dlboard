@@ -10,14 +10,7 @@ from dash import Input, Output, State, html
 
 from dlboard.serve import ClientsideScript, Icon, get_data_store, icon
 from dlboard.serve._pages._dash_helpers import TriggeredId, require_triggered_id
-from dlboard.serve._pages._run_list._ids import (
-    RunListSurface,
-    action_button,
-    bar_id,
-    count_id,
-    request_store_id,
-    tag_picker,
-)
+from dlboard.serve._pages._run_list import _ids
 
 if TYPE_CHECKING:
     from dash import Dash
@@ -39,27 +32,27 @@ _CLICK_GATE_JS = ClientsideScript(Path(__file__).with_name("click_gate.js"))
 _SELECTION_BAR_JS = ClientsideScript(Path(__file__).with_name("selection_bar.js"))
 
 
-def action_bar(surface: RunListSurface, *actions: Component) -> html.Div:
+def action_bar(surface: _ids.RunListSurface, *actions: Component) -> html.Div:
     """The `actions` on the selected rows, hidden until a row is selected, beside how many are."""
     return html.Div(
         dmc.Group(
-            [dmc.Text(id=count_id(surface), size="xs", fw=600, c="dimmed"), *actions],
+            [dmc.Text(id=_ids.count_id(surface), size="xs", fw=600, c="dimmed"), *actions],
             gap=4,
             wrap="wrap",
         ),
-        id=bar_id(surface),
+        id=_ids.bar_id(surface),
         style={"display": "none"},
         className="dl-run-list-bar",
     )
 
 
 def simple_action(
-    surface: RunListSurface, action: RunAction, label: str, *, icon_name: Icon, color: str = "gray"
+    surface: _ids.RunListSurface, action: RunAction, label: str, *, icon_name: Icon, color: str = "gray"
 ) -> Component:
     """A button that asks for `action` on the selected rows."""
     return dmc.Button(
         label,
-        id=action_button(surface).of(action),
+        id=_ids.action_button(surface).of(action),
         n_clicks=0,
         variant="light",
         color=color,
@@ -68,7 +61,7 @@ def simple_action(
     )
 
 
-def register_run_list(app: Dash, surface: RunListSurface, grid_id: str) -> None:
+def register_run_list(app: Dash, surface: _ids.RunListSurface, grid_id: str) -> None:
     """
     The browser's half of a run list on `surface`, drawn as the grid `grid_id`.
 
@@ -80,22 +73,22 @@ def register_run_list(app: Dash, surface: RunListSurface, grid_id: str) -> None:
     """
     app.clientside_callback(
         _SELECTION_BAR_JS.source,
-        Output(bar_id(surface), "style"),
-        Output(count_id(surface), "children"),
+        Output(_ids.bar_id(surface), "style"),
+        Output(_ids.count_id(surface), "children"),
         Input(grid_id, "selectedRows", allow_optional=True),
     )
     app.clientside_callback(
         _ACTION_GATE_JS.source,
-        Output(request_store_id(surface), "data"),
-        Input(action_button(surface).all(), "n_clicks", allow_optional=True),
+        Output(_ids.request_store_id(surface), "data"),
+        Input(_ids.action_button(surface).all(), "n_clicks", allow_optional=True),
         State(grid_id, "selectedRows", allow_optional=True),
-        State(tag_picker(surface).all(), "value", allow_optional=True),
+        State(_ids.tag_picker(surface).all(), "value", allow_optional=True),
         prevent_initial_call=True,
     )
 
     @app.callback(
-        Output(tag_picker(surface).match(), "data"),
-        Input(tag_picker(surface).match(), "value"),
+        Output(_ids.tag_picker(surface).match(), "data"),
+        Input(_ids.tag_picker(surface).match(), "value"),
         prevent_initial_call=True,
     )
     def search_tags(typed: str | None) -> list[str]:
@@ -105,7 +98,7 @@ def register_run_list(app: Dash, surface: RunListSurface, grid_id: str) -> None:
 
     app.clientside_callback(
         _CELL_GATE_JS.source,
-        Output(request_store_id(surface), "data", allow_duplicate=True),
+        Output(_ids.request_store_id(surface), "data", allow_duplicate=True),
         Input(grid_id, "cellRendererData", allow_optional=True),
         prevent_initial_call=True,
     )

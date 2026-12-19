@@ -2,9 +2,9 @@
 The sidebar of an experiment page: its runs, as a list the charts and the actions on runs are driven from.
 
 A run has an eye, to draw it in the charts or not (saved with the view, as a selection of runs always was), and a
-checkbox, to select it for the bar of actions above the list (`RunAction`): show, hide, diff or delete the selected runs.
+checkbox, to select it for the bar of actions above the list (`_run_list.RunAction`): show, hide, diff or delete the selected runs.
 A Columns picker adds hyperparameters and metrics. It renders into `constants.NAVBAR_RUN_LIST_ID`, a different container
-from `accordion_view`'s `METRIC_CONTENT_ID` tree; what it asks for goes through `request_store_id`, in the page's layout.
+from `accordion_view`'s `METRIC_CONTENT_ID` tree; what it asks for goes through `_run_list.request_store_id`, in the page's layout.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from dlboard.serve import Icon, get_current_user, get_data_store
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, PatternId, StoreId, ValueId
 from dlboard.serve._grid import infer_column_dtype
+from dlboard.serve._pages import _run_list
 from dlboard.serve._pages._dash_helpers import (
     CallbackStates,
     notice,
@@ -64,27 +65,7 @@ from dlboard.serve._pages._pins._row_pins import (
     pin_column_def,
     pin_or_unpin,
 )
-from dlboard.serve._pages._run_list import (
-    RunAction,
-    RunActionRequest,
-    RunListSurface,
-    action_bar,
-    mark_actions,
-    mark_runs,
-    register_run_list,
-    request_store_id,
-    selected_run_ids,
-    simple_action,
-)
-from dlboard.serve._pages._run_list._columns import (
-    DRAWN_FIELD,
-    FOCUSED_FIELD,
-    HREF_FIELD,
-    eye_column_def,
-    name_column_def,
-    run_fields,
-    status_column_def,
-)
+from dlboard.serve._pages._run_list import _columns, _rows
 from dlboard.serve._pages._run_list._columns_picker import (
     ColumnsPickerIds,
     column_options,
@@ -98,14 +79,6 @@ from dlboard.serve._pages._run_list._delete import (
     register_delete,
 )
 from dlboard.serve._pages._run_list._ids import navigate_id
-from dlboard.serve._pages._run_list._rows import (
-    ROW_UPDATES,
-    RowUpdate,
-    RowUpdates,
-    register_row_updates,
-    row_update_shells,
-    row_updates_id,
-)
 from dlboard.serve._pages._run_list._table import grid_rows, run_grid
 
 if TYPE_CHECKING:
@@ -179,11 +152,11 @@ def _build_hparam_rows(
     rows: list[dict[str, Any]] = []
     for run in listed.runs:
         row: dict[str, Any] = {
-            DRAWN_FIELD: run.id in listed.selection.shown,
-            FOCUSED_FIELD: run.id == listed.selection.focus,
-            HREF_FIELD: experiment_href(experiment_id, view_id=listed.view_id, run_id=run.id),
+            _columns.DRAWN_FIELD: run.id in listed.selection.shown,
+            _columns.FOCUSED_FIELD: run.id == listed.selection.focus,
+            _columns.HREF_FIELD: experiment_href(experiment_id, view_id=listed.view_id, run_id=run.id),
             PINS_FIELD: [cell.model_dump(mode="json") for cell in pins.get(run.id, [])],
-            **run_fields(run, listed.tags.get(run.id, ())),
+            **_columns.run_fields(run, listed.tags.get(run.id, ())),
         }
         hparam = hparams_by_run.get(run.id)
         if hparam is not None:
@@ -237,10 +210,10 @@ def run_table_shells() -> list[Component]:
     though nobody asked anything.
     """
     return [
-        Store(id=request_store_id(RunListSurface.EXPERIMENT)),
-        Store(id=navigate_id(RunListSurface.EXPERIMENT)),
-        *row_update_shells(RunListSurface.EXPERIMENT),
-        *delete_shells(RunListSurface.EXPERIMENT),
+        Store(id=_run_list.request_store_id(_run_list.RunListSurface.EXPERIMENT)),
+        Store(id=navigate_id(_run_list.RunListSurface.EXPERIMENT)),
+        *_rows.row_update_shells(_run_list.RunListSurface.EXPERIMENT),
+        *delete_shells(_run_list.RunListSurface.EXPERIMENT),
     ]
 
 
@@ -252,10 +225,10 @@ def _build_hparam_datatable(
     table_id: str,
 ) -> dag.AgGrid:
     column_defs = [
-        eye_column_def(),
-        name_column_def(swatch=True),
+        _columns.eye_column_def(),
+        _columns.name_column_def(swatch=True),
         pin_column_def(),
-        status_column_def(),
+        _columns.status_column_def(),
     ]
     return run_grid(table_id, column_defs, rows, picked, swatches=True, values=selected)
 
@@ -315,7 +288,7 @@ def _run_head(
     change any of it, in place of the list. Read after the list's signature check, so a list nobody has changed reads none
     of the comparisons or pin counts.
     """
-    surface = RunListSurface.EXPERIMENT
+    surface = _run_list.RunListSurface.EXPERIMENT
     project_id = _project_of(store, experiment_id)
     drawn: list[Component] = (
         [
@@ -345,15 +318,17 @@ def _run_head(
     )
     compare_pins = compare_pins_menu(surface, store.pin_counts(project_id))
     return [
-        action_bar(
+        _run_list.action_bar(
             surface,
-            simple_action(surface, RunAction.DRAW, "Show", icon_name=Icon.EYE),
-            simple_action(surface, RunAction.HIDE, "Hide", icon_name=Icon.EYE_OFF),
-            simple_action(surface, RunAction.DIFF, "Diff", icon_name=Icon.COMPARE),
+            _run_list.simple_action(surface, _run_list.RunAction.DRAW, "Show", icon_name=Icon.EYE),
+            _run_list.simple_action(surface, _run_list.RunAction.HIDE, "Hide", icon_name=Icon.EYE_OFF),
+            _run_list.simple_action(surface, _run_list.RunAction.DIFF, "Diff", icon_name=Icon.COMPARE),
             *pin_menus(surface),
             compare_menu(surface, addable_comparisons(store, project_id)),
-            *mark_actions(surface, store, project_id),
-            simple_action(surface, RunAction.DELETE, "Delete", icon_name=Icon.DELETE, color="red"),
+            *_run_list.mark_actions(surface, store, project_id),
+            _run_list.simple_action(
+                surface, _run_list.RunAction.DELETE, "Delete", icon_name=Icon.DELETE, color="red"
+            ),
         ),
         *([compare_pins] if compare_pins is not None else []),
         *drawn,
@@ -369,7 +344,9 @@ def _pin_chips(store: DataStore[...], experiment_id: int, chips: Sequence[str]) 
         for cell in cells
     }
     return [
-        chip for chip in [pin_filter(RunListSurface.EXPERIMENT, present, value=chips)] if chip is not None
+        chip
+        for chip in [pin_filter(_run_list.RunListSurface.EXPERIMENT, present, value=chips)]
+        if chip is not None
     ]
 
 
@@ -406,20 +383,20 @@ def _head_fields(
     return {"head": head, "signature": signature}
 
 
-def _drawn_rows(old_drawn: frozenset[int], new_drawn: frozenset[int], focus: int | None) -> RowUpdates:
+def _drawn_rows(old_drawn: frozenset[int], new_drawn: frozenset[int], focus: int | None) -> _rows.RowUpdates:
     """
     The rows whose drawn state changed from `old_drawn` to `new_drawn`, and the focused row (if a focus was cleared), in place.
 
     A row is patched, not drawn again: its eye (`_drawn`) and its link's focus (`_focused`) are the only fields that change.
     """
     values: dict[int, dict[str, Any]] = {
-        run: {DRAWN_FIELD: run in new_drawn} for run in old_drawn ^ new_drawn
+        run: {_columns.DRAWN_FIELD: run in new_drawn} for run in old_drawn ^ new_drawn
     }
     if focus is not None:
-        values.setdefault(focus, {})[FOCUSED_FIELD] = False
-    return RowUpdates(
+        values.setdefault(focus, {})[_columns.FOCUSED_FIELD] = False
+    return _rows.RowUpdates(
         grid=NAVBAR_HPARAM_DATATABLE_ID,
-        rows=[RowUpdate(run_id=run, values=fields) for run, fields in sorted(values.items())],
+        rows=[_rows.RowUpdate(run_id=run, values=fields) for run, fields in sorted(values.items())],
     )
 
 
@@ -553,7 +530,8 @@ class _TableReads(CallbackStates):
         State(NAVBAR_HPARAM_DATATABLE_ID, "selectedRows", allow_optional=True),
     ] = None
     chips: Annotated[
-        list[str] | None, State(pin_filter_id(RunListSurface.EXPERIMENT), "value", allow_optional=True)
+        list[str] | None,
+        State(pin_filter_id(_run_list.RunListSurface.EXPERIMENT), "value", allow_optional=True),
     ] = None
 
 
@@ -561,7 +539,7 @@ def _register_hparam_table(app: Dash) -> None:
     @app.callback(
         Output(constants.NAVBAR_RUN_LIST_ID, "children"),
         # Where the grid is not drawn again, its rows are patched, and what is above it and what it was drawn under follow.
-        Output(ROW_UPDATES.all(), "data", allow_duplicate=True),
+        Output(_rows.ROW_UPDATES.all(), "data", allow_duplicate=True),
         Output(NAVBAR_RUN_HEAD.all(), "children", allow_duplicate=True),
         Output(NAVBAR_HPARAM_SIGNATURE.all(), "data", allow_duplicate=True),
         Output(STATE_RUN_TABLE_REVISION, "data"),
@@ -655,7 +633,7 @@ def _register_hparam_table(app: Dash) -> None:
             # The grid is built from the same columns: a run that started, finished or was pinned is a change to its rows, made in
             # place so the list keeps its scroll, sort, filters and the selection being made in it (#513). What is said above it,
             # and what it was last drawn under, are in the grid's tree: wildcard outputs, which are there to be written (one each).
-            rows_in_place = RowUpdates(
+            rows_in_place = _rows.RowUpdates(
                 grid=NAVBAR_HPARAM_DATATABLE_ID, replace=grid_rows(rows, swatches=True)
             )
             return (
@@ -667,7 +645,7 @@ def _register_hparam_table(app: Dash) -> None:
             )
         # Selecting runs is work in progress, and the table is drawn again when the columns change under it: what was selected
         # stays so.
-        picked = selected_run_ids(selected_rows)
+        picked = _run_list.selected_run_ids(selected_rows)
         drawn = dmc.Stack(
             [
                 _render_hparam_panel(
@@ -720,7 +698,8 @@ class _Newest(edits.ChartsOnScreen):
     page_json: Annotated[str, State(ids.STATE_PAGE_STORAGE, "data")]
     paging_json: Annotated[str, State(ids.PANEL_PAGING_ID, "data")]
     chips: Annotated[
-        list[str] | None, State(pin_filter_id(RunListSurface.EXPERIMENT), "value", allow_optional=True)
+        list[str] | None,
+        State(pin_filter_id(_run_list.RunListSurface.EXPERIMENT), "value", allow_optional=True),
     ]
 
 
@@ -728,7 +707,7 @@ def _register_newest_runs(app: Dash) -> None:
     @app.callback(
         Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
         Output(chart_view.CHART_BODY.all(), "children", allow_duplicate=True),
-        Output(row_updates_id(RunListSurface.EXPERIMENT), "data", allow_duplicate=True),
+        Output(_rows.row_updates_id(_run_list.RunListSurface.EXPERIMENT), "data", allow_duplicate=True),
         Output(NAVBAR_RUN_HEAD.of(), "children", allow_duplicate=True),
         Output(NAVBAR_HPARAM_SIGNATURE.of(), "data", allow_duplicate=True),
         _Newest.states(),
@@ -802,16 +781,19 @@ class _Outputs:
 class _Act(edits.ChartsOnScreen):
     """What `act_on_runs` reads: the request, the page and paging it is made on, and the charts it redraws."""
 
-    request: Annotated[dict[str, Any] | None, Input(request_store_id(RunListSurface.EXPERIMENT), "data")]
+    request: Annotated[
+        dict[str, Any] | None, Input(_run_list.request_store_id(_run_list.RunListSurface.EXPERIMENT), "data")
+    ]
     page_json: Annotated[str, State(ids.STATE_PAGE_STORAGE, "data")]
     paging_json: Annotated[str, State(ids.PANEL_PAGING_ID, "data")]
     experiment_id: Annotated[int, State(constants.STATE_EXPERIMENT_ID, "data")]
     chips: Annotated[
-        list[str] | None, State(pin_filter_id(RunListSurface.EXPERIMENT), "value", allow_optional=True)
+        list[str] | None,
+        State(pin_filter_id(_run_list.RunListSurface.EXPERIMENT), "value", allow_optional=True),
     ]
 
 
-def _draw_or_hide(store: DataStore[...], request: RunActionRequest, act: _Act) -> _Outputs:
+def _draw_or_hide(store: DataStore[...], request: _run_list.RunActionRequest, act: _Act) -> _Outputs:
     """
     Draw or hide the requested runs: the view's selection of runs, saved with it, so it is the same for everyone who opens it.
 
@@ -829,7 +811,7 @@ def _draw_or_hide(store: DataStore[...], request: RunActionRequest, act: _Act) -
         run.id for run in store.get_runs(act.experiment_id, limit=None, run_ids=request.run_ids)
     )
     drawn = shown_run_ids(store, act.experiment_id, document)
-    now = drawn | asked if request.action is RunAction.DRAW else drawn - asked
+    now = drawn | asked if request.action is _run_list.RunAction.DRAW else drawn - asked
     # What the list shows now: a focused run (`?run=`) or the view's runs, whichever is drawn.
     shown_before = shown_run_ids(store, act.experiment_id, document, paging.focus)
     if now == drawn and paging.focus is None:
@@ -858,7 +840,7 @@ def _draw_or_hide(store: DataStore[...], request: RunActionRequest, act: _Act) -
     )
 
 
-def _compare(request: RunActionRequest, act: _Act) -> _Outputs:
+def _compare(request: _run_list.RunActionRequest, act: _Act) -> _Outputs:
     """Start a comparison of the requested runs, or add them to one, and go to it."""
     store = get_data_store()
     layout = repo.load_page(
@@ -871,7 +853,7 @@ def _compare(request: RunActionRequest, act: _Act) -> _Outputs:
     )
 
 
-def _diff(request: RunActionRequest) -> _Outputs:
+def _diff(request: _run_list.RunActionRequest) -> _Outputs:
     """Open the A/B diff on the requested runs, if there are few enough to read side by side (`diff_of`)."""
     diff = diff_of(request.run_ids)
     if diff.runs is None:
@@ -884,13 +866,13 @@ def _register_run_actions(app: Dash) -> None:
         Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
         Output(chart_view.CHART_BODY.all(), "children", allow_duplicate=True),
         Output(VIEW_NOTIFY_ID, "sendNotifications", allow_duplicate=True),
-        *delete_outputs(RunListSurface.EXPERIMENT),
+        *delete_outputs(_run_list.RunListSurface.EXPERIMENT),
         Output(COMPARE_RUNS_ID, "value", allow_duplicate=True),
         Output(COMPARE_MODAL_ID, "opened", allow_duplicate=True),
-        Output(row_updates_id(RunListSurface.EXPERIMENT), "data", allow_duplicate=True),
+        Output(_rows.row_updates_id(_run_list.RunListSurface.EXPERIMENT), "data", allow_duplicate=True),
         Output(NAVBAR_RUN_HEAD.of(), "children", allow_duplicate=True),
         Output(NAVBAR_HPARAM_SIGNATURE.of(), "data", allow_duplicate=True),
-        Output(navigate_id(RunListSurface.EXPERIMENT), "data"),
+        Output(navigate_id(_run_list.RunListSurface.EXPERIMENT), "data"),
         _Act.states(),
         prevent_initial_call=True,
     )
@@ -900,42 +882,53 @@ def _register_run_actions(app: Dash) -> None:
         act = _Act.model_validate(states)
         if act.request is None:
             raise PreventUpdate
-        request = RunActionRequest.model_validate(act.request)
+        request = _run_list.RunActionRequest.model_validate(act.request)
         match request.action:
-            case RunAction.DRAW | RunAction.HIDE:
+            case _run_list.RunAction.DRAW | _run_list.RunAction.HIDE:
                 return _draw_or_hide(get_data_store(), request, act).outputs(act)
-            case RunAction.DIFF:
+            case _run_list.RunAction.DIFF:
                 return _diff(request).outputs(act)
-            case RunAction.DELETE:
+            case _run_list.RunAction.DELETE:
                 asked = ask_to_delete(request.run_ids)
                 return _Outputs(
                     delete_opened=asked.opened, delete_body=asked.body, delete_pending=asked.pending
                 ).outputs(act)
-            case RunAction.PIN | RunAction.UNPIN:
-                pinned = pin_or_unpin(request, NAVBAR_HPARAM_DATATABLE_ID, RunListSurface.EXPERIMENT)
+            case _run_list.RunAction.PIN | _run_list.RunAction.UNPIN:
+                pinned = pin_or_unpin(
+                    request, NAVBAR_HPARAM_DATATABLE_ID, _run_list.RunListSurface.EXPERIMENT
+                )
                 page = page_model.BasicExperimentPage.model_validate_json(act.page_json)
                 return _Outputs(
                     row_updates=pinned.rows,
                     notices=pinned.notice,
                     **_head_fields(get_data_store(), page, act.experiment_id, act.chips or []),
                 ).outputs(act)
-            case RunAction.COMPARE_NEW | RunAction.COMPARE_ADD | RunAction.COMPARE_PINS:
+            case (
+                _run_list.RunAction.COMPARE_NEW
+                | _run_list.RunAction.COMPARE_ADD
+                | _run_list.RunAction.COMPARE_PINS
+            ):
                 return _compare(request, act).outputs(act)
-            case RunAction.KEEP | RunAction.RELEASE | RunAction.TAG | RunAction.UNTAG:
+            case (
+                _run_list.RunAction.KEEP
+                | _run_list.RunAction.RELEASE
+                | _run_list.RunAction.TAG
+                | _run_list.RunAction.UNTAG
+            ):
                 # As a pin: the rows are patched, and the signature stored, or the list would be drawn again for the
                 # tags it already shows, as the write moves the experiment on, losing the selection and the filter.
-                marked = mark_runs(request, NAVBAR_HPARAM_DATATABLE_ID)
+                marked = _run_list.mark_runs(request, NAVBAR_HPARAM_DATATABLE_ID)
                 page = page_model.BasicExperimentPage.model_validate_json(act.page_json)
                 return _Outputs(
                     row_updates=marked.rows or no_update,
                     notices=marked.notice,
                     **_head_fields(get_data_store(), page, act.experiment_id, act.chips or []),
                 ).outputs(act)
-            case RunAction.REMOVE:
+            case _run_list.RunAction.REMOVE:
                 # Only a comparison holds runs that can be taken out of it.
                 raise PreventUpdate
 
-    register_delete(app, RunListSurface.EXPERIMENT, notify=VIEW_NOTIFY_ID)
+    register_delete(app, _run_list.RunListSurface.EXPERIMENT, notify=VIEW_NOTIFY_ID)
 
 
 def _register_column_search(app: Dash) -> None:
@@ -962,9 +955,9 @@ def _register_column_search(app: Dash) -> None:
 def register_runs_table_callbacks(app: Dash) -> None:
     _register_hparam_table(app)
     _register_newest_runs(app)
-    register_run_list(app, RunListSurface.EXPERIMENT, NAVBAR_HPARAM_DATATABLE_ID)
-    register_navigate(app, navigate_id(RunListSurface.EXPERIMENT))
-    register_row_updates(app, RunListSurface.EXPERIMENT)
-    register_pin_filter(app, RunListSurface.EXPERIMENT, NAVBAR_HPARAM_DATATABLE_ID)
+    _run_list.register_run_list(app, _run_list.RunListSurface.EXPERIMENT, NAVBAR_HPARAM_DATATABLE_ID)
+    register_navigate(app, navigate_id(_run_list.RunListSurface.EXPERIMENT))
+    _rows.register_row_updates(app, _run_list.RunListSurface.EXPERIMENT)
+    register_pin_filter(app, _run_list.RunListSurface.EXPERIMENT, NAVBAR_HPARAM_DATATABLE_ID)
     _register_run_actions(app)
     _register_column_search(app)

@@ -31,18 +31,12 @@ from dlboard import models
 from dlboard.serve import ClientsideScript, Icon, get_data_store, icon, tooltip
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId
 from dlboard.serve._pages._dash_helpers import busy_while_running, notice, require_triggered_id
+from dlboard.serve._pages._experiment import _chart_settings_form
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _panel_view as panel_view
-from dlboard.serve._pages._experiment._chart_settings_form import (
-    FieldID,
-    FieldPattern,
-    key_picker_options,
-    merge_chart_param_values,
-    setting_input,
-)
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog
 from dlboard.serve._pages._experiment._page_repository import load_page, ref_of
 from dlboard.serve._pages._experiment._paging import Paging, chart_matches, fuzzy_match
@@ -61,9 +55,9 @@ SETTINGS_FORM_ID: DivId[ids.ExperimentPage] = DivId("chart-settings-form")
 SETTINGS_APPLY_ID: ButtonId[ids.ExperimentPage] = ButtonId("chart-settings-apply")
 SETTINGS_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("chart-settings-cancel")
 
-LAYER_PARAM: Final = FieldPattern("layer-param")
+LAYER_PARAM: Final = _chart_settings_form.FieldPattern("layer-param")
 """A setting's input in the form, as the chart editor's `CHART_PARAM` is: they may both be open."""
-LAYER_SET: Final = FieldPattern("layer-set")
+LAYER_SET: Final = _chart_settings_form.FieldPattern("layer-set")
 """Whether the form sets a setting (its box), or leaves it to each chart."""
 
 _SET_ON_CHANGE_JS: Final = ClientsideScript(Path(__file__).with_name("layer_set_on_change.js"))
@@ -261,7 +255,7 @@ def _row(
                 ]
             ),
             html.Div(
-                setting_input(
+                _chart_settings_form.setting_input(
                     name, field, catalog, override=current.get(name), pattern=LAYER_PARAM, labelled=False
                 ),
                 className="dl-chart-settings-value",
@@ -392,7 +386,9 @@ def _applied(ctx: _ApplyCtx, target: SettingsTarget) -> edits.PageEdit:
         get_data_store(), ref_of(page_model.BasicExperimentPage.model_validate_json(ctx.page_json))
     )
     fields = layerable_fields(chart.chart_type for chart in _reached(stored, target))
-    values = merge_chart_param_values(ctx.values, ctx.checked_values, ctx.field_ids, fields)
+    values = _chart_settings_form.merge_chart_param_values(
+        ctx.values, ctx.checked_values, ctx.field_ids, fields
+    )
     shown = [fid["field"] for fid in ctx.set_ids]
     chosen = {
         name: values[name]
@@ -548,14 +544,14 @@ def _register_key_search(app: Dash) -> None:
         It lists a page of the names: a name past the first page (`epoch`, of an experiment of more metrics than that)
         could not be picked at all without it. The field is the form's own, of the charts the form is for.
         """
-        field_name = require_triggered_id(FieldID).field
+        field_name = require_triggered_id(_chart_settings_form.FieldID).field
         page = page_model.BasicExperimentPage.model_validate_json(page_json)
         reached = _reached(page, SettingsTarget.model_validate(target))
         field = layerable_fields(chart.chart_type for chart in reached).get(field_name)
         if field is None or field.column_kind is None:
             raise PreventUpdate
         kept = value if isinstance(value, list) else [value] if value else list[str]()
-        return key_picker_options(
+        return _chart_settings_form.key_picker_options(
             field, ColumnCatalog.of_page(get_data_store(), page), search=search or "", keep=kept
         )
 

@@ -12,7 +12,6 @@ from dlboard.models import HyperParams, NewHyperParams, PinColor, Run
 from dlboard.plugins.charts.file_list import FileListChart
 from dlboard.plugins.charts.image_series import ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
-from dlboard.serve._pages._experiment import _column_catalog as column_catalog
 from dlboard.serve._pages._experiment import _runs_table as run_table
 from dlboard.serve._pages._pins._pin_view import PinCell
 
@@ -172,7 +171,7 @@ def test_the_columns_picker_offers_the_newest_runs_keys_and_keeps_an_older_one_i
     offered: list[str],
 ) -> None:
     """Runs are unbounded, so their keys are read from the newest few; a column already shown stays shown (#454)."""
-    monkeypatch.setattr(column_catalog, "SUMMARY_RUNS", 1)
+    monkeypatch.setattr(models, "SUMMARY_RUNS", 1)
     older, newer = (store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(2))
     store.log_hyperparams(NewHyperParams.from_raw(older.id, experiment_id, {"momentum": 0.9}))
     store.log_hyperparams(NewHyperParams.from_raw(newer.id, experiment_id, {"lr": 0.1}))

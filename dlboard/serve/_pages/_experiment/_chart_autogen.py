@@ -15,18 +15,7 @@ from collections import Counter
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal
 
-from dlboard.models import (
-    RUN_CONTEXT_DIFF_KEY,
-    Artifact,
-    ChartInstance,
-    ChartType,
-    ChartTypeRegistry,
-    ColumnKind,
-    KeyPatterns,
-    OverlayKey,
-    PanelInstance,
-    family_template,
-)
+from dlboard import models
 from dlboard.plugins.charts.bar_chart import BarChart
 from dlboard.plugins.charts.console import ConsoleChart
 from dlboard.plugins.charts.file_list import FileListChart
@@ -100,7 +89,7 @@ def split_group_name(key: str, delimiter: str, mode: SplitMode) -> str:
     return parts[0] if mode == "prefix" else parts[-1]
 
 
-def panel_name_for_group(group: str, kind: ColumnKind, *, granularity: str | None = None) -> str:
+def panel_name_for_group(group: str, kind: models.ColumnKind, *, granularity: str | None = None) -> str:
     """
     The target panel name for a group, disambiguated by kind so metric/artifact/histogram panels never collide.
 
@@ -109,19 +98,19 @@ def panel_name_for_group(group: str, kind: ColumnKind, *, granularity: str | Non
     adjacent but distinct panels instead of competing for one.
     """
     match kind:
-        case ColumnKind.ARTIFACT:
+        case models.ColumnKind.ARTIFACT:
             name = f"{group}{ARTIFACT_PANEL_SUFFIX}"
-        case ColumnKind.HISTOGRAM:
+        case models.ColumnKind.HISTOGRAM:
             name = f"{group}{HISTOGRAM_PANEL_SUFFIX}"
         case (
-            ColumnKind.METRIC
-            | ColumnKind.HPARAM
-            | ColumnKind.GROUPING
-            | ColumnKind.LAYER
-            | ColumnKind.SERIES_BAND
-            | ColumnKind.FAMILY
-            | ColumnKind.CLAIMED
-            | ColumnKind.RUN_CONTEXT
+            models.ColumnKind.METRIC
+            | models.ColumnKind.HPARAM
+            | models.ColumnKind.GROUPING
+            | models.ColumnKind.LAYER
+            | models.ColumnKind.SERIES_BAND
+            | models.ColumnKind.FAMILY
+            | models.ColumnKind.CLAIMED
+            | models.ColumnKind.RUN_CONTEXT
         ):
             name = group
     return f"{name} ({granularity})" if granularity else name
@@ -129,7 +118,7 @@ def panel_name_for_group(group: str, kind: ColumnKind, *, granularity: str | Non
 
 def default_chart_for_metric(
     column: str, *, single_value: bool = False
-) -> ChartInstance[typing.Any, typing.Any]:
+) -> models.ChartInstance[typing.Any, typing.Any]:
     """
     The sensible default chart for a metric column: a line chart against `step`.
 
@@ -138,16 +127,18 @@ def default_chart_for_metric(
     value across runs instead -- a line chart of a single point per run isn't a chart at all.
     """
     if single_value:
-        return ChartInstance(chart_type=BarChart.name, parameters={"metrics": [column], "x_axis": "run_id"})
-    return ChartInstance(chart_type=LineChart.name, parameters={"metrics": [column], "x_axis": "step"})
+        return models.ChartInstance(
+            chart_type=BarChart.name, parameters={"metrics": [column], "x_axis": "run_id"}
+        )
+    return models.ChartInstance(chart_type=LineChart.name, parameters={"metrics": [column], "x_axis": "step"})
 
 
-def default_chart_for_histogram(key: str) -> ChartInstance[typing.Any, typing.Any]:
+def default_chart_for_histogram(key: str) -> models.ChartInstance[typing.Any, typing.Any]:
     """The default chart for a histogram key: its heatmap, the view that shows the whole distribution over steps."""
-    return ChartInstance(chart_type=HistogramChart.name, parameters={"key": key})
+    return models.ChartInstance(chart_type=HistogramChart.name, parameters={"key": key})
 
 
-ARTIFACT_CHART_TYPES: typing.Final[tuple[type[ChartType[typing.Any, typing.Any, typing.Any]], ...]] = (
+ARTIFACT_CHART_TYPES: typing.Final[tuple[type[models.ChartType[typing.Any, typing.Any, typing.Any]], ...]] = (
     GitDiffChart,
     RunContextChart,
     ConsoleChart,
@@ -165,24 +156,29 @@ _RUN_CONTEXT_CHARTS: Final = frozenset(c.name for c in ARTIFACT_CHART_TYPES if c
 """The chart types that display the runs' context: an artifact one of them claims is charted with the rest of it."""
 
 
-def default_artifact_chart(artifact: Artifact) -> str | None:
+def default_artifact_chart(artifact: models.Artifact) -> str | None:
     """
     The name of the chart type that displays `artifact` by default, or `None` if none of the built-in ones can.
 
-    Each chart type says what it can display (`ChartType.can_display_artifact`), so an artifact no
+    Each chart type says what it can display (`models.ChartType.can_display_artifact`), so an artifact no
     chart type claims gets no generated chart instead of one that can't show it.
     """
     return next((c.name for c in ARTIFACT_CHART_TYPES if c.can_display_artifact(artifact)), None)
 
 
-def default_run_context_chart() -> ChartInstance[typing.Any, typing.Any] | None:
+def default_run_context_chart() -> models.ChartInstance[typing.Any, typing.Any] | None:
     """
     The chart of what produced each run, of the first built-in chart type that displays it, or `None` if none does.
 
-    Each chart type says whether it can (`ChartType.can_display_run_context`), as it says which artifacts it displays.
+    Each chart type says whether it can (`models.ChartType.can_display_run_context`), as it says which artifacts it displays.
     """
     return next(
-        (ChartInstance(chart_type=c.name) for c in ARTIFACT_CHART_TYPES if c.can_display_run_context()), None
+        (
+            models.ChartInstance(chart_type=c.name)
+            for c in ARTIFACT_CHART_TYPES
+            if c.can_display_run_context()
+        ),
+        None,
     )
 
 
@@ -193,7 +189,7 @@ class ArtifactChart(typing.NamedTuple):
     """The key it charts, or for a directory of files the prefix it charts (`checkpoints/`)."""
     group_key: str
     """One real key it covers, which decides the panel it lands in (`split_group_name`)."""
-    chart: ChartInstance[typing.Any, typing.Any]
+    chart: models.ChartInstance[typing.Any, typing.Any]
 
 
 def default_artifact_charts(keys: typing.Iterable[str], catalog: ColumnCatalog) -> list[ArtifactChart]:
@@ -215,7 +211,9 @@ def default_artifact_charts(keys: typing.Iterable[str], catalog: ColumnCatalog) 
     not_listed = {key for key in keys if catalog.artifact_chart_types[key] != FileListChart.name}
     images = {key for key in keys if catalog.artifact_chart_types[key] == ImageChart.name}
     drawn_over_images = {
-        key for key in catalog.artifacts if (parsed := OverlayKey.parse(key)) and parsed.image_key in images
+        key
+        for key in catalog.artifacts
+        if (parsed := models.OverlayKey.parse(key)) and parsed.image_key in images
     }
     charts: list[ArtifactChart] = []
     directories: set[str] = set()
@@ -229,26 +227,28 @@ def default_artifact_charts(keys: typing.Iterable[str], catalog: ColumnCatalog) 
             metrics = catalog.template_metrics.get(key, ()) if chart_type == PlotlyChart.name else ()
             parameters = {"key": key, **({"metrics": list(metrics)} if metrics else {})}
             charts.append(
-                ArtifactChart(key, key, ChartInstance(chart_type=chart_type, parameters=parameters))
+                ArtifactChart(key, key, models.ChartInstance(chart_type=chart_type, parameters=parameters))
             )
         elif (prefix := f"{directory}/") not in directories:
             directories.add(prefix)
             charts.append(
                 ArtifactChart(
-                    prefix, key, ChartInstance(chart_type=chart_type, parameters={"key_prefix": prefix})
+                    prefix,
+                    key,
+                    models.ChartInstance(chart_type=chart_type, parameters={"key_prefix": prefix}),
                 )
             )
     return charts
 
 
 class ClaimedChart(typing.NamedTuple):
-    """A chart a chart type made of some keys it claimed (`ChartType.claim_keys`)."""
+    """A chart a chart type made of some keys it claimed (`models.ChartType.claim_keys`)."""
 
     key: str
     """The first key it covers: what it is listed as, and whose panel it lands in."""
-    kind: Literal[ColumnKind.METRIC, ColumnKind.ARTIFACT]
+    kind: Literal[models.ColumnKind.METRIC, models.ColumnKind.ARTIFACT]
     """The kind of that key, which names the panel (`panel_name_for_group`)."""
-    chart: ChartInstance[typing.Any, typing.Any]
+    chart: models.ChartInstance[typing.Any, typing.Any]
     metrics: frozenset[str]
     """Every metric it charts."""
     artifacts: frozenset[str]
@@ -261,30 +261,32 @@ class ClaimedChart(typing.NamedTuple):
 
 def claimed_charts(metrics: typing.Sequence[str], artifacts: typing.Sequence[str]) -> list[ClaimedChart]:
     """
-    The charts the registered chart types claim of these keys (`ChartType.claim_keys`), in the order they registered.
+    The charts the registered chart types claim of these keys (`models.ChartType.claim_keys`), in the order they registered.
 
     Each is offered the keys none before it claimed, and a claim of a key it was not offered (or of none) is refused, so
     a key is charted once.
     """
     free_metrics, free_artifacts = set(metrics), set(artifacts)
     claimed: list[ClaimedChart] = []
-    for chart_type in ChartTypeRegistry.chart_types():
+    for chart_type in models.ChartTypeRegistry.chart_types():
         offered = [k for k in metrics if k in free_metrics], [k for k in artifacts if k in free_artifacts]
         for claim in chart_type.claim_keys(*offered):
             if not claim.metrics <= free_metrics or not claim.artifacts <= free_artifacts:
                 continue
             first = next((k for k in metrics if k in claim.metrics), None)
             key, kind = (
-                (first, ColumnKind.METRIC)
+                (first, models.ColumnKind.METRIC)
                 if first is not None
-                else (next((k for k in artifacts if k in claim.artifacts), None), ColumnKind.ARTIFACT)
+                else (next((k for k in artifacts if k in claim.artifacts), None), models.ColumnKind.ARTIFACT)
             )
             if key is None:
                 continue
             free_metrics -= claim.metrics
             free_artifacts -= claim.artifacts
             parameters: BaseModel = claim.parameters
-            chart = ChartInstance(chart_type=chart_type.name, parameters=parameters.model_dump(mode="json"))
+            chart = models.ChartInstance(
+                chart_type=chart_type.name, parameters=parameters.model_dump(mode="json")
+            )
             claimed.append(ClaimedChart(key, kind, chart, claim.metrics, claim.artifacts))
     return claimed
 
@@ -297,11 +299,11 @@ def _templates(key: str, delimiter: str) -> list[str]:
     """
     The templates `key` may be one of a family by: its digits, and the last segment of a key at least three deep.
 
-    `layer_#/grad_norm` (`family_template`) stands for the digits, `test/f1/*` for the classes of a metric: never the
+    `layer_#/grad_norm` (`models.family_template`) stands for the digits, `test/f1/*` for the classes of a metric: never the
     metrics of a split (`train/*`).
     """
-    digits = family_template(key)
-    segments = key.split(delimiter) if delimiter and not KeyPatterns((key,)).wildcards else list[str]()
+    digits = models.family_template(key)
+    segments = key.split(delimiter) if delimiter and not models.KeyPatterns((key,)).wildcards else list[str]()
     return [
         *([digits] if digits != key else []),
         *([delimiter.join([*segments[:-1], "*"])] if len(segments) >= 3 else []),  # noqa: PLR2004 -- a class of a metric
@@ -339,7 +341,7 @@ def metric_families(keys: typing.Sequence[str], delimiter: str) -> dict[str, lis
 def family_panel_name(template: str, delimiter: str, mode: SplitMode) -> str:
     """The panel a family's chart lands in: the group of what its template names, less a class's wildcard (`test/f1`)."""
     group = split_group_name(template.removesuffix(f"{delimiter}*"), delimiter, mode)
-    return panel_name_for_group(group, ColumnKind.FAMILY)
+    return panel_name_for_group(group, models.ColumnKind.FAMILY)
 
 
 CLASS_CHARTS_MAX: Final = 50
@@ -352,7 +354,7 @@ family of that many series.
 
 def family_charts(
     template: str, members: typing.Sequence[str], *, single_value: bool
-) -> list[ChartInstance[typing.Any, typing.Any]]:
+) -> list[models.ChartInstance[typing.Any, typing.Any]]:
     """
     The charts of the family of `members` that `template` names, in place of a chart of each, by the family's shape.
 
@@ -361,14 +363,16 @@ def family_charts(
     are one line chart of all of them, and past what a line chart draws (`DEFAULT_MAX_METRICS`) a band of their spread.
     """
     if single_value:
-        return [ChartInstance(chart_type=BarChart.name, parameters={"metrics": [template]})]
+        return [models.ChartInstance(chart_type=BarChart.name, parameters={"metrics": [template]})]
     if template.endswith("*") and len(members) <= CLASS_CHARTS_MAX:
         return [default_chart_for_metric(member) for member in members]
     if len(members) <= DEFAULT_MAX_METRICS:
         return [
-            ChartInstance(chart_type=LineChart.name, parameters={"metrics": [template], "x_axis": "step"})
+            models.ChartInstance(
+                chart_type=LineChart.name, parameters={"metrics": [template], "x_axis": "step"}
+            )
         ]
-    return [ChartInstance(chart_type=SeriesBandChart.name, parameters={"metrics": [template]})]
+    return [models.ChartInstance(chart_type=SeriesBandChart.name, parameters={"metrics": [template]})]
 
 
 def _exclude_pattern(word: str) -> re.Pattern[str]:
@@ -411,7 +415,7 @@ def group_keys_into_panels(  # noqa: PLR0913
     lightning: bool = False,
     keep: KeyFilter = KeyFilter(),  # noqa: B008 -- immutable
     claims: typing.Sequence[ClaimedChart] = (),
-) -> dict[str, list[tuple[str, ColumnKind]]]:
+) -> dict[str, list[tuple[str, models.ColumnKind]]]:
     """
     Every known metric/artifact key, grouped by `delimiter`/`mode` under the panel it'd land in.
 
@@ -422,7 +426,7 @@ def group_keys_into_panels(  # noqa: PLR0913
     callers should gate it on `ExperimentSource.PYTORCH_LIGHTNING`.
     Only the keys `keep` keeps are grouped, so a panel it leaves empty is not there at all.
     """
-    panels: dict[str, list[tuple[str, ColumnKind]]] = {}
+    panels: dict[str, list[tuple[str, models.ColumnKind]]] = {}
     covered = frozenset[str]().union(*(claim.metrics for claim in claims))
     families = {
         t: keys for t, keys in metric_families(catalog.metrics, delimiter).items() if covered.isdisjoint(keys)
@@ -433,33 +437,35 @@ def group_keys_into_panels(  # noqa: PLR0913
             continue
         granularity = lightning_granularity(column) if lightning else None
         group = split_group_name(column, delimiter, mode)
-        panel_name = panel_name_for_group(group, ColumnKind.METRIC, granularity=granularity)
-        panels.setdefault(panel_name, []).append((column, ColumnKind.METRIC))
+        panel_name = panel_name_for_group(group, models.ColumnKind.METRIC, granularity=granularity)
+        panels.setdefault(panel_name, []).append((column, models.ColumnKind.METRIC))
     for template in families:
         panels.setdefault(family_panel_name(template, delimiter, mode), []).append(
-            (template, ColumnKind.FAMILY)
+            (template, models.ColumnKind.FAMILY)
         )
     for claim in claims:
-        panels.setdefault(claim.panel_name(delimiter, mode), []).append((claim.key, ColumnKind.CLAIMED))
+        panels.setdefault(claim.panel_name(delimiter, mode), []).append(
+            (claim.key, models.ColumnKind.CLAIMED)
+        )
     # A run's uncommitted changes are part of what produced it: their diff goes beside the runs' context, after it.
-    with_context: list[tuple[str, ColumnKind]] = []
+    with_context: list[tuple[str, models.ColumnKind]] = []
     claimed_artifacts = frozenset[str]().union(*(claim.artifacts for claim in claims))
     unclaimed_artifacts = [key for key in catalog.artifact_chart_types if key not in claimed_artifacts]
     for artifact in default_artifact_charts(unclaimed_artifacts, catalog):
-        if artifact.group_key == RUN_CONTEXT_DIFF_KEY:
-            with_context.append((artifact.label, ColumnKind.ARTIFACT))
+        if artifact.group_key == models.RUN_CONTEXT_DIFF_KEY:
+            with_context.append((artifact.label, models.ColumnKind.ARTIFACT))
             continue
         group = split_group_name(artifact.group_key, delimiter, mode)
-        panels.setdefault(panel_name_for_group(group, ColumnKind.ARTIFACT), []).append(
-            (artifact.label, ColumnKind.ARTIFACT)
+        panels.setdefault(panel_name_for_group(group, models.ColumnKind.ARTIFACT), []).append(
+            (artifact.label, models.ColumnKind.ARTIFACT)
         )
     for key in catalog.histograms:
         group = split_group_name(key, delimiter, mode)
-        panels.setdefault(panel_name_for_group(group, ColumnKind.HISTOGRAM), []).append(
-            (key, ColumnKind.HISTOGRAM)
+        panels.setdefault(panel_name_for_group(group, models.ColumnKind.HISTOGRAM), []).append(
+            (key, models.ColumnKind.HISTOGRAM)
         )
     if catalog.run_context and default_run_context_chart() is not None:
-        with_context.insert(0, (RUN_CONTEXT_LABEL, ColumnKind.RUN_CONTEXT))
+        with_context.insert(0, (RUN_CONTEXT_LABEL, models.ColumnKind.RUN_CONTEXT))
     if with_context:
         panels.setdefault(RUN_CONTEXT_PANEL, []).extend(with_context)
     kept = {
@@ -468,7 +474,7 @@ def group_keys_into_panels(  # noqa: PLR0913
     return {name: keys for name, keys in kept.items() if keys}
 
 
-def panel_to_open(panels: typing.Sequence[PanelInstance[typing.Any, typing.Any]]) -> list[str]:
+def panel_to_open(panels: typing.Sequence[models.PanelInstance[typing.Any, typing.Any]]) -> list[str]:
     """The panels auto-generate leaves open: the first one small enough to render at once, or none."""
     return [p.name for p in panels if len(p.charts) <= AUTO_OPEN_MAX_CHARTS][:1]
 
@@ -481,8 +487,8 @@ chart each, and a page of thousands of charts. The keys left out stay uncharted,
 
 
 def limit_panel_groups(
-    groups: dict[str, list[tuple[str, ColumnKind]]], limit: int = AUTO_MAX_CHARTS
-) -> tuple[dict[str, list[tuple[str, ColumnKind]]], int]:
+    groups: dict[str, list[tuple[str, models.ColumnKind]]], limit: int = AUTO_MAX_CHARTS
+) -> tuple[dict[str, list[tuple[str, models.ColumnKind]]], int]:
     """
     At most `limit` charts of `groups`, and how many charts were left out.
 
@@ -491,9 +497,9 @@ def limit_panel_groups(
     is kept stays in its order.
     """
     entries = [(panel, entry) for panel, entries in groups.items() for entry in entries]
-    spend_first = sorted(range(len(entries)), key=lambda at: entries[at][1][1] is ColumnKind.METRIC)
+    spend_first = sorted(range(len(entries)), key=lambda at: entries[at][1][1] is models.ColumnKind.METRIC)
     kept_at = set(spend_first[:limit])
-    kept: dict[str, list[tuple[str, ColumnKind]]] = {}
+    kept: dict[str, list[tuple[str, models.ColumnKind]]] = {}
     for at, (panel, entry) in enumerate(entries):
         if at in kept_at:
             kept.setdefault(panel, []).append(entry)
@@ -508,7 +514,7 @@ def build_auto_panels(  # noqa: PLR0913
     lightning: bool = False,
     keep: KeyFilter = KeyFilter(),  # noqa: B008 -- immutable
     single_value: Callable[[list[str]], frozenset[str]] = lambda _keys: frozenset(),
-) -> list[PanelInstance[typing.Any, typing.Any]]:
+) -> list[models.PanelInstance[typing.Any, typing.Any]]:
     """
     A full set of panels for a brand-new (empty) view: one default chart per key `keep` keeps, grouped by panel.
 
@@ -532,38 +538,38 @@ def build_auto_panels(  # noqa: PLR0913
     # A family is judged by one of its metrics: they share a name, and so how they were logged.
     single = single_value(
         [
-            *(key for key, kind in charted if kind is ColumnKind.METRIC),
-            *(families[key][0] for key, kind in charted if kind is ColumnKind.FAMILY),
+            *(key for key, kind in charted if kind is models.ColumnKind.METRIC),
+            *(families[key][0] for key, kind in charted if kind is models.ColumnKind.FAMILY),
         ]
     )
     run_context = default_run_context_chart()
 
-    def charts_for(key: str, kind: ColumnKind) -> list[ChartInstance[typing.Any, typing.Any]]:
+    def charts_for(key: str, kind: models.ColumnKind) -> list[models.ChartInstance[typing.Any, typing.Any]]:
         match kind:
-            case ColumnKind.METRIC:
+            case models.ColumnKind.METRIC:
                 return [default_chart_for_metric(key, single_value=key in single)]
-            case ColumnKind.ARTIFACT:
+            case models.ColumnKind.ARTIFACT:
                 return [artifact_charts[key]]
-            case ColumnKind.HISTOGRAM:
+            case models.ColumnKind.HISTOGRAM:
                 return [default_chart_for_histogram(key)]
-            case ColumnKind.FAMILY:
+            case models.ColumnKind.FAMILY:
                 return family_charts(key, families[key], single_value=families[key][0] in single)
-            case ColumnKind.CLAIMED:
+            case models.ColumnKind.CLAIMED:
                 return [claimed[key]]
-            case ColumnKind.RUN_CONTEXT if run_context is not None:
+            case models.ColumnKind.RUN_CONTEXT if run_context is not None:
                 return [run_context]
             case (
-                ColumnKind.HPARAM
-                | ColumnKind.GROUPING
-                | ColumnKind.LAYER
-                | ColumnKind.RUN_CONTEXT
-                | ColumnKind.SERIES_BAND
+                models.ColumnKind.HPARAM
+                | models.ColumnKind.GROUPING
+                | models.ColumnKind.LAYER
+                | models.ColumnKind.RUN_CONTEXT
+                | models.ColumnKind.SERIES_BAND
             ):
                 msg = f"no chart is generated for a {kind} key"
                 raise ValueError(msg)
 
     return [
-        PanelInstance(
+        models.PanelInstance(
             name=panel_name, charts=[chart for key, kind in keys for chart in charts_for(key, kind)]
         )
         for panel_name, keys in groups.items()
@@ -581,7 +587,7 @@ class LoggedKeys(typing.NamedTuple):
 
 
 def find_uncharted_keys(
-    panels: typing.Iterable[PanelInstance[typing.Any, typing.Any]], catalog: ColumnCatalog
+    panels: typing.Iterable[models.PanelInstance[typing.Any, typing.Any]], catalog: ColumnCatalog
 ) -> LoggedKeys:
     """Diff every known metric/artifact key against what's already charted somewhere on the page."""
     charted_metrics: set[str] = set()
@@ -601,7 +607,7 @@ def find_uncharted_keys(
         charted_histograms |= request.histograms
         charted_context |= request.run_context
 
-    covered = KeyPatterns(tuple(charted_patterns))
+    covered = models.KeyPatterns(tuple(charted_patterns))
     return LoggedKeys(
         metrics=[c for c in catalog.metrics if c not in charted_metrics and not covered.matches(c)],
         artifacts=[
@@ -615,7 +621,7 @@ def find_uncharted_keys(
 
 
 def find_charted_keys(
-    panels: typing.Iterable[PanelInstance[typing.Any, typing.Any]], catalog: ColumnCatalog
+    panels: typing.Iterable[models.PanelInstance[typing.Any, typing.Any]], catalog: ColumnCatalog
 ) -> LoggedKeys:
     """The catalog's keys that a chart in `panels` reads: every one `find_uncharted_keys` leaves out."""
     uncharted = find_uncharted_keys(panels, catalog)
@@ -633,12 +639,12 @@ def find_charted_keys(
 
 
 SuggestionKind = Literal[
-    ColumnKind.METRIC,
-    ColumnKind.FAMILY,
-    ColumnKind.CLAIMED,
-    ColumnKind.ARTIFACT,
-    ColumnKind.HISTOGRAM,
-    ColumnKind.RUN_CONTEXT,
+    models.ColumnKind.METRIC,
+    models.ColumnKind.FAMILY,
+    models.ColumnKind.CLAIMED,
+    models.ColumnKind.ARTIFACT,
+    models.ColumnKind.HISTOGRAM,
+    models.ColumnKind.RUN_CONTEXT,
 ]
 """The kinds of key a `Suggestion` can be for, in the order the drawer lists them."""
 
@@ -649,7 +655,7 @@ class Suggestion(typing.NamedTuple):
     key: str
     kind: SuggestionKind
     panel_name: str
-    charts: tuple[ChartInstance[typing.Any, typing.Any], ...]
+    charts: tuple[models.ChartInstance[typing.Any, typing.Any], ...]
 
     @property
     def selection_value(self) -> str:
@@ -664,9 +670,11 @@ class SuggestSort(StrEnum):
     PANEL = "panel"
 
 
-def parse_selection(values: typing.Iterable[str]) -> frozenset[tuple[ColumnKind, str]]:
+def parse_selection(values: typing.Iterable[str]) -> frozenset[tuple[models.ColumnKind, str]]:
     """The (kind, key) pairs behind checkbox values made by `Suggestion.selection_value`."""
-    return frozenset((ColumnKind(kind), key) for kind, _, key in (value.partition(":") for value in values))
+    return frozenset(
+        (models.ColumnKind(kind), key) for kind, _, key in (value.partition(":") for value in values)
+    )
 
 
 def visible_suggestions(
@@ -693,7 +701,7 @@ def family_suggestion(
     """The suggestion of the family `template` names (`metric_families`): its charts by its shape (`family_charts`)."""
     return Suggestion(
         key=template,
-        kind=ColumnKind.FAMILY,
+        kind=models.ColumnKind.FAMILY,
         panel_name=family_panel_name(template, delimiter, mode),
         charts=tuple(family_charts(template, members, single_value=members[0] in single_value)),
     )
@@ -728,10 +736,10 @@ def build_suggestions(  # noqa: PLR0913
     suggestions = [
         Suggestion(
             key=column,
-            kind=ColumnKind.METRIC,
+            kind=models.ColumnKind.METRIC,
             panel_name=panel_name_for_group(
                 split_group_name(column, delimiter, mode),
-                ColumnKind.METRIC,
+                models.ColumnKind.METRIC,
                 granularity=lightning_granularity(column) if lightning else None,
             ),
             charts=(default_chart_for_metric(column, single_value=column in single_value),),
@@ -744,15 +752,15 @@ def build_suggestions(  # noqa: PLR0913
         for template, members in families.items()
     )
     suggestions.extend(
-        Suggestion(claim.key, ColumnKind.CLAIMED, claim.panel_name(delimiter, mode), (claim.chart,))
+        Suggestion(claim.key, models.ColumnKind.CLAIMED, claim.panel_name(delimiter, mode), (claim.chart,))
         for claim in claims
     )
     suggestions.extend(
         Suggestion(
             key=artifact.label,
-            kind=ColumnKind.ARTIFACT,
+            kind=models.ColumnKind.ARTIFACT,
             panel_name=panel_name_for_group(
-                split_group_name(artifact.group_key, delimiter, mode), ColumnKind.ARTIFACT
+                split_group_name(artifact.group_key, delimiter, mode), models.ColumnKind.ARTIFACT
             ),
             charts=(artifact.chart,),
         )
@@ -763,22 +771,24 @@ def build_suggestions(  # noqa: PLR0913
     suggestions.extend(
         Suggestion(
             key=key,
-            kind=ColumnKind.HISTOGRAM,
-            panel_name=panel_name_for_group(split_group_name(key, delimiter, mode), ColumnKind.HISTOGRAM),
+            kind=models.ColumnKind.HISTOGRAM,
+            panel_name=panel_name_for_group(
+                split_group_name(key, delimiter, mode), models.ColumnKind.HISTOGRAM
+            ),
             charts=(default_chart_for_histogram(key),),
         )
         for key in uncharted.histograms
     )
     if uncharted.run_context and (run_context := default_run_context_chart()) is not None:
         suggestions.append(
-            Suggestion(RUN_CONTEXT_LABEL, ColumnKind.RUN_CONTEXT, RUN_CONTEXT_PANEL, (run_context,))
+            Suggestion(RUN_CONTEXT_LABEL, models.ColumnKind.RUN_CONTEXT, RUN_CONTEXT_PANEL, (run_context,))
         )
     return suggestions
 
 
 def suggestions_for_panel(
     suggestions: typing.Iterable[Suggestion],
-    panel: PanelInstance[typing.Any, typing.Any],
+    panel: models.PanelInstance[typing.Any, typing.Any],
     charted: typing.Iterable[Suggestion],
 ) -> list[Suggestion]:
     """

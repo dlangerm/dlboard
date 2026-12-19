@@ -21,16 +21,7 @@ import typing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import (
-    AfterValidator,
-    BaseModel,
-    BeforeValidator,
-    Field,
-    JsonValue,
-    TypeAdapter,
-    ValidationError,
-    computed_field,
-)
+import pydantic
 
 from dlboard.models import NO_DATA_COLUMNS, RenderContext
 from dlboard.serve._pages._experiment._page_model import group_panels_by_tab
@@ -82,22 +73,22 @@ class PageSizes(UrlState, frozen=True, extra="ignore"):
         """Parse the `SIZES_COOKIE` value; a missing or malformed one just means the defaults."""
         try:
             return cls.model_validate_json(raw or "{}")
-        except ValidationError:
+        except pydantic.ValidationError:
             return cls()
 
 
-class ChartPaging(BaseModel, frozen=True, extra="forbid"):
+class ChartPaging(pydantic.BaseModel, frozen=True, extra="forbid"):
     """One panel's chart filter and which page of the filtered charts is showing."""
 
     q: str = ""
-    page: int = Field(default=1, ge=1)
+    page: int = pydantic.Field(default=1, ge=1)
 
 
-_CHARTS_ADAPTER: typing.Final = TypeAdapter(dict[str, ChartPaging])
+_CHARTS_ADAPTER: typing.Final = pydantic.TypeAdapter(dict[str, ChartPaging])
 
 
-def _load_json[T](value: str | T) -> JsonValue | T:
-    """A JSON query value (`?hidden=[3,7]`) parsed, for a `BeforeValidator`; anything else is left for validation to judge."""
+def _load_json[T](value: str | T) -> pydantic.JsonValue | T:
+    """A JSON query value (`?hidden=[3,7]`) parsed, for a `pydantic.BeforeValidator`; anything else is left for validation to judge."""
     return json.loads(value) if isinstance(value, str) else value
 
 
@@ -109,27 +100,29 @@ def _drop_default_charts(charts: dict[str, ChartPaging]) -> dict[str, ChartPagin
 class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     """Which slice of the experiment page is showing. See the module docstring."""
 
-    panel_q: str = Field(default="", alias="panels_q")
+    panel_q: str = pydantic.Field(default="", alias="panels_q")
     """Fuzzy filter on panel names, over the active tab's panels."""
 
-    panel_page: int = Field(default=1, ge=1, alias="panels_page")
+    panel_page: int = pydantic.Field(default=1, ge=1, alias="panels_page")
 
     charts: Annotated[
-        dict[str, ChartPaging], BeforeValidator(_load_json), AfterValidator(_drop_default_charts)
-    ] = Field(default_factory=dict)
+        dict[str, ChartPaging],
+        pydantic.BeforeValidator(_load_json),
+        pydantic.AfterValidator(_drop_default_charts),
+    ] = pydantic.Field(default_factory=dict)
     """Per panel (by name): its chart filter and page. A panel absent here is unfiltered, on page 1."""
 
-    sizes: PageSizes = Field(default_factory=PageSizes)
+    sizes: PageSizes = pydantic.Field(default_factory=PageSizes)
 
     tab: str | None = None
     """The tab being shown (`""` for the ungrouped one); `None`, or one with no panel left, shows the first."""
 
-    open_panels: Annotated[tuple[str, ...] | None, BeforeValidator(_load_json)] = Field(
+    open_panels: Annotated[tuple[str, ...] | None, pydantic.BeforeValidator(_load_json)] = pydantic.Field(
         default=None, alias="open"
     )
     """The panels open, by name; `None` until the viewer opens or closes one, which opens just the first."""
 
-    focus: int | None = Field(default=None, ge=1, alias="run")
+    focus: int | None = pydantic.Field(default=None, ge=1, alias="run")
     """
     The one run the charts draw instead of the view's, from a link to a run (`?run=`); `None` draws the view's own.
 
@@ -137,7 +130,9 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     what is drawn for you and no one else. A run that is not a live run of the experiment draws the view's as usual.
     """
 
-    hidden: Annotated[frozenset[int], BeforeValidator(_load_json)] = Field(default_factory=frozenset)
+    hidden: Annotated[frozenset[int], pydantic.BeforeValidator(_load_json)] = pydantic.Field(
+        default_factory=frozenset
+    )
     """
     The runs of a comparison the viewer has left out of the charts, by id.
 
@@ -145,7 +140,7 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     a comparison that is not the viewer's.
     """
 
-    runs_drawn: int = Field(default=1, ge=1, exclude=True)
+    runs_drawn: int = pydantic.Field(default=1, ge=1, exclude=True)
     """
     How many runs the page draws, which a chart drawing a plot per run (a histogram's heatmaps) counts against the
     panel's charts per page. Never in a link nor sent to the browser: each request sets it afresh (`drawing`).
@@ -156,7 +151,7 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
         """Parse a page request; a malformed link just shows the first page rather than breaking the page."""
         return cls.model_validate({**query, "sizes": PageSizes.from_cookie(sizes_cookie)})
 
-    @computed_field
+    @pydantic.computed_field
     @property
     def query(self) -> dict[str, str]:
         """

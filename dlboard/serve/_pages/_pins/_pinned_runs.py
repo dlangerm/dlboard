@@ -27,6 +27,7 @@ from dlboard.models import PinColor
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import DivId, StoreId, ValueId
+from dlboard.serve._pages import _run_list
 from dlboard.serve._pages._dash_helpers import CallbackStates, pager_props, register_navigate, section_label
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name
 from dlboard.serve._pages._experiment._compare import (
@@ -44,24 +45,7 @@ from dlboard.serve._pages._experiment_picker import (
 from dlboard.serve._pages._pins._pin_menus import pin_menus
 from dlboard.serve._pages._pins._pin_view import pin_cells, pin_glyph
 from dlboard.serve._pages._pins._row_pins import PINS_FIELD, pin_column_def, pin_or_unpin
-from dlboard.serve._pages._run_list import (
-    RunAction,
-    RunActionRequest,
-    RunListSurface,
-    action_bar,
-    mark_actions,
-    mark_runs,
-    register_run_list,
-    request_store_id,
-    simple_action,
-)
-from dlboard.serve._pages._run_list._columns import (
-    EXPERIMENT_FIELD,
-    HREF_FIELD,
-    name_column_def,
-    run_fields,
-    status_column_def,
-)
+from dlboard.serve._pages._run_list import _columns
 from dlboard.serve._pages._run_list._delete import (
     ask_to_delete,
     delete_outputs,
@@ -160,9 +144,9 @@ def _rows(store: DataStore[...], found: PinnedRuns, me: int) -> list[dict[str, A
     tags = store.run_tags(frozenset(pinned.run.id for pinned in found.runs))
     return [
         {
-            **run_fields(pinned.run, tags.get(pinned.run.id, ())),
-            HREF_FIELD: experiment_href(pinned.experiment.id, run_id=pinned.run.id),
-            EXPERIMENT_FIELD: experiment_display_name(pinned.experiment),
+            **_columns.run_fields(pinned.run, tags.get(pinned.run.id, ())),
+            _columns.HREF_FIELD: experiment_href(pinned.experiment.id, run_id=pinned.run.id),
+            _columns.EXPERIMENT_FIELD: experiment_display_name(pinned.experiment),
             PINS_FIELD: [cell.model_dump(mode="json") for cell in pin_cells(pinned.pins, me)],
         }
         for pinned in found.runs
@@ -186,9 +170,9 @@ def pinned_runs_list(store: DataStore[...], found: PinnedRuns, me: int, flt: Pin
     return run_grid(
         PINNED_GRID_ID,
         [
-            name_column_def(swatch=False),
+            _columns.name_column_def(swatch=False),
             pin_column_def(),
-            status_column_def(),
+            _columns.status_column_def(),
         ],
         _rows(store, found, me),
         (),
@@ -292,14 +276,18 @@ def render_pinned_runs(store: DataStore[...], project_id: int, flt: PinFilter) -
                 ],
                 open=bool(flt.pinned_by or flt.experiment is not None or flt.q),
             ),
-            compare_pins_menu(RunListSurface.PROJECT, counts),
-            action_bar(
-                RunListSurface.PROJECT,
-                *pin_menus(RunListSurface.PROJECT),
-                compare_menu(RunListSurface.PROJECT, addable_comparisons(store, project_id)),
-                *mark_actions(RunListSurface.PROJECT, store, project_id),
-                simple_action(
-                    RunListSurface.PROJECT, RunAction.DELETE, "Delete", icon_name=Icon.DELETE, color="red"
+            compare_pins_menu(_run_list.RunListSurface.PROJECT, counts),
+            _run_list.action_bar(
+                _run_list.RunListSurface.PROJECT,
+                *pin_menus(_run_list.RunListSurface.PROJECT),
+                compare_menu(_run_list.RunListSurface.PROJECT, addable_comparisons(store, project_id)),
+                *_run_list.mark_actions(_run_list.RunListSurface.PROJECT, store, project_id),
+                _run_list.simple_action(
+                    _run_list.RunListSurface.PROJECT,
+                    _run_list.RunAction.DELETE,
+                    "Delete",
+                    icon_name=Icon.DELETE,
+                    color="red",
                 ),
             ),
             html.Div(pinned_runs_list(store, found, me, flt), id=PINNED_LIST_ID),
@@ -315,10 +303,10 @@ def pinned_runs_shells(project_id: int) -> list[Component]:
     """What the sidebar needs in the project page itself: the project, and the stores and the modal its actions use."""
     return [
         Store(id=PINNED_PROJECT_ID, data=project_id),
-        Store(id=request_store_id(RunListSurface.PROJECT)),
-        Store(id=navigate_id(RunListSurface.PROJECT)),
-        *row_update_shells(RunListSurface.PROJECT),
-        *delete_shells(RunListSurface.PROJECT),
+        Store(id=_run_list.request_store_id(_run_list.RunListSurface.PROJECT)),
+        Store(id=navigate_id(_run_list.RunListSurface.PROJECT)),
+        *row_update_shells(_run_list.RunListSurface.PROJECT),
+        *delete_shells(_run_list.RunListSurface.PROJECT),
         dmc.NotificationContainer(id=PINNED_NOTIFY_ID),
     ]
 
@@ -338,24 +326,34 @@ class _Act(CallbackStates):
     """What `act_on_pinned_runs` reads: the request."""
 
     request: Annotated[
-        dict[str, Any] | None, Input(request_store_id(RunListSurface.PROJECT), "data", allow_optional=True)
+        dict[str, Any] | None,
+        Input(_run_list.request_store_id(_run_list.RunListSurface.PROJECT), "data", allow_optional=True),
     ]
     project_id: Annotated[int | None, State(PINNED_PROJECT_ID, "data", allow_optional=True)]
 
 
-def _act(request: RunActionRequest, act: _Act) -> tuple[Any, ...]:
+def _act(request: _run_list.RunActionRequest, act: _Act) -> tuple[Any, ...]:
     """What to change on the page for `request`, in the order of `act_on_pinned_runs`'s `Output`s."""
     match request.action:
-        case RunAction.PIN | RunAction.UNPIN:
-            pinned = pin_or_unpin(request, PINNED_GRID_ID, RunListSurface.PROJECT)
+        case _run_list.RunAction.PIN | _run_list.RunAction.UNPIN:
+            pinned = pin_or_unpin(request, PINNED_GRID_ID, _run_list.RunListSurface.PROJECT)
             return pinned.rows, pinned.notice, no_update, no_update, no_update, no_update
-        case RunAction.KEEP | RunAction.RELEASE | RunAction.TAG | RunAction.UNTAG:
-            marked = mark_runs(request, PINNED_GRID_ID)
+        case (
+            _run_list.RunAction.KEEP
+            | _run_list.RunAction.RELEASE
+            | _run_list.RunAction.TAG
+            | _run_list.RunAction.UNTAG
+        ):
+            marked = _run_list.mark_runs(request, PINNED_GRID_ID)
             return marked.rows or no_update, marked.notice, no_update, no_update, no_update, no_update
-        case RunAction.DELETE:
+        case _run_list.RunAction.DELETE:
             asked = ask_to_delete(request.run_ids)
             return no_update, no_update, asked.opened, asked.body, asked.pending, no_update
-        case RunAction.COMPARE_NEW | RunAction.COMPARE_ADD | RunAction.COMPARE_PINS:
+        case (
+            _run_list.RunAction.COMPARE_NEW
+            | _run_list.RunAction.COMPARE_ADD
+            | _run_list.RunAction.COMPARE_PINS
+        ):
             if act.project_id is None:
                 raise PreventUpdate
             compared = compare(request, project_id=act.project_id, layout=None)
@@ -367,16 +365,21 @@ def _act(request: RunActionRequest, act: _Act) -> tuple[Any, ...]:
                 no_update,
                 no_update if compared.destination is None else compared.destination,
             )
-        case RunAction.DRAW | RunAction.HIDE | RunAction.DIFF | RunAction.REMOVE:
+        case (
+            _run_list.RunAction.DRAW
+            | _run_list.RunAction.HIDE
+            | _run_list.RunAction.DIFF
+            | _run_list.RunAction.REMOVE
+        ):
             # The project page draws nothing and holds no comparison, so its list offers none of these.
             raise PreventUpdate
 
 
 def register(app: Dash) -> None:
     """Draw the sidebar for the project page, redraw its list as a filter or the page changes, and act on the selected runs."""
-    register_run_list(app, RunListSurface.PROJECT, PINNED_GRID_ID)
-    register_row_updates(app, RunListSurface.PROJECT)
-    register_navigate(app, navigate_id(RunListSurface.PROJECT))
+    _run_list.register_run_list(app, _run_list.RunListSurface.PROJECT, PINNED_GRID_ID)
+    register_row_updates(app, _run_list.RunListSurface.PROJECT)
+    register_navigate(app, navigate_id(_run_list.RunListSurface.PROJECT))
     register_experiment_search(app, PINNED_EXPERIMENT_ID, PINNED_PROJECT_ID)
 
     @app.callback(
@@ -436,10 +439,10 @@ def register(app: Dash) -> None:
     )
 
     @app.callback(
-        Output(row_updates_id(RunListSurface.PROJECT), "data", allow_duplicate=True),
+        Output(row_updates_id(_run_list.RunListSurface.PROJECT), "data", allow_duplicate=True),
         Output(PINNED_NOTIFY_ID, "sendNotifications", allow_duplicate=True),
-        *delete_outputs(RunListSurface.PROJECT),
-        Output(navigate_id(RunListSurface.PROJECT), "data"),
+        *delete_outputs(_run_list.RunListSurface.PROJECT),
+        Output(navigate_id(_run_list.RunListSurface.PROJECT), "data"),
         _Act.states(),
         prevent_initial_call=True,
     )
@@ -449,6 +452,6 @@ def register(app: Dash) -> None:
         act = _Act.model_validate(states)
         if act.request is None:
             raise PreventUpdate
-        return _act(RunActionRequest.model_validate(act.request), act)
+        return _act(_run_list.RunActionRequest.model_validate(act.request), act)
 
-    register_delete(app, RunListSurface.PROJECT, notify=PINNED_NOTIFY_ID)
+    register_delete(app, _run_list.RunListSurface.PROJECT, notify=PINNED_NOTIFY_ID)
