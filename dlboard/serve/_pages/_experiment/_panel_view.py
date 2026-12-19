@@ -163,7 +163,14 @@ def render_panel_grid(
             columns = f"repeat(auto-fill, minmax(min({models.FILL_MIN_CHART_WIDTH}px, 100%), 1fr))"
             return html.Div(
                 items,
-                style={"display": "grid", "gridTemplateColumns": columns, "gap": "var(--mantine-spacing-lg)"},
+                style={
+                    "display": "grid",
+                    "gridTemplateColumns": columns,
+                    "gap": "var(--mantine-spacing-lg)",
+                    # What its charts' spans are held to (`_experiment_page_hover.css`).
+                    "containerType": "inline-size",
+                    "containerName": "dl-fill",
+                },
                 **sync_marker,
             )
         case "packed":

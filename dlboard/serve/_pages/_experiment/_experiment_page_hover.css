@@ -69,6 +69,46 @@
   outline: 2px solid transparent;
   transition: outline-color 600ms ease;
 }
+/* A chart of a "fill" panel (its container `dl-fill`, `render_panel_grid`) spans as many of the panel's columns as it
+   draws itself across (`render_chart_item`: a class for each it may span, from 2), but never more than the panel has:
+   a span past them would add a column the charts after it are squeezed into. The panel has `n` columns once it is as
+   wide as `n` of `FILL_MIN_CHART_WIDTH` (400px) and the gaps between them (at most 20px), and a later rule wins. */
+@container dl-fill (min-width: 820px) {
+  .dl-fill-span-2 {
+    grid-column: span 2;
+  }
+}
+@container dl-fill (min-width: 1240px) {
+  .dl-fill-span-3 {
+    grid-column: span 3;
+  }
+}
+@container dl-fill (min-width: 1660px) {
+  .dl-fill-span-4 {
+    grid-column: span 4;
+  }
+}
+@container dl-fill (min-width: 2080px) {
+  .dl-fill-span-5 {
+    grid-column: span 5;
+  }
+}
+@container dl-fill (min-width: 2500px) {
+  .dl-fill-span-6 {
+    grid-column: span 6;
+  }
+}
+@container dl-fill (min-width: 2920px) {
+  .dl-fill-span-7 {
+    grid-column: span 7;
+  }
+}
+@container dl-fill (min-width: 3340px) {
+  .dl-fill-span-8 {
+    grid-column: span 8;
+  }
+}
+
 .dl-chart-item.dl-chart-focus {
   outline-color: var(--mantine-primary-color-filled);
 }

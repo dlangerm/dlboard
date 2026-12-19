@@ -68,6 +68,8 @@ a chart to replace and cancelling the edit is just emptying this.
 """
 DRAFT_SUFFIX: Final = "~draft"
 """Added to a draft's chart id for the ids it renders under: the chart it replaces is still in the page, and two charts cannot share Dash ids."""
+FILL_MAX_SPAN: Final = 8
+"""The most columns of a `"fill"` panel a chart spans, however wide it draws itself: as many as `_experiment_page_hover.css` has rules for."""
 
 
 def _render_chart_safely(
@@ -335,9 +337,10 @@ def render_chart_item(
     # A locked chart says so without a hover, as the badge does: it is drawn unlike its neighbours, and this is why.
     shown = [*([badge] if badge else []), *([lock] if chart.locked else [])]
     natural = chart.natural_width(context)
-    # A fill panel's chart spans as many of its columns as it draws itself across: a grid of pictures is not squeezed
-    # into the one column a line chart takes.
-    spans = {"gridColumn": f"span {max(1, round(natural / models.FILL_MIN_CHART_WIDTH))}"}
+    # A fill panel's chart spans as many of its columns as it draws itself across, so a grid of pictures is not squeezed
+    # into the one column a line chart takes; but no more than the panel has (`_experiment_page_hover.css`), or the grid
+    # would add a column for it and squeeze the charts after it into that.
+    spans = range(2, min(round(natural / models.FILL_MIN_CHART_WIDTH), FILL_MAX_SPAN) + 1)
     return dmc.Stack(
         [
             *([dmc.Group(shown, gap="xs")] if shown else []),
@@ -355,10 +358,9 @@ def render_chart_item(
         # A grid's columns size the charts in them; a packed chart is as wide as it draws itself.
         w=natural if panel.layout == "packed" else "100%",
         maw="100%",
-        style=spans if panel.layout == "fill" else None,
         p="xs",
         pos="relative",
-        className="dl-chart-item",
+        className=" ".join(["dl-chart-item", *(f"dl-fill-span-{span}" for span in spans)]),
         **cast(
             "dict[str, Any]",
             {
