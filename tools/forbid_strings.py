@@ -32,6 +32,7 @@ class ForbiddenString:
 
     pattern: re.Pattern[str]
     message: str
+    skip_files: typing.Optional[re.Pattern[str]] = None
 
 
 # The builtins are matched on their own: `(?<![\w.])` skips methods such as `console.print(` or `model.eval()`.
@@ -120,6 +121,15 @@ FORBIDDEN_STRINGS: typing.Final = (
             "nothing, instead of a Mantine Tooltip."
         ),
     ),
+    # a from x import (
+    # more, than, three, things
+    # ) is hard to read, just import the whole module if you're doing this
+    ForbiddenString(
+        pattern=re.compile(r"from\s+(\w|[.])+\simport\s[(][^\n]*\n(\s+\w+[,]\n){5}"),
+        message="Import the whole module instead of more than three names in a `from x import (...)`.",
+        # skip __init__.py files, which often import many names from the same module
+        skip_files=re.compile(r"__init__\.py$"),
+    ),
 )
 
 
@@ -160,11 +170,12 @@ def _line_of(source: str, match: re.Match[str]) -> int:
     return source.count("\n", 0, position) + 1
 
 
-def _violations(source: str) -> list[tuple[int, ForbiddenString]]:
+def _violations(source: str, filepath: Path) -> list[tuple[int, ForbiddenString]]:
     """Each line of `source` that breaks a rule, with the rule it breaks, in line order."""
     found = [
         (line_number, forbidden)
         for forbidden in FORBIDDEN_STRINGS
+        if forbidden.skip_files is None or forbidden.skip_files.search(str(filepath)) is None
         for line_number in {_line_of(source, match) for match in forbidden.pattern.finditer(source)}
     ]
     return sorted(found, key=lambda violation: violation[0])
@@ -188,7 +199,7 @@ def _check(file_path: Path, *, fix: bool) -> Iterator[str]:
 
     forbidden_lines: set[int] = set()
     if TEST_FILE_NAME.fullmatch(file_path.name) is None:
-        for line_number, forbidden in _violations(source):
+        for line_number, forbidden in _violations(source, file_path):
             forbidden_lines.add(line_number)
             if line_number not in ignores:
                 yield (

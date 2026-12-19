@@ -16,14 +16,7 @@ from typing import TYPE_CHECKING, Final
 import pendulum
 
 from dlboard import models
-from dlboard.plugins.retention._rules import (
-    RetentionRule,
-    RetentionUnit,
-    RunAge,
-    RunCount,
-    Unlimited,
-    keeps_at_most,
-)
+from dlboard.plugins.retention import _rules
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -42,24 +35,24 @@ _OLDEST_LOOKED_AT: Final = 50
 class Rules:
     """What a project is held to now: its own rule, and each experiment's own that keeps at most what it does."""
 
-    project: RetentionRule
-    experiments: Mapping[int, RetentionRule]
+    project: _rules.RetentionRule
+    experiments: Mapping[int, _rules.RetentionRule]
 
-    def of(self, experiment_id: int) -> list[RetentionRule]:
+    def of(self, experiment_id: int) -> list[_rules.RetentionRule]:
         """The rules an experiment's runs are held to, but a count of the project's (applied to the project as a whole)."""
         own = self.experiments.get(experiment_id)
-        project: list[RetentionRule] = [] if _counts_the_project(self.project) else [self.project]
-        return [*project, *([own] if own is not None and keeps_at_most(own, self.project) else [])]
+        project: list[_rules.RetentionRule] = [] if _counts_the_project(self.project) else [self.project]
+        return [*project, *([own] if own is not None and _rules.keeps_at_most(own, self.project) else [])]
 
     @property
     def keeps_everything(self) -> bool:
-        return isinstance(self.project, Unlimited) and all(
-            isinstance(r, Unlimited) for r in self.experiments.values()
+        return isinstance(self.project, _rules.Unlimited) and all(
+            isinstance(r, _rules.Unlimited) for r in self.experiments.values()
         )
 
 
-def _counts_the_project(rule: RetentionRule) -> bool:
-    return isinstance(rule, RunCount) and rule.unit is RetentionUnit.PROJECT
+def _counts_the_project(rule: _rules.RetentionRule) -> bool:
+    return isinstance(rule, _rules.RunCount) and rule.unit is _rules.RetentionUnit.PROJECT
 
 
 class Candidates:
@@ -127,15 +120,15 @@ class Candidates:
         )
         return (cutoff, 0) if oldest is not None and oldest.created_at < cutoff - slack else None
 
-    def _cutoff(self, experiment_id: int, rule: RetentionRule) -> _Cutoff | None:
+    def _cutoff(self, experiment_id: int, rule: _rules.RetentionRule) -> _Cutoff | None:
         match rule:
-            case Unlimited():
+            case _rules.Unlimited():
                 return None
-            case RunCount(
+            case _rules.RunCount(
                 max_runs=max_runs
             ):  # an experiment's own count is of its own runs, whatever its unit
                 return self._count_cutoff([experiment_id], max_runs)
-            case RunAge(max_age_days=max_age_days):
+            case _rules.RunAge(max_age_days=max_age_days):
                 return self._age_cutoff(experiment_id, max_age_days)
 
     def cutoffs(self, project_id: int, rules: Rules) -> dict[int, _Cutoff]:
@@ -150,7 +143,7 @@ class Candidates:
         experiment_ids = [e.id for e in self._store.get_experiments(project_id)]
         cutoffs: dict[int, _Cutoff] = {}
         if (
-            isinstance(rules.project, RunCount)
+            isinstance(rules.project, _rules.RunCount)
             and _counts_the_project(rules.project)
             and (whole := self._count_cutoff(experiment_ids, rules.project.max_runs)) is not None
         ):

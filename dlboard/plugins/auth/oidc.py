@@ -32,45 +32,18 @@ from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsp
 
 import jwt
 import pendulum
+import pydantic
 import requests
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from flask import abort, redirect, request, session
 from jwt.utils import base64url_encode
-from pydantic import (
-    BaseModel,
-    BeforeValidator,
-    Field,
-    HttpUrl,
-    NonNegativeFloat,
-    NonNegativeInt,
-    PositiveFloat,
-    PositiveInt,
-    SecretStr,
-    TypeAdapter,
-    ValidationError,
-)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from requests.auth import HTTPBasicAuth
 from structlog.stdlib import get_logger
 from werkzeug.exceptions import HTTPException
 
+from dlboard import serve
 from dlboard.models import Principal, RefreshCredential
-from dlboard.serve import (
-    CommaSeparated,
-    Task,
-    TaskContext,
-    add_public_route,
-    disable_by_provider,
-    get_auth_settings,
-    get_system_data_store,
-    register_task,
-    relative_path,
-    renew,
-    safe_next_path,
-    set_auth_provider,
-    sign_in,
-    start_session,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -79,7 +52,6 @@ if TYPE_CHECKING:
     from werkzeug.wrappers import Response
 
     from dlboard.models import DataStore, User
-    from dlboard.serve import AuthSettings
 
 _log = get_logger(__name__)
 
@@ -115,7 +87,7 @@ _SIGNING_ALGORITHMS: Final = frozenset(
 
 _REQUIRED_CLAIMS: Final = ["exp", "iat", "iss", "aud", "sub"]
 
-_HTTP_URL: Final = TypeAdapter(HttpUrl)
+_HTTP_URL: Final = pydantic.TypeAdapter(pydantic.HttpUrl)
 
 _OFFLINE_ACCESS: Final = "offline_access"
 """The scope that asks for a refresh token (OpenID Connect Core 11), asked for when the provider lists it."""
@@ -168,20 +140,20 @@ class OidcSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DLBOARD_OIDC_")
 
     # The two it can't do without are named by their variables, which is how a startup error names them.
-    issuer: Annotated[HttpUrl, Field(validation_alias="DLBOARD_OIDC_ISSUER")]
+    issuer: Annotated[pydantic.HttpUrl, pydantic.Field(validation_alias="DLBOARD_OIDC_ISSUER")]
     """
     The provider's issuer URL (`https://example.okta.com/oauth2/default`). Its OpenID configuration is read from
     `<issuer>/.well-known/openid-configuration`, and must name this same issuer. With a user's `sub`, what their account
     is known by, for good.
     """
 
-    client_id: Annotated[str, Field(validation_alias="DLBOARD_OIDC_CLIENT_ID", min_length=1)]
+    client_id: Annotated[str, pydantic.Field(validation_alias="DLBOARD_OIDC_CLIENT_ID", min_length=1)]
     """The client id the provider gave dlboard: what every ID token must be addressed to."""
 
-    client_secret: SecretStr | None = None
+    client_secret: pydantic.SecretStr | None = None
     """The client's secret, sent to the token endpoint (`client_secret_basic`). Unset for a public client (PKCE alone)."""
 
-    scopes: CommaSeparated[list[Scope]] = [Scope.OPENID, Scope.PROFILE, Scope.EMAIL]
+    scopes: serve.CommaSeparated[list[Scope]] = [Scope.OPENID, Scope.PROFILE, Scope.EMAIL]
     """Comma-separated scopes asked for; `openid` is always among them."""
 
     username_claim: UsernameClaim = UsernameClaim.PREFERRED_USERNAME
@@ -190,7 +162,7 @@ class OidcSettings(BaseSettings):
     groups_claim: GroupsClaim = GroupsClaim.GROUPS
     """The claim listing someone's groups, matched against group grants and `DLBOARD_ADMIN_GROUPS`."""
 
-    redirect_url: HttpUrl | None = None
+    redirect_url: pydantic.HttpUrl | None = None
     """
     The callback URL to give the provider, when the one the request implies isn't what was registered with it.
 
@@ -205,23 +177,23 @@ class OidcSettings(BaseSettings):
     Otherwise the provider, still signed in, signs the browser straight back in on its next visit.
     """
 
-    post_sign_out_url: HttpUrl | None = None
+    post_sign_out_url: pydantic.HttpUrl | None = None
     """
     Where the provider sends a browser back to once it has signed it out: register it with the provider.
 
     Unset, it is the app's front page on the request's own scheme and host, as for `redirect_url`.
     """
 
-    timeout_seconds: PositiveFloat = 10
+    timeout_seconds: pydantic.PositiveFloat = 10
     """How long a request to the provider (its configuration, keys, or token endpoint) may take."""
 
-    clock_skew_seconds: NonNegativeInt = 60
+    clock_skew_seconds: pydantic.NonNegativeInt = 60
     """How far the provider's clock may be off this server's for an ID token's times to still be believed."""
 
-    key_refresh_seconds: NonNegativeFloat = 60
+    key_refresh_seconds: pydantic.NonNegativeFloat = 60
     """How soon after fetching its keys a token signed by a key not among them may fetch them again (they rotated)."""
 
-    recheck_hours: NonNegativeFloat = 24
+    recheck_hours: pydantic.NonNegativeFloat = 24
     """
     How often the server asks the provider to renew each user's sign-in (with the refresh token it gave), to learn that it
     removed them, or changed their groups, without their signing in (#822). `0` never does.
@@ -229,10 +201,10 @@ class OidcSettings(BaseSettings):
     Only with a provider that offers `offline_access` (Okta, Entra ID, Keycloak; not Google), which is then asked for.
     """
 
-    recheck_task_minutes: PositiveFloat = 60
+    recheck_task_minutes: pydantic.PositiveFloat = 60
     """How often the custodian looks for sign-ins due a renewal: one is renewed at most this late."""
 
-    recheck_batch: PositiveInt = 100
+    recheck_batch: pydantic.PositiveInt = 100
     """
     How many sign-ins one batch renews, each a request to the provider, one at a time; the task rests between batches,
     to keep to its share of the database (`DLBOARD_CUSTODIAN_DUTY_CYCLE`).
@@ -253,7 +225,7 @@ class OidcSettings(BaseSettings):
         return " ".join([Scope.OPENID, *(scope for scope in self.scopes if scope is not Scope.OPENID)])
 
 
-class _Discovery(BaseModel, frozen=True):
+class _Discovery(pydantic.BaseModel, frozen=True):
     """The parts of the provider's OpenID configuration this client uses."""
 
     issuer: str
@@ -271,7 +243,7 @@ class _Discovery(BaseModel, frozen=True):
         return _OFFLINE_ACCESS in self.scopes_supported
 
 
-class _ProviderQuery(BaseModel, frozen=True):
+class _ProviderQuery(pydantic.BaseModel, frozen=True):
     """Parameters dlboard sends a browser to one of the provider's endpoints with."""
 
     def at(self, endpoint: str) -> str:
@@ -303,12 +275,12 @@ class _EndSessionRequest(_ProviderQuery, frozen=True):
     """The ID token that signed this browser in, naming the sign-in to end; Okta requires it, most providers prefer it."""
 
 
-class _PendingSignIn(BaseModel, frozen=True, extra="forbid"):
+class _PendingSignIn(pydantic.BaseModel, frozen=True, extra="forbid"):
     """A sign-in sent to the provider and not back yet: what its callback must match, and where it goes after."""
 
-    state: str = Field(default_factory=lambda: secrets.token_urlsafe(_STATE_BYTES))
-    nonce: str = Field(default_factory=lambda: secrets.token_urlsafe(_STATE_BYTES))
-    verifier: str = Field(default_factory=lambda: secrets.token_urlsafe(_VERIFIER_BYTES))
+    state: str = pydantic.Field(default_factory=lambda: secrets.token_urlsafe(_STATE_BYTES))
+    nonce: str = pydantic.Field(default_factory=lambda: secrets.token_urlsafe(_STATE_BYTES))
+    verifier: str = pydantic.Field(default_factory=lambda: secrets.token_urlsafe(_VERIFIER_BYTES))
     redirect_uri: str
     next_path: str
 
@@ -324,7 +296,7 @@ class _PendingSignIn(BaseModel, frozen=True, extra="forbid"):
         return base64url_encode(hashlib.sha256(self.verifier.encode()).digest()).decode()
 
 
-class _OAuthRefusal(BaseModel, frozen=True):
+class _OAuthRefusal(pydantic.BaseModel, frozen=True):
     """An OAuth error answer (RFC 6749 4.1.2.1, 5.2): what went wrong (`access_denied`, `invalid_grant`, ...)."""
 
     error: str = ""
@@ -339,7 +311,7 @@ class _OAuthRefusal(BaseModel, frozen=True):
         """The error `response` (a refusal from the token endpoint) says, or its status if it says none."""
         try:
             return cls.model_validate_json(response.content)
-        except ValidationError:
+        except pydantic.ValidationError:
             return cls(error=f"HTTP {response.status_code}")
 
 
@@ -350,7 +322,7 @@ class _Callback(_OAuthRefusal, frozen=True):
     code: str = ""
 
 
-class _Grant(BaseModel, frozen=True):
+class _Grant(pydantic.BaseModel, frozen=True):
     """What the token endpoint is sent: a grant, from this client."""
 
     client_id: str | None = None
@@ -373,14 +345,14 @@ class _RefreshGrant(_Grant, frozen=True):
     refresh_token: str
 
 
-class _TokenResponse(BaseModel, frozen=True):
+class _TokenResponse(pydantic.BaseModel, frozen=True):
     """What a redeemed code gives: the ID token, and a refresh token if `offline_access` was granted."""
 
     id_token: str
     refresh_token: str | None = None
 
 
-class _RenewedTokens(BaseModel, frozen=True):
+class _RenewedTokens(pydantic.BaseModel, frozen=True):
     """What a renewed sign-in gives: an ID token as of now (most providers send one), and the refresh token to use next."""
 
     id_token: str | None = None
@@ -426,7 +398,7 @@ class _Sealer:
     fernet: MultiFernet
 
     @classmethod
-    def of(cls, settings: AuthSettings) -> Self | None:
+    def of(cls, settings: serve.AuthSettings) -> Self | None:
         """The sealer `settings`' secret keys make, the first sealing; `None` without a secret key."""
         if settings.secret_key is None:
             return None
@@ -444,13 +416,13 @@ class _Sealer:
             return None
 
 
-def _sealing_key(secret_key: SecretStr) -> bytes:
+def _sealing_key(secret_key: pydantic.SecretStr) -> bytes:
     """The Fernet key derived from `secret_key`: its own, so that no other use of the secret key is this one's key."""
     digest = hashlib.sha256(_SEALING_CONTEXT + secret_key.get_secret_value().encode()).digest()
     return base64.urlsafe_b64encode(digest)
 
 
-class _JoseHeader(BaseModel, frozen=True):
+class _JoseHeader(pydantic.BaseModel, frozen=True):
     """An ID token's header, read before its signature is checked only to pick the key and algorithm to check it with."""
 
     alg: str
@@ -462,10 +434,10 @@ def _listed(value: object) -> object:  # dlboard-ignore[forbid-string-ignore] --
     return [value] if isinstance(value, str) else value
 
 
-class _IdToken(BaseModel, frozen=True):
+class _IdToken(pydantic.BaseModel, frozen=True):
     """The claims of a verified ID token this client reads."""
 
-    sub: Annotated[str, Field(min_length=1)]
+    sub: Annotated[str, pydantic.Field(min_length=1)]
     aud: str | list[str]
     nonce: str = ""
     azp: str | None = None
@@ -474,8 +446,8 @@ class _IdToken(BaseModel, frozen=True):
     """Whether the provider checked they hold `email`: what an invite to it is taken up by (#821). Entra ID never says."""
     preferred_username: str | None = None
     upn: str | None = None
-    groups: Annotated[list[str], BeforeValidator(_listed)] = []
-    roles: Annotated[list[str], BeforeValidator(_listed)] = []
+    groups: Annotated[list[str], pydantic.BeforeValidator(_listed)] = []
+    roles: Annotated[list[str], pydantic.BeforeValidator(_listed)] = []
 
     def username(self, claim: UsernameClaim) -> str:
         """The name `claim` gives, else their email, else their `sub`."""
@@ -522,7 +494,7 @@ def _from_the_provider(what: str, *nonsense: type[Exception]) -> Generator[None]
     """Turn the provider failing to answer `what`, or answering it with nonsense, into a 502 saying so."""
     try:
         yield
-    except (requests.RequestException, ValidationError, *nonsense) as failed:
+    except (requests.RequestException, pydantic.ValidationError, *nonsense) as failed:
         _log.warning("OIDC: couldn't get %s from the identity provider: %s", what, failed)
         abort(
             HTTPStatus.BAD_GATEWAY,
@@ -538,7 +510,7 @@ def _body(response: requests.Response) -> bytes:
 
 def _own_url(path: str) -> str:
     """`path` on this server, at the address the request came to."""
-    return urljoin(request.host_url, relative_path(path))
+    return urljoin(request.host_url, serve.relative_path(path))
 
 
 class OidcAuthProvider:
@@ -581,7 +553,7 @@ class OidcAuthProvider:
 
     def login_url(self, next_path: str) -> str:
         """`/login`, which sends the browser on to the provider, returning to `next_path` once signed in."""
-        return relative_path(f"/login?next={quote(next_path)}")
+        return serve.relative_path(f"/login?next={quote(next_path)}")
 
     def _discovered(self) -> _Discovery:
         """The provider's OpenID configuration, fetched once per process; one naming another issuer is refused."""
@@ -624,7 +596,7 @@ class OidcAuthProvider:
         discovery = self._discovered()
         redirect_uri = str(settings.redirect_url) if settings.redirect_url else _own_url(CALLBACK_PATH)
         pending = _PendingSignIn(
-            redirect_uri=redirect_uri, next_path=safe_next_path(request.args.get("next"))
+            redirect_uri=redirect_uri, next_path=serve.safe_next_path(request.args.get("next"))
         )
         session[_PENDING] = pending.model_dump()
         renewing = settings.recheck_every is not None and discovery.renews
@@ -644,7 +616,7 @@ class OidcAuthProvider:
         stored = session.pop(_PENDING, None)
         try:
             pending = None if stored is None else _PendingSignIn.model_validate(stored)
-        except ValidationError:
+        except pydantic.ValidationError:
             pending = None
         if answer.error:
             _refuse(HTTPStatus.FORBIDDEN, f"The identity provider didn't sign you in: {answer.described}")
@@ -653,11 +625,11 @@ class OidcAuthProvider:
                 HTTPStatus.BAD_REQUEST, "This sign-in expired, or was started in another tab. Sign in again."
             )
         tokens = self._redeemed(pending, answer.code)
-        store, auth_settings = get_system_data_store(), get_auth_settings()
-        user = sign_in(store, self._verified(tokens.id_token, pending.nonce), auth_settings)
+        store, auth_settings = serve.get_system_data_store(), serve.get_auth_settings()
+        user = serve.sign_in(store, self._verified(tokens.id_token, pending.nonce), auth_settings)
         if user is None:
             _refuse(HTTPStatus.FORBIDDEN, "This account is disabled. Contact your administrator.")
-        start_session(user)
+        serve.start_session(user)
         if len(tokens.id_token) <= _ID_TOKEN_HINT_MAX:
             session[_ID_TOKEN] = tokens.id_token
         sealer = _Sealer.of(auth_settings)
@@ -743,7 +715,7 @@ class OidcAuthProvider:
         store: DataStore[...],
         credential: RefreshCredential,
         sealer: _Sealer,
-        auth_settings: AuthSettings,
+        auth_settings: serve.AuthSettings,
     ) -> _Recheck:
         """
         Ask the provider to renew the sign-in `credential` holds, and act on its answer (#822).
@@ -766,34 +738,39 @@ class OidcAuthProvider:
         asked = credential.model_copy(update={"checked_at": pendulum.now(pendulum.UTC)})
         try:
             renewal = self._renewal(refresh_token, user)
-        except (requests.RequestException, ValidationError, HTTPException, _UnrenewedError) as failed:
+        except (
+            requests.RequestException,
+            pydantic.ValidationError,
+            HTTPException,
+            _UnrenewedError,
+        ) as failed:
             # Noted as asked all the same, so that one the provider keeps refusing waits its turn like the rest.
             _log.warning("OIDC: couldn't renew user %s's sign-in: %s", user.id, failed)
             store.set_refresh_credential(asked)
             return _Recheck.UNREACHABLE
         if renewal is None:
-            disable_by_provider(store, user)
+            serve.disable_by_provider(store, user)
             store.delete_refresh_credential(user.id)
             return _Recheck.REMOVED
         if renewal.principal is not None:
-            renew(store, renewal.principal, auth_settings)
+            serve.renew(store, renewal.principal, auth_settings)
         # Sealed again whether or not it rotated (then the old one is spent): with the newest key, once it changed.
-        sealed = SecretStr(sealer.seal(renewal.tokens.refresh_token or refresh_token))
+        sealed = pydantic.SecretStr(sealer.seal(renewal.tokens.refresh_token or refresh_token))
         asked = asked.model_copy(update={"encrypted_token": sealed})
         store.set_refresh_credential(asked)
         return _Recheck.RENEWED
 
-    def recheck_sign_ins(self, ctx: TaskContext) -> None:
+    def recheck_sign_ins(self, ctx: serve.TaskContext) -> None:
         """
         The task: renew every sign-in not renewed for `DLBOARD_OIDC_RECHECK_HOURS`, a batch at a time (#822).
 
         Stops at the first one the provider couldn't be asked about: it is likely down, and the next run tries again.
         """
-        every, auth_settings = self._settings.recheck_every, get_auth_settings(ctx.app)
+        every, auth_settings = self._settings.recheck_every, serve.get_auth_settings(ctx.app)
         sealer = _Sealer.of(auth_settings)
         if every is None or sealer is None:
             return
-        store = get_system_data_store(ctx.app)
+        store = serve.get_system_data_store(ctx.app)
         due_before = pendulum.now(pendulum.UTC) - every
         outcomes = Counter[_Recheck]()
         while not ctx.should_stop():
@@ -833,7 +810,7 @@ class OidcAuthProvider:
                     options={"require": _REQUIRED_CLAIMS},
                 )
             )
-        except (jwt.InvalidTokenError, ValidationError) as invalid:
+        except (jwt.InvalidTokenError, pydantic.ValidationError) as invalid:
             _refuse(HTTPStatus.BAD_REQUEST, f"The identity provider's ID token didn't check out: {invalid}")
         if nonce is not None and not hmac.compare_digest(claims.nonce, nonce):
             _refuse(HTTPStatus.BAD_REQUEST, "The ID token was issued for another sign-in")
@@ -857,10 +834,10 @@ class OidcAuthProvider:
 def plug(app: Dash) -> None:
     """Make the provider `DLBOARD_OIDC_*` names `app`'s, with the two routes a signed-out browser signs in through."""
     provider = OidcAuthProvider.get_or_create()
-    set_auth_provider(app, provider)
-    add_public_route(app, "login", provider.start_sign_in, ["GET"])
-    add_public_route(app, CALLBACK_PATH.lstrip("/"), provider.finish_sign_in, ["GET"])
+    serve.set_auth_provider(app, provider)
+    serve.add_public_route(app, "login", provider.start_sign_in, ["GET"])
+    serve.add_public_route(app, CALLBACK_PATH.lstrip("/"), provider.finish_sign_in, ["GET"])
     if (looks_every := provider.recheck_task_every) is not None:
-        register_task(
-            app, Task(name=_OidcTask.RECHECK, run_once=provider.recheck_sign_ins, every=looks_every)
+        serve.register_task(
+            app, serve.Task(name=_OidcTask.RECHECK, run_once=provider.recheck_sign_ins, every=looks_every)
         )

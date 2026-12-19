@@ -26,18 +26,7 @@ from structlog.stdlib import get_logger
 from dlboard import models
 from dlboard._compat import StrEnum
 from dlboard._telemetry import Attributes, attribute
-from dlboard.plugins.webhooks._hooks import (
-    Failure,
-    ProjectWebhooks,
-    RefusedError,
-    WebhookEvent,
-    WebhookKey,
-    WebhookPayload,
-    WebhookSettings,
-    delivery_id,
-    send,
-    subscribed,
-)
+from dlboard.plugins.webhooks import _hooks
 from dlboard.serve import RunEnded, get_system_data_store
 from dlboard.serve._custodian import NewWorkItem, get_system_task_store
 from dlboard.serve.telemetry import Counter, Unit
@@ -78,7 +67,7 @@ class Delivery(BaseModel, frozen=True, extra="forbid"):
     """One webhook to post one run's end to, with the body it is posted, made as the end was found."""
 
     hook_id: str
-    body: WebhookPayload
+    body: _hooks.WebhookPayload
 
     @property
     def key(self) -> str:
@@ -89,7 +78,7 @@ class Delivery(BaseModel, frozen=True, extra="forbid"):
         return NewWorkItem(kind=WebhookWork.DELIVERY, key=self.key, payload=self.model_dump(mode="json"))
 
 
-def _deliveries(store: DataStore[...], ended: RunEnded, settings: WebhookSettings) -> list[Delivery]:
+def _deliveries(store: DataStore[...], ended: RunEnded, settings: _hooks.WebhookSettings) -> list[Delivery]:
     """What one end of a run is sent: a delivery for each webhook of its project that asks for how it ended."""
     if settings.expired(ended.done_at):
         return []
@@ -98,25 +87,29 @@ def _deliveries(store: DataStore[...], ended: RunEnded, settings: WebhookSetting
         run is None or run.done_at != ended.done_at
     ):  # deleted, or running again (and maybe ended another way) since
         return []
-    event = WebhookEvent.of(run)
+    event = _hooks.WebhookEvent.of(run)
     experiment = store.get_experiment(run.experiment_id)
     project = store.get_project(experiment.project_id) if experiment is not None else None
     if event is None or experiment is None or project is None:
         return []
-    found = store.get_scoped_settings(WebhookKey.HOOKS, project.id).project
-    hooks = ProjectWebhooks.model_validate(found.value).hooks if found is not None else ()
+    found = store.get_scoped_settings(_hooks.WebhookKey.HOOKS, project.id).project
+    hooks = _hooks.ProjectWebhooks.model_validate(found.value).hooks if found is not None else ()
     return [
         Delivery(
             hook_id=hook.id,
-            body=WebhookPayload.of(event, run, ended.done_at, experiment, project, hook.link_base),
+            body=_hooks.WebhookPayload.of(event, run, ended.done_at, experiment, project, hook.link_base),
         )
-        for hook in subscribed(hooks, event, run)
+        for hook in _hooks.subscribed(hooks, event, run)
     ]
 
 
 def find_ended_runs(ctx: TaskContext) -> None:
     """Queue a delivery for each webhook that asks for how each run whose end was queued ended."""
-    store, tasks, settings = get_system_data_store(ctx.app), get_system_task_store(ctx.app), WebhookSettings()
+    store, tasks, settings = (
+        get_system_data_store(ctx.app),
+        get_system_task_store(ctx.app),
+        _hooks.WebhookSettings(),
+    )
     queued = 0
     while not ctx.should_stop():
         claimed = ctx.claim(WebhookWork.RUN_END, limit=_ENDS)
@@ -147,15 +140,24 @@ def _turn_off(store: DataStore[...], project_id: int, hook_id: str, why: str) ->
     """Turn the webhook off, saying why, without undoing a change its owner made to the project's webhooks meanwhile."""
     actor = store.get_or_create_user(WEBHOOKS_PRINCIPAL)
     for _ in range(_CONFLICT_TRIES):
-        found = store.get_scoped_settings(WebhookKey.HOOKS, project_id).project
-        hooks = ProjectWebhooks.model_validate(found.value) if found is not None else ProjectWebhooks()
+        found = store.get_scoped_settings(_hooks.WebhookKey.HOOKS, project_id).project
+        hooks = (
+            _hooks.ProjectWebhooks.model_validate(found.value)
+            if found is not None
+            else _hooks.ProjectWebhooks()
+        )
         hook = hooks.find(hook_id)
         if hook is None or hook.turned_off is not None:
             return
         changed = hooks.replaced(hook_id, hook.model_copy(update={"turned_off": why}))
         try:
             store.put_scoped_setting(
-                WebhookKey.HOOKS, project_id, None, changed.model_dump(mode="json"), actor, expected=found
+                _hooks.WebhookKey.HOOKS,
+                project_id,
+                None,
+                changed.model_dump(mode="json"),
+                actor,
+                expected=found,
             )
         except models.SettingConflictError:
             continue
@@ -194,15 +196,19 @@ _SETTLED = Counter[_DeliveryAttributes](
 )
 
 
-def _post(store: DataStore[...], delivery: Delivery) -> RefusedError | DeliveryOutcome:
+def _post(store: DataStore[...], delivery: Delivery) -> _hooks.RefusedError | DeliveryOutcome:
     """Post one delivery, if its webhook is still there and on: whether it landed (or wasn't wanted), or why it didn't."""
-    found = store.get_scoped_settings(WebhookKey.HOOKS, delivery.body.project.id).project
-    hook = ProjectWebhooks.model_validate(found.value).find(delivery.hook_id) if found is not None else None
+    found = store.get_scoped_settings(_hooks.WebhookKey.HOOKS, delivery.body.project.id).project
+    hook = (
+        _hooks.ProjectWebhooks.model_validate(found.value).find(delivery.hook_id)
+        if found is not None
+        else None
+    )
     if hook is None or hook.turned_off is not None:
         return DeliveryOutcome.UNWANTED
     try:
-        send(hook, delivery.body, delivery_id(delivery.key))
-    except RefusedError as refused:
+        _hooks.send(hook, delivery.body, _hooks.delivery_id(delivery.key))
+    except _hooks.RefusedError as refused:
         return refused
     return DeliveryOutcome.DELIVERED
 
@@ -213,8 +219,8 @@ class _DeliveryPass:
 
     ctx: TaskContext
     store: DataStore[...]
-    settings: WebhookSettings = field(default_factory=WebhookSettings)
-    down: dict[str, RefusedError] = field(default_factory=dict)
+    settings: _hooks.WebhookSettings = field(default_factory=_hooks.WebhookSettings)
+    down: dict[str, _hooks.RefusedError] = field(default_factory=dict)
     """The webhooks a post failed to this run, and why: the rest of theirs wait for the next try, not posted again now."""
     expired: int = 0
     """Deliveries dropped unposted, their run having ended more than `DLBOARD_WEBHOOK_EXPIRE_H` ago."""
@@ -240,29 +246,29 @@ class _DeliveryPass:
             case DeliveryOutcome():
                 ctx.done([item])
                 return posted
-            case RefusedError():
+            case _hooks.RefusedError():
                 return self._refused(item, delivery, posted)
 
-    def _refused(self, item: WorkItem, delivery: Delivery, refused: RefusedError) -> DeliveryOutcome:
+    def _refused(self, item: WorkItem, delivery: Delivery, refused: _hooks.RefusedError) -> DeliveryOutcome:
         """Settle a delivery that didn't land, by why: dropped, tried again later, or its webhook turned off."""
         ctx, store = self.ctx, self.store
         match refused.failure:
-            case Failure.REJECTED:
+            case _hooks.Failure.REJECTED:
                 _log.warning(
                     "A webhook refused a delivery; dropped it", hook_id=delivery.hook_id, why=str(refused)
                 )
                 ctx.done([item])
                 return DeliveryOutcome.REJECTED
-            case Failure.GONE:
+            case _hooks.Failure.GONE:
                 _turn_off(store, delivery.body.project.id, delivery.hook_id, f"Turned off: {refused}")
                 ctx.done([item])
                 return DeliveryOutcome.TURNED_OFF
-            case Failure.RETRY if item.attempts >= self.settings.attempts:
+            case _hooks.Failure.RETRY if item.attempts >= self.settings.attempts:
                 why = f"Turned off after {item.attempts} failed deliveries: {refused}"
                 _turn_off(store, delivery.body.project.id, delivery.hook_id, why)
                 ctx.done([item])
                 return DeliveryOutcome.TURNED_OFF
-            case Failure.RETRY:
+            case _hooks.Failure.RETRY:
                 self.down[delivery.hook_id] = refused
                 ctx.retry(item, str(refused))
                 return DeliveryOutcome.RETRY

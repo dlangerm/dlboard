@@ -3,7 +3,7 @@ A sweep's hyperparameters and where each run ended up, side by side: an axis per
 
 A line per run crosses each axis at its value, coloured by its latest value of the metric, so the settings of the runs
 that did best line up. Brushing an axis (dragging along it) keeps the lines through that range, in Plotly itself, on
-what the browser already holds. What it reads is a row per run (`MetricReduction.LATEST`, and each run's
+what the browser already holds. What it reads is a row per run (`models.MetricReduction.LATEST`, and each run's
 hyperparameters): it grows with the runs the panel draws, never with how long they trained.
 """
 
@@ -17,33 +17,12 @@ import pandas as pd
 from dash import html
 from pydantic import BaseModel, Field
 
-from dlboard.models import (
-    ADVANCED_SECTION,
-    DISPLAY_SECTION,
-    EVERY_KEY,
-    HPARAM_COLUMN_PREFIX,
-    ChartType,
-    ColumnKind,
-    DataRequest,
-    MetricColumn,
-    MetricReduction,
-    MetricReductions,
-    RenderContext,
-    hparam_column,
-)
+from dlboard import models
+from dlboard.plugins.charts import _themed_figure
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged
 from dlboard.plugins.charts._grouping import frame_column, run_names
-from dlboard.plugins.charts._themed_figure import (
-    FONT,
-    SEQUENTIAL,
-    TICKS,
-    chart_height,
-    plotly_layout,
-    register_themed_graphs,
-    themed_graph,
-)
 from dlboard.serve import AssetKind, series_color, serve_asset
 
 if typing.TYPE_CHECKING:
@@ -81,19 +60,21 @@ class ParallelCoordinatesSettings(BaseModel, frozen=True, extra="forbid", use_at
     """The metric each run's line is coloured by, and the last axis: its latest value."""
     hparams: list[str] = Field(default_factory=list[str])
     """The hyperparameters to give an axis each, in order. Leave empty for every one the runs shown do not all share."""
-    max_axes: typing.Annotated[int, ADVANCED_SECTION] = Field(default=12, ge=1, le=32)
+    max_axes: typing.Annotated[int, models.ADVANCED_SECTION] = Field(default=12, ge=1, le=32)
     """The most hyperparameter axes drawn: past a dozen the lines are too close to follow."""
-    height: typing.Annotated[int, DISPLAY_SECTION] = Field(default=420)
-    width: typing.Annotated[int, DISPLAY_SECTION] = Field(default=960)
+    height: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=420)
+    width: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=960)
     """Overall chart width in px."""
 
 
 def per_run(dataframe: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     """A row per run: the latest value it logged of each of `columns` (empty where it has none)."""
     ordered = (
-        dataframe.sort_values(MetricColumn.STEP) if MetricColumn.STEP in dataframe.columns else dataframe
+        dataframe.sort_values(models.MetricColumn.STEP)
+        if models.MetricColumn.STEP in dataframe.columns
+        else dataframe
     )
-    return ordered.groupby(MetricColumn.RUN_ID)[columns].last().reset_index()
+    return ordered.groupby(models.MetricColumn.RUN_ID)[columns].last().reset_index()
 
 
 def _dimension(label: str, values: pd.Series) -> dict[str, typing.Any]:
@@ -114,18 +95,18 @@ def _dimension(label: str, values: pd.Series) -> dict[str, typing.Any]:
 def chosen_axes(parameters: ParallelCoordinatesSettings, runs: pd.DataFrame) -> tuple[list[str], int]:
     """The hyperparameters given an axis, by key, and how many more differ than `max_axes` lets on."""
     if parameters.hparams:
-        named = [key for key in parameters.hparams if hparam_column(key) in runs.columns]
+        named = [key for key in parameters.hparams if models.hparam_column(key) in runs.columns]
         return named[: parameters.max_axes], max(0, len(named) - parameters.max_axes)
     differing = sorted(
-        column.removeprefix(HPARAM_COLUMN_PREFIX)
+        column.removeprefix(models.HPARAM_COLUMN_PREFIX)
         for column in runs.columns
-        if column.startswith(HPARAM_COLUMN_PREFIX) and runs[column].astype(str).nunique() > 1
+        if column.startswith(models.HPARAM_COLUMN_PREFIX) and runs[column].astype(str).nunique() > 1
     )
     return differing[: parameters.max_axes], max(0, len(differing) - parameters.max_axes)
 
 
 class ParallelCoordinatesChart(
-    ChartType[ParallelCoordinatesSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"
+    models.ChartType[ParallelCoordinatesSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"
 ):
     """An axis per hyperparameter and one for the metric, a line per run through its values, coloured by the metric."""
 
@@ -139,42 +120,42 @@ class ParallelCoordinatesChart(
     @typing.override
     @classmethod
     def render(cls, parameters: ParallelCoordinatesSettings, dataframe: pd.DataFrame) -> dmc.Stack:
-        return cls.render_in(parameters, dataframe, RenderContext())
+        return cls.render_in(parameters, dataframe, models.RenderContext())
 
     @typing.override
     @classmethod
     def render_in(
-        cls, parameters: ParallelCoordinatesSettings, dataframe: pd.DataFrame, context: RenderContext
+        cls, parameters: ParallelCoordinatesSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         metric = frame_column(dataframe, parameters.metric)
         if dataframe.empty or metric not in dataframe.columns:
             return dmc.Stack([nothing_logged(parameters.metric)])
-        columns = [metric, *(c for c in dataframe.columns if c.startswith(HPARAM_COLUMN_PREFIX))]
+        columns = [metric, *(c for c in dataframe.columns if c.startswith(models.HPARAM_COLUMN_PREFIX))]
         runs = per_run(dataframe, columns).dropna(subset=[metric])
         axes, more = chosen_axes(parameters, runs)
         if runs.empty or not axes:
             text = "The runs shown share every hyperparameter" if not runs.empty else None
             return dmc.Stack([dmc.Text(text, c="dimmed")] if text else [nothing_logged(parameters.metric)])
         # Plotly halos a parallel axis's numbers in its guess at the background, a smudge on the page's own.
-        ticks = TICKS | {"shadow": "none"}
+        ticks = _themed_figure.TICKS | {"shadow": "none"}
         trace = {
             "type": "parcoords",
             "dimensions": [
-                *(_dimension(key, runs[hparam_column(key)]) for key in axes),
+                *(_dimension(key, runs[models.hparam_column(key)]) for key in axes),
                 {"label": parameters.metric, "values": runs[metric].tolist()},
             ],
             "line": {
                 "color": runs[metric].tolist(),
-                "colorscale": SEQUENTIAL,
+                "colorscale": _themed_figure.SEQUENTIAL,
                 "showscale": True,
                 "colorbar": {
-                    "title": {"text": parameters.metric, "font": TICKS},
-                    "tickfont": TICKS,
+                    "title": {"text": parameters.metric, "font": _themed_figure.TICKS},
+                    "tickfont": _themed_figure.TICKS,
                     "thickness": 10,
                     "outlinewidth": 0,
                 },
             },
-            "labelfont": FONT | {"shadow": "none"},
+            "labelfont": _themed_figure.FONT | {"shadow": "none"},
             "tickfont": ticks,
             "rangefont": ticks,
         }
@@ -184,10 +165,10 @@ class ParallelCoordinatesChart(
             metric=parameters.metric,
             runs=[
                 _LineRun(name=names.get(int(run), f"Run {run}"), color=series_color(int(run)), value=value)
-                for run, value in zip(runs[MetricColumn.RUN_ID], runs[metric], strict=True)
+                for run, value in zip(runs[models.MetricColumn.RUN_ID], runs[metric], strict=True)
             ],
         )
-        layout = plotly_layout(
+        layout = _themed_figure.plotly_layout(
             margin={"l": 50, "r": 50, "t": 50, "b": 20}, meta=hover.model_dump(mode="json")
         )
         notes = [
@@ -204,11 +185,11 @@ class ParallelCoordinatesChart(
                 else []
             ),
         ]
-        graph = themed_graph(
+        graph = _themed_figure.themed_graph(
             _KIND,
             (context.chart_id, parameters),
             {"data": [trace], "layout": layout},
-            chart_height(parameters.height),
+            _themed_figure.chart_height(parameters.height),
         )
         return titled(
             f"{parameters.metric} by hyperparameter",
@@ -218,13 +199,13 @@ class ParallelCoordinatesChart(
 
     @typing.override
     @classmethod
-    def data_request(cls, parameters: ParallelCoordinatesSettings) -> DataRequest:
+    def data_request(cls, parameters: ParallelCoordinatesSettings) -> models.DataRequest:
         # A row per run: the metric's latest value, and the hyperparameters named (every one, to find those that differ).
-        return DataRequest(
+        return models.DataRequest(
             metrics=frozenset({parameters.metric}),
-            reductions=MetricReductions(default=MetricReduction.LATEST),
+            reductions=models.MetricReductions(default=models.MetricReduction.LATEST),
             hparams=frozenset(parameters.hparams),
-            hparam_patterns=frozenset[str]() if parameters.hparams else EVERY_KEY,
+            hparam_patterns=frozenset[str]() if parameters.hparams else models.EVERY_KEY,
         )
 
     @typing.override
@@ -234,13 +215,13 @@ class ParallelCoordinatesChart(
 
     @typing.override
     @classmethod
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
-        return {"metric": ColumnKind.METRIC, "hparams": ColumnKind.HPARAM}
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
+        return {"metric": models.ColumnKind.METRIC, "hparams": models.ColumnKind.HPARAM}
 
 
 def plug(app: Dash) -> None:
     """Plugin: registers this chart type, the browser-side step that draws its figures in the theme, and its hover card."""
     ParallelCoordinatesChart.register(allow_override=True)
-    register_themed_graphs(app, _KIND)
+    _themed_figure.register_themed_graphs(app, _KIND)
     serve_chart_tooltip(app)
     serve_asset(app, AssetKind.SCRIPT, _SCRIPT.name, _SCRIPT.read_bytes())

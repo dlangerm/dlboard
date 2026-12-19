@@ -14,16 +14,7 @@ import hashlib
 import json
 import typing
 
-from dlboard.models._column_affixes import (
-    ARTIFACT_COLUMN_PREFIX,
-    ARTIFACT_COLUMN_SUFFIXES,
-    ARTIFACT_FNAME_SUFFIX,
-    ARTIFACT_LOGGED_SUFFIX,
-    ARTIFACT_TAGS_SUFFIX,
-    HISTOGRAM_COLUMN_PREFIX,
-    HPARAM_COLUMN_PREFIX,
-    SERIES_BAND_COLUMN_PREFIX,
-)
+from dlboard.models import _column_affixes
 from dlboard.models._key_patterns import KeyPatterns
 from dlboard.models._metric import MetricColumn
 from dlboard.models._view import ColumnKind
@@ -99,7 +90,7 @@ class SeriesBandRequest:
         """The column its bands are carried under: a digest of what it asks for, so charts that ask alike share it."""
         asked = json.dumps([sorted(self.patterns), self.grid, self.runs, self.group_by, self.max_groups])
         digest = hashlib.sha1(asked.encode(), usedforsecurity=False).hexdigest()[:12]
-        return f"{SERIES_BAND_COLUMN_PREFIX}{digest}"
+        return f"{_column_affixes.SERIES_BAND_COLUMN_PREFIX}{digest}"
 
     def cells_for(self, metrics: int, runs: int) -> int:
         """
@@ -127,22 +118,22 @@ class SeriesBandRequest:
 
 def histogram_column(key: str) -> str:
     """The panel-dataframe column holding each step's `Histogram` for histogram `key`."""
-    return f"{HISTOGRAM_COLUMN_PREFIX}{key}"
+    return f"{_column_affixes.HISTOGRAM_COLUMN_PREFIX}{key}"
 
 
 def artifact_column(key: str) -> str:
     """The panel-dataframe column holding each step's download URL for artifact `key`."""
-    return f"{ARTIFACT_COLUMN_PREFIX}{key}"
+    return f"{_column_affixes.ARTIFACT_COLUMN_PREFIX}{key}"
 
 
 def artifact_tags_column(key: str) -> str:
     """The panel-dataframe column holding each step's tags dict for artifact `key`."""
-    return f"{artifact_column(key)}{ARTIFACT_TAGS_SUFFIX}"
+    return f"{artifact_column(key)}{_column_affixes.ARTIFACT_TAGS_SUFFIX}"
 
 
 def artifact_fname_column(key: str) -> str:
     """The panel-dataframe column holding each step's file name for artifact `key` (its URL carries none)."""
-    return f"{artifact_column(key)}{ARTIFACT_FNAME_SUFFIX}"
+    return f"{artifact_column(key)}{_column_affixes.ARTIFACT_FNAME_SUFFIX}"
 
 
 def artifact_logged_column(key: str) -> str:
@@ -151,7 +142,7 @@ def artifact_logged_column(key: str) -> str:
 
     Its URL, tags and file name are read only for the steps of the window (`ArtifactWindow`): this says where the rest are.
     """
-    return f"{artifact_column(key)}{ARTIFACT_LOGGED_SUFFIX}"
+    return f"{artifact_column(key)}{_column_affixes.ARTIFACT_LOGGED_SUFFIX}"
 
 
 def artifact_keys_in(columns: Iterable[str], name: str, *, prefix: bool) -> list[str]:
@@ -162,16 +153,17 @@ def artifact_keys_in(columns: Iterable[str], name: str, *, prefix: bool) -> list
     one each for its tags and file names, which are not keys of their own.
     """
     keys = [
-        column.removeprefix(ARTIFACT_COLUMN_PREFIX)
+        column.removeprefix(_column_affixes.ARTIFACT_COLUMN_PREFIX)
         for column in columns
-        if column.startswith(ARTIFACT_COLUMN_PREFIX) and not column.endswith(ARTIFACT_COLUMN_SUFFIXES)
+        if column.startswith(_column_affixes.ARTIFACT_COLUMN_PREFIX)
+        and not column.endswith(_column_affixes.ARTIFACT_COLUMN_SUFFIXES)
     ]
     return [key for key in keys if (key.startswith(name) if prefix else key == name)]
 
 
 def hparam_column(key: str) -> str:
     """The panel-dataframe column holding each run's value of hyperparameter `key`."""
-    return f"{HPARAM_COLUMN_PREFIX}{key}"
+    return f"{_column_affixes.HPARAM_COLUMN_PREFIX}{key}"
 
 
 def column_kind(column: str) -> ColumnKind:
@@ -181,12 +173,12 @@ def column_kind(column: str) -> ColumnKind:
     The inverse of the `*_column` helpers above, so a caller that has to treat each kind differently
     `match`es on this instead of testing prefixes itself.
     """
-    if column.startswith(HPARAM_COLUMN_PREFIX):
+    if column.startswith(_column_affixes.HPARAM_COLUMN_PREFIX):
         return ColumnKind.HPARAM
-    if column.startswith(ARTIFACT_COLUMN_PREFIX):
+    if column.startswith(_column_affixes.ARTIFACT_COLUMN_PREFIX):
         return ColumnKind.ARTIFACT
-    if column.startswith(HISTOGRAM_COLUMN_PREFIX):
+    if column.startswith(_column_affixes.HISTOGRAM_COLUMN_PREFIX):
         return ColumnKind.HISTOGRAM
-    if column.startswith(SERIES_BAND_COLUMN_PREFIX):
+    if column.startswith(_column_affixes.SERIES_BAND_COLUMN_PREFIX):
         return ColumnKind.SERIES_BAND
     return ColumnKind.METRIC

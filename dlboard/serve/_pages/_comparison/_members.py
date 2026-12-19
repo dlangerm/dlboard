@@ -26,14 +26,8 @@ from dlboard import models
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import DivId
+from dlboard.serve._pages import _dash_helpers, _run_list
 from dlboard.serve._pages._comparison import _ids as ids
-from dlboard.serve._pages._dash_helpers import (
-    CallbackStates,
-    NoticeColor,
-    notice,
-    register_navigate,
-    section_label,
-)
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as experiment_ids
@@ -54,28 +48,9 @@ from dlboard.serve._pages._experiment._views import VIEW_NOTIFY_ID
 from dlboard.serve._pages._pins._pin_filter import pin_filter, register_pin_filter
 from dlboard.serve._pages._pins._pin_menus import pin_menus
 from dlboard.serve._pages._pins._row_pins import PINS_FIELD, pin_cells_by_run, pin_column_def, pin_or_unpin
-from dlboard.serve._pages._run_list import (
-    RunAction,
-    RunActionRequest,
-    RunListSurface,
-    action_bar,
-    mark_actions,
-    mark_runs,
-    register_run_list,
-    request_store_id,
-    selected_run_ids,
-    simple_action,
-)
+from dlboard.serve._pages._run_list import _columns
+from dlboard.serve._pages._run_list import _rows as run_rows
 from dlboard.serve._pages._run_list._bar import register_click_gate
-from dlboard.serve._pages._run_list._columns import (
-    DRAWN_FIELD,
-    EXPERIMENT_FIELD,
-    HREF_FIELD,
-    eye_column_def,
-    name_column_def,
-    run_fields,
-    status_column_def,
-)
 from dlboard.serve._pages._run_list._columns_picker import (
     ColumnsPickerIds,
     column_options,
@@ -83,13 +58,6 @@ from dlboard.serve._pages._run_list._columns_picker import (
     register_columns_picker,
 )
 from dlboard.serve._pages._run_list._ids import navigate_id
-from dlboard.serve._pages._run_list._rows import (
-    RowUpdate,
-    RowUpdates,
-    register_row_updates,
-    row_update_shells,
-    row_updates_id,
-)
 from dlboard.serve._pages._run_list._table import run_grid
 
 if TYPE_CHECKING:
@@ -171,10 +139,10 @@ def _rows(
     tags = store.run_tags(frozenset(values))
     return [
         {
-            **run_fields(run, tags.get(run.id, ())),
-            DRAWN_FIELD: run.id not in hidden,
-            HREF_FIELD: experiment_href(run.experiment_id, run_id=run.id),
-            EXPERIMENT_FIELD: experiment_display_name(experiments[run.experiment_id]),
+            **_columns.run_fields(run, tags.get(run.id, ())),
+            _columns.DRAWN_FIELD: run.id not in hidden,
+            _columns.HREF_FIELD: experiment_href(run.experiment_id, run_id=run.id),
+            _columns.EXPERIMENT_FIELD: experiment_display_name(experiments[run.experiment_id]),
             PINS_FIELD: [cell.model_dump(mode="json") for cell in pins.get(run.id, [])],
             **{column: values[run.id].get(column) for column in columns},
         }
@@ -228,14 +196,27 @@ def render_members(
     columns = page.document.hparam_columns
     catalog = ColumnCatalog.of_page(store, page)
     actions = [
-        simple_action(RunListSurface.COMPARISON, RunAction.DRAW, "Show", icon_name=Icon.EYE),
-        simple_action(RunListSurface.COMPARISON, RunAction.HIDE, "Hide", icon_name=Icon.EYE_OFF),
-        simple_action(RunListSurface.COMPARISON, RunAction.DIFF, "Diff", icon_name=Icon.COMPARE),
-        *pin_menus(RunListSurface.COMPARISON),
-        compare_menu(RunListSurface.COMPARISON, addable, current=page.id, here=can_edit),
-        *mark_actions(RunListSurface.COMPARISON, store, project_id),
+        _run_list.simple_action(
+            _run_list.RunListSurface.COMPARISON, _run_list.RunAction.DRAW, "Show", icon_name=Icon.EYE
+        ),
+        _run_list.simple_action(
+            _run_list.RunListSurface.COMPARISON, _run_list.RunAction.HIDE, "Hide", icon_name=Icon.EYE_OFF
+        ),
+        _run_list.simple_action(
+            _run_list.RunListSurface.COMPARISON, _run_list.RunAction.DIFF, "Diff", icon_name=Icon.COMPARE
+        ),
+        *pin_menus(_run_list.RunListSurface.COMPARISON),
+        compare_menu(_run_list.RunListSurface.COMPARISON, addable, current=page.id, here=can_edit),
+        *_run_list.mark_actions(_run_list.RunListSurface.COMPARISON, store, project_id),
         *(
-            [simple_action(RunListSurface.COMPARISON, RunAction.REMOVE, "Remove", icon_name=Icon.CLOSE)]
+            [
+                _run_list.simple_action(
+                    _run_list.RunListSurface.COMPARISON,
+                    _run_list.RunAction.REMOVE,
+                    "Remove",
+                    icon_name=Icon.CLOSE,
+                )
+            ]
             if can_edit
             else []
         ),
@@ -246,9 +227,11 @@ def render_members(
                 [
                     dmc.Group(
                         [
-                            section_label("Runs"),
+                            _dash_helpers.section_label("Runs"),
                             dmc.Text(
-                                _hidden_count(len(rows), len([r for r in rows if not r[DRAWN_FIELD]])),
+                                _hidden_count(
+                                    len(rows), len([r for r in rows if not r[_columns.DRAWN_FIELD]])
+                                ),
                                 id=_HIDDEN_COUNT_ID,
                                 size="xs",
                                 c="dimmed",
@@ -271,16 +254,18 @@ def render_members(
                 ],
                 justify="space-between",
             ),
-            compare_pins_menu(RunListSurface.COMPARISON, counts, here=can_edit),
-            action_bar(RunListSurface.COMPARISON, *actions),
-            pin_filter(RunListSurface.COMPARISON, {cell.color for cells in pins.values() for cell in cells}),
+            compare_pins_menu(_run_list.RunListSurface.COMPARISON, counts, here=can_edit),
+            _run_list.action_bar(_run_list.RunListSurface.COMPARISON, *actions),
+            pin_filter(
+                _run_list.RunListSurface.COMPARISON, {cell.color for cells in pins.values() for cell in cells}
+            ),
             run_grid(
                 ids.COMPARISON_GRID_ID,
                 [
-                    eye_column_def(),
-                    name_column_def(swatch=True),
+                    _columns.eye_column_def(),
+                    _columns.name_column_def(swatch=True),
                     pin_column_def(),
-                    status_column_def(),
+                    _columns.status_column_def(),
                 ],
                 rows,
                 picked,
@@ -302,15 +287,15 @@ def render_members(
 def members_shells() -> list[Component]:
     """What the list needs in the page itself, not in the list: its request store, and the stores its actions write."""
     return [
-        Store(id=request_store_id(RunListSurface.COMPARISON)),
-        Store(id=navigate_id(RunListSurface.COMPARISON)),
+        Store(id=_run_list.request_store_id(_run_list.RunListSurface.COMPARISON)),
+        Store(id=navigate_id(_run_list.RunListSurface.COMPARISON)),
         Store(id=ids.MEMBERS_REVISION_ID),
         Store(id=ids.COLUMNS_APPLY_REQUEST_ID),
-        *row_update_shells(RunListSurface.COMPARISON),
+        *run_rows.row_update_shells(_run_list.RunListSurface.COMPARISON),
     ]
 
 
-class _Draw(CallbackStates):
+class _Draw(_dash_helpers.CallbackStates):
     """
     What draws the list: the comparison the page is of, and when its runs or what is hidden last changed.
 
@@ -333,7 +318,8 @@ class _Act(edits.ChartsOnScreen):
     """What `act_on_members` reads: the request, the page and paging it is made on, and the charts it redraws."""
 
     request: Annotated[
-        dict[str, Any] | None, Input(request_store_id(RunListSurface.COMPARISON), "data", allow_optional=True)
+        dict[str, Any] | None,
+        Input(_run_list.request_store_id(_run_list.RunListSurface.COMPARISON), "data", allow_optional=True),
     ]
     page_json: Annotated[str, State(experiment_ids.STATE_PAGE_STORAGE, "data")]
     paging_json: Annotated[str, State(experiment_ids.PANEL_PAGING_ID, "data")]
@@ -373,7 +359,7 @@ class _Outputs:
         )
 
 
-def _hide_or_show(request: RunActionRequest, act: _Act) -> _Outputs:
+def _hide_or_show(request: _run_list.RunActionRequest, act: _Act) -> _Outputs:
     """
     Hide or show the requested runs in the viewer's charts: their paging, so nothing is saved.
 
@@ -384,7 +370,7 @@ def _hide_or_show(request: RunActionRequest, act: _Act) -> _Outputs:
     paging = Paging.model_validate_json(act.paging_json)
     hidden = (
         paging.hidden - request.run_ids
-        if request.action is RunAction.DRAW
+        if request.action is _run_list.RunAction.DRAW
         else paging.hidden | request.run_ids
     )
     store = get_data_store()
@@ -394,10 +380,10 @@ def _hide_or_show(request: RunActionRequest, act: _Act) -> _Outputs:
     )
     bodies, _ = act.redraw(store, page, shown)
     members = frozenset(run.id for run in store.comparison_runs(page.id))
-    rows = RowUpdates(
+    rows = run_rows.RowUpdates(
         grid=ids.COMPARISON_GRID_ID,
         rows=[
-            RowUpdate(run_id=run, values={DRAWN_FIELD: run not in hidden})
+            run_rows.RowUpdate(run_id=run, values={_columns.DRAWN_FIELD: run not in hidden})
             for run in sorted((paging.hidden ^ hidden) & members)
         ],
     )
@@ -414,7 +400,7 @@ def _hidden_count(members: int, hidden: int) -> str:
     return f"{members} · {hidden} hidden"
 
 
-def _compare(request: RunActionRequest, act: _Act) -> _Outputs:
+def _compare(request: _run_list.RunActionRequest, act: _Act) -> _Outputs:
     """Start a comparison of the requested runs from this one's layout, or add them to another, and go to it."""
     page = page_model.BasicExperimentPage.model_validate_json(act.page_json)
     # Runs added to the comparison on screen change its list, which is drawn again, and not the view: no navigation.
@@ -434,55 +420,64 @@ def _compare(request: RunActionRequest, act: _Act) -> _Outputs:
     )
 
 
-def _remove(request: RunActionRequest, act: _Act) -> _Outputs:
+def _remove(request: _run_list.RunActionRequest, act: _Act) -> _Outputs:
     """Take the requested runs out of the comparison, if the viewer may."""
     page = page_model.BasicExperimentPage.model_validate_json(act.page_json)
     try:
         get_data_store().remove_comparison_runs(page.id, request.run_ids)
     except PermissionError:
-        refused = notice(
+        refused = _dash_helpers.notice(
             "Not yours to change",
             "Only its owner, or an editor of a shared comparison, can take runs out of it.",
-            color=NoticeColor.RED,
+            color=_dash_helpers.NoticeColor.RED,
         )
         return _Outputs(notices=refused)
     container, page_json, revision = membership_changed(act.page_json, act.paging_json)
     return _Outputs(container=container, page_json=page_json, revision=revision)
 
 
-def _act(request: RunActionRequest, act: _Act) -> _Outputs:
+def _act(request: _run_list.RunActionRequest, act: _Act) -> _Outputs:
     """What to change on the page for `request`."""
     match request.action:
-        case RunAction.DRAW | RunAction.HIDE:
+        case _run_list.RunAction.DRAW | _run_list.RunAction.HIDE:
             return _hide_or_show(request, act)
-        case RunAction.REMOVE:
+        case _run_list.RunAction.REMOVE:
             return _remove(request, act)
-        case RunAction.PIN | RunAction.UNPIN:
-            pinned = pin_or_unpin(request, ids.COMPARISON_GRID_ID, RunListSurface.COMPARISON)
+        case _run_list.RunAction.PIN | _run_list.RunAction.UNPIN:
+            pinned = pin_or_unpin(request, ids.COMPARISON_GRID_ID, _run_list.RunListSurface.COMPARISON)
             return _Outputs(notices=pinned.notice, row_updates=pinned.rows)
-        case RunAction.COMPARE_NEW | RunAction.COMPARE_ADD | RunAction.COMPARE_PINS:
+        case (
+            _run_list.RunAction.COMPARE_NEW
+            | _run_list.RunAction.COMPARE_ADD
+            | _run_list.RunAction.COMPARE_PINS
+        ):
             return _compare(request, act)
-        case RunAction.KEEP | RunAction.RELEASE | RunAction.TAG | RunAction.UNTAG:
-            marked = mark_runs(request, ids.COMPARISON_GRID_ID)
+        case (
+            _run_list.RunAction.KEEP
+            | _run_list.RunAction.RELEASE
+            | _run_list.RunAction.TAG
+            | _run_list.RunAction.UNTAG
+        ):
+            marked = _run_list.mark_runs(request, ids.COMPARISON_GRID_ID)
             return _Outputs(notices=marked.notice, row_updates=marked.rows or no_update)
-        case RunAction.DIFF:
+        case _run_list.RunAction.DIFF:
             diff = diff_of(request.run_ids)
             return _Outputs(
                 notices=diff.notice or no_update,
                 diff_runs=diff.runs or no_update,
                 diff_opened=True if diff.runs else no_update,
             )
-        case RunAction.DELETE:
+        case _run_list.RunAction.DELETE:
             # A comparison's runs are deleted from their experiments.
             raise PreventUpdate
 
 
 def register_members_callbacks(app: Dash) -> None:
     """Draw the sidebar's list, act on the selected runs, and follow the comparison to the copy an edit forked."""
-    register_run_list(app, RunListSurface.COMPARISON, ids.COMPARISON_GRID_ID)
-    register_row_updates(app, RunListSurface.COMPARISON)
-    register_navigate(app, navigate_id(RunListSurface.COMPARISON))
-    register_pin_filter(app, RunListSurface.COMPARISON, ids.COMPARISON_GRID_ID)
+    _run_list.register_run_list(app, _run_list.RunListSurface.COMPARISON, ids.COMPARISON_GRID_ID)
+    run_rows.register_row_updates(app, _run_list.RunListSurface.COMPARISON)
+    _dash_helpers.register_navigate(app, navigate_id(_run_list.RunListSurface.COMPARISON))
+    register_pin_filter(app, _run_list.RunListSurface.COMPARISON, ids.COMPARISON_GRID_ID)
     register_columns_picker(app, COMPARISON_COLUMNS_PICKER)
     register_click_gate(app, ids.COLUMNS_CONFIRM_ID, ids.COLUMNS_APPLY_REQUEST_ID)
 
@@ -536,7 +531,7 @@ def register_members_callbacks(app: Dash) -> None:
             get_data_store(),
             page,
             Paging.model_validate_json(drawn.paging_json).hidden,
-            selected_run_ids(drawn.selected),
+            _run_list.selected_run_ids(drawn.selected),
             prev_signature=drawn.signature,
         )
         if members is None:
@@ -548,8 +543,8 @@ def register_members_callbacks(app: Dash) -> None:
         Output(experiment_ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
         Output(ids.MEMBERS_REVISION_ID, "data", allow_duplicate=True),
         Output(VIEW_NOTIFY_ID, "sendNotifications", allow_duplicate=True),
-        Output(row_updates_id(RunListSurface.COMPARISON), "data", allow_duplicate=True),
-        Output(navigate_id(RunListSurface.COMPARISON), "data"),
+        Output(run_rows.row_updates_id(_run_list.RunListSurface.COMPARISON), "data", allow_duplicate=True),
+        Output(navigate_id(_run_list.RunListSurface.COMPARISON), "data"),
         # The A/B diff, opened on the selected runs as an experiment's run list opens it (`diff_of`).
         Output(COMPARE_RUNS_ID, "value", allow_duplicate=True),
         Output(COMPARE_MODAL_ID, "opened", allow_duplicate=True),
@@ -566,7 +561,7 @@ def register_members_callbacks(app: Dash) -> None:
         act = _Act.model_validate(states)
         if act.request is None:
             raise PreventUpdate
-        return _act(RunActionRequest.model_validate(act.request), act).outputs(act)
+        return _act(_run_list.RunActionRequest.model_validate(act.request), act).outputs(act)
 
     app.clientside_callback(
         _FOLLOW_FORK_JS.source,

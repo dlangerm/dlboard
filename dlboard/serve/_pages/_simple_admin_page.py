@@ -14,32 +14,16 @@ from dash.dcc import Store
 from dash.exceptions import PreventUpdate
 from structlog.stdlib import get_logger
 
-from dlboard import models
+from dlboard import models, serve
 from dlboard._version import __version__
-from dlboard.serve import (
-    Icon,
-    get_auth_provider,
-    get_current_user,
-    get_data_store,
-    get_installed_plugins,
-    icon,
-    tooltip,
-)
 from dlboard.serve import _constants as constants
 from dlboard.serve._backend._app_slot import current_dash_app
 from dlboard.serve._backend._purge_work import PurgeWork, entity_purge, entity_purge_key
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
 from dlboard.serve._custodian import TaskStore, get_task_store, registered_tasks
+from dlboard.serve._pages import _dash_helpers
 from dlboard.serve._pages._admin_leftovers import LEFTOVERS_TAB, leftovers_panel, register_leftovers_tab
 from dlboard.serve._pages._admin_tasks import render_background_tasks
-from dlboard.serve._pages._dash_helpers import (
-    NoticeColor,
-    TriggeredId,
-    busy_while_running,
-    notice,
-    register_tab_url,
-    require_triggered_id,
-)
 from dlboard.serve._url import relative_path
 
 if TYPE_CHECKING:
@@ -155,7 +139,7 @@ def _trash_actions(entity_type: models.EntityType, item: _Trashed, purge: _Purgi
     if purge.error is None:
         return dmc.Badge("Purging…", color="red", variant="light")
     failing = dmc.Badge("Purge failing", color="orange", variant="light")
-    return dmc.Group([tooltip(failing, label=purge.error, multiline=True), restore], gap="xs")
+    return dmc.Group([serve.tooltip(failing, label=purge.error, multiline=True), restore], gap="xs")
 
 
 def _trash_row(
@@ -338,12 +322,12 @@ class UserAction(StrEnum):
     REVOKE_ADMIN = "revoke-admin"
 
 
-class _UserButton(TriggeredId):
+class _UserButton(_dash_helpers.TriggeredId):
     action: UserAction
     user: int
 
 
-class _TrashItem(TriggeredId):
+class _TrashItem(_dash_helpers.TriggeredId):
     """A trash row's Restore or Purge button, and the purge it asks to confirm."""
 
     entity_type: models.EntityType
@@ -446,7 +430,7 @@ def _render_users(store: DataStore[...], actor: User, admin_url: str | None) -> 
         return dmc.Text("You don't have permission to manage users.", c="dimmed")
     add_users = (
         dmc.Anchor(
-            dmc.Button("Add a user or reset a password", size="xs", leftSection=icon(Icon.ADD)),
+            dmc.Button("Add a user or reset a password", size="xs", leftSection=serve.icon(serve.Icon.ADD)),
             href=admin_url,
             refresh=True,
         )
@@ -602,7 +586,7 @@ def _admin_layout(tab: str) -> Component:
 
 
 def _register_tab_callbacks(app: Dash) -> None:
-    register_tab_url(app, ADMIN_TABS_ID)
+    _dash_helpers.register_tab_url(app, ADMIN_TABS_ID)
 
     @app.callback(
         Output(ADMIN_TRASH_CONTENT_ID, "children"),
@@ -612,7 +596,7 @@ def _register_tab_callbacks(app: Dash) -> None:
         if tab != "trash":
             raise PreventUpdate
         try:
-            return _render_trash(get_data_store(), get_task_store())
+            return _render_trash(serve.get_data_store(), get_task_store())
         except PermissionError:
             return dmc.Text("You don't have permission to view the trash.", c="dimmed")
 
@@ -623,8 +607,8 @@ def _register_tab_callbacks(app: Dash) -> None:
     def render_audit_log_tab(tab: str) -> Component:
         if tab != "audit-log":
             raise PreventUpdate
-        store = get_data_store()
-        return _render_audit_log(store, get_current_user())
+        store = serve.get_data_store()
+        return _render_audit_log(store, serve.get_current_user())
 
     @app.callback(
         Output(ADMIN_USERS_CONTENT_ID, "children"),
@@ -633,7 +617,9 @@ def _register_tab_callbacks(app: Dash) -> None:
     def render_users_tab(tab: str) -> Component:
         if tab != "users":
             raise PreventUpdate
-        return _render_users(get_data_store(), get_current_user(), get_auth_provider().admin_url)
+        return _render_users(
+            serve.get_data_store(), serve.get_current_user(), serve.get_auth_provider().admin_url
+        )
 
     @app.callback(
         Output(ADMIN_ABOUT_CONTENT_ID, "children"),
@@ -642,9 +628,11 @@ def _register_tab_callbacks(app: Dash) -> None:
     def render_about_tab(tab: str) -> Component:
         if tab != "about":
             raise PreventUpdate
-        store = get_data_store()
-        auth_provider_name = get_auth_provider().__class__.__name__
-        return _render_about(store, get_current_user(), auth_provider_name, get_installed_plugins())
+        store = serve.get_data_store()
+        auth_provider_name = serve.get_auth_provider().__class__.__name__
+        return _render_about(
+            store, serve.get_current_user(), auth_provider_name, serve.get_installed_plugins()
+        )
 
 
 def _register_tasks_tab(app: Dash) -> None:
@@ -675,16 +663,20 @@ def _register_restore_callback(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def restore_entity(_n_clicks_list: list[int]) -> tuple[Any, Any, Any]:
-        item = require_triggered_id(_TrashItem)
+        item = _dash_helpers.require_triggered_id(_TrashItem)
         entity_type, entity_id = item.entity_type, item.id
 
-        store = get_data_store()
-        actor = get_current_user()
+        store = serve.get_data_store()
+        actor = serve.get_current_user()
         try:
             _restore(store, entity_type, entity_id, actor)
         except (ValueError, PermissionError) as refused:
             _log.exception("Failed to restore %s %s", entity_type, entity_id)
-            return no_update, no_update, notice("Not restored", str(refused), color=NoticeColor.RED)
+            return (
+                no_update,
+                no_update,
+                _dash_helpers.notice("Not restored", str(refused), color=_dash_helpers.NoticeColor.RED),
+            )
         return relative_path("/admin"), True, no_update
 
 
@@ -696,7 +688,7 @@ def _register_purge_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def open_purge_modal(_n_clicks_list: list[int]) -> tuple[bool, dict[str, Any]]:
-        return True, require_triggered_id(_TrashItem).model_dump(mode="json")
+        return True, _dash_helpers.require_triggered_id(_TrashItem).model_dump(mode="json")
 
     @app.callback(
         Output(ADMIN_PURGE_MODAL_ID, "opened", allow_duplicate=True),
@@ -719,7 +711,7 @@ def _register_purge_callbacks(app: Dash) -> None:
         Input(ADMIN_PURGE_CONFIRM_ID, "n_clicks"),
         State(ADMIN_PENDING_PURGE_STORE_ID, "data"),
         prevent_initial_call=True,
-        running=busy_while_running(ADMIN_PURGE_CONFIRM_ID),
+        running=_dash_helpers.busy_while_running(ADMIN_PURGE_CONFIRM_ID),
     )
     def confirm_purge(n_clicks: int, pending: dict[str, Any] | None) -> tuple[bool, Any, Any, Any]:
         if not n_clicks or not pending:
@@ -731,11 +723,16 @@ def _register_purge_callbacks(app: Dash) -> None:
         # run of thousands of artifacts) takes far longer than a request should wait. Asking twice queues it once.
         try:
             get_task_store().enqueue_work(
-                [entity_purge(entity_type, entity_id, requested_by=get_current_user().id)]
+                [entity_purge(entity_type, entity_id, requested_by=serve.get_current_user().id)]
             )
         except PermissionError as refused:
             _log.exception("Not allowed to purge %s %s", entity_type, entity_id)
-            return False, no_update, no_update, notice("Not purged", str(refused), color=NoticeColor.RED)
+            return (
+                False,
+                no_update,
+                no_update,
+                _dash_helpers.notice("Not purged", str(refused), color=_dash_helpers.NoticeColor.RED),
+            )
         return False, relative_path("/admin?tab=trash"), True, no_update
 
 
@@ -749,14 +746,24 @@ def _register_user_action_callback(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def act_on_user(_n_clicks_list: list[int]) -> tuple[Any, Any, Any]:
-        clicked = require_triggered_id(_UserButton)
-        store = get_data_store()
+        clicked = _dash_helpers.require_triggered_id(_UserButton)
+        store = serve.get_data_store()
         user, action = store.get_user(clicked.user), clicked.action
         if user is None:
-            return no_update, no_update, notice("Not changed", "That user is gone.", color=NoticeColor.RED)
-        if action in (UserAction.DISABLE, UserAction.REVOKE_ADMIN) and user == get_current_user():
+            return (
+                no_update,
+                no_update,
+                _dash_helpers.notice(
+                    "Not changed", "That user is gone.", color=_dash_helpers.NoticeColor.RED
+                ),
+            )
+        if action in (UserAction.DISABLE, UserAction.REVOKE_ADMIN) and user == serve.get_current_user():
             why = "You can't disable yourself, or take away your own admin: ask another admin."
-            return no_update, no_update, notice("Not changed", why, color=NoticeColor.RED)
+            return (
+                no_update,
+                no_update,
+                _dash_helpers.notice("Not changed", why, color=_dash_helpers.NoticeColor.RED),
+            )
         apply_user_action(store, user, action)
         return relative_path("/admin?tab=users"), True, no_update
 

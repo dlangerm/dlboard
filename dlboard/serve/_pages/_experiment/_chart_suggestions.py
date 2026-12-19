@@ -23,32 +23,12 @@ from dlboard.models import ColumnKind, PanelInstance
 from dlboard.serve import ClientsideScript, Icon, get_data_store, icon
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, PatternId, StoreId, ValueId
 from dlboard.serve._pages._dash_helpers import CallbackStates, TriggeredId, require_triggered_id
+from dlboard.serve._pages._experiment import _chart_autogen
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _panel_data as panel_data
 from dlboard.serve._pages._experiment import _panel_view as panel_view
-from dlboard.serve._pages._experiment._chart_autogen import (
-    AUTO_MAX_CHARTS,
-    KeyFilter,
-    LoggedKeys,
-    SplitMode,
-    Suggestion,
-    SuggestionKind,
-    SuggestSort,
-    build_auto_panels,
-    build_suggestions,
-    claimed_charts,
-    find_charted_keys,
-    find_uncharted_keys,
-    group_keys_into_panels,
-    limit_panel_groups,
-    metric_families,
-    panel_to_open,
-    parse_selection,
-    suggestions_for_panel,
-    visible_suggestions,
-)
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog, single_value_metrics
 from dlboard.serve._pages._experiment._panel_actions import PANEL_COMMAND, PanelCommand, PanelCommandRequest
 from dlboard.serve._pages._experiment._shown_runs import page_experiments
@@ -92,9 +72,9 @@ AUTO_POPULATE_NEXT_ID: ButtonId[ids.ExperimentPage] = ButtonId("auto-populate-ne
 AUTO_POPULATE_BUTTON_ID: ButtonId[ids.ExperimentPage] = ButtonId("auto-populate-button")
 AUTO_POPULATE_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("auto-populate-cancel")
 
-_SPLIT_MODES: Final = get_args(SplitMode)
+_SPLIT_MODES: Final = get_args(_chart_autogen.SplitMode)
 _SPLIT_MODE_DATA: Final = [{"label": mode.title(), "value": mode} for mode in _SPLIT_MODES]
-_SPLIT_MODE: Final = TypeAdapter(SplitMode)
+_SPLIT_MODE: Final = TypeAdapter(_chart_autogen.SplitMode)
 """Checks a mode the browser sent is one the control offers, instead of quietly falling back to the first."""
 _DEFAULT_DELIMITER: Final = "/"
 _SUGGESTIONS_PER_PAGE: Final = 25
@@ -125,7 +105,7 @@ def _split_mode_control(control_id: ValueId[ids.ExperimentPage]) -> dmc.Segmente
 def _filter_inputs(
     filter_id: ValueId[ids.ExperimentPage], exclude_id: ValueId[ids.ExperimentPage]
 ) -> list[Component]:
-    """What to look for and what to leave out (`KeyFilter`), the same in the suggestions drawer and auto-generate."""
+    """What to look for and what to leave out (`_chart_autogen.KeyFilter`), the same in the suggestions drawer and auto-generate."""
     return [
         dmc.TextInput(id=filter_id, placeholder="Filter by name or panel", debounce=300, size="sm"),
         dmc.TextInput(id=exclude_id, placeholder="Exclude, e.g. grad, val/*", debounce=300, size="sm"),
@@ -161,13 +141,14 @@ def _suggest_charts_drawer() -> dmc.Drawer:
                             dmc.SegmentedControl(
                                 id=SUGGEST_SORT_ID,
                                 data=[
-                                    {"value": sort.value, "label": f"By {sort.value}"} for sort in SuggestSort
+                                    {"value": sort.value, "label": f"By {sort.value}"}
+                                    for sort in _chart_autogen.SuggestSort
                                 ],
-                                value=SuggestSort.NAME.value,
+                                value=_chart_autogen.SuggestSort.NAME.value,
                                 size="xs",
                             ),
                             dmc.Button(
-                                f"Select all (up to {AUTO_MAX_CHARTS})",
+                                f"Select all (up to {_chart_autogen.AUTO_MAX_CHARTS})",
                                 id=SUGGEST_SELECT_ALL_ID,
                                 variant="default",
                                 size="xs",
@@ -331,7 +312,7 @@ def _pager(
     ]
 
 
-def _section_title(kind: SuggestionKind) -> str:
+def _section_title(kind: _chart_autogen.SuggestionKind) -> str:
     """The heading over the drawer's suggestions of `kind`."""
     match kind:
         case ColumnKind.METRIC:
@@ -348,14 +329,16 @@ def _section_title(kind: SuggestionKind) -> str:
             return "Run context"
 
 
-def _render_suggestions(page: _Page[Suggestion], *, filtered_out_all: bool = False) -> Component:
+def _render_suggestions(
+    page: _Page[_chart_autogen.Suggestion], *, filtered_out_all: bool = False
+) -> Component:
     """
     The suggestion rows, each a checkbox (for the selection) plus a one-click add, and Previous/Next to turn the page.
 
     `filtered_out_all` says the list is empty because of the filter or exclude, not because there is nothing left to chart.
     """
 
-    def _row(s: Suggestion) -> Component:
+    def _row(s: _chart_autogen.Suggestion) -> Component:
         return dmc.Group(
             [
                 dmc.Checkbox(
@@ -383,7 +366,9 @@ def _render_suggestions(page: _Page[Suggestion], *, filtered_out_all: bool = Fal
         )
 
     # One pass, straight into the sections it will be rendered in.
-    sections: dict[SuggestionKind, list[Component]] = {kind: [] for kind in get_args(SuggestionKind)}
+    sections: dict[_chart_autogen.SuggestionKind, list[Component]] = {
+        kind: [] for kind in get_args(_chart_autogen.SuggestionKind)
+    }
     for s in page.items:
         sections[s.kind].append(_row(s))
     if not any(sections.values()):
@@ -436,9 +421,9 @@ class _DrawerEdit(_Drawer):
 
 def _listed(
     page_json: str, listing: _Listing, catalog: ColumnCatalog | None = None
-) -> tuple[ColumnCatalog, list[Suggestion]]:
+) -> tuple[ColumnCatalog, list[_chart_autogen.Suggestion]]:
     """
-    Every suggestion the page leaves uncharted, those for the panel `scope` names if there is one (`suggestions_for_panel`), with the catalog they came from.
+    Every suggestion the page leaves uncharted, those for the panel `scope` names if there is one (`_chart_autogen.suggestions_for_panel`), with the catalog they came from.
 
     `catalog` is the one already loaded for this request, if there is one: adding a chart changes the page, not the keys.
 
@@ -453,8 +438,8 @@ def _listed(
         catalog = ColumnCatalog.of_page(store, curr_page)
     lightning = panel_data.any_lightning(store, experiments)
 
-    def suggest(keys: LoggedKeys) -> list[Suggestion]:
-        return build_suggestions(
+    def suggest(keys: _chart_autogen.LoggedKeys) -> list[_chart_autogen.Suggestion]:
+        return _chart_autogen.build_suggestions(
             keys,
             catalog,
             delimiter=listing.delimiter or _DEFAULT_DELIMITER,
@@ -462,28 +447,30 @@ def _listed(
             lightning=lightning,
         )
 
-    suggestions = suggest(find_uncharted_keys(curr_page.panels, catalog))
+    suggestions = suggest(_chart_autogen.find_uncharted_keys(curr_page.panels, catalog))
     if listing.scope is None:
         return catalog, suggestions
     panel = next((p for p in curr_page.panels if p.name == listing.scope), PanelInstance(name=listing.scope))
-    return catalog, suggestions_for_panel(suggestions, panel, suggest(find_charted_keys([panel], catalog)))
-
-
-def _matching(suggestions: list[Suggestion], view: _View) -> list[Suggestion]:
-    return visible_suggestions(
-        suggestions,
-        text=view.filter_text or "",
-        exclude=view.exclude or "",
-        sort=SuggestSort(view.sort or SuggestSort.NAME),
+    return catalog, _chart_autogen.suggestions_for_panel(
+        suggestions, panel, suggest(_chart_autogen.find_charted_keys([panel], catalog))
     )
 
 
-def _page(suggestions: list[Suggestion], view: _View) -> _Page[Suggestion]:
+def _matching(suggestions: list[_chart_autogen.Suggestion], view: _View) -> list[_chart_autogen.Suggestion]:
+    return _chart_autogen.visible_suggestions(
+        suggestions,
+        text=view.filter_text or "",
+        exclude=view.exclude or "",
+        sort=_chart_autogen.SuggestSort(view.sort or _chart_autogen.SuggestSort.NAME),
+    )
+
+
+def _page(suggestions: list[_chart_autogen.Suggestion], view: _View) -> _Page[_chart_autogen.Suggestion]:
     """The page of the suggestions the view leaves that it asks for, clamped to the pages there are."""
     return _Page.of(_matching(suggestions, view), view.page, _SUGGESTIONS_PER_PAGE)
 
 
-def _listing(suggestions: list[Suggestion], view: _View) -> Component:
+def _listing(suggestions: list[_chart_autogen.Suggestion], view: _View) -> Component:
     """The drawer's list: one page of the suggestions the filter, exclude and sort leave."""
     return _render_suggestions(
         _page(suggestions, view),
@@ -493,29 +480,29 @@ def _listing(suggestions: list[Suggestion], view: _View) -> Component:
 
 def _suggestions_to_add(
     page_json: str, listing: _Listing, picked: frozenset[tuple[ColumnKind, str]]
-) -> tuple[ColumnCatalog, list[Suggestion]]:
+) -> tuple[ColumnCatalog, list[_chart_autogen.Suggestion]]:
     """
     The suggestions `picked` names, with the charts they would be added as, and the catalog they were made from.
 
-    They are those the drawer lists (`build_suggestions` of every uncharted key), but a metric's chart depends on its
+    They are those the drawer lists (`_chart_autogen.build_suggestions` of every uncharted key), but a metric's chart depends on its
     shape, so the picked metrics, and one metric of each picked family, are judged.
     """
     curr_page = page_model.BasicExperimentPage.model_validate_json(page_json)
     store = get_data_store()
     experiments = page_experiments(store, curr_page)
     catalog = ColumnCatalog.of_page(store, curr_page)
-    uncharted = find_uncharted_keys(curr_page.panels, catalog)
+    uncharted = _chart_autogen.find_uncharted_keys(curr_page.panels, catalog)
     delimiter, split_mode = (
         listing.delimiter or _DEFAULT_DELIMITER,
         _SPLIT_MODE.validate_python(listing.mode),
     )
-    families = metric_families(catalog.metrics, delimiter)
+    families = _chart_autogen.metric_families(catalog.metrics, delimiter)
     judged = [
         key if kind is ColumnKind.METRIC else families[key][0]
         for kind, key in picked
         if kind is ColumnKind.METRIC or (kind is ColumnKind.FAMILY and key in families)
     ]
-    suggestions = build_suggestions(
+    suggestions = _chart_autogen.build_suggestions(
         uncharted,
         catalog,
         single_value=single_value_metrics(store, experiments, judged),
@@ -524,7 +511,7 @@ def _suggestions_to_add(
         lightning=panel_data.any_lightning(store, experiments),
     )
     chosen = [s for s in suggestions if (s.kind, s.key) in picked]
-    # A panel's own drawer lists suggestions moved into it (`suggestions_for_panel`), so they are added there too.
+    # A panel's own drawer lists suggestions moved into it (`_chart_autogen.suggestions_for_panel`), so they are added there too.
     scope = listing.scope
     return catalog, chosen if scope is None else [s._replace(panel_name=scope) for s in chosen]
 
@@ -549,14 +536,14 @@ def _auto_groups(grouping: _AutoPreviewCtx | _AutoPopulateCtx) -> tuple[ColumnCa
     store = get_data_store()
     page = page_model.BasicExperimentPage.model_validate_json(grouping.page_json)
     catalog = ColumnCatalog.of_page(store, page)
-    groups, left_out = limit_panel_groups(
-        group_keys_into_panels(
+    groups, left_out = _chart_autogen.limit_panel_groups(
+        _chart_autogen.group_keys_into_panels(
             catalog,
             delimiter=grouping.delimiter or _DEFAULT_DELIMITER,
             mode=_SPLIT_MODE.validate_python(grouping.mode),
             lightning=panel_data.any_lightning(store, page_experiments(store, page)),
-            keep=KeyFilter.of(grouping.filter_text, grouping.exclude),
-            claims=claimed_charts(catalog.metrics, list(catalog.artifact_chart_types)),
+            keep=_chart_autogen.KeyFilter.of(grouping.filter_text, grouping.exclude),
+            claims=_chart_autogen.claimed_charts(catalog.metrics, list(catalog.artifact_chart_types)),
         )
     )
     return catalog, groups, left_out
@@ -709,12 +696,12 @@ def _register_auto_populate(app: Dash) -> None:
         split_mode = _SPLIT_MODE.validate_python(auto_populate_ctx.mode)
         lightning = panel_data.any_lightning(store, experiments)
 
-        panels = build_auto_panels(
+        panels = _chart_autogen.build_auto_panels(
             catalog,
             delimiter=auto_populate_ctx.delimiter or _DEFAULT_DELIMITER,
             mode=split_mode,
             lightning=lightning,
-            keep=KeyFilter.of(auto_populate_ctx.filter_text, auto_populate_ctx.exclude),
+            keep=_chart_autogen.KeyFilter.of(auto_populate_ctx.filter_text, auto_populate_ctx.exclude),
             single_value=lambda keys: single_value_metrics(store, experiments, keys),
         )
         page, container = edits.commit(
@@ -722,7 +709,7 @@ def _register_auto_populate(app: Dash) -> None:
             auto_populate_ctx.paging_json,
             edits.PageEdit(
                 panels=lambda _panels: panels,
-                open_panels=panel_to_open(panels),
+                open_panels=_chart_autogen.panel_to_open(panels),
             ),
         )
         return container, page.model_dump_json(), False
@@ -763,7 +750,7 @@ class _SuggestCtx(_View):
     current_scope: Annotated[str | None, State(SUGGEST_SCOPE_STORE_ID, "data")]
 
 
-def _add_charts(page_json: str, paging_json: str, chosen: list[Suggestion]) -> tuple[Any, str]:
+def _add_charts(page_json: str, paging_json: str, chosen: list[_chart_autogen.Suggestion]) -> tuple[Any, str]:
     """
     Add the chart of every suggestion in `chosen` to its panel, in one page update.
 
@@ -886,7 +873,7 @@ def _register_suggestions(app: Dash) -> None:
         """
         Tick every suggestion the filter leaves (not only the page shown), keeping what was ticked; or untick all.
 
-        At most `AUTO_MAX_CHARTS` are ticked at once, as many as auto-generate makes: adding thousands of charts to a
+        At most `_chart_autogen.AUTO_MAX_CHARTS` are ticked at once, as many as auto-generate makes: adding thousands of charts to a
         page is not something a click should do, and a filter narrows the rest.
         """
         drawer = _Drawer.model_validate(states)
@@ -898,7 +885,7 @@ def _register_suggestions(app: Dash) -> None:
             raise PreventUpdate
         _catalog, suggestions = _listed(drawer.page_json, drawer)
         shown = [s.selection_value for s in _matching(suggestions, drawer)]
-        return [*dict.fromkeys([*(drawer.selected or []), *shown])][:AUTO_MAX_CHARTS]
+        return [*dict.fromkeys([*(drawer.selected or []), *shown])][: _chart_autogen.AUTO_MAX_CHARTS]
 
     app.clientside_callback(
         _SUGGEST_SELECTION_JS.source,
@@ -928,7 +915,7 @@ def _register_suggestion_adds(app: Dash) -> None:
         catalog, chosen = _suggestions_to_add(drawer.page_json, drawer, picked)
         container, saved_page = _add_charts(drawer.page_json, drawer.paging_json, chosen)
         _catalog, suggestions = _listed(saved_page, drawer, catalog)
-        still_ticked = [v for v in drawer.selected or [] if parse_selection([v]) != picked]
+        still_ticked = [v for v in drawer.selected or [] if _chart_autogen.parse_selection([v]) != picked]
         # Closes the drawer, so the chart just added is in view.
         return (
             container,
@@ -955,7 +942,7 @@ def _register_suggestion_adds(app: Dash) -> None:
         drawer = _DrawerEdit.model_validate(states)
         if not n_clicks:
             raise PreventUpdate
-        picked = parse_selection(drawer.selected or [])
+        picked = _chart_autogen.parse_selection(drawer.selected or [])
         catalog, chosen = _suggestions_to_add(drawer.page_json, drawer, picked)
         container, saved_page = _add_charts(drawer.page_json, drawer.paging_json, chosen)
         _catalog, suggestions = _listed(saved_page, drawer, catalog)

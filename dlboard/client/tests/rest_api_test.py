@@ -14,9 +14,8 @@ import pytest
 import requests
 from pydantic import SecretStr
 
-from dlboard import models
+from dlboard import _wire, models
 from dlboard._content_encoding import ContentEncoding, decompress
-from dlboard._wire import Resource
 from dlboard.client import _rest_api as backend
 
 if TYPE_CHECKING:
@@ -24,19 +23,22 @@ if TYPE_CHECKING:
 
 
 def test_create_path_joins_base_url_and_resource() -> None:
-    assert backend.create_path(Resource.PROJECTS, base_url="http://host:1") == "http://host:1/api/v1/projects"
+    assert (
+        _wire.create_path(_wire.Resource.PROJECTS, base_url="http://host:1")
+        == "http://host:1/api/v1/projects"
+    )
 
 
 def test_entity_path_defaults_placeholder() -> None:
     assert (
-        backend.entity_path(Resource.PROJECTS, base_url="http://host:1")
+        _wire.entity_path(_wire.Resource.PROJECTS, base_url="http://host:1")
         == "http://host:1/api/v1/projects/<int:entity_id>"
     )
 
 
 def test_entity_path_accepts_a_real_id() -> None:
     assert (
-        backend.entity_path(Resource.RUNS, entity_id="7", base_url="http://host:1")
+        _wire.entity_path(_wire.Resource.RUNS, entity_id="7", base_url="http://host:1")
         == "http://host:1/api/v1/runs/7"
     )
 
@@ -46,7 +48,7 @@ def test_client_sends_resolved_username_header_on_every_request(monkeypatch: pyt
 
     api = backend.BasicDlboardAPI()
 
-    assert api._headers[backend.DLBOARD_USER_HEADER] == "alice"
+    assert api._headers[_wire.DLBOARD_USER_HEADER] == "alice"
 
 
 def test_create_project_sends_the_user_header(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,7 +83,7 @@ def test_create_project_sends_the_user_header(monkeypatch: pytest.MonkeyPatch) -
 
     api.create_project(models.NewProject(name="p", description="d"))
 
-    assert captured["headers"][backend.DLBOARD_USER_HEADER] == "alice"
+    assert captured["headers"][_wire.DLBOARD_USER_HEADER] == "alice"
 
 
 def test_an_api_key_over_plain_http_to_a_non_loopback_host_warns() -> None:
@@ -113,7 +115,7 @@ def test_client_sends_a_timeout_on_every_request(monkeypatch: pytest.MonkeyPatch
             return
 
         def json(self) -> dict[str, Any]:
-            return {"id": 1, "username": "me", "server_version": "0.0.0", "api_version": backend.API_VERSION}
+            return {"id": 1, "username": "me", "server_version": "0.0.0", "api_version": _wire.API_VERSION}
 
     def fake_request(
         _method: str,
@@ -210,12 +212,12 @@ def test_finish_run_sends_the_end_time_it_is_given(monkeypatch: pytest.MonkeyPat
     ("headers", "body", "expected"),
     [
         pytest.param(
-            {backend.REQUEST_ID_HEADER: "abc-123"}, None, "500 (server request id abc-123)", id="named"
+            {_wire.REQUEST_ID_HEADER: "abc-123"}, None, "500 (server request id abc-123)", id="named"
         ),
         pytest.param({}, None, "500", id="not-named"),
         pytest.param({}, {"error": "project 'p' is locked"}, "500: project 'p' is locked", id="says-why"),
         pytest.param(
-            {backend.REQUEST_ID_HEADER: "abc-123"},
+            {_wire.REQUEST_ID_HEADER: "abc-123"},
             {"error": "no"},
             "500: no (server request id abc-123)",
             id="says-why-and-is-named",
@@ -293,12 +295,12 @@ def test_a_metric_batch_is_compressed_only_the_way_the_server_said_it_takes(
     """#799: a client sends zstd only to a server that listed it in `whoami`, and a small body as it is."""
     api = backend.BasicDlboardAPI(base_url="http://host:1")
     sent: list[dict[str, Any]] = []
-    identity = {"id": 1, "username": "me", "server_version": "0", "api_version": backend.API_VERSION}
+    identity = {"id": 1, "username": "me", "server_version": "0", "api_version": _wire.API_VERSION}
 
     def _request(_method: str, url: str, **kwargs: Any) -> _Reply:  # noqa: ANN401
         sent.append(kwargs)
         listed: dict[str, list[str]] = {} if accepted is None else {"accepted_encodings": accepted}
-        return _Reply(200, body={**identity, **listed} if url.endswith(backend.WHOAMI_PATH) else {"ok": True})
+        return _Reply(200, body={**identity, **listed} if url.endswith(_wire.WHOAMI_PATH) else {"ok": True})
 
     monkeypatch.setattr(api._session, "request", _request)
     batch = [

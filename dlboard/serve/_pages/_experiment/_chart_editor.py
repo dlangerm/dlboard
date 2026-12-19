@@ -30,24 +30,13 @@ from dlboard import models
 from dlboard.serve import ClientsideScript, get_data_store
 from dlboard.serve._component_ids import ButtonId, DivId, PaneId, StoreId, ValueId
 from dlboard.serve._pages._dash_helpers import TriggeredId, busy_while_running, require_triggered_id
+from dlboard.serve._pages._experiment import _chart_settings_form
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _panel_data as panel_data
 from dlboard.serve._pages._experiment import _panel_view as panel_view
-from dlboard.serve._pages._experiment._chart_settings_form import (
-    CHART_PARAM,
-    CHART_PARAM_TABLE_DATA,
-    FIELDS_ROW,
-    EditedChart,
-    FieldID,
-    build_chart_param_form,
-    build_validated_chart_instance,
-    key_picker_options,
-    merge_chart_param_values,
-    register_settings_form_callbacks,
-)
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog
 from dlboard.serve._pages._experiment._kept_reads import KeptReads
 from dlboard.serve._pages._experiment._paging import Paging
@@ -121,16 +110,16 @@ class _FormStates(edits.EditCtx):
 
     chart_type_name: Annotated[str | None, State(CHART_EDITOR_TYPE_ID, "value")]
     target: Annotated[EditorTarget | None, State(CHART_EDITOR_TARGET_ID, "data")]
-    field_ids: Annotated[list[dict[str, str]], State(CHART_PARAM.all(), "id")]
-    table_ids: Annotated[list[dict[str, str]], State(CHART_PARAM_TABLE_DATA.all(), "id")]
+    field_ids: Annotated[list[dict[str, str]], State(_chart_settings_form.CHART_PARAM.all(), "id")]
+    table_ids: Annotated[list[dict[str, str]], State(_chart_settings_form.CHART_PARAM_TABLE_DATA.all(), "id")]
 
 
 class _FormValues(_FormStates):
     """A whole form: what it is of, and what is in its fields."""
 
-    values: Annotated[list[Any], State(CHART_PARAM.all(), "value")]
-    checked_values: Annotated[list[Any], State(CHART_PARAM.all(), "checked")]
-    table_values: Annotated[list[Any], State(CHART_PARAM_TABLE_DATA.all(), "data")]
+    values: Annotated[list[Any], State(_chart_settings_form.CHART_PARAM.all(), "value")]
+    checked_values: Annotated[list[Any], State(_chart_settings_form.CHART_PARAM.all(), "checked")]
+    table_values: Annotated[list[Any], State(_chart_settings_form.CHART_PARAM_TABLE_DATA.all(), "data")]
 
 
 class _DraftStates(_FormStates):
@@ -152,7 +141,7 @@ def chart_editor_dock() -> html.Aside:
                 [
                     dmc.Text("Edit chart", id=CHART_EDITOR_TITLE_ID, fw=700, size="lg"),
                     dmc.Select(id=CHART_EDITOR_TYPE_ID, label="Chart type", data=chart_types, value=None),
-                    html.Div(id=CHART_EDITOR_PARAMS_ID, style=FIELDS_ROW),
+                    html.Div(id=CHART_EDITOR_PARAMS_ID, style=_chart_settings_form.FIELDS_ROW),
                     html.Div(id=CHART_EDITOR_PREVIEW_ID, className="dl-chart-editor-preview"),
                     dmc.Text(id=CHART_EDITOR_ERROR_ID, c="red", size="sm"),
                     dmc.Group(
@@ -201,13 +190,13 @@ def _settings_form(
     """
     page = page_model.BasicExperimentPage.model_validate_json(page_json)
     catalog = ColumnCatalog.of_page(get_data_store(), page)
-    edited: EditedChart | None = None
+    edited: _chart_settings_form.EditedChart | None = None
     if isinstance(target := _target_of(target_data), EditChart) and (
         location := page_model.locate_chart(page.panels, target.chart_id)
     ):
         # The form starts from the chart as it is drawn: what its panel's or its page's chart settings set, it shows.
         drawn = location.chart.drawn_with((page.document.chart_settings, location.panel.chart_settings))
-        edited = EditedChart(
+        edited = _chart_settings_form.EditedChart(
             chart_type=location.chart.chart_type,
             parameters=models.ChartTypeRegistry.current_parameters(drawn),
             fixed_rows=models.ChartTypeRegistry.fixed_table_rows(location.chart, catalog),
@@ -216,7 +205,7 @@ def _settings_form(
                 for name, (source, _value) in page_model.layered_settings(page, location).items()
             },
         )
-    return build_chart_param_form(chart_type_name, edited, catalog=catalog)
+    return _chart_settings_form.build_chart_param_form(chart_type_name, edited, catalog=catalog)
 
 
 _KEPT_READS: Final = 8
@@ -265,7 +254,7 @@ def _draw_form(  # noqa: PLR0913
     if not chart_type_name:
         return None, ""
     fields = models.ChartTypeRegistry.get_registered_chart_types().get(chart_type_name, {})
-    parameters = merge_chart_param_values(
+    parameters = _chart_settings_form.merge_chart_param_values(
         values.values,
         values.checked_values,
         values.field_ids,
@@ -276,7 +265,7 @@ def _draw_form(  # noqa: PLR0913
     try:
         page = page_model.BasicExperimentPage.model_validate_json(values.page_json)
         held = page_model.locate_chart(page.panels, chart_id) if chart_id is not None else None
-        chart = build_validated_chart_instance(chart_type_name, parameters, chart_id)
+        chart = _chart_settings_form.build_validated_chart_instance(chart_type_name, parameters, chart_id)
         if held is not None:
             # Drawn as it will be saved: under its page's and its panel's chart settings, unless the edit locks it.
             chart = page_model.as_edited(page, held, chart).drawn_with(
@@ -478,9 +467,9 @@ def _register_form_and_draft(app: Dash) -> None:
         Output(chart_view.CHART_DRAFT.all(), "children"),
         Output(CHART_EDITOR_PREVIEW_ID, "children"),
         Output(CHART_EDITOR_ERROR_ID, "children"),
-        Input(CHART_PARAM.all(), "value"),
-        Input(CHART_PARAM.all(), "checked"),
-        Input(CHART_PARAM_TABLE_DATA.all(), "data"),
+        Input(_chart_settings_form.CHART_PARAM.all(), "value"),
+        Input(_chart_settings_form.CHART_PARAM.all(), "checked"),
+        Input(_chart_settings_form.CHART_PARAM_TABLE_DATA.all(), "data"),
         Input(CHART_EDITOR_REMOUNT_ID, "data"),
         _DraftStates.states(),
         prevent_initial_call=True,
@@ -567,7 +556,7 @@ def _register_save(app: Dash) -> None:
             raise PreventUpdate
 
         fields = models.ChartTypeRegistry.get_registered_chart_types().get(chart_type_name, {})
-        parameters = merge_chart_param_values(
+        parameters = _chart_settings_form.merge_chart_param_values(
             form.values,
             form.checked_values,
             form.field_ids,
@@ -583,7 +572,7 @@ def _register_save(app: Dash) -> None:
             case AddChart():
                 chart_id = secrets.token_hex(NEW_CHART_ID_BYTES)
         try:
-            chart = build_validated_chart_instance(chart_type_name, parameters, chart_id)
+            chart = _chart_settings_form.build_validated_chart_instance(chart_type_name, parameters, chart_id)
         except (ValidationError, KeyError) as exc:
             return no_update, no_update, no_update, f"Invalid parameters: {exc}", no_update
         shown = page_model.BasicExperimentPage.model_validate_json(form.page_json)
@@ -607,9 +596,9 @@ def _register_save(app: Dash) -> None:
 
 def _register_key_search(app: Dash) -> None:
     @app.callback(
-        Output(CHART_PARAM.match(), "data"),
-        Input(CHART_PARAM.match(), "searchValue"),
-        State(CHART_PARAM.match(), "value"),
+        Output(_chart_settings_form.CHART_PARAM.match(), "data"),
+        Input(_chart_settings_form.CHART_PARAM.match(), "searchValue"),
+        State(_chart_settings_form.CHART_PARAM.match(), "value"),
         State(CHART_EDITOR_TYPE_ID, "value"),
         State(ids.STATE_PAGE_STORAGE, "data"),
         prevent_initial_call=True,
@@ -618,7 +607,7 @@ def _register_key_search(app: Dash) -> None:
         search: str | None, value: str | list[str] | None, chart_type_name: str | None, page_json: str
     ) -> list[str]:
         """A key picker's options for what is typed in it, searched on the server: it lists a page of them (#416)."""
-        field_name = require_triggered_id(FieldID).field
+        field_name = require_triggered_id(_chart_settings_form.FieldID).field
         field = (
             models.ChartTypeRegistry.get_registered_chart_types()
             .get(chart_type_name or "", {})
@@ -630,11 +619,11 @@ def _register_key_search(app: Dash) -> None:
         catalog = ColumnCatalog.of_page(
             get_data_store(), page_model.BasicExperimentPage.model_validate_json(page_json)
         )
-        return key_picker_options(field, catalog, search=search or "", keep=kept)
+        return _chart_settings_form.key_picker_options(field, catalog, search=search or "", keep=kept)
 
 
 def register_chart_editor_callbacks(app: Dash) -> None:
-    register_settings_form_callbacks(app)
+    _chart_settings_form.register_settings_form_callbacks(app)
     _register_open_and_cancel(app)
     _register_form_and_draft(app)
     _register_save(app)

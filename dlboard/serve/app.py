@@ -18,7 +18,7 @@ from structlog.stdlib import get_logger
 from dlboard._telemetry.traces import SpanKind, span
 from dlboard.models import InstalledPlugin
 from dlboard.serve import _constants as constants
-from dlboard.serve import telemetry
+from dlboard.serve import _density, telemetry
 from dlboard.serve._assets import DOM_JS, AssetKind, serve_asset
 from dlboard.serve._backend import _artifact_download, _health, _request_logging
 from dlboard.serve._backend._app_slot import DASH_APP_EXTENSION
@@ -36,13 +36,6 @@ from dlboard.serve._backend._startup_checks import add_startup_check, run_startu
 from dlboard.serve._backend._theme import get_theme
 from dlboard.serve._clientside_script import ClientsideScript
 from dlboard.serve._custodian import connect_run_end_work
-from dlboard.serve._density import (
-    DEFAULT_DENSITY,
-    DENSITY_STORE_ID,
-    density_control,
-    density_store,
-    install_density,
-)
 from dlboard.serve._grid import GRID_CELL_COMPONENTS_CSS, GRID_CELL_COMPONENTS_JS, GRID_FORMATTERS_JS
 from dlboard.serve._icons import Icon, icon, install_icons
 from dlboard.serve._jump import install_jump, jump_modal, jump_trigger
@@ -147,7 +140,8 @@ def app(plugins: list[models.PluginProtocol], *, url_prefix: str = "") -> Dash:
     # back into concrete chart classes, e.g. `_chart_autogen.py` imports `ImageChart` directly) at
     # `dlboard.serve` import time can race that still-in-progress import. Deferring to call time
     # sidesteps it, since `app()` only ever runs after process startup import resolution finishes.
-    from dlboard.serve._pages import (
+    # Seven page modules, each registered below: reaching them through `_pages` would read private members.
+    from dlboard.serve._pages import (  # dlboard-ignore[forbid-string-ignore]
         _account_page,
         _comparison,
         _onboarding,
@@ -229,7 +223,7 @@ def app(plugins: list[models.PluginProtocol], *, url_prefix: str = "") -> Dash:
         serve_asset(_app, kind, path.name, path.read_bytes())
     install_icons(_app)
     install_jump(_app)
-    install_density(_app)
+    _density.install_density(_app)
     # A page left open across a deploy still sends the old callbacks' shape: say so, once, instead of a 500 per poll.
     install_stale_page_guard(_app)
     # Pure client-side: whether the navbar shows at all only depends on the URL, and its
@@ -284,8 +278,8 @@ def _preload(index_string: str, theme: ThemeSpec) -> str:
     preload = (
         f"<style>html[data-mantine-color-scheme=light]{{background-color:{background.light}}}"
         f"html[data-mantine-color-scheme=dark]{{background-color:{background.dark}}}</style>"
-        f'<script data-default-scheme="{escape(theme.default_color_scheme)}" data-density-key="{DENSITY_STORE_ID}"'
-        f' data-default-density="{DEFAULT_DENSITY}">{_PRELOAD_JS}</script>'
+        f'<script data-default-scheme="{escape(theme.default_color_scheme)}" data-density-key="{_density.DENSITY_STORE_ID}"'
+        f' data-default-density="{_density.DEFAULT_DENSITY}">{_PRELOAD_JS}</script>'
     )
     return index_string.replace("<head>", f"<head>{preload}", 1)
 
@@ -399,7 +393,7 @@ def _layout(theme: ThemeSpec) -> dmc.MantineProvider:
             jump_modal(),
             Store(id=constants.NAVBAR_COLLAPSED_STORE_ID, data=False, storage_type="local"),
             Store(id=constants.NAVBAR_WIDTH_STORE_ID, data=_NAVBAR_WIDTH.default, storage_type="local"),
-            density_store(),
+            _density.density_store(),
         ],
         header={"height": 52},
         padding="md",
@@ -523,7 +517,7 @@ def _user_menu() -> Component:
                     dmc.Text(user.username, size="sm", fw=600, px="sm"),
                     dmc.Text(f"via {provider.display_name}", size="xs", c="dimmed", px="sm", pb=6),
                     dmc.MenuDivider(),
-                    *density_control(),
+                    *_density.density_control(),
                     dmc.MenuDivider(),
                     dmc.MenuItem(
                         "Account",

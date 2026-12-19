@@ -28,31 +28,12 @@ from dash import html
 from pydantic import BaseModel, Field, PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dlboard.models import (
-    ADVANCED_SECTION,
-    DEFAULT_RENDER_CONTEXT,
-    DISPLAY_SECTION,
-    RUN_NAME_COLUMN,
-    ChartType,
-    ColumnKind,
-    DataRequest,
-    Histogram,
-    MetricColumn,
-    RenderContext,
-    histogram_column,
-)
+from dlboard import models
+from dlboard.plugins.charts import _themed_figure
 from dlboard.plugins.charts._band_traces import nested_band
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._histogram_math import common_edges, regrid, spread
 from dlboard.plugins.charts._legend import Legend
-from dlboard.plugins.charts._themed_figure import (
-    BORDER,
-    SEQUENTIAL,
-    TEXT,
-    THEME,
-    register_themed_graphs,
-    themed_graph,
-)
 from dlboard.serve import AssetKind, series_color, series_swatch_class, serve_asset
 
 if typing.TYPE_CHECKING:
@@ -95,7 +76,7 @@ class Colorscale(StrEnum):
     """The heatmap's colors, from the fewest values in a bucket to the most: the theme's own scale, or one of Plotly's."""
 
     THEME = "theme"
-    """The theme's one hue (`SEQUENTIAL`), the fewest receding into the page."""
+    """The theme's one hue (`_themed_figure.SEQUENTIAL`), the fewest receding into the page."""
 
     VIRIDIS = "Viridis"
     CIVIDIS = "Cividis"
@@ -110,23 +91,23 @@ class HistogramChartSettings(BaseModel, frozen=True, extra="forbid", use_attribu
 
     key: str
     """The logged histogram to chart."""
-    display: typing.Annotated[HistogramDisplay, DISPLAY_SECTION] = HistogramDisplay.HEATMAP
+    display: typing.Annotated[HistogramDisplay, models.DISPLAY_SECTION] = HistogramDisplay.HEATMAP
     """`heatmap`: value buckets against step, shaded by how much of the step's values fall in each. `bands`: the median and its spread per step. `step`: the distribution at one step, with a slider to move between steps."""
-    normalize: typing.Annotated[bool, DISPLAY_SECTION] = True
+    normalize: typing.Annotated[bool, models.DISPLAY_SECTION] = True
     """Show each step as a share of its own values, so steps that logged different numbers of values compare. Turn off to show raw counts. Does not affect `bands`."""
-    colorscale: typing.Annotated[Colorscale, DISPLAY_SECTION] = Colorscale.THEME
+    colorscale: typing.Annotated[Colorscale, models.DISPLAY_SECTION] = Colorscale.THEME
     """`heatmap`: the colors from the fewest values in a bucket to the most."""
-    band_share: typing.Annotated[float, DISPLAY_SECTION] = Field(default=0.68, gt=0, lt=1)
+    band_share: typing.Annotated[float, models.DISPLAY_SECTION] = Field(default=0.68, gt=0, lt=1)
     """`bands`: the share of a step's values the darker band holds around the median. 0.68 is where a normal distribution's mean plus and minus one standard deviation lie."""
-    legend: typing.Annotated[Legend, DISPLAY_SECTION] = Legend.AUTO
+    legend: typing.Annotated[Legend, models.DISPLAY_SECTION] = Legend.AUTO
     """Each row's run, named above it in its color. "auto" names them, as nothing else in the chart says which run a row is."""
-    max_rows: typing.Annotated[PositiveInt, ADVANCED_SECTION] = 128
+    max_rows: typing.Annotated[PositiveInt, models.ADVANCED_SECTION] = 128
     """The most value buckets drawn for a run: a finer lattice is merged by keeping every n-th edge. More than a chart is tall in pixels shows nothing, and what bounds the arithmetic."""
-    max_slider_steps: typing.Annotated[PositiveInt, ADVANCED_SECTION] = 300
+    max_slider_steps: typing.Annotated[PositiveInt, models.ADVANCED_SECTION] = 300
     """`step`: the most steps the slider moves through, spread evenly over the run. A figure carries every step's data with it."""
-    height: typing.Annotated[int, DISPLAY_SECTION] = Field(default=220, ge=80)
+    height: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=220, ge=80)
     """Height in px of each run's row."""
-    width: typing.Annotated[int | None, DISPLAY_SECTION] = None
+    width: typing.Annotated[int | None, models.DISPLAY_SECTION] = None
     """Overall chart width in px. Leave blank to size it automatically from height (the default)."""
 
 
@@ -149,7 +130,7 @@ class _Run(typing.NamedTuple):
     run_id: int
     name: str
     steps: list[int]
-    histograms: list[Histogram]
+    histograms: list[models.Histogram]
 
 
 class _CategoryAxis(typing.TypedDict):
@@ -198,20 +179,22 @@ class _Frame(typing.TypedDict):
 
 def _runs(dataframe: pd.DataFrame, key: str, limit: int) -> tuple[list[_Run], int]:
     """The `limit` most recent runs that logged `key`, and how many runs did."""
-    column = histogram_column(key)
+    column = models.histogram_column(key)
     if column not in dataframe.columns:
         return [], 0
-    logged = dataframe.loc[dataframe[column].notna()].sort_values([MetricColumn.RUN_ID, MetricColumn.STEP])
-    run_ids = logged[MetricColumn.RUN_ID].unique()
-    shown = logged[logged[MetricColumn.RUN_ID].isin(run_ids[-limit:])]
+    logged = dataframe.loc[dataframe[column].notna()].sort_values(
+        [models.MetricColumn.RUN_ID, models.MetricColumn.STEP]
+    )
+    run_ids = logged[models.MetricColumn.RUN_ID].unique()
+    shown = logged[logged[models.MetricColumn.RUN_ID].isin(run_ids[-limit:])]
     runs: list[_Run] = []
-    for run_id, group in shown.groupby(MetricColumn.RUN_ID):
-        names = group.get(RUN_NAME_COLUMN, pd.Series(dtype=object)).dropna()
+    for run_id, group in shown.groupby(models.MetricColumn.RUN_ID):
+        names = group.get(models.RUN_NAME_COLUMN, pd.Series(dtype=object)).dropna()
         runs.append(
             _Run(
                 run_id=typing.cast("int", run_id),
                 name=str(names.iloc[0]) if len(names) else f"Run {run_id}",
-                steps=group[MetricColumn.STEP].tolist(),
+                steps=group[models.MetricColumn.STEP].tolist(),
                 histograms=group[column].tolist(),
             )
         )
@@ -321,7 +304,7 @@ def _plot(
             figure[f"xaxis{row}"]["matches"] = "x"
         figure[f"xaxis{len(runs) if len(runs) > 1 else ''}"]["title"] = {"text": "step"}
     figure |= {
-        "template": THEME,
+        "template": _themed_figure.THEME,
         "height": height,
         "margin": {
             "l": _MARGIN.left,
@@ -363,7 +346,9 @@ def _heatmap(
                 z=z.tolist(),
                 zmin=0,
                 zmax=peak,
-                colorscale=SEQUENTIAL if settings.colorscale is Colorscale.THEME else settings.colorscale,
+                colorscale=_themed_figure.SEQUENTIAL
+                if settings.colorscale is Colorscale.THEME
+                else settings.colorscale,
                 showscale=row == 1,
                 colorbar={"thickness": 10, "tickformat": ".0%" if settings.normalize else ",.0f"},
                 hovertemplate=f"step %{{x}}<br>%{{y}}<br>%{{z:{share_format}}}"
@@ -478,9 +463,9 @@ def _slider_figure(
                     "currentvalue": {"visible": False},
                     # As Mantine's own slider: a rail in the page's lines, a grip in its dimmed text.
                     "bgcolor": "var(--mantine-color-dimmed)",
-                    "activebgcolor": TEXT,
-                    "bordercolor": BORDER,
-                    "tickcolor": BORDER,
+                    "activebgcolor": _themed_figure.TEXT,
+                    "bordercolor": _themed_figure.BORDER,
+                    "tickcolor": _themed_figure.BORDER,
                     "pad": {"t": _SLIDER_PX - 8, "b": 0, "l": 0, "r": 0},
                     "len": 1,
                     "x": 0,
@@ -504,7 +489,9 @@ def _slider_figure(
     return figure
 
 
-class HistogramChart(ChartType[HistogramChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
+class HistogramChart(
+    models.ChartType[HistogramChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"
+):
     """A logged histogram over steps: as a heatmap, as percentile bands, or one step at a time."""
 
     name: typing.ClassVar[str] = "histogram"
@@ -517,12 +504,12 @@ class HistogramChart(ChartType[HistogramChartSettings, pd.DataFrame, dmc.Stack],
     @classmethod
     @typing.override
     def render(cls, parameters: HistogramChartSettings, dataframe: pd.DataFrame) -> dmc.Stack:
-        return cls.render_in(parameters, dataframe, DEFAULT_RENDER_CONTEXT)
+        return cls.render_in(parameters, dataframe, models.DEFAULT_RENDER_CONTEXT)
 
     @classmethod
     @typing.override
     def render_in(
-        cls, parameters: HistogramChartSettings, dataframe: pd.DataFrame, context: RenderContext
+        cls, parameters: HistogramChartSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         runs, total_runs = _runs(dataframe, parameters.key, context.page_size)
         if not runs:
@@ -537,7 +524,7 @@ class HistogramChart(ChartType[HistogramChartSettings, pd.DataFrame, dmc.Stack],
                 figure = _slider_figure(runs, parameters, layout)
         plot = html.Div(
             [
-                themed_graph(
+                _themed_figure.themed_graph(
                     _KIND,
                     (context.chart_id, parameters),
                     figure,
@@ -557,8 +544,8 @@ class HistogramChart(ChartType[HistogramChartSettings, pd.DataFrame, dmc.Stack],
 
     @classmethod
     @typing.override
-    def data_request(cls, parameters: HistogramChartSettings) -> DataRequest:
-        return DataRequest(histograms=frozenset({parameters.key}))
+    def data_request(cls, parameters: HistogramChartSettings) -> models.DataRequest:
+        return models.DataRequest(histograms=frozenset({parameters.key}))
 
     @classmethod
     @typing.override
@@ -567,18 +554,18 @@ class HistogramChart(ChartType[HistogramChartSettings, pd.DataFrame, dmc.Stack],
 
     @classmethod
     @typing.override
-    def plots(cls, parameters: HistogramChartSettings, runs: int, context: RenderContext) -> int:
+    def plots(cls, parameters: HistogramChartSettings, runs: int, context: models.RenderContext) -> int:
         """A row per run, of the newest that fit a page (`render_in`): each counts against the panel's charts per page."""
         return min(runs, context.page_size)
 
     @classmethod
     @typing.override
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
-        return {"key": ColumnKind.HISTOGRAM}
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
+        return {"key": models.ColumnKind.HISTOGRAM}
 
 
 def plug(app: Dash) -> None:
     """Register the chart type, draw its figures in the theme, and serve the stylesheet that lays its runs' names over them."""
     HistogramChart.register(allow_override=True)
-    register_themed_graphs(app, _KIND)
+    _themed_figure.register_themed_graphs(app, _KIND)
     serve_asset(app, AssetKind.STYLESHEET, _CSS_PATH.name, _CSS_PATH.read_bytes())

@@ -8,14 +8,7 @@ import pendulum
 from pydantic import NonNegativeInt, PositiveInt, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dlboard.plugins.retention._rules import (
-    RetentionRule,
-    RetentionUnit,
-    RunAge,
-    RunCount,
-    Unlimited,
-    keeps_at_most,
-)
+from dlboard.plugins.retention import _rules
 
 OVERDUE_COUNTED: Final = 10_000
 """How far a project's overdue runs are counted: past it the status says "or more", so a count never scans a backlog."""
@@ -29,7 +22,7 @@ class RetentionSettings(BaseSettings):
     retention_default_max_runs: PositiveInt | None = None
     """A new project keeps this many runs of each `DLBOARD_RETENTION_DEFAULT_UNIT`. Unset, with no default age: every run."""
 
-    retention_default_unit: RetentionUnit = RetentionUnit.EXPERIMENT
+    retention_default_unit: _rules.RetentionUnit = _rules.RetentionUnit.EXPERIMENT
     """What `DLBOARD_RETENTION_DEFAULT_MAX_RUNS` counts over: each `experiment`'s runs, or the whole `project`'s."""
 
     retention_default_max_age_days: PositiveInt | None = None
@@ -96,31 +89,33 @@ class RetentionSettings(BaseSettings):
         return self
 
     @property
-    def default_rule(self) -> RetentionRule:
+    def default_rule(self) -> _rules.RetentionRule:
         """
         The rule a new project starts with, and that one whose rule keeps more than the caps is lowered to.
 
         With no default set, the first cap: a project is never left keeping more than its cap.
         """
         if self.retention_default_max_runs is not None:
-            return RunCount(max_runs=self.retention_default_max_runs, unit=self.retention_default_unit)
+            return _rules.RunCount(max_runs=self.retention_default_max_runs, unit=self.retention_default_unit)
         if self.retention_default_max_age_days is not None:
-            return RunAge(max_age_days=self.retention_default_max_age_days)
-        return next(iter(self.caps), Unlimited())
+            return _rules.RunAge(max_age_days=self.retention_default_max_age_days)
+        return next(iter(self.caps), _rules.Unlimited())
 
     @property
-    def caps(self) -> list[RetentionRule]:
+    def caps(self) -> list[_rules.RetentionRule]:
         """The most each kind of rule may keep, for each kind that has a cap: a kind with none is not allowed at all."""
-        caps: list[RetentionRule] = []
+        caps: list[_rules.RetentionRule] = []
         if self.retention_max_runs is not None:
-            caps.append(RunCount(max_runs=self.retention_max_runs, unit=RetentionUnit.EXPERIMENT))
+            caps.append(
+                _rules.RunCount(max_runs=self.retention_max_runs, unit=_rules.RetentionUnit.EXPERIMENT)
+            )
         if self.retention_max_age_days is not None:
-            caps.append(RunAge(max_age_days=self.retention_max_age_days))
+            caps.append(_rules.RunAge(max_age_days=self.retention_max_age_days))
         return caps
 
-    def within_caps(self, rule: RetentionRule) -> bool:
+    def within_caps(self, rule: _rules.RetentionRule) -> bool:
         """Whether an owner may set `rule`: with no cap, anything; else at most the cap of its kind."""
-        return not self.caps or any(keeps_at_most(rule, cap) for cap in self.caps)
+        return not self.caps or any(_rules.keeps_at_most(rule, cap) for cap in self.caps)
 
     @property
     def lock_after(self) -> pendulum.Duration | None:

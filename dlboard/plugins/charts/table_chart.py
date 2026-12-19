@@ -29,56 +29,17 @@ from dash import MATCH, Input, Output, State, dcc, html
 from pydantic import BaseModel, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dlboard.models import (
-    ARTIFACT_COLUMN_PREFIX,
-    DEFAULT_RENDER_CONTEXT,
-    EXPERIMENT_COLUMN,
-    HPARAM_COLUMN_PREFIX,
-    RUN_NAME_COLUMN,
-    ChartType,
-    ColumnKind,
-    DataRequest,
-    KeyPatterns,
-    MetricColumn,
-    MetricReduction,
-    MetricReductions,
-    OverlayKey,
-    Quantity,
-    RenderContext,
-    TagValue,
-    artifact_column,
-    artifact_display_name,
-    artifact_fname_column,
-    artifact_keys_in,
-    artifact_tags_column,
-    is_inlineable_artifact,
-    literal_prefix,
-    overlay_key,
-)
+from dlboard import models
+from dlboard.plugins.charts import _picture_viewer
 from dlboard.plugins.charts._artifact_tags import format_tags, parse_tags
 from dlboard.plugins.charts._instance import chart_instance
 from dlboard.plugins.charts._layers import DrawnLayer, drawn_layers, layer_label, overlay_keys_of
-from dlboard.plugins.charts._picture_viewer import (
-    LayerDefault,
-    ViewerIds,
-    enlarged_view,
-    layered_chart_attributes,
-    serve_picture_viewer,
-)
 from dlboard.plugins.charts._table_settings import Aggregate, TableChartSettings, TableRows
-from dlboard.serve import AssetKind, ClientsideScript, series_swatch_class, serve_asset
-from dlboard.serve._grid import (
-    DEFAULT_TABLE_FONT_SIZE,
-    NUMERIC,
-    TEXT,
-    column_def,
-    grid,
-    infer_column_dtype,
-)
+from dlboard.serve import AssetKind, ClientsideScript, _grid, series_swatch_class, serve_asset
 
-_IDENTITY_COLS = frozenset({MetricColumn.RUN_ID, RUN_NAME_COLUMN, EXPERIMENT_COLUMN})
-_BOOKKEEPING_COLS = frozenset({*MetricColumn, RUN_NAME_COLUMN, EXPERIMENT_COLUMN})
-_NOT_METRIC_PREFIXES: typing.Final = (HPARAM_COLUMN_PREFIX, ARTIFACT_COLUMN_PREFIX)
+_IDENTITY_COLS = frozenset({models.MetricColumn.RUN_ID, models.RUN_NAME_COLUMN, models.EXPERIMENT_COLUMN})
+_BOOKKEEPING_COLS = frozenset({*models.MetricColumn, models.RUN_NAME_COLUMN, models.EXPERIMENT_COLUMN})
+_NOT_METRIC_PREFIXES: typing.Final = (models.HPARAM_COLUMN_PREFIX, models.ARTIFACT_COLUMN_PREFIX)
 
 _GRID_TYPE: typing.Final = "dl-table-chart"
 """The `type` of a table chart's grid id (`{"type": ..., "chart": <chart id>}`), for its page-restoring callback."""
@@ -105,7 +66,7 @@ ARTIFACT_RENDERER: typing.Final = "DlboardArtifactLink"
 _LINK_SUFFIX: typing.Final = "__link"
 """What a link's field is followed by for the field that holds what the renderer draws it from (`_ArtifactLink`)."""
 
-VIEWER_IDS: typing.Final = ViewerIds("table-chart")
+VIEWER_IDS: typing.Final = _picture_viewer.ViewerIds("table-chart")
 """The ids of a table chart's enlarged view, which a thumbnail clicked opens."""
 _SHOWN_TYPE: typing.Final = "table-chart-shown"
 """The `type` of the store of the picture a table's enlarged view shows (`_ShownPicture`), set by the thumbnail clicked."""
@@ -132,8 +93,8 @@ def _table(
     rows: list[dict[str, Any]],
     *,
     parameters: TableChartSettings,
-    context: RenderContext,
-    layers: dict[str, LayerDefault] | None = None,
+    context: models.RenderContext,
+    layers: dict[str, _picture_viewer.LayerDefault] | None = None,
 ) -> html.Div:
     """
     A grid of `rows` (each carrying its own `_ROW_ID_FIELD`) that keeps its sort and filters across redraws.
@@ -148,8 +109,8 @@ def _table(
     leaf_fields: list[str] = [
         leaf["field"] for column in column_defs for leaf in column.get("children", [column])
     ]
-    font_size = f"{parameters.font_size}px" if parameters.font_size else DEFAULT_TABLE_FONT_SIZE
-    table = grid(
+    font_size = f"{parameters.font_size}px" if parameters.font_size else _grid.DEFAULT_TABLE_FONT_SIZE
+    table = _grid.grid(
         id={"type": _GRID_TYPE, "chart": context.chart_id},
         columnDefs=column_defs,
         rowData=rows,
@@ -185,16 +146,16 @@ def _table(
             table,
             dcc.Store(id={"type": _SHOWN_TYPE, "instance": instance}),
             # Titled by the picture on show, whose column it is.
-            enlarged_view(VIEWER_IDS, instance, "", has_legend=bool(layers), steps=False),
+            _picture_viewer.enlarged_view(VIEWER_IDS, instance, "", has_legend=bool(layers), steps=False),
         ],
         className="dl-layered-chart",
-        **layered_chart_attributes(instance, context.viewer_state_key, layers),
+        **_picture_viewer.layered_chart_attributes(instance, context.viewer_state_key, layers),
     )
 
 
-def _message_table(text: str, parameters: TableChartSettings, context: RenderContext) -> html.Div:
+def _message_table(text: str, parameters: TableChartSettings, context: models.RenderContext) -> html.Div:
     return _table(
-        [column_def("message", TEXT)],
+        [_grid.column_def("message", _grid.TEXT)],
         [{"message": text, _ROW_ID_FIELD: "message"}],
         parameters=parameters,
         context=context,
@@ -203,12 +164,14 @@ def _message_table(text: str, parameters: TableChartSettings, context: RenderCon
 
 def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
     """Each run's display name, for the runs the dataframe carries one for."""
-    if RUN_NAME_COLUMN not in dataframe.columns:
+    if models.RUN_NAME_COLUMN not in dataframe.columns:
         return {}
-    named = dataframe.dropna(subset=[RUN_NAME_COLUMN]).drop_duplicates(subset=[MetricColumn.RUN_ID])
+    named = dataframe.dropna(subset=[models.RUN_NAME_COLUMN]).drop_duplicates(
+        subset=[models.MetricColumn.RUN_ID]
+    )
     return {
         int(run_id): str(name)
-        for run_id, name in zip(named[MetricColumn.RUN_ID], named[RUN_NAME_COLUMN], strict=True)
+        for run_id, name in zip(named[models.MetricColumn.RUN_ID], named[models.RUN_NAME_COLUMN], strict=True)
     }
 
 
@@ -222,7 +185,7 @@ def _records(frame: pd.DataFrame) -> list[dict[str, Any]]:
 def _run_column() -> dict[str, Any]:
     """The column naming each row's run, with its chart color as a dot before the name."""
     return {
-        "field": RUN_NAME_COLUMN,
+        "field": models.RUN_NAME_COLUMN,
         "headerName": "Run",
         "pinned": "left",
         "sortable": True,
@@ -236,8 +199,8 @@ def _run_column() -> dict[str, Any]:
 def _run_cells(run_id: int, names: dict[int, str]) -> dict[str, Any]:
     """What every row of a run carries: its name, swatch and row identity (the last is the caller's to refine)."""
     return {
-        MetricColumn.RUN_ID: run_id,
-        RUN_NAME_COLUMN: names.get(run_id, f"Run {run_id}"),
+        models.MetricColumn.RUN_ID: run_id,
+        models.RUN_NAME_COLUMN: names.get(run_id, f"Run {run_id}"),
         _SWATCH_FIELD: series_swatch_class(run_id),
     }
 
@@ -261,9 +224,9 @@ class _ArtifactCells(typing.NamedTuple):
     thumbnail: bool
 
 
-def _tag_cell(value: TagValue) -> tuple[bool | float | str, str]:
+def _tag_cell(value: models.TagValue) -> tuple[bool | float | str, str]:
     """A tag as a cell that sorts and filters as what it is, and the unit to add to its header."""
-    if isinstance(value, Quantity):
+    if isinstance(value, models.Quantity):
         return value.base_value, f" ({value.base_unit})"
     return value, ""
 
@@ -303,18 +266,18 @@ def _artifact_cells(field: str, row: pd.Series[Any], key: str, source: _Source) 
     was logged with. The link is a Markdown text, which is what the column sorts and filters by, and `_LINK_SUFFIX`'s
     field beside it, which is what `ARTIFACT_RENDERER` draws it from.
     """
-    url = row[artifact_column(key)]
-    logged_name = row.get(artifact_fname_column(key))
+    url = row[models.artifact_column(key)]
+    logged_name = row.get(models.artifact_fname_column(key))
     name = logged_name if isinstance(logged_name, str) else key.rpartition("/")[2]
-    thumbnail = is_inlineable_artifact(name)
+    thumbnail = models.is_inlineable_artifact(name)
     label = _markdown_text(name)
-    raw_tags = row.get(artifact_tags_column(key))
-    run_id, step = int(row[MetricColumn.RUN_ID]), row.get(MetricColumn.STEP)
+    raw_tags = row.get(models.artifact_tags_column(key))
+    run_id, step = int(row[models.MetricColumn.RUN_ID]), row.get(models.MetricColumn.STEP)
     picture = (
         _ShownPicture(
             href=url,
             layers=drawn_layers(row.to_dict(), source.layer_keys(key)),
-            title=artifact_display_name(key),
+            title=models.artifact_display_name(key),
             run=source.names.get(run_id, f"Run {run_id}"),
             swatch=series_swatch_class(run_id),
             step=None if pd.isna(step) else int(step),
@@ -340,9 +303,9 @@ def _artifact_columns(
 ) -> list[dict[str, Any]]:
     """The columns for an artifact's link, `title`d, and its tags (those `tag_titles` names, in order)."""
     return [
-        column_def(field, TEXT, headerName=title, cellRenderer=ARTIFACT_RENDERER, minWidth=160),
+        _grid.column_def(field, _grid.TEXT, headerName=title, cellRenderer=ARTIFACT_RENDERER, minWidth=160),
         *(
-            column_def(tag_field, infer_column_dtype(rows, tag_field), headerName=tag_title)
+            _grid.column_def(tag_field, _grid.infer_column_dtype(rows, tag_field), headerName=tag_title)
             for tag_field, tag_title in tag_titles.items()
         ),
     ]
@@ -361,7 +324,7 @@ class _Source:
     """What a table is drawn from: the panel's dataframe, in step order, and what of it the settings pick out."""
 
     parameters: TableChartSettings
-    context: RenderContext
+    context: models.RenderContext
     ordered: pd.DataFrame
     columns: _Columns
     names: dict[int, str]
@@ -370,54 +333,56 @@ class _Source:
         """The overlays the dataframe has for the picture under `key`: the layers drawn over it wherever it is shown."""
         return overlay_keys_of(key, self.ordered.columns)
 
-    def layer_defaults(self) -> dict[str, LayerDefault]:
+    def layer_defaults(self) -> dict[str, _picture_viewer.LayerDefault]:
         """The layers over every picture shown, each drawn as logged and called by its name, for the legend (`_picture_viewer.py`)."""
         return {
-            layer: LayerDefault(label=layer_label(layer, key))
+            layer: _picture_viewer.LayerDefault(label=layer_label(layer, key))
             for key in self.columns.artifacts
             for layer in self.layer_keys(key)
         }
 
     def latest_artifacts(self, key: str, by: list[str]) -> pd.DataFrame:
         """The last row logging an artifact under `key` of each group `by` names."""
-        return self.ordered.loc[self.ordered[artifact_column(key)].notna()].groupby(by).tail(1)
+        return self.ordered.loc[self.ordered[models.artifact_column(key)].notna()].groupby(by).tail(1)
 
 
 def _selected_columns(parameters: TableChartSettings, dataframe: pd.DataFrame) -> _Columns:
     """The metrics, hyperparameters and artifact keys the settings pick out of what `dataframe` has."""
     columns = list(dataframe.columns)
     hparam_keys = [
-        c.removeprefix(HPARAM_COLUMN_PREFIX) for c in columns if c.startswith(HPARAM_COLUMN_PREFIX)
+        c.removeprefix(models.HPARAM_COLUMN_PREFIX)
+        for c in columns
+        if c.startswith(models.HPARAM_COLUMN_PREFIX)
     ]
     metric_cols = [
         c for c in columns if c not in _BOOKKEEPING_COLS and not c.startswith(_NOT_METRIC_PREFIXES)
     ]
     # `step` and the like are a metric to ask for by name, never what `*` stands for.
-    bookkeeping = [c for c in MetricColumn if c in columns and c not in _IDENTITY_COLS]
+    bookkeeping = [c for c in models.MetricColumn if c in columns and c not in _IDENTITY_COLS]
     match parameters.rows:
         case TableRows.RUN:
             has_a_column_of_its_own = set[str]()
         case TableRows.FIELD:
             has_a_column_of_its_own = {parameters.row_field}
         case TableRows.ARTIFACT:
-            has_a_column_of_its_own = {MetricColumn.STEP}
-    metrics = KeyPatterns(tuple(parameters.show_metrics)).select(
+            has_a_column_of_its_own = {models.MetricColumn.STEP}
+    metrics = models.KeyPatterns(tuple(parameters.show_metrics)).select(
         [*metric_cols, *bookkeeping], reserved=bookkeeping
     )
-    artifacts = KeyPatterns(tuple(parameters.show_artifacts)).select(
-        artifact_keys_in(columns, "", prefix=True)
+    artifacts = models.KeyPatterns(tuple(parameters.show_artifacts)).select(
+        models.artifact_keys_in(columns, "", prefix=True)
     )
     return _Columns(
         metrics=[m for m in metrics if m not in has_a_column_of_its_own],
         hparams=[
-            f"{HPARAM_COLUMN_PREFIX}{k}"
-            for k in KeyPatterns(tuple(parameters.show_hparams)).select(hparam_keys)
+            f"{models.HPARAM_COLUMN_PREFIX}{k}"
+            for k in models.KeyPatterns(tuple(parameters.show_hparams)).select(hparam_keys)
         ],
         # An overlay of a picture that is shown is drawn over it, not a column of its own.
         artifacts=[
             key
             for key in artifacts
-            if (overlay := OverlayKey.parse(key)) is None or overlay.image_key not in artifacts
+            if (overlay := models.OverlayKey.parse(key)) is None or overlay.image_key not in artifacts
         ],
     )
 
@@ -458,20 +423,20 @@ def _reduce(source: _Source, by: list[str], columns: _Columns) -> pd.DataFrame:
 def _render_by_group(source: _Source) -> html.Div:
     """A row per run, or per value of the row field of each run: the reduction of what the run logged for it."""
     parameters, columns = source.parameters, source.columns
-    by = [MetricColumn.RUN_ID, *([parameters.row_field] if parameters.rows is TableRows.FIELD else [])]
+    by = [models.MetricColumn.RUN_ID, *([parameters.row_field] if parameters.rows is TableRows.FIELD else [])]
     rows: dict[tuple[Any, ...], dict[str, Any]] = {}
     for record in _records(_reduce(source, by, columns)):
         group = tuple(record[c] for c in by)
         rows[group] = {
             **record,
-            **_run_cells(int(record[MetricColumn.RUN_ID]), source.names),
+            **_run_cells(int(record[models.MetricColumn.RUN_ID]), source.names),
             _ROW_ID_FIELD: "/".join(map(str, group)),
         }
 
     artifacts: list[tuple[str, dict[str, str]]] = []
     thumbnails = False
     for key in columns.artifacts:
-        field = artifact_column(key)
+        field = models.artifact_column(key)
         tag_titles: dict[str, str] = {}
         for _, artifact in source.latest_artifacts(key, by).iterrows():
             found = _artifact_cells(field, artifact, key, source)
@@ -481,7 +446,7 @@ def _render_by_group(source: _Source) -> html.Div:
             thumbnails |= found.thumbnail
         artifacts.append((key, tag_titles))
 
-    shown = [*columns.metrics, *(artifact_column(key) for key, _ in artifacts)]
+    shown = [*columns.metrics, *(models.artifact_column(key) for key, _ in artifacts)]
     if parameters.rows is TableRows.FIELD and shown:
         # A value of the row field that none of what is shown was logged under (another chart's metric) is no row.
         rows = {
@@ -494,8 +459,10 @@ def _render_by_group(source: _Source) -> html.Div:
         _run_column(),
         *(
             [
-                column_def(
-                    parameters.row_field, infer_column_dtype(records, parameters.row_field), pinned="left"
+                _grid.column_def(
+                    parameters.row_field,
+                    _grid.infer_column_dtype(records, parameters.row_field),
+                    pinned="left",
                 )
             ]
             if parameters.rows is TableRows.FIELD
@@ -504,20 +471,24 @@ def _render_by_group(source: _Source) -> html.Div:
         *_column_group(
             "Hyperparameters",
             [
-                column_def(c, infer_column_dtype(records, c), headerName=c.removeprefix(HPARAM_COLUMN_PREFIX))
+                _grid.column_def(
+                    c,
+                    _grid.infer_column_dtype(records, c),
+                    headerName=c.removeprefix(models.HPARAM_COLUMN_PREFIX),
+                )
                 for c in columns.hparams
             ],
         ),
         *_column_group(
             f"Metrics ({parameters.aggregate.value})",
-            [column_def(c, infer_column_dtype(records, c)) for c in columns.metrics],
+            [_grid.column_def(c, _grid.infer_column_dtype(records, c)) for c in columns.metrics],
         ),
         *(
             group
             for key, tag_titles in artifacts
             for group in _column_group(
-                artifact_display_name(key),
-                _artifact_columns(artifact_column(key), artifact_title, tag_titles, records),
+                models.artifact_display_name(key),
+                _artifact_columns(models.artifact_column(key), artifact_title, tag_titles, records),
             )
         ),
     ]
@@ -533,7 +504,7 @@ def _render_by_group(source: _Source) -> html.Div:
 def _render_spread_by_run(source: _Source) -> html.Div:
     """A row per value of the row field, with a column group for each run: what that run logged for it."""
     parameters, columns = source.parameters, source.columns
-    by = [parameters.row_field, MetricColumn.RUN_ID]
+    by = [parameters.row_field, models.MetricColumn.RUN_ID]
 
     def cell(run_id: int, field: str) -> str:
         return f"{run_id}::{field}"
@@ -543,16 +514,16 @@ def _render_spread_by_run(source: _Source) -> html.Div:
         value = record[parameters.row_field]
         row = rows.setdefault(value, {parameters.row_field: value, _ROW_ID_FIELD: str(value)})
         for metric in columns.metrics:
-            row[cell(int(record[MetricColumn.RUN_ID]), metric)] = record[metric]
+            row[cell(int(record[models.MetricColumn.RUN_ID]), metric)] = record[metric]
 
     thumbnails = False
     for key in columns.artifacts:
-        field = artifact_column(key)
+        field = models.artifact_column(key)
         for _, artifact in source.latest_artifacts(key, by).iterrows():
             # A run's value of the row field is not an artifact's tags to compare: only its link is shown.
             found = _artifact_cells(field, artifact, key, source)
             if (row := rows.get(artifact[parameters.row_field])) is not None:
-                run_field = cell(int(artifact[MetricColumn.RUN_ID]), field)
+                run_field = cell(int(artifact[models.MetricColumn.RUN_ID]), field)
                 row[run_field] = found.cells[field]
                 row[f"{run_field}{_LINK_SUFFIX}"] = found.cells[f"{field}{_LINK_SUFFIX}"]
             thumbnails |= found.thumbnail
@@ -568,24 +539,26 @@ def _render_spread_by_run(source: _Source) -> html.Div:
         )
     ]
     column_defs: list[dict[str, Any]] = [
-        column_def(
+        _grid.column_def(
             parameters.row_field,
-            infer_column_dtype(records, parameters.row_field),
+            _grid.infer_column_dtype(records, parameters.row_field),
             pinned="left",
             minWidth=100,
         )
     ]
-    for run_id in sorted({int(run_id) for run_id in source.ordered[MetricColumn.RUN_ID]}):
+    for run_id in sorted({int(run_id) for run_id in source.ordered[models.MetricColumn.RUN_ID]}):
         leaves = [
-            column_def(
-                cell(run_id, metric), infer_column_dtype(records, cell(run_id, metric)), headerName=metric
+            _grid.column_def(
+                cell(run_id, metric),
+                _grid.infer_column_dtype(records, cell(run_id, metric)),
+                headerName=metric,
             )
             for metric in columns.metrics
         ] + [
-            column_def(
-                cell(run_id, artifact_column(key)),
-                TEXT,
-                headerName=artifact_display_name(key),
+            _grid.column_def(
+                cell(run_id, models.artifact_column(key)),
+                _grid.TEXT,
+                headerName=models.artifact_display_name(key),
                 cellRenderer=ARTIFACT_RENDERER,
                 minWidth=160,
             )
@@ -613,18 +586,18 @@ def _render_artifact_rows(source: _Source) -> html.Div:
     tag_titles: dict[str, str] = {}
     thumbnails = False
     for key in columns.artifacts:
-        logged = source.ordered.loc[source.ordered[artifact_column(key)].notna()]
+        logged = source.ordered.loc[source.ordered[models.artifact_column(key)].notna()]
         beside_cols = [*columns.metrics, *columns.hparams]
         # (A frame with no columns has no records, not an empty one per row.)
         beside: list[dict[str, Any]] = _records(logged[beside_cols]) if beside_cols else [{}] * len(logged)
         for (_, artifact), values in zip(logged.iterrows(), beside, strict=True):
             found = _artifact_cells(_ARTIFACT_FIELD, artifact, key, source)
-            run_id, step = int(artifact[MetricColumn.RUN_ID]), int(artifact[MetricColumn.STEP])
+            run_id, step = int(artifact[models.MetricColumn.RUN_ID]), int(artifact[models.MetricColumn.STEP])
             rows.append(
                 {
                     **values,
                     **_run_cells(run_id, source.names),
-                    MetricColumn.STEP: step,
+                    models.MetricColumn.STEP: step,
                     "key": key,
                     **found.cells,
                     _ROW_ID_FIELD: f"{run_id}/{step}/{key}",
@@ -635,20 +608,26 @@ def _render_artifact_rows(source: _Source) -> html.Div:
     if not rows:
         return _message_table("No artifacts logged under these keys yet.", parameters, source.context)
 
-    rows.sort(key=lambda row: (row[MetricColumn.RUN_ID], row[MetricColumn.STEP], row["key"]))
+    rows.sort(key=lambda row: (row[models.MetricColumn.RUN_ID], row[models.MetricColumn.STEP], row["key"]))
     column_defs = [
         _run_column(),
-        column_def(MetricColumn.STEP, NUMERIC, headerName="Step", maxWidth=110),
-        *([column_def("key", TEXT, headerName="Key")] if len(columns.artifacts) > 1 else []),
+        _grid.column_def(models.MetricColumn.STEP, _grid.NUMERIC, headerName="Step", maxWidth=110),
+        *([_grid.column_def("key", _grid.TEXT, headerName="Key")] if len(columns.artifacts) > 1 else []),
         *_artifact_columns(_ARTIFACT_FIELD, "Artifact", tag_titles, rows),
         *_column_group(
             "Hyperparameters",
             [
-                column_def(c, infer_column_dtype(rows, c), headerName=c.removeprefix(HPARAM_COLUMN_PREFIX))
+                _grid.column_def(
+                    c,
+                    _grid.infer_column_dtype(rows, c),
+                    headerName=c.removeprefix(models.HPARAM_COLUMN_PREFIX),
+                )
                 for c in columns.hparams
             ],
         ),
-        *_column_group("Metrics", [column_def(c, infer_column_dtype(rows, c)) for c in columns.metrics]),
+        *_column_group(
+            "Metrics", [_grid.column_def(c, _grid.infer_column_dtype(rows, c)) for c in columns.metrics]
+        ),
     ]
     return _table(
         column_defs,
@@ -671,7 +650,7 @@ def _empty_message(parameters: TableChartSettings, dataframe: pd.DataFrame) -> s
     return None
 
 
-class TableChart(ChartType[TableChartSettings, pd.DataFrame, html.Div], frozen=True, extra="forbid"):
+class TableChart(models.ChartType[TableChartSettings, pd.DataFrame, html.Div], frozen=True, extra="forbid"):
     """A data table over metrics, hyperparameters and artifacts."""
 
     name: typing.ClassVar[str] = "table"
@@ -684,19 +663,19 @@ class TableChart(ChartType[TableChartSettings, pd.DataFrame, html.Div], frozen=T
     @classmethod
     @typing.override
     def render(cls, parameters: TableChartSettings, dataframe: pd.DataFrame) -> html.Div:
-        return cls.render_in(parameters, dataframe, DEFAULT_RENDER_CONTEXT)
+        return cls.render_in(parameters, dataframe, models.DEFAULT_RENDER_CONTEXT)
 
     @classmethod
     @typing.override
     def render_in(
-        cls, parameters: TableChartSettings, dataframe: pd.DataFrame, context: RenderContext
+        cls, parameters: TableChartSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> html.Div:
         message = _empty_message(parameters, dataframe)
         if message is not None:
             return _message_table(message, parameters, context)
         ordered = (
-            dataframe.sort_values([MetricColumn.RUN_ID, MetricColumn.STEP])
-            if MetricColumn.STEP in dataframe.columns
+            dataframe.sort_values([models.MetricColumn.RUN_ID, models.MetricColumn.STEP])
+            if models.MetricColumn.STEP in dataframe.columns
             else dataframe
         )
         if parameters.rows is TableRows.FIELD:
@@ -704,13 +683,17 @@ class TableChart(ChartType[TableChartSettings, pd.DataFrame, html.Div], frozen=T
                 return _message_table(f"No {parameters.row_field!r} logged yet.", parameters, context)
             # What a run logged between two values of the row field (an artifact mid-epoch) belongs to the earlier.
             ordered = ordered.assign(
-                **{parameters.row_field: ordered.groupby(MetricColumn.RUN_ID)[parameters.row_field].ffill()}
+                **{
+                    parameters.row_field: ordered.groupby(models.MetricColumn.RUN_ID)[
+                        parameters.row_field
+                    ].ffill()
+                }
             )
             # Counted before a row is built: past the limit, building and sending them is the cost (#364).
             by = (
                 [parameters.row_field]
                 if parameters.spread_by_run
-                else [MetricColumn.RUN_ID, parameters.row_field]
+                else [models.MetricColumn.RUN_ID, parameters.row_field]
             )
             limit = TableLimitSettings().max_table_rows
             if (rows := ordered.groupby(by).ngroups) > limit:
@@ -733,24 +716,24 @@ class TableChart(ChartType[TableChartSettings, pd.DataFrame, html.Div], frozen=T
 
     @classmethod
     @typing.override
-    def data_request(cls, parameters: TableChartSettings) -> DataRequest:
-        metrics = KeyPatterns(tuple(parameters.show_metrics))
+    def data_request(cls, parameters: TableChartSettings) -> models.DataRequest:
+        metrics = models.KeyPatterns(tuple(parameters.show_metrics))
         field = {parameters.row_field} if parameters.rows is TableRows.FIELD else set()
         # Every row has its step. A table that shows no metric at all (only hyperparameters, or artifacts) asks for none,
         # so it never reads every metric of the experiment.
-        named = metrics.exact | field | ({MetricColumn.STEP} if metrics.patterns or field else set())
+        named = metrics.exact | field | ({models.MetricColumn.STEP} if metrics.patterns or field else set())
         # A row per run shows one value of each metric, so the series need not be read to the end (or at all).
-        # Rows of a field are the steps themselves. `Aggregate` is named as the `MetricReduction` it is (see its test).
+        # Rows of a field are the steps themselves. `Aggregate` is named as the `models.MetricReduction` it is (see its test).
         reductions = (
-            MetricReductions(default=MetricReduction(parameters.aggregate))
+            models.MetricReductions(default=models.MetricReduction(parameters.aggregate))
             if parameters.rows is TableRows.RUN
-            else MetricReductions()
+            else models.MetricReductions()
         )
-        artifacts = KeyPatterns(tuple(parameters.show_artifacts))
+        artifacts = models.KeyPatterns(tuple(parameters.show_artifacts))
         # A pattern is fetched by the text before its first wildcard, a superset that the chart then narrows to the pattern.
         # The overlays of a picture shown by its key are drawn over it, so they are fetched with it.
-        hparams = KeyPatterns(tuple(parameters.show_hparams))
-        return DataRequest(
+        hparams = models.KeyPatterns(tuple(parameters.show_hparams))
+        return models.DataRequest(
             metrics=frozenset(named),
             metric_patterns=metrics.wildcards,
             reductions=reductions,
@@ -758,8 +741,8 @@ class TableChart(ChartType[TableChartSettings, pd.DataFrame, html.Div], frozen=T
             hparam_patterns=hparams.wildcards,
             artifacts=artifacts.exact,
             artifact_prefixes=frozenset(
-                {literal_prefix(pattern) for pattern in artifacts.wildcards}
-                | {overlay_key(key) for key in artifacts.exact}
+                {models.literal_prefix(pattern) for pattern in artifacts.wildcards}
+                | {models.overlay_key(key) for key in artifacts.exact}
             ),
         )
 
@@ -770,12 +753,12 @@ class TableChart(ChartType[TableChartSettings, pd.DataFrame, html.Div], frozen=T
 
     @classmethod
     @typing.override
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
         return {
-            "row_field": ColumnKind.METRIC,
-            "show_metrics": ColumnKind.METRIC,
-            "show_hparams": ColumnKind.HPARAM,
-            "show_artifacts": ColumnKind.ARTIFACT,
+            "row_field": models.ColumnKind.METRIC,
+            "show_metrics": models.ColumnKind.METRIC,
+            "show_hparams": models.ColumnKind.HPARAM,
+            "show_artifacts": models.ColumnKind.ARTIFACT,
         }
 
 
@@ -786,7 +769,7 @@ def plug(app: dash.Dash) -> None:
     One puts a redrawn grid back on its page, and the others show a thumbnail clicked in the enlarged view.
     """
     TableChart.register(allow_override=True)
-    serve_picture_viewer(app)
+    _picture_viewer.serve_picture_viewer(app)
     serve_asset(app, AssetKind.STYLESHEET, _CSS_PATH.name, _CSS_PATH.read_bytes())
     serve_asset(app, AssetKind.SCRIPT, _CELLS_PATH.name, _CELLS_PATH.read_bytes())
     app.clientside_callback(

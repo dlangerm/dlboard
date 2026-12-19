@@ -23,41 +23,13 @@ from pydantic import AnyUrl, AwareDatetime, BaseModel, FilePath, PositiveFloat, 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from urllib3 import encode_multipart_formdata
 
-from dlboard import models
+from dlboard import _wire, models
 from dlboard._batching import Failure
 from dlboard._content_encoding import ContentEncoding, compress
 from dlboard._identity import resolve_username
 from dlboard._telemetry import Attributes, attribute
 from dlboard._telemetry.traces import SpanKind, TraceKey, carrier, span
 from dlboard._version import __version__
-from dlboard._wire import (
-    API_VERSION,
-    ARTIFACT_CONTENT_PATH,
-    DLBOARD_CLIENT_VERSION_HEADER,
-    DLBOARD_USER_HEADER,
-    METADATA_PART_SUFFIX,
-    REQUEST_ID_HEADER,
-    WHOAMI_PATH,
-    ArtifactInfo,
-    FinishRun,
-    GetOrCreateExperiment,
-    GetOrCreateProject,
-    Identity,
-    LatestValue,
-    MarkRun,
-    MetricPoint,
-    Page,
-    Read,
-    Resource,
-    RunCall,
-    RunHyperparams,
-    RunToken,
-    create_path,
-    entity_path,
-    get_or_create_path,
-    read_path,
-    run_path,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -119,7 +91,7 @@ def _raise_for_status(res: requests.Response) -> None:
     try:
         res.raise_for_status()
     except requests.HTTPError as exc:
-        request_id = res.headers.get(REQUEST_ID_HEADER)
+        request_id = res.headers.get(_wire.REQUEST_ID_HEADER)
         try:
             body = res.json()
         except ValueError:  # not the JSON our server's errors are: nothing more to say
@@ -219,7 +191,7 @@ class RunAPI(Protocol):
     Picklable, as a run's shipping processes are handed it.
     """
 
-    def whoami(self) -> Identity: ...
+    def whoami(self) -> _wire.Identity: ...
     def get_or_create_project(self, name: str, description: str = "") -> models.Project: ...
     def get_or_create_experiment(
         self, project_id: int, name: str = "default", source: models.ExperimentSource | None = None
@@ -252,8 +224,8 @@ class BasicDlboardAPI:
         # The username header only matters to a server that doesn't verify identity; one that does
         # goes by the API key alone.
         self._headers = {
-            DLBOARD_USER_HEADER: resolve_username(),
-            DLBOARD_CLIENT_VERSION_HEADER: __version__,
+            _wire.DLBOARD_USER_HEADER: resolve_username(),
+            _wire.DLBOARD_CLIENT_VERSION_HEADER: __version__,
         }
         if api_key is not None:
             self._headers["Authorization"] = f"Bearer {api_key.get_secret_value()}"
@@ -322,7 +294,7 @@ class BasicDlboardAPI:
                 f"{self.base_url}/{path or route}",
                 data=None if data is None else BytesIO(data),
                 params=params,
-                headers={**self._headers, **content_type, REQUEST_ID_HEADER: request_id, **carrier()},
+                headers={**self._headers, **content_type, _wire.REQUEST_ID_HEADER: request_id, **carrier()},
                 timeout=self._timeout,
                 verify=self._verify,
             )
@@ -352,7 +324,7 @@ class BasicDlboardAPI:
         _raise_for_status(res)
         return return_model.model_validate(res.json())
 
-    def whoami(self) -> Identity:
+    def whoami(self) -> _wire.Identity:
         """
         Who the server authenticates this client as, and the version/API handshake.
 
@@ -361,7 +333,7 @@ class BasicDlboardAPI:
         fail fast, before `DLBoardLogger.__init__` spawns the shipping processes that would
         otherwise just silently drop every batch against a server like that.
         """
-        res = self._send("GET", WHOAMI_PATH)
+        res = self._send("GET", _wire.WHOAMI_PATH)
         if res.status_code == HTTPStatus.UNAUTHORIZED:
             msg = (
                 f"The dlboard server at {self.base_url} rejected this client's credentials. Create an API "
@@ -369,12 +341,12 @@ class BasicDlboardAPI:
             )
             raise AuthenticationFailedError(msg)
         _raise_for_status(res)
-        identity = Identity.model_validate(res.json())
-        if identity.api_version != API_VERSION:
+        identity = _wire.Identity.model_validate(res.json())
+        if identity.api_version != _wire.API_VERSION:
             msg = (
                 f"The dlboard server at {self.base_url} speaks REST API v{identity.api_version} "
                 f"(server version {identity.server_version}), but this client ({__version__}) speaks "
-                f"v{API_VERSION}. Install a matching `dlboard` version."
+                f"v{_wire.API_VERSION}. Install a matching `dlboard` version."
             )
             raise UnsupportedServerError(msg)
         self._compresses = ContentEncoding.ZSTD in identity.accepted_encodings
@@ -382,37 +354,41 @@ class BasicDlboardAPI:
 
     def create_project(self, new_project: models.NewProject) -> models.Project:
         """Create a new project."""
-        return self._post(create_path(Resource.PROJECTS), new_project, models.Project)
+        return self._post(_wire.create_path(_wire.Resource.PROJECTS), new_project, models.Project)
 
     def get_or_create_project(self, name: str, description: str = "") -> models.Project:
         """Get the project named `name`, creating it (with `description`) if it doesn't exist yet."""
         return self._post(
-            get_or_create_path(Resource.PROJECTS),
-            GetOrCreateProject(name=name, description=description),
+            _wire.get_or_create_path(_wire.Resource.PROJECTS),
+            _wire.GetOrCreateProject(name=name, description=description),
             models.Project,
         )
 
     def create_experiment(self, new_experiment: models.NewExperiment) -> models.Experiment:
         """Create a new experiment."""
-        return self._post(create_path(Resource.EXPERIMENTS), new_experiment, models.Experiment)
+        return self._post(_wire.create_path(_wire.Resource.EXPERIMENTS), new_experiment, models.Experiment)
 
     def get_or_create_experiment(
         self, project_id: int, name: str = "default", source: models.ExperimentSource | None = None
     ) -> models.Experiment:
         """Get the named experiment within `project_id`, creating it if it doesn't exist yet."""
         return self._post(
-            get_or_create_path(Resource.EXPERIMENTS),
-            GetOrCreateExperiment(project_id=project_id, name=name, source=source),
+            _wire.get_or_create_path(_wire.Resource.EXPERIMENTS),
+            _wire.GetOrCreateExperiment(project_id=project_id, name=name, source=source),
             models.Experiment,
         )
 
     def create_run(self, run: models.NewRun) -> models.Run:
         """Initialize a new run."""
-        return self._post(create_path(Resource.RUNS), run, models.Run)
+        return self._post(_wire.create_path(_wire.Resource.RUNS), run, models.Run)
 
     def get_run(self, run_id: int) -> models.Run:
         """The existing run `run_id`. Raises `requests.HTTPError` (404) if it's missing, deleted, or not yours to see."""
-        res = self._send("GET", entity_path(Resource.RUNS), path=entity_path(Resource.RUNS, str(run_id)))
+        res = self._send(
+            "GET",
+            _wire.entity_path(_wire.Resource.RUNS),
+            path=_wire.entity_path(_wire.Resource.RUNS, str(run_id)),
+        )
         _raise_for_status(res)
         return models.Run.model_validate(res.json())
 
@@ -425,9 +401,14 @@ class BasicDlboardAPI:
         A server from before this existed answers 404, as does a run that is gone or not yours: both
         mean there is nothing to record, so neither is an error. Anything else raises.
         """
-        body = FinishRun(status=status, ended_at=ended_at or pendulum.now(pendulum.UTC))
+        body = _wire.FinishRun(status=status, ended_at=ended_at or pendulum.now(pendulum.UTC))
         try:
-            self._post(run_path(RunCall.FINISH), body, models.Run, path=run_path(RunCall.FINISH, str(run_id)))
+            self._post(
+                _wire.run_path(_wire.RunCall.FINISH),
+                body,
+                models.Run,
+                path=_wire.run_path(_wire.RunCall.FINISH, str(run_id)),
+            )
         except requests.HTTPError as exc:
             if exc.response is None or exc.response.status_code != HTTPStatus.NOT_FOUND:
                 raise
@@ -440,14 +421,16 @@ class BasicDlboardAPI:
         another. Anything else raises.
         """
         response = self._send(
-            "POST", run_path(RunCall.HEARTBEAT), path=run_path(RunCall.HEARTBEAT, str(run_id))
+            "POST",
+            _wire.run_path(_wire.RunCall.HEARTBEAT),
+            path=_wire.run_path(_wire.RunCall.HEARTBEAT, str(run_id)),
         )
         if response.status_code == HTTPStatus.NOT_FOUND:
             return False
         _raise_for_status(response)
         return True
 
-    def run_token(self, run_id: int) -> RunToken:
+    def run_token(self, run_id: int) -> _wire.RunToken:
         """
         A run token for run `run_id`: what a job that logs to the run carries as its `DLBOARD_API_KEY`, instead of yours.
 
@@ -456,9 +439,11 @@ class BasicDlboardAPI:
         token or session, not a run token. Raises `requests.HTTPError` when the server refuses (a 404 from one from before
         run tokens).
         """
-        response = self._send("POST", run_path(RunCall.TOKEN), path=run_path(RunCall.TOKEN, str(run_id)))
+        response = self._send(
+            "POST", _wire.run_path(_wire.RunCall.TOKEN), path=_wire.run_path(_wire.RunCall.TOKEN, str(run_id))
+        )
         _raise_for_status(response)
-        return RunToken.model_validate(response.json())
+        return _wire.RunToken.model_validate(response.json())
 
     def mark_run(
         self, run_id: int, *, pin: models.PinColor | None = None, keep: bool = False, tags: Sequence[str] = ()
@@ -470,23 +455,23 @@ class BasicDlboardAPI:
         404 for a run that is gone, not yours, or a server from before this existed), with why in its message.
         """
         return self._post(
-            run_path(RunCall.MARK),
-            MarkRun(pin=pin, keep=keep, tags=list(tags)),
+            _wire.run_path(_wire.RunCall.MARK),
+            _wire.MarkRun(pin=pin, keep=keep, tags=list(tags)),
             models.Run,
-            path=run_path(RunCall.MARK, str(run_id)),
+            path=_wire.run_path(_wire.RunCall.MARK, str(run_id)),
         )
 
     def log_hyperparams(self, hyperparams: models.NewHyperParams) -> models.HyperParams:
         """Log hyperparameters."""
-        return self._post(create_path(Resource.HYPERPARAMS), hyperparams, models.HyperParams)
+        return self._post(_wire.create_path(_wire.Resource.HYPERPARAMS), hyperparams, models.HyperParams)
 
     def record_run_context(self, context: models.NewRunContext) -> models.RunContext:
         """Record what produced a run; a run keeps the first context recorded for it, which is returned."""
-        return self._post(create_path(Resource.RUN_CONTEXTS), context, models.RunContext)
+        return self._post(_wire.create_path(_wire.Resource.RUN_CONTEXTS), context, models.RunContext)
 
     def log_metric_batch(self, metrics: list[models.LoggedMetrics]) -> None:
         """Log a batch of metrics."""
-        _raise_for_status(self._send("POST", create_path(Resource.METRICS), body=metrics))
+        _raise_for_status(self._send("POST", _wire.create_path(_wire.Resource.METRICS), body=metrics))
 
     def log_artifact_batch(self, artifacts: Iterable[tuple[models.NewArtifact, Path | AnyUrl]]) -> None:
         """
@@ -539,18 +524,18 @@ class BasicDlboardAPI:
                 for part in (
                     (str(i), (artifact.fname, path.read_bytes(), "application/octet")),
                     (
-                        f"{i}{METADATA_PART_SUFFIX}",
+                        f"{i}{_wire.METADATA_PART_SUFFIX}",
                         (artifact.fname, artifact.model_dump_json(), "application/json"),
                     ),
                 )
             ]
         )
-        _raise_for_status(self._send("POST", create_path(Resource.ARTIFACTS), body=parts))
+        _raise_for_status(self._send("POST", _wire.create_path(_wire.Resource.ARTIFACTS), body=parts))
 
     def _link_artifacts(self, links: list[tuple[models.NewArtifact, AnyUrl]]) -> None:
         """Register a batch of already-stored artifacts by ref, with no bytes uploaded."""
         body = [models.NewArtifactLink.model_validate(a.model_dump() | {"ref": ref}) for a, ref in links]
-        _raise_for_status(self._send("POST", create_path(Resource.ARTIFACT_LINKS), body=body))
+        _raise_for_status(self._send("POST", _wire.create_path(_wire.Resource.ARTIFACT_LINKS), body=body))
 
     # -- Reading back what was logged, a page at a time ---------------------------------------------------------------
     #
@@ -559,28 +544,28 @@ class BasicDlboardAPI:
 
     def _read(
         self, route: str, path: str, parse: Callable[[Any], T], query: Mapping[str, str | Sequence[str]]
-    ) -> Page[T]:
+    ) -> _wire.Page[T]:
         res = self._send("GET", route, path=path, params=query)
         _raise_for_status(res)
-        page = Page[Any].model_validate(res.json())
-        return Page(items=[parse(item) for item in page.items], next_cursor=page.next_cursor)
+        page = _wire.Page[Any].model_validate(res.json())
+        return _wire.Page(items=[parse(item) for item in page.items], next_cursor=page.next_cursor)
 
     def projects(
         self, *, search: str = "", cursor: str | None = None, limit: int | None = None
-    ) -> Page[models.Project]:
+    ) -> _wire.Page[models.Project]:
         """A page of the projects you can see, in the order they were made; `search` keeps those whose name has it."""
-        route = create_path(Resource.PROJECTS)
+        route = _wire.create_path(_wire.Resource.PROJECTS)
         return self._read(
             route, route, models.Project.model_validate, _paging(cursor, limit, {"search": search})
         )
 
     def experiments(
         self, project_id: int, *, search: str = "", cursor: str | None = None, limit: int | None = None
-    ) -> Page[models.Experiment]:
+    ) -> _wire.Page[models.Experiment]:
         """A page of a project's experiments, newest first; `search` keeps those whose name has it."""
         return self._read(
-            read_path(Resource.PROJECTS, Read.EXPERIMENTS),
-            read_path(Resource.PROJECTS, Read.EXPERIMENTS, str(project_id)),
+            _wire.read_path(_wire.Resource.PROJECTS, _wire.Read.EXPERIMENTS),
+            _wire.read_path(_wire.Resource.PROJECTS, _wire.Read.EXPERIMENTS, str(project_id)),
             models.Experiment.model_validate,
             _paging(cursor, limit, {"search": search}),
         )
@@ -593,33 +578,33 @@ class BasicDlboardAPI:
         tags: Sequence[str] = (),
         cursor: str | None = None,
         limit: int | None = None,
-    ) -> Page[models.Run]:
+    ) -> _wire.Page[models.Run]:
         """A page of an experiment's runs, newest first: `search` by name (or id), `tags` the runs with any of them."""
         return self._read(
-            read_path(Resource.EXPERIMENTS, Read.RUNS),
-            read_path(Resource.EXPERIMENTS, Read.RUNS, str(experiment_id)),
+            _wire.read_path(_wire.Resource.EXPERIMENTS, _wire.Read.RUNS),
+            _wire.read_path(_wire.Resource.EXPERIMENTS, _wire.Read.RUNS, str(experiment_id)),
             models.Run.model_validate,
             _paging(cursor, limit, {"search": search, "tag": list(tags)}),
         )
 
     def metric_keys(
         self, experiment_id: int, *, cursor: str | None = None, limit: int | None = None
-    ) -> Page[str]:
+    ) -> _wire.Page[str]:
         """A page of the keys an experiment's runs logged metrics under, in order."""
         return self._read(
-            read_path(Resource.EXPERIMENTS, Read.METRIC_KEYS),
-            read_path(Resource.EXPERIMENTS, Read.METRIC_KEYS, str(experiment_id)),
+            _wire.read_path(_wire.Resource.EXPERIMENTS, _wire.Read.METRIC_KEYS),
+            _wire.read_path(_wire.Resource.EXPERIMENTS, _wire.Read.METRIC_KEYS, str(experiment_id)),
             str,
             _paging(cursor, limit),
         )
 
     def artifact_keys(
         self, experiment_id: int, *, cursor: str | None = None, limit: int | None = None
-    ) -> Page[str]:
+    ) -> _wire.Page[str]:
         """A page of the keys an experiment's runs logged artifacts under, in order."""
         return self._read(
-            read_path(Resource.EXPERIMENTS, Read.ARTIFACT_KEYS),
-            read_path(Resource.EXPERIMENTS, Read.ARTIFACT_KEYS, str(experiment_id)),
+            _wire.read_path(_wire.Resource.EXPERIMENTS, _wire.Read.ARTIFACT_KEYS),
+            _wire.read_path(_wire.Resource.EXPERIMENTS, _wire.Read.ARTIFACT_KEYS, str(experiment_id)),
             str,
             _paging(cursor, limit),
         )
@@ -628,62 +613,62 @@ class BasicDlboardAPI:
         """A run's hyperparameters, flattened as it logged them: empty if it logged none."""
         res = self._send(
             "GET",
-            read_path(Resource.RUNS, Read.HYPERPARAMS),
-            path=read_path(Resource.RUNS, Read.HYPERPARAMS, str(run_id)),
+            _wire.read_path(_wire.Resource.RUNS, _wire.Read.HYPERPARAMS),
+            path=_wire.read_path(_wire.Resource.RUNS, _wire.Read.HYPERPARAMS, str(run_id)),
         )
         _raise_for_status(res)
-        return RunHyperparams.model_validate(res.json()).root
+        return _wire.RunHyperparams.model_validate(res.json()).root
 
     def summary(
         self, run_id: int, *, cursor: str | None = None, limit: int | None = None
-    ) -> Page[LatestValue]:
+    ) -> _wire.Page[_wire.LatestValue]:
         """A run's latest value under each of a page of its experiment's metric keys (those it logged nothing under left out)."""
         return self._read(
-            read_path(Resource.RUNS, Read.SUMMARY),
-            read_path(Resource.RUNS, Read.SUMMARY, str(run_id)),
-            LatestValue.model_validate,
+            _wire.read_path(_wire.Resource.RUNS, _wire.Read.SUMMARY),
+            _wire.read_path(_wire.Resource.RUNS, _wire.Read.SUMMARY, str(run_id)),
+            _wire.LatestValue.model_validate,
             _paging(cursor, limit),
         )
 
     def series(
         self, run_id: int, key: str, *, cursor: str | None = None, limit: int | None = None
-    ) -> Page[MetricPoint]:
+    ) -> _wire.Page[_wire.MetricPoint]:
         """A page of every value a run logged under `key`, by step (a step logged twice is there twice, in that order)."""
         return self._read(
-            read_path(Resource.RUNS, Read.SERIES),
-            read_path(Resource.RUNS, Read.SERIES, str(run_id)),
-            MetricPoint.model_validate,
+            _wire.read_path(_wire.Resource.RUNS, _wire.Read.SERIES),
+            _wire.read_path(_wire.Resource.RUNS, _wire.Read.SERIES, str(run_id)),
+            _wire.MetricPoint.model_validate,
             _paging(cursor, limit, {"key": key}),
         )
 
     def artifacts(
         self, run_id: int, key: str, *, cursor: str | None = None, limit: int | None = None
-    ) -> Page[ArtifactInfo]:
+    ) -> _wire.Page[_wire.ArtifactInfo]:
         """A page of a run's artifacts under `key`, without their bytes: by step, then those logged at no step."""
         return self._read(
-            read_path(Resource.RUNS, Read.ARTIFACTS),
-            read_path(Resource.RUNS, Read.ARTIFACTS, str(run_id)),
-            ArtifactInfo.model_validate,
+            _wire.read_path(_wire.Resource.RUNS, _wire.Read.ARTIFACTS),
+            _wire.read_path(_wire.Resource.RUNS, _wire.Read.ARTIFACTS, str(run_id)),
+            _wire.ArtifactInfo.model_validate,
             _paging(cursor, limit, {"key": key}),
         )
 
     def artifact_bytes(self, artifact_id: int) -> bytes:
-        """An artifact's bytes, by its id (`ArtifactInfo.id`), from wherever the server keeps them."""
+        """An artifact's bytes, by its id (`_wire.ArtifactInfo.id`), from wherever the server keeps them."""
         res = self._send(
             "GET",
-            ARTIFACT_CONTENT_PATH.format(artifact_id="<int:artifact_id>"),
-            path=ARTIFACT_CONTENT_PATH.format(artifact_id=artifact_id),
+            _wire.ARTIFACT_CONTENT_PATH.format(artifact_id="<int:artifact_id>"),
+            path=_wire.ARTIFACT_CONTENT_PATH.format(artifact_id=artifact_id),
         )
         _raise_for_status(res)
         return res.content
 
     def iter_runs(
         self, experiment_id: int, *, search: str = "", tags: Sequence[str] = ()
-    ) -> Iterator[Page[models.Run]]:
+    ) -> Iterator[_wire.Page[models.Run]]:
         """An experiment's runs, a page at a time, newest first, read as each page is asked for."""
         return pages(lambda cursor: self.runs(experiment_id, search=search, tags=tags, cursor=cursor))
 
-    def iter_series(self, run_id: int, key: str) -> Iterator[Page[MetricPoint]]:
+    def iter_series(self, run_id: int, key: str) -> Iterator[_wire.Page[_wire.MetricPoint]]:
         """What a run logged under `key`, a page at a time, read as each page is asked for: `for page in api.iter_series(...)`."""
         return pages(lambda cursor: self.series(run_id, key, cursor=cursor))
 
@@ -691,12 +676,12 @@ class BasicDlboardAPI:
         """
         What a run logged under `key` as a pandas `DataFrame` (`step`, `value`, `timestamp_utc`), of at most `max_rows` rows.
 
-        Read page by page until the series ends or `max_rows` is reached, whichever is first: `complete` says which, so a
+        _wire.Read page by page until the series ends or `max_rows` is reached, whichever is first: `complete` says which, so a
         frame that stopped short is never mistaken for the whole series. Needs pandas installed (it is not a dependency).
         """
         import pandas as pd  # optional: only this needs it
 
-        rows: list[MetricPoint] = []
+        rows: list[_wire.MetricPoint] = []
         complete = True
         for page in self.iter_series(run_id, key):
             rows.extend(page.items)
@@ -717,7 +702,7 @@ class SeriesFrame(NamedTuple):
     """`False` if the series went on past the rows asked for."""
 
 
-def pages(read: Callable[[str | None], Page[T]]) -> Iterator[Page[T]]:
+def pages(read: Callable[[str | None], _wire.Page[T]]) -> Iterator[_wire.Page[T]]:
     """Every page of a read, each one read only when it is asked for: `read(cursor)` is one page, from `None` on."""
     cursor: str | None = None
     while True:

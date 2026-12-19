@@ -30,17 +30,8 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, Self, override
 from urllib.parse import urljoin, urlsplit
 
 import pendulum
+import pydantic
 import requests
-from pydantic import (
-    AwareDatetime,
-    BaseModel,
-    Field,
-    HttpUrl,
-    PositiveFloat,
-    PositiveInt,
-    field_serializer,
-    field_validator,
-)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from requests.adapters import HTTPAdapter
 from urllib3.util import parse_url
@@ -121,22 +112,22 @@ class WebhookSettings(BaseSettings):
 
     allowed_hosts: CommaSeparated[frozenset[str]] = frozenset()
     """Comma-separated hosts a webhook may reach though they resolve to a non-public address (an internal chat server)."""
-    public_url: HttpUrl | None = None
+    public_url: pydantic.HttpUrl | None = None
     """Where people reach the server (scheme and host), for the links a post has; unset, where its owner reached it."""
-    max_per_project: PositiveInt = 10
-    timeout_s: PositiveFloat = 5.0
+    max_per_project: pydantic.PositiveInt = 10
+    timeout_s: pydantic.PositiveFloat = 5.0
     """How long a delivery waits to connect, and then for the answer."""
-    attempts: PositiveInt = 10
+    attempts: pydantic.PositiveInt = 10
     """Tries a delivery gets, spaced by the custodian's `Backoff`, before its webhook is turned off."""
-    interval_s: PositiveInt = 30
+    interval_s: pydantic.PositiveInt = 30
     """How often the server looks for runs' ends to announce, and for deliveries to try again."""
-    expire_h: PositiveFloat = 48
+    expire_h: pydantic.PositiveFloat = 48
     """
     How long after a run ends its end may still be posted. One that hasn't been by then (the server was down, or the
     plugin was taken off the deployment's list and is listed again) is dropped, never posted that late.
     """
 
-    def expired(self, done_at: AwareDatetime) -> bool:
+    def expired(self, done_at: pydantic.AwareDatetime) -> bool:
         """Whether a run's end, recorded at `done_at`, is too old to post."""
         return pendulum.instance(done_at) + pendulum.duration(hours=self.expire_h) < pendulum.now(
             pendulum.UTC
@@ -152,36 +143,36 @@ class WebhookSettings(BaseSettings):
             )
             raise ValueError(msg)
 
-    @field_validator("allowed_hosts", mode="after")
+    @pydantic.field_validator("allowed_hosts", mode="after")
     @classmethod
     def _lower(cls, hosts: frozenset[str]) -> frozenset[str]:
         """As a URL's host is compared: in lower case."""
         return frozenset(host.lower() for host in hosts)
 
 
-class Webhook(BaseModel, frozen=True, extra="forbid"):
+class Webhook(pydantic.BaseModel, frozen=True, extra="forbid"):
     """One webhook of a project: where it posts, for which events, and the secret its posts are signed with."""
 
-    id: str = Field(default_factory=lambda: secrets.token_hex(8))
-    url: HttpUrl
+    id: str = pydantic.Field(default_factory=lambda: secrets.token_hex(8))
+    url: pydantic.HttpUrl
     events: frozenset[WebhookEvent]
-    secret: str = Field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
+    secret: str = pydantic.Field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
     """Shown to its owner once, when it is made; never drawn again, nor logged."""
-    link_base: HttpUrl
+    link_base: pydantic.HttpUrl
     """The server's address, with any URL prefix and a closing `/`: what the links in what it posts start with."""
     created_by: int
-    created_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
+    created_at: pydantic.AwareDatetime = pydantic.Field(default_factory=lambda: pendulum.now(pendulum.UTC))
     """A run that ended before this is not announced."""
     turned_off: str | None = None
     """Why the server turned it off (its deliveries kept failing), until its owner turns it on again."""
 
-    @field_serializer("events")
+    @pydantic.field_serializer("events")
     def _in_order(self, events: frozenset[WebhookEvent]) -> list[WebhookEvent]:
         """Stored the same way each time: a set has no order of its own."""
         return sorted(events)
 
 
-class ProjectWebhooks(BaseModel, frozen=True, extra="forbid"):
+class ProjectWebhooks(pydantic.BaseModel, frozen=True, extra="forbid"):
     """A project's webhooks: the setting's value."""
 
     hooks: tuple[Webhook, ...] = ()
@@ -195,28 +186,28 @@ class ProjectWebhooks(BaseModel, frozen=True, extra="forbid"):
         return ProjectWebhooks(hooks=tuple(h for h in kept if h is not None))
 
 
-class Named(BaseModel, frozen=True, extra="forbid"):
+class Named(pydantic.BaseModel, frozen=True, extra="forbid"):
     """A project or experiment, as a post names it."""
 
     id: int
     name: str | None
 
 
-class RunSummary(BaseModel, frozen=True, extra="forbid"):
+class RunSummary(pydantic.BaseModel, frozen=True, extra="forbid"):
     """The run, as it was when it ended."""
 
     id: int
     name: str | None
     status: models.RunStatus | None
-    created_at: AwareDatetime
-    ended_at: AwareDatetime | None
+    created_at: pydantic.AwareDatetime
+    ended_at: pydantic.AwareDatetime | None
     """When the run ended, by its client's word (or when a lost run was last heard from)."""
-    done_at: AwareDatetime
+    done_at: pydantic.AwareDatetime
     """When the server recorded the end: unique to one end of the run."""
     duration_s: float | None
 
 
-class WebhookPayload(BaseModel, frozen=True, extra="forbid"):
+class WebhookPayload(pydantic.BaseModel, frozen=True, extra="forbid"):
     """
     What a webhook is sent: the event, the project, experiment and run, and a link to the run.
 
@@ -229,19 +220,19 @@ class WebhookPayload(BaseModel, frozen=True, extra="forbid"):
     project: Named
     experiment: Named
     run: RunSummary
-    url: HttpUrl
+    url: pydantic.HttpUrl
 
     @classmethod
     def of(  # noqa: PLR0913 -- the event, what it is of, when, and where its link points
         cls,
         event: WebhookEvent,
         run: models.Run,
-        done_at: AwareDatetime,
+        done_at: pydantic.AwareDatetime,
         experiment: models.Experiment,
         project: models.Project,
-        link_base: HttpUrl,
+        link_base: pydantic.HttpUrl,
     ) -> Self:
-        link = HttpUrl(urljoin(str(link_base), f"experiment/{experiment.id}?run={run.id}"))
+        link = pydantic.HttpUrl(urljoin(str(link_base), f"experiment/{experiment.id}?run={run.id}"))
         took = (run.ended_at - run.created_at).total_seconds() if run.ended_at is not None else None
         after = (
             f" after {pendulum.duration(seconds=round(took)).in_words()}"
@@ -267,7 +258,7 @@ class WebhookPayload(BaseModel, frozen=True, extra="forbid"):
         )
 
 
-class Signature(BaseModel, frozen=True, extra="forbid"):
+class Signature(pydantic.BaseModel, frozen=True, extra="forbid"):
     """`X-Dlboard-Signature`: when a post was signed, and the HMAC-SHA256 of `<at>.<body>` under the webhook's secret."""
 
     at: int
@@ -340,7 +331,7 @@ _REFUSED_ADDRESSES = Counter[NoAttributes](
 )
 
 
-def _address(url: HttpUrl) -> IPv4Address | IPv6Address:
+def _address(url: pydantic.HttpUrl) -> IPv4Address | IPv6Address:
     """The address the server posts to for `url`: its host's first, if every one it resolves to may be posted to."""
     host = urlsplit(str(url)).hostname or ""
     try:
@@ -359,7 +350,7 @@ def _address(url: HttpUrl) -> IPv4Address | IPv6Address:
     return found[0]
 
 
-def check_url(url: HttpUrl) -> None:
+def check_url(url: pydantic.HttpUrl) -> None:
     """Refuse a URL a webhook may not post to, as it is saved: the same check every delivery makes again."""
     _address(url)
 
@@ -478,10 +469,10 @@ def delivery_id(key: str) -> uuid.UUID:
     return uuid.uuid5(_DELIVERY_IDS, key)
 
 
-def link_base(owner_reached: str, prefix: str) -> HttpUrl:
+def link_base(owner_reached: str, prefix: str) -> pydantic.HttpUrl:
     """Where a new webhook's links start: the server's public URL if an admin set one, else where its owner reached it."""
     public = WebhookSettings().public_url
-    return HttpUrl(urljoin(str(public) if public is not None else owner_reached, prefix))
+    return pydantic.HttpUrl(urljoin(str(public) if public is not None else owner_reached, prefix))
 
 
 def subscribed(hooks: Sequence[Webhook], event: WebhookEvent, run: models.Run) -> list[Webhook]:

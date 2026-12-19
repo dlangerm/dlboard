@@ -35,22 +35,8 @@ from pydantic import PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from structlog.stdlib import get_logger
 
-from dlboard import models
+from dlboard import models, serve
 from dlboard._telemetry import Attributes, attribute
-from dlboard.serve import (
-    AppSlot,
-    AuthSettings,
-    add_public_route,
-    add_startup_check,
-    get_auth_settings,
-    get_current_user,
-    get_system_data_store,
-    relative_path,
-    safe_next_path,
-    set_auth_provider,
-    sign_in,
-    start_session,
-)
 from dlboard.serve.telemetry import AttributeKey, Counter, Unit
 
 if TYPE_CHECKING:
@@ -211,7 +197,7 @@ class _Throttle:
 
 
 # Per app, not per process: every app gets its own (as every test building one does).
-_THROTTLE: AppSlot[_Throttle] = AppSlot("password sign-in throttle")
+_THROTTLE: serve.AppSlot[_Throttle] = serve.AppSlot("password sign-in throttle")
 
 
 # -- Pages ----------------------------------------------------------------------------------------
@@ -289,7 +275,7 @@ def _login() -> str | Response:
         "Sign in",
         [_USERNAME, _PASSWORD],
         "Sign in",
-        _Footer("No account yet?", relative_path("/signup"), "Create one") if open_signup else None,
+        _Footer("No account yet?", serve.relative_path("/signup"), "Create one") if open_signup else None,
     )
     if request.method == "GET":
         return form.render()
@@ -299,7 +285,7 @@ def _login() -> str | Response:
     if throttle.locked(username):
         _SIGN_INS.add(1, _SignInAttributes(outcome=SignInOutcome.THROTTLED))
         return form.render(error="Too many attempts. Try again later.")
-    store = get_system_data_store()
+    store = serve.get_system_data_store()
     user = store.find_user(username)
     credential = store.get_password_credential(user.id) if user and user.issuer == PASSWORD_ISSUER else None
     matches = verify_password(
@@ -309,14 +295,14 @@ def _login() -> str | Response:
         throttle.fail(username)
         _SIGN_INS.add(1, _SignInAttributes(outcome=SignInOutcome.WRONG_CREDENTIALS))
         return form.render(error="Wrong username or password.")
-    signed_in = sign_in(store, _principal(username), get_auth_settings())
+    signed_in = serve.sign_in(store, _principal(username), serve.get_auth_settings())
     if signed_in is None:
         _SIGN_INS.add(1, _SignInAttributes(outcome=SignInOutcome.DISABLED))
         return form.render(error="This account is disabled, or waiting for an admin to approve it.")
     throttle.clear(username)
-    start_session(signed_in)
+    serve.start_session(signed_in)
     _SIGN_INS.add(1, _SignInAttributes(outcome=SignInOutcome.SUCCESS))
-    return redirect(safe_next_path(request.args.get("next")))
+    return redirect(serve.safe_next_path(request.args.get("next")))
 
 
 def _signup() -> str | Response:
@@ -327,13 +313,13 @@ def _signup() -> str | Response:
         "Create an account",
         [_USERNAME, _NEW_PASSWORD, _CONFIRM],
         "Create account",
-        _Footer("Already have an account?", relative_path("/login"), "Sign in"),
+        _Footer("Already have an account?", serve.relative_path("/login"), "Sign in"),
     )
     if request.method == "GET":
         return form.render()
     _require_csrf()
     username, password = request.form.get("username", "").strip(), request.form.get("password", "")
-    store = get_system_data_store()
+    store = serve.get_system_data_store()
     problem = new_password_problem(password, request.form.get("confirm", ""))
     if not username or store.find_user(username) is not None:
         problem = "That username isn't available."
@@ -353,10 +339,10 @@ def _signup() -> str | Response:
         return form.render(error="That username isn't available.")
     if policy is SignupPolicy.APPROVAL:
         return form.render(message="Account created. You can sign in once an admin approves it.")
-    signed_in = sign_in(store, _principal(username), get_auth_settings())
+    signed_in = serve.sign_in(store, _principal(username), serve.get_auth_settings())
     if signed_in is not None:
-        start_session(signed_in)
-    return redirect(relative_path("/"))
+        serve.start_session(signed_in)
+    return redirect(serve.relative_path("/"))
 
 
 def _change_password() -> str | Response:
@@ -364,12 +350,12 @@ def _change_password() -> str | Response:
         "Change password",
         [_Field("current", "Current password", "password", "current-password"), _NEW_PASSWORD, _CONFIRM],
         "Change password",
-        _Footer("", relative_path("/"), "Back to dlboard"),
+        _Footer("", serve.relative_path("/"), "Back to dlboard"),
     )
     if request.method == "GET":
         return form.render()
     _require_csrf()
-    store, user = get_system_data_store(), get_current_user()
+    store, user = serve.get_system_data_store(), serve.get_current_user()
     credential = store.get_password_credential(user.id)
     if credential is None or not verify_password(
         request.form.get("current", ""), credential.password_hash.get_secret_value()
@@ -379,24 +365,26 @@ def _change_password() -> str | Response:
     problem = new_password_problem(password, request.form.get("confirm", ""))
     if problem is not None:
         return form.render(error=problem)
-    start_session(set_password(store, user, password))  # keeps this browser signed in; signs out the rest
+    serve.start_session(
+        set_password(store, user, password)
+    )  # keeps this browser signed in; signs out the rest
     return form.render(message="Password changed.")
 
 
 def _manage_users() -> str | Response:
-    if not models.has_scope(get_current_user(), models.Scope.USER_MANAGE):
+    if not models.has_scope(serve.get_current_user(), models.Scope.USER_MANAGE):
         abort(403)
     form = _Form(
         "Add a user or reset a password",
         [_USERNAME, _NEW_PASSWORD, _CONFIRM, _Field("admin", "Make them an admin", "checkbox", "off")],
         "Save",
-        _Footer("", relative_path("/admin"), "Back to admin"),
+        _Footer("", serve.relative_path("/admin"), "Back to admin"),
     )
     if request.method == "GET":
         return form.render()
     _require_csrf()
     username, password = request.form.get("username", "").strip(), request.form.get("password", "")
-    store = get_system_data_store()
+    store = serve.get_system_data_store()
     existing = store.find_user(username)
     problem = new_password_problem(password, request.form.get("confirm", ""))
     if not username or (existing is not None and existing.issuer != PASSWORD_ISSUER):
@@ -441,12 +429,12 @@ class _SetupLatch:
         return not self._closed
 
 
-_SETUP: AppSlot[_SetupLatch] = AppSlot("first-admin setup latch")
+_SETUP: serve.AppSlot[_SetupLatch] = serve.AppSlot("first-admin setup latch")
 
 
 def _refuse_setup_left_on(app: Dash) -> None:
     """Fail startup if `/setup` is switched on for a database it can never work on: it was left on by mistake."""
-    if PasswordSettings().first_admin_setup and not _SETUP.get(app).is_open(get_system_data_store(app)):
+    if PasswordSettings().first_admin_setup and not _SETUP.get(app).is_open(serve.get_system_data_store(app)):
         msg = (
             "DLBOARD_PASSWORD_FIRST_ADMIN_SETUP is on, but this database already has users, so /setup can "
             "never be used here. Turn it off -- admins add users from Admin -> Users, or with "
@@ -458,10 +446,10 @@ def _refuse_setup_left_on(app: Dash) -> None:
 def _setup() -> str | Response:
     if not PasswordSettings().first_admin_setup:
         abort(404)
-    store = get_system_data_store()
+    store = serve.get_system_data_store()
     if not _SETUP.get().is_open(store):
         abort(404)
-    secret = AuthSettings().secret_key
+    secret = serve.AuthSettings().secret_key
     if secret is None:  # the request gate refuses to start without one anyway
         abort(404)
     token = _setup_token(secret.get_secret_value())
@@ -490,10 +478,10 @@ def _setup() -> str | Response:
     if problem is not None:
         return form.render(error=problem)
     create_or_reset_user(store, username, password, admin=True)
-    signed_in = sign_in(store, _principal(username), get_auth_settings())
+    signed_in = serve.sign_in(store, _principal(username), serve.get_auth_settings())
     if signed_in is not None:
-        start_session(signed_in)
-    return redirect(relative_path("/"))
+        serve.start_session(signed_in)
+    return redirect(serve.relative_path("/"))
 
 
 class PasswordAuthProvider:
@@ -506,19 +494,19 @@ class PasswordAuthProvider:
     @property
     def manage_url(self) -> str:
         """Where a signed-in user changes their own password."""
-        return relative_path("/password")
+        return serve.relative_path("/password")
 
     @property
     def admin_url(self) -> str:
         """Where an admin adds a user or resets someone's password."""
-        return relative_path("/password/admin")
+        return serve.relative_path("/password/admin")
 
     def authenticate(self) -> None:
         """Only ever a session (started by the login form) -- never anything on the request itself."""
 
     def login_url(self, next_path: str) -> str:
         """The login form, returning to `next_path` once signed in."""
-        return relative_path(f"/login?next={quote(next_path)}")
+        return serve.relative_path(f"/login?next={quote(next_path)}")
 
     def sign_out_url(self) -> None:
         """Nothing to sign out of but dlboard's own session."""
@@ -531,13 +519,13 @@ class PasswordAuthProvider:
 
 def plug(app: Dash) -> None:
     """Register the provider and its forms."""
-    set_auth_provider(app, PasswordAuthProvider.get_or_create())
+    serve.set_auth_provider(app, PasswordAuthProvider.get_or_create())
     _THROTTLE.set(app, _Throttle())
-    add_public_route(app, "login", _login, ["GET", "POST"])
-    add_public_route(app, "signup", _signup, ["GET", "POST"])
+    serve.add_public_route(app, "login", _login, ["GET", "POST"])
+    serve.add_public_route(app, "signup", _signup, ["GET", "POST"])
     _SETUP.set(app, _SetupLatch())
-    add_public_route(app, "setup", _setup, ["GET", "POST"])
-    add_startup_check(app, _refuse_setup_left_on)
+    serve.add_public_route(app, "setup", _setup, ["GET", "POST"])
+    serve.add_startup_check(app, _refuse_setup_left_on)
     prefix = str(app.config.routes_pathname_prefix)  # pyrefly: ignore [unknown-argument-type]
     for rule, view in (("password", _change_password), ("password/admin", _manage_users)):
         app.server.add_url_rule(

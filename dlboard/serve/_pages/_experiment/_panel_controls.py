@@ -30,6 +30,7 @@ from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
+from dlboard.serve._pages._experiment import _panel_actions
 from dlboard.serve._pages._experiment import _panel_view as panel_view
 from dlboard.serve._pages._experiment._bulk_chart_edits import bulk_chart_modals, register_bulk_chart_edits
 from dlboard.serve._pages._experiment._chart_settings_layers import (
@@ -37,14 +38,6 @@ from dlboard.serve._pages._experiment._chart_settings_layers import (
     register_chart_settings,
 )
 from dlboard.serve._pages._experiment._paging import Paging
-from dlboard.serve._pages._experiment._panel_actions import (
-    PANEL_COMMAND,
-    PANEL_EDIT_STORE_ID,
-    PanelActions,
-    PanelCommand,
-    PanelCommandRequest,
-    PanelSettings,
-)
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
@@ -297,11 +290,11 @@ def _register_delete_panel(app: Dash) -> None:
     @app.callback(
         Output(DELETE_PANEL_MODAL_ID, "opened", allow_duplicate=True),
         Output(DELETE_PANEL_TARGET_ID, "data"),
-        Input(PANEL_COMMAND.of(PanelCommand.DELETE), "data"),
+        Input(_panel_actions.PANEL_COMMAND.of(_panel_actions.PanelCommand.DELETE), "data"),
         prevent_initial_call=True,
     )
     def open_delete_panel_modal(data: dict[str, Any]) -> tuple[bool, str]:
-        return True, PanelCommandRequest.model_validate(data).panel
+        return True, _panel_actions.PanelCommandRequest.model_validate(data).panel
 
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
@@ -402,7 +395,7 @@ def _register_panel_settings(app: Dash) -> None:
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
         Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
-        Input(PANEL_EDIT_STORE_ID, "data"),
+        Input(_panel_actions.PANEL_EDIT_STORE_ID, "data"),
         State(ids.STATE_PAGE_STORAGE, "data"),
         State(ids.PANEL_PAGING_ID, "data"),
         prevent_initial_call=True,
@@ -417,7 +410,7 @@ def _register_panel_settings(app: Dash) -> None:
         CSS, which the browser has applied already, so it is saved and no more: drawing every chart of a big panel again
         blanked the page for as long as that took, on every click of the counter.
         """
-        request = PanelActions.model_validate(data)
+        request = _panel_actions.PanelActions.model_validate(data)
         panel = next(
             (
                 p
@@ -428,7 +421,7 @@ def _register_panel_settings(app: Dash) -> None:
         )
         if panel is None:
             raise PreventUpdate
-        shown = PanelSettings.of(panel)
+        shown = _panel_actions.PanelSettings.of(panel)
         page_edit = edits.PageEdit(
             panels=lambda panels: page_model.update_panel(
                 panels, request.panel, request.settings.model_dump()
@@ -491,11 +484,11 @@ def _register_rename(app: Dash) -> None:
         Output(RENAME_PANEL_TARGET_ID, "data"),
         Output(RENAME_PANEL_NAME_INPUT_ID, "value"),
         Output(RENAME_PANEL_ERROR_ID, "children", allow_duplicate=True),
-        Input(PANEL_COMMAND.of(PanelCommand.RENAME), "data"),
+        Input(_panel_actions.PANEL_COMMAND.of(_panel_actions.PanelCommand.RENAME), "data"),
         prevent_initial_call=True,
     )
     def open_rename_panel_modal(data: dict[str, Any]) -> tuple[bool, str, str, str]:
-        panel_name = PanelCommandRequest.model_validate(data).panel
+        panel_name = _panel_actions.PanelCommandRequest.model_validate(data).panel
         return True, panel_name, panel_name, ""
 
     @app.callback(

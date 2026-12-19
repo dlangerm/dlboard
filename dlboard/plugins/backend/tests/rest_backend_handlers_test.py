@@ -12,7 +12,7 @@ from pydantic import AnyUrl
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import NotFound
 
-from dlboard import models
+from dlboard import _wire, models
 from dlboard.plugins.backend import basic_rest_backend as backend
 
 if TYPE_CHECKING:
@@ -74,7 +74,7 @@ def test_handle_create_experiment_stamps_created_by(store: SQLLiteStore) -> None
 
 
 def test_handle_get_or_create_project_creates_on_first_call(store: SQLLiteStore) -> None:
-    body = backend.GetOrCreateProject(name="p", description="d")
+    body = _wire.GetOrCreateProject(name="p", description="d")
     actor = store.get_or_create_user(models.Principal.unverified("alice"))
 
     result = backend.handle_get_or_create_project(store, body, actor)
@@ -85,7 +85,7 @@ def test_handle_get_or_create_project_creates_on_first_call(store: SQLLiteStore)
 
 def test_handle_get_or_create_project_reuses_an_existing_project_by_name(store: SQLLiteStore) -> None:
     existing = store.create_project(models.NewProject(name="p", description="d"))
-    body = backend.GetOrCreateProject(name="p", description="ignored")
+    body = _wire.GetOrCreateProject(name="p", description="ignored")
     actor = store.get_or_create_user(models.Principal.unverified("alice"))
 
     result = backend.handle_get_or_create_project(store, body, actor)
@@ -96,7 +96,7 @@ def test_handle_get_or_create_project_reuses_an_existing_project_by_name(store: 
 
 def test_handle_get_or_create_experiment_creates_on_first_call(store: SQLLiteStore) -> None:
     project = store.create_project(models.NewProject(name="p", description="d"))
-    body = backend.GetOrCreateExperiment(project_id=project.id, name="default")
+    body = _wire.GetOrCreateExperiment(project_id=project.id, name="default")
     actor = store.get_or_create_user(models.Principal.unverified("bob"))
 
     result = backend.handle_get_or_create_experiment(store, body, actor)
@@ -107,7 +107,7 @@ def test_handle_get_or_create_experiment_creates_on_first_call(store: SQLLiteSto
 
 def test_handle_get_or_create_experiment_passes_source_through(store: SQLLiteStore) -> None:
     project = store.create_project(models.NewProject(name="p", description="d"))
-    body = backend.GetOrCreateExperiment(
+    body = _wire.GetOrCreateExperiment(
         project_id=project.id, name="default", source=models.ExperimentSource.PYTORCH_LIGHTNING
     )
     actor = store.get_or_create_user(models.Principal.unverified("bob"))
@@ -120,7 +120,7 @@ def test_handle_get_or_create_experiment_passes_source_through(store: SQLLiteSto
 def test_handle_get_or_create_experiment_reuses_an_existing_experiment_by_name(store: SQLLiteStore) -> None:
     project = store.create_project(models.NewProject(name="p", description="d"))
     existing = store.create_experiment(models.NewExperiment(project_id=project.id, name="default"))
-    body = backend.GetOrCreateExperiment(project_id=project.id, name="default")
+    body = _wire.GetOrCreateExperiment(project_id=project.id, name="default")
     actor = store.get_or_create_user(models.Principal.unverified("bob"))
 
     result = backend.handle_get_or_create_experiment(store, body, actor)

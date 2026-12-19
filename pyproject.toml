@@ -279,6 +279,8 @@ ignore_decorators = [
   # `_move_image_to_cpu`, ...).
   "@field_validator",
   "@model_validator",
+  "@pydantic.field_validator",
+  "@pydantic.model_validator",
   "@*field_serializer",
   # Marks a method as fulfilling a base class/Protocol contract (`ChartType.render`,
   # `DataStore.*`, `pytorch_lightning.loggers.Logger.name`/`.version`, ...) -- by definition

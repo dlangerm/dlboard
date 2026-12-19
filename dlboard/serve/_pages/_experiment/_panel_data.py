@@ -24,19 +24,6 @@ from structlog.stdlib import get_logger
 from dlboard import models
 from dlboard._telemetry import Attributes, attribute
 from dlboard._telemetry.traces import SpanKind, TraceKey, span
-from dlboard.models import (
-    EXPERIMENT_COLUMN,
-    RUN_CONTEXT_COLUMN,
-    RUN_NAME_COLUMN,
-    ColumnKind,
-    HyperParams,
-    MetricColumn,
-    artifact_column,
-    artifact_logged_column,
-    column_kind,
-    histogram_column,
-    hparam_column,
-)
 from dlboard.serve import telemetry
 from dlboard.serve._artifact_frame import build_artifacts_dataframe
 from dlboard.serve._backend._metric_frame import MetricFrame
@@ -55,7 +42,7 @@ if TYPE_CHECKING:
 
 _log = get_logger(__name__)
 
-_ROW_KEY: typing.Final = [MetricColumn.RUN_ID, MetricColumn.STEP]
+_ROW_KEY: typing.Final = [models.MetricColumn.RUN_ID, models.MetricColumn.STEP]
 """What identifies a row of a panel's dataframe: the run and the step."""
 
 
@@ -179,8 +166,8 @@ class ExperimentReads:
                     [
                         {
                             "run_id": run.id,
-                            RUN_NAME_COLUMN: run_display_name(run),
-                            EXPERIMENT_COLUMN: run.experiment_id,
+                            models.RUN_NAME_COLUMN: run_display_name(run),
+                            models.EXPERIMENT_COLUMN: run.experiment_id,
                         }
                         for run in self.store.get_runs(experiment_id, limit=None, run_ids=run_ids)
                     ]
@@ -223,10 +210,10 @@ class PanelData:
     windows: Mapping[models.ArtifactWindow, pd.DataFrame] = field(default_factory=dict)
     """
     The artifacts of the charts that read a window of them (`ArtifactWindow`), by window: a row for each step its key
-    logged (`artifact_logged_column`), with the artifacts of the window's steps alone.
+    logged (`models.artifact_logged_column`), with the artifacts of the window's steps alone.
     """
     contexts: pd.DataFrame = field(default_factory=pd.DataFrame)
-    """What produced each run read, a row per run with one (`RUN_CONTEXT_COLUMN`), for the charts that ask for it."""
+    """What produced each run read, a row per run with one (`models.RUN_CONTEXT_COLUMN`), for the charts that ask for it."""
 
     @classmethod
     def stacked(cls, parts: Sequence[PanelData]) -> PanelData:
@@ -294,9 +281,11 @@ class PanelData:
                 )
             ).keys
         ]
-        artifacts = tuple(artifact_column(name) for name in (*request.artifacts, *request.artifact_prefixes))
-        histograms = {histogram_column(key) for key in request.histograms}
-        hparams = {hparam_column(key) for key in request.hparams}
+        artifacts = tuple(
+            models.artifact_column(name) for name in (*request.artifacts, *request.artifact_prefixes)
+        )
+        histograms = {models.histogram_column(key) for key in request.histograms}
+        hparams = {models.hparam_column(key) for key in request.hparams}
         # A window's every row is a step its key logged, whether or not the step's artifacts were read.
         windowed = bool(request.artifact_windows)
         merged = merge_hyperparams(
@@ -425,7 +414,7 @@ def _named(part: PanelData, experiment_name: str) -> PanelData:
     if part.run_names.empty:
         return part
     names = part.run_names.assign(
-        **{RUN_NAME_COLUMN: experiment_name + " / " + part.run_names[RUN_NAME_COLUMN]}
+        **{models.RUN_NAME_COLUMN: experiment_name + " / " + part.run_names[models.RUN_NAME_COLUMN]}
     )
     return replace(part, run_names=names)
 
@@ -630,13 +619,16 @@ def _listed_runs(
     if run_ids is not None:
         return run_ids
     listed = reads.run_names(experiment_id, None)
-    return frozenset() if listed.empty else frozenset(int(run) for run in listed[MetricColumn.RUN_ID])
+    return frozenset() if listed.empty else frozenset(int(run) for run in listed[models.MetricColumn.RUN_ID])
 
 
 def build_run_contexts_dataframe(contexts: Iterable[models.RunContext]) -> pd.DataFrame:
-    """One row per run that recorded a context, holding it as JSON under `RUN_CONTEXT_COLUMN`."""
+    """One row per run that recorded a context, holding it as JSON under `models.RUN_CONTEXT_COLUMN`."""
     return pd.DataFrame.from_records(
-        {MetricColumn.RUN_ID: context.run_id, RUN_CONTEXT_COLUMN: context.model_dump(mode="json")}
+        {
+            models.MetricColumn.RUN_ID: context.run_id,
+            models.RUN_CONTEXT_COLUMN: context.model_dump(mode="json"),
+        }
         for context in contexts
     )
 
@@ -658,7 +650,7 @@ def _artifact_window_frame(
     )
     steps = pd.DataFrame.from_records(
         [
-            {"run_id": run_id, "step": step, artifact_logged_column(window.key): True}
+            {"run_id": run_id, "step": step, models.artifact_logged_column(window.key): True}
             for run_id, run_steps in logged.items()
             for step in run_steps
         ]
@@ -698,7 +690,7 @@ def build_series_band_dataframe(
     for band in bands:
         by_row.setdefault((band.run_id, band.step), []).append(band)
     return pd.DataFrame.from_records(
-        {MetricColumn.RUN_ID: run_id, MetricColumn.STEP: step, request.column: tuple(grouped)}
+        {models.MetricColumn.RUN_ID: run_id, models.MetricColumn.STEP: step, request.column: tuple(grouped)}
         for (run_id, step), grouped in by_row.items()
     )
 
@@ -779,7 +771,7 @@ def chart_data_fingerprint(df: pd.DataFrame) -> str:
     data_cols = [
         c
         for c in scoped.columns
-        if c not in models.NO_DATA_COLUMNS and column_kind(c) is not ColumnKind.HPARAM
+        if c not in models.NO_DATA_COLUMNS and models.column_kind(c) is not models.ColumnKind.HPARAM
     ]
     if data_cols:
         scoped = scoped.dropna(how="all", subset=data_cols)
@@ -796,7 +788,7 @@ def chart_data_fingerprint(df: pd.DataFrame) -> str:
 
 
 def build_hyperparams_dataframe(
-    hparams: typing.Iterable[HyperParams], keys: typing.Iterable[str] | None = None
+    hparams: typing.Iterable[models.HyperParams], keys: typing.Iterable[str] | None = None
 ) -> pd.DataFrame:
     """
     One row per run_id; hparam keys become `hparam__<key>`-prefixed columns.
@@ -810,7 +802,7 @@ def build_hyperparams_dataframe(
         values = h.hparams_dict
         if wanted is not None:
             values = {k: v for k, v in values.items() if k in wanted}
-        rows.append({"run_id": h.run_id, **{hparam_column(k): v for k, v in values.items()}})
+        rows.append({"run_id": h.run_id, **{models.hparam_column(k): v for k, v in values.items()}})
     if not rows:
         return pd.DataFrame()
     return pd.DataFrame.from_records(rows)
@@ -828,9 +820,13 @@ def merge_hyperparams(df: pd.DataFrame, hparams_df: pd.DataFrame) -> pd.DataFram
 def build_histograms_dataframe(
     histograms: typing.Iterable[models.UnderlyingHistogramTableEntry],
 ) -> pd.DataFrame:
-    """One row per (run_id, step), a `histogram_column(key)` per key holding its `Histogram` at that step."""
+    """One row per (run_id, step), a `models.histogram_column(key)` per key holding its `Histogram` at that step."""
     df = pd.DataFrame.from_records(
-        {MetricColumn.RUN_ID: h.run_id, MetricColumn.STEP: h.step, histogram_column(h.key): h.histogram}
+        {
+            models.MetricColumn.RUN_ID: h.run_id,
+            models.MetricColumn.STEP: h.step,
+            models.histogram_column(h.key): h.histogram,
+        }
         for h in histograms
     )
     return df if df.empty else df.groupby(_ROW_KEY, as_index=False).first()

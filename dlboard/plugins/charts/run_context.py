@@ -1,8 +1,8 @@
 """
 What produced each run shown -- its commit, how it was started, the machine and the packages -- a fact a row, a run a column.
 
-Read from each run's `RunContext` (`DataRequest.run_context`), recorded by the client as the run started, and its
-uncommitted changes (`RUN_CONTEXT_DIFF_KEY`), linked for download under the table when a run logged them.
+Read from each run's `models.RunContext` (`models.DataRequest.run_context`), recorded by the client as the run started, and its
+uncommitted changes (`models.RUN_CONTEXT_DIFF_KEY`), linked for download under the table when a run logged them.
 """
 
 from __future__ import annotations
@@ -14,21 +14,7 @@ import dash_mantine_components as dmc
 import pandas as pd
 from pydantic import BaseModel, Field
 
-from dlboard.models import (
-    DISPLAY_SECTION,
-    RUN_CONTEXT_COLUMN,
-    RUN_CONTEXT_DIFF_KEY,
-    RUN_NAME_COLUMN,
-    Artifact,
-    ChartType,
-    ColumnKind,
-    ContextSection,
-    DataRequest,
-    MetricColumn,
-    RunContext,
-    ValidJsonTypes,
-    artifact_column,
-)
+from dlboard import models
 from dlboard.serve import series_swatch_class
 from dlboard.serve._grid import TEXT, column_def, grid
 
@@ -37,10 +23,10 @@ if typing.TYPE_CHECKING:
     import dash_ag_grid as dag
 
 _SECTION_LABELS: Final = {
-    ContextSection.GIT: "Git",
-    ContextSection.COMMAND: "Command",
-    ContextSection.MACHINE: "Machine",
-    ContextSection.PACKAGES: "Packages",
+    models.ContextSection.GIT: "Git",
+    models.ContextSection.COMMAND: "Command",
+    models.ContextSection.MACHINE: "Machine",
+    models.ContextSection.PACKAGES: "Packages",
 }
 
 
@@ -57,21 +43,21 @@ class RunContextSettings(BaseModel, frozen=True, extra="forbid", use_attribute_d
     """List each installed distribution's version."""
     only_differences: bool = False
     """List only the facts whose value is not the same in every run shown."""
-    page_size: typing.Annotated[int, DISPLAY_SECTION] = Field(default=20, ge=1)
+    page_size: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=20, ge=1)
     """How many facts each page of the table shows."""
-    width: typing.Annotated[int, DISPLAY_SECTION] = Field(default=760, ge=320)
+    width: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=760, ge=320)
     """Overall chart width in px."""
 
-    def shows(self, section: ContextSection) -> bool:
+    def shows(self, section: models.ContextSection) -> bool:
         """Whether the table lists `section`'s facts."""
         match section:
-            case ContextSection.GIT:
+            case models.ContextSection.GIT:
                 return self.git
-            case ContextSection.COMMAND:
+            case models.ContextSection.COMMAND:
                 return self.command
-            case ContextSection.MACHINE:
+            case models.ContextSection.MACHINE:
                 return self.machine
-            case ContextSection.PACKAGES:
+            case models.ContextSection.PACKAGES:
                 return self.packages
 
 
@@ -80,35 +66,37 @@ class _Run(typing.NamedTuple):
 
     id: int
     name: str
-    context: RunContext
+    context: models.RunContext
     diff_url: str | None
 
 
 def _runs(dataframe: pd.DataFrame) -> list[_Run]:
     """The runs of the frame that recorded a context, in the order it lists them."""
-    if dataframe.empty or RUN_CONTEXT_COLUMN not in dataframe.columns:
+    if dataframe.empty or models.RUN_CONTEXT_COLUMN not in dataframe.columns:
         return []
-    diff_column = artifact_column(RUN_CONTEXT_DIFF_KEY)
+    diff_column = models.artifact_column(models.RUN_CONTEXT_DIFF_KEY)
     diffs = (
         {
             int(run): str(url)
             for run, url in dataframe.loc[
-                dataframe[diff_column].notna(), [MetricColumn.RUN_ID, diff_column]
+                dataframe[diff_column].notna(), [models.MetricColumn.RUN_ID, diff_column]
             ].itertuples(index=False)
         }
         if diff_column in dataframe.columns
         else dict[int, str]()
     )
-    recorded = dataframe[dataframe[RUN_CONTEXT_COLUMN].notna()].drop_duplicates(MetricColumn.RUN_ID)
+    recorded = dataframe[dataframe[models.RUN_CONTEXT_COLUMN].notna()].drop_duplicates(
+        models.MetricColumn.RUN_ID
+    )
     runs: list[_Run] = []
     for row in recorded.to_dict("records"):
-        run_id = int(row[MetricColumn.RUN_ID])
-        name = row.get(RUN_NAME_COLUMN)
+        run_id = int(row[models.MetricColumn.RUN_ID])
+        name = row.get(models.RUN_NAME_COLUMN)
         runs.append(
             _Run(
                 run_id,
                 name if isinstance(name, str) else f"Run {run_id}",
-                RunContext.model_validate(row[RUN_CONTEXT_COLUMN]),
+                models.RunContext.model_validate(row[models.RUN_CONTEXT_COLUMN]),
                 diffs.get(run_id),
             )
         )
@@ -119,7 +107,7 @@ def _field(run_id: int) -> str:
     return f"run_{run_id}"
 
 
-def _shown(value: ValidJsonTypes) -> str | None:
+def _shown(value: models.ValidJsonTypes) -> str | None:
     """A fact as the table shows it: a flag as yes or no, anything else as recorded; `None` where it wasn't."""
     match value:
         case None:
@@ -138,10 +126,10 @@ def context_rows(parameters: RunContextSettings, runs: list[_Run]) -> list[dict[
     """
     by_run = [(run, run.context.sections()) for run in runs]
     rows: list[dict[str, Any]] = []
-    for section in ContextSection:
+    for section in models.ContextSection:
         if not parameters.shows(section):
             continue
-        # Each fact once, in the order the runs list them: the packages sorted, the rest as `RunContext.sections` has them.
+        # Each fact once, in the order the runs list them: the packages sorted, the rest as `models.RunContext.sections` has them.
         for fact in dict.fromkeys(fact for _, sections in by_run for fact in sections[section]):
             values = {_field(run.id): _shown(sections[section].get(fact)) for run, sections in by_run}
             if parameters.only_differences and len(set(values.values())) < 2:  # noqa: PLR2004
@@ -204,7 +192,9 @@ def _diff_links(runs: list[_Run]) -> list[dmc.Group]:
     ]
 
 
-class RunContextChart(ChartType[RunContextSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
+class RunContextChart(
+    models.ChartType[RunContextSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"
+):
     """What produced each run shown: its commit, command, machine and packages, side by side, and its uncommitted changes."""
 
     name: typing.ClassVar[str] = "run_context"
@@ -216,9 +206,9 @@ class RunContextChart(ChartType[RunContextSettings, pd.DataFrame, dmc.Stack], fr
 
     @typing.override
     @classmethod
-    def can_display_artifact(cls, artifact: Artifact) -> bool:
+    def can_display_artifact(cls, artifact: models.Artifact) -> bool:
         """A run's uncommitted changes, which this lists with the rest of what produced the run."""
-        return artifact.key == RUN_CONTEXT_DIFF_KEY
+        return artifact.key == models.RUN_CONTEXT_DIFF_KEY
 
     @typing.override
     @classmethod
@@ -246,8 +236,8 @@ class RunContextChart(ChartType[RunContextSettings, pd.DataFrame, dmc.Stack], fr
 
     @typing.override
     @classmethod
-    def data_request(cls, parameters: RunContextSettings) -> DataRequest:
-        return DataRequest(run_context=True, artifacts=frozenset({RUN_CONTEXT_DIFF_KEY}))
+    def data_request(cls, parameters: RunContextSettings) -> models.DataRequest:
+        return models.DataRequest(run_context=True, artifacts=frozenset({models.RUN_CONTEXT_DIFF_KEY}))
 
     @typing.override
     @classmethod
@@ -256,7 +246,7 @@ class RunContextChart(ChartType[RunContextSettings, pd.DataFrame, dmc.Stack], fr
 
     @typing.override
     @classmethod
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
         return {}
 
 

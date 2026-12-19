@@ -21,20 +21,8 @@ from dash import Dash, Input, Output, State, html, no_update
 from dash.exceptions import PreventUpdate
 
 from dlboard.models import ProjectRole, Scope, has_scope
+from dlboard.plugins.retention import _rules
 from dlboard.plugins.retention._candidates import Candidates, Rules
-from dlboard.plugins.retention._rules import (
-    RetentionKey,
-    RetentionKind,
-    RetentionRule,
-    RetentionSetting,
-    RetentionStatus,
-    RetentionUnit,
-    RunAge,
-    RunCount,
-    Unlimited,
-    describe,
-    keeps_at_most,
-)
 from dlboard.plugins.retention._settings import OVERDUE_COUNTED, RetentionSettings
 from dlboard.serve import ClientsideScript, get_current_user, get_data_store, get_project_role, relative_path
 from dlboard.serve import _constants as constants
@@ -82,13 +70,13 @@ PREVIEW_LIMIT: Final = 1_000
 _CLEAR_PREVIEW_JS = ClientsideScript(Path(__file__).with_name("clear_preview.js"))
 
 _KINDS: Final = [
-    {"value": RetentionKind.UNLIMITED.value, "label": "Every run"},
-    {"value": RetentionKind.RUN_COUNT.value, "label": "The newest runs"},
-    {"value": RetentionKind.RUN_AGE.value, "label": "Runs newer than"},
+    {"value": _rules.RetentionKind.UNLIMITED.value, "label": "Every run"},
+    {"value": _rules.RetentionKind.RUN_COUNT.value, "label": "The newest runs"},
+    {"value": _rules.RetentionKind.RUN_AGE.value, "label": "Runs newer than"},
 ]
 _UNITS: Final = [
-    {"value": RetentionUnit.EXPERIMENT.value, "label": "of each experiment"},
-    {"value": RetentionUnit.PROJECT.value, "label": "of the whole project"},
+    {"value": _rules.RetentionUnit.EXPERIMENT.value, "label": "of each experiment"},
+    {"value": _rules.RetentionUnit.PROJECT.value, "label": "of the whole project"},
 ]
 
 
@@ -96,26 +84,28 @@ _UNITS: Final = [
 class _Standing:
     """A project's retention settings, and how it stood when last checked: as the viewer may read them."""
 
-    project: RetentionSetting
-    experiments: dict[int, RetentionSetting]
-    status: RetentionStatus | None
+    project: _rules.RetentionSetting
+    experiments: dict[int, _rules.RetentionSetting]
+    status: _rules.RetentionStatus | None
 
     @classmethod
     def of(cls, store: DataStore[...], project_id: int) -> _Standing:
-        rules = store.get_scoped_settings(RetentionKey.RULE, project_id)
-        status = store.get_scoped_settings(RetentionKey.STATUS, project_id).project
+        rules = store.get_scoped_settings(_rules.RetentionKey.RULE, project_id)
+        status = store.get_scoped_settings(_rules.RetentionKey.STATUS, project_id).project
         return cls(
-            project=RetentionSetting.model_validate(rules.project.value)
+            project=_rules.RetentionSetting.model_validate(rules.project.value)
             if rules.project
-            else RetentionSetting(),
-            experiments={e: RetentionSetting.model_validate(s.value) for e, s in rules.experiments.items()},
-            status=RetentionStatus.model_validate(status.value) if status else None,
+            else _rules.RetentionSetting(),
+            experiments={
+                e: _rules.RetentionSetting.model_validate(s.value) for e, s in rules.experiments.items()
+            },
+            status=_rules.RetentionStatus.model_validate(status.value) if status else None,
         )
 
     def rules(self, now: datetime) -> Rules:
         """What the project is held to at `now`."""
         experiments = {e: r for e, s in self.experiments.items() if (r := s.in_effect(now)) is not None}
-        return Rules(project=self.project.in_effect(now) or Unlimited(), experiments=experiments)
+        return Rules(project=self.project.in_effect(now) or _rules.Unlimited(), experiments=experiments)
 
     @property
     def anything_pending(self) -> bool:
@@ -124,24 +114,26 @@ class _Standing:
         )
 
 
-def rule_of(kind: RetentionKind, amount: int | None, unit: RetentionUnit) -> RetentionRule | str:
+def rule_of(
+    kind: _rules.RetentionKind, amount: int | None, unit: _rules.RetentionUnit
+) -> _rules.RetentionRule | str:
     """The rule the form says, or why it says none: a count or an age needs how many."""
-    if kind is RetentionKind.UNLIMITED:
-        return Unlimited()
+    if kind is _rules.RetentionKind.UNLIMITED:
+        return _rules.Unlimited()
     if amount is None or amount < 1:
         return "Say how many (1 or more)"
     match kind:
-        case RetentionKind.RUN_COUNT:
-            return RunCount(max_runs=amount, unit=unit)
-        case RetentionKind.RUN_AGE:
-            return RunAge(max_age_days=amount)
+        case _rules.RetentionKind.RUN_COUNT:
+            return _rules.RunCount(max_runs=amount, unit=unit)
+        case _rules.RetentionKind.RUN_AGE:
+            return _rules.RunAge(max_age_days=amount)
 
 
 def _when(at: datetime) -> str:
     return pendulum.instance(at).format("D MMM YYYY")
 
 
-def _described(rule: RetentionRule, settings: RetentionSettings) -> str:
+def _described(rule: _rules.RetentionRule, settings: RetentionSettings) -> str:
     """
     A rule in words, and when it deletes.
 
@@ -149,16 +141,14 @@ def _described(rule: RetentionRule, settings: RetentionSettings) -> str:
     says would otherwise look as if retention were not working.
     """
     match rule:
-        case Unlimited():
-            return describe(rule)
-        case RunCount(max_runs=n, unit=unit):
-            holder = "the project holds" if unit is RetentionUnit.PROJECT else "an experiment holds"
-            return f"{describe(rule)} · deletes down to {n} once {holder} more than {n + settings.retention_run_slack}"
-        case RunAge(max_age_days=days):
+        case _rules.Unlimited():
+            return _rules.describe(rule)
+        case _rules.RunCount(max_runs=n, unit=unit):
+            holder = "the project holds" if unit is _rules.RetentionUnit.PROJECT else "an experiment holds"
+            return f"{_rules.describe(rule)} · deletes down to {n} once {holder} more than {n + settings.retention_run_slack}"
+        case _rules.RunAge(max_age_days=days):
             past = days + settings.retention_age_slack_days
-            return (
-                f"{describe(rule)} · deletes down to {_days(days)} once a run is more than {_days(past)} old"
-            )
+            return f"{_rules.describe(rule)} · deletes down to {_days(days)} once a run is more than {_days(past)} old"
 
 
 def _days(count: int) -> str:
@@ -166,7 +156,7 @@ def _days(count: int) -> str:
 
 
 def _scope_line(
-    label: str, setting: RetentionSetting, *, inherits: str, now: datetime, settings: RetentionSettings
+    label: str, setting: _rules.RetentionSetting, *, inherits: str, now: datetime, settings: RetentionSettings
 ) -> Component:
     """One scope's rule in effect, and the one pending."""
     current = setting.as_of(now)
@@ -185,7 +175,9 @@ def _scope_line(
     return dmc.Group(parts, gap="xs", wrap="nowrap")
 
 
-def _status(status: RetentionStatus | None, now: datetime, settings: RetentionSettings) -> list[Component]:
+def _status(
+    status: _rules.RetentionStatus | None, now: datetime, settings: RetentionSettings
+) -> list[Component]:
     """How the project stood when last checked, and a warning if it has held runs to delete for too long."""
     if status is None:
         return [dmc.Text("Not checked yet.", size="xs", c="dimmed")]
@@ -223,7 +215,7 @@ def _hints(settings: RetentionSettings) -> list[Component]:
         "A kept run (Keep, in a run list) is never deleted by retention. What retention deletes goes to the Trash first.",
     ]
     if settings.caps:
-        allowed = " or ".join(describe(cap).removeprefix("Keeps ") for cap in settings.caps)
+        allowed = " or ".join(_rules.describe(cap).removeprefix("Keeps ") for cap in settings.caps)
         hints.append(f"This server keeps at most {allowed}; only an admin goes past it.")
     return [dmc.Text(hint, size="xs", c="dimmed") for hint in hints]
 
@@ -250,11 +242,11 @@ def _scopes(
 def _form(standing: _Standing, scopes: list[dict[str, str]], *, owner: bool) -> Component:
     """The form that sets a rule, for the project if the viewer owns it, else for one of its experiments."""
     latest = standing.project.latest()
-    rule = latest.rule if latest is not None else Unlimited()
+    rule = latest.rule if latest is not None else _rules.Unlimited()
     match rule:
-        case RunCount(max_runs=amount) | RunAge(max_age_days=amount):
+        case _rules.RunCount(max_runs=amount) | _rules.RunAge(max_age_days=amount):
             pass
-        case Unlimited():
+        case _rules.Unlimited():
             amount = None
     return dmc.Stack(
         [
@@ -292,8 +284,8 @@ def _form(standing: _Standing, scopes: list[dict[str, str]], *, owner: bool) -> 
                         id=UNIT_ID,
                         data=_UNITS,
                         value=rule.unit.value
-                        if isinstance(rule, RunCount)
-                        else RetentionUnit.EXPERIMENT.value,
+                        if isinstance(rule, _rules.RunCount)
+                        else _rules.RetentionUnit.EXPERIMENT.value,
                         allowDeselect=False,
                         size="xs",
                         w=170,
@@ -327,19 +319,19 @@ def experiment_retention_summary(experiment: Experiment) -> Component:
 
     Shown on every experiment's page, so that the page runs are deleted from says what deletes them.
     """
-    rules = get_data_store().get_scoped_settings(RetentionKey.RULE, experiment.project_id)
+    rules = get_data_store().get_scoped_settings(_rules.RetentionKey.RULE, experiment.project_id)
     own = _in_effect(rules.experiments.get(experiment.id))
-    project = describe(_in_effect(rules.project) or Unlimited())
+    project = _rules.describe(_in_effect(rules.project) or _rules.Unlimited())
     return _summary(
-        f"{describe(own) if own is not None else 'Follows the project'} · Project: {project}",
+        f"{_rules.describe(own) if own is not None else 'Follows the project'} · Project: {project}",
         f"{relative_path(f'/project/{experiment.project_id}')}?tab={RETENTION_TAB}",
         link="Change →",  # short: it shares the header's width with the page's controls
     )
 
 
-def _in_effect(setting: ScopedSetting | None) -> RetentionRule | None:
+def _in_effect(setting: ScopedSetting | None) -> _rules.RetentionRule | None:
     return (
-        RetentionSetting.model_validate(setting.value).in_effect(pendulum.now(pendulum.UTC))
+        _rules.RetentionSetting.model_validate(setting.value).in_effect(pendulum.now(pendulum.UTC))
         if setting
         else None
     )
@@ -401,7 +393,9 @@ def _experiment_of(scope: str | None) -> int | None:
     return None if scope in (None, PROJECT_SCOPE) else int(scope)
 
 
-def _rule_from(kind: RetentionKind, amount: float | str | None, unit: RetentionUnit) -> RetentionRule | str:
+def _rule_from(
+    kind: _rules.RetentionKind, amount: float | str | None, unit: _rules.RetentionUnit
+) -> _rules.RetentionRule | str:
     """`rule_of`, with the number input's value: a float, or "" when it is empty."""
     whole = int(amount) if isinstance(amount, int | float) and amount == int(amount) else None
     return rule_of(kind, whole, unit)
@@ -412,9 +406,9 @@ class _Form(CallbackStates):
 
     clicks: Annotated[int | None, Input(PREVIEW_BUTTON_ID, "n_clicks")]
     scope: Annotated[str | None, State(SCOPE_ID, "value")]
-    kind: Annotated[RetentionKind, State(KIND_ID, "value")]
+    kind: Annotated[_rules.RetentionKind, State(KIND_ID, "value")]
     amount: Annotated[float | str | None, State(AMOUNT_ID, "value")]
-    unit: Annotated[RetentionUnit, State(UNIT_ID, "value")]
+    unit: Annotated[_rules.RetentionUnit, State(UNIT_ID, "value")]
     project_id: Annotated[int, State(constants.STATE_PROJECT_ID, "data")]
 
 
@@ -423,27 +417,29 @@ class _Saved(CallbackStates):
 
     clicks: Annotated[int | None, Input(SAVE_ID, "n_clicks")]
     scope: Annotated[str | None, State(SCOPE_ID, "value")]
-    kind: Annotated[RetentionKind, State(KIND_ID, "value")]
+    kind: Annotated[_rules.RetentionKind, State(KIND_ID, "value")]
     amount: Annotated[float | str | None, State(AMOUNT_ID, "value")]
-    unit: Annotated[RetentionUnit, State(UNIT_ID, "value")]
+    unit: Annotated[_rules.RetentionUnit, State(UNIT_ID, "value")]
     project_id: Annotated[int, State(constants.STATE_PROJECT_ID, "data")]
 
 
-def _with(rules: Rules, experiment_id: int | None, rule: RetentionRule) -> Rules:
+def _with(rules: Rules, experiment_id: int | None, rule: _rules.RetentionRule) -> Rules:
     """`rules`, with `rule` in effect for the project (an experiment's own dropped if its kind changes) or an experiment."""
     if experiment_id is not None:
         return Rules(project=rules.project, experiments={**rules.experiments, experiment_id: rule})
-    kept: Mapping[int, RetentionRule] = rules.experiments if rule.kind is rules.project.kind else {}
+    kept: Mapping[int, _rules.RetentionRule] = rules.experiments if rule.kind is rules.project.kind else {}
     return Rules(project=rule, experiments=kept)
 
 
-def _changes_kind(rule: RetentionRule, ceiling: RetentionRule) -> bool:
+def _changes_kind(rule: _rules.RetentionRule, ceiling: _rules.RetentionRule) -> bool:
     """
     Whether saving `rule` for the project drops every experiment's own rule: it limits by another kind than before.
 
     "Every run" is no kind of limit: only a count becoming an age (or the reverse) says nothing of what was set before.
     """
-    return {rule.kind, ceiling.kind}.isdisjoint({RetentionKind.UNLIMITED}) and rule.kind is not ceiling.kind
+    return {rule.kind, ceiling.kind}.isdisjoint(
+        {_rules.RetentionKind.UNLIMITED}
+    ) and rule.kind is not ceiling.kind
 
 
 def _preview(form: _Form) -> str:
@@ -462,7 +458,7 @@ def _preview(form: _Form) -> str:
     drops = (
         experiment_id is None
         and standing.experiments
-        and _changes_kind(rule, latest.rule if latest is not None else Unlimited())
+        and _changes_kind(rule, latest.rule if latest is not None else _rules.Unlimited())
     )
     dropped = " Saving it drops every experiment's own rule, which limits by the other kind." if drops else ""
     return f"{_described(rule, settings)}: it would delete {runs} as things stand, {when}.{dropped}"
@@ -477,24 +473,30 @@ def _save(form: _Saved) -> str | None:
     standing = _Standing.of(store, form.project_id)
     experiment_id = _experiment_of(form.scope)
     latest = standing.project.latest()
-    ceiling = latest.rule if latest is not None else Unlimited()
-    if experiment_id is not None and not isinstance(rule, Unlimited) and not keeps_at_most(rule, ceiling):
+    ceiling = latest.rule if latest is not None else _rules.Unlimited()
+    if (
+        experiment_id is not None
+        and not isinstance(rule, _rules.Unlimited)
+        and not _rules.keeps_at_most(rule, ceiling)
+    ):
         return f"An experiment keeps at most what its project does, with a rule of its kind ({ceiling.kind})"
     current = (
         standing.project
         if experiment_id is None
-        else standing.experiments.get(experiment_id, RetentionSetting())
+        else standing.experiments.get(experiment_id, _rules.RetentionSetting())
     )
     changed = current.saved(rule, by=user.id, now=now, grace=RetentionSettings().grace)
-    no_rule_of_its_own = experiment_id is not None and changed.active is None and isinstance(rule, Unlimited)
+    no_rule_of_its_own = (
+        experiment_id is not None and changed.active is None and isinstance(rule, _rules.Unlimited)
+    )
     changes_kind = _changes_kind(rule, ceiling)
     try:
         value = None if no_rule_of_its_own else changed.dump()
         # The scope's own first: a save its check refuses (a cap) leaves the experiments' rules as they were.
-        store.put_scoped_setting(RetentionKey.RULE, form.project_id, experiment_id, value, user)
+        store.put_scoped_setting(_rules.RetentionKey.RULE, form.project_id, experiment_id, value, user)
         if experiment_id is None and changes_kind:
             for other in standing.experiments:
-                store.put_scoped_setting(RetentionKey.RULE, form.project_id, other, None, user)
+                store.put_scoped_setting(_rules.RetentionKey.RULE, form.project_id, other, None, user)
     except PermissionError as refused:
         return str(refused).removeprefix("Not allowed: ") or "Not yours to change."
     except ValueError as refused:
@@ -510,15 +512,15 @@ def _cancel(project_id: int, scope: str | None) -> str | None:
     current = (
         standing.project
         if experiment_id is None
-        else standing.experiments.get(experiment_id, RetentionSetting())
+        else standing.experiments.get(experiment_id, _rules.RetentionSetting())
     )
     active = current.as_of(now).active
     try:
         store.put_scoped_setting(
-            RetentionKey.RULE,
+            _rules.RetentionKey.RULE,
             project_id,
             experiment_id,
-            RetentionSetting(active=active).dump() if active is not None else None,
+            _rules.RetentionSetting(active=active).dump() if active is not None else None,
             user,
         )
     except PermissionError:

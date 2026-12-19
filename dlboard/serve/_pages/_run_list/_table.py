@@ -8,13 +8,7 @@ from typing import TYPE_CHECKING, Any, Final
 from dlboard.models import MetricColumn
 from dlboard.serve import series_swatch_class
 from dlboard.serve._grid import Tooltips, grid
-from dlboard.serve._pages._run_list._columns import (
-    EXPERIMENT_FIELD,
-    FOCUSED_FIELD,
-    ROW_ID_FIELD,
-    SWATCH_FIELD,
-    value_column_def,
-)
+from dlboard.serve._pages._run_list import _columns
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -47,8 +41,12 @@ def grid_rows(rows: list[dict[str, Any]], *, swatches: bool) -> list[dict[str, A
     return [
         {
             **row,
-            ROW_ID_FIELD: str(row[MetricColumn.RUN_ID]),
-            **({SWATCH_FIELD: series_swatch_class(int(row[MetricColumn.RUN_ID]))} if swatches else {}),
+            _columns.ROW_ID_FIELD: str(row[MetricColumn.RUN_ID]),
+            **(
+                {_columns.SWATCH_FIELD: series_swatch_class(int(row[MetricColumn.RUN_ID]))}
+                if swatches
+                else {}
+            ),
         }
         for row in rows
     ]
@@ -67,7 +65,7 @@ def run_grid(  # noqa: PLR0913 -- a run list's columns, rows, selection and swat
     """
     `rows` (a run each) as a grid of `column_defs` with a checkbox on each row, `picked` already selected.
 
-    A column follows them for each hyperparameter or metric of `values` (`value_column_def`); past those that fit, the
+    A column follows them for each hyperparameter or metric of `values` (`_columns.value_column_def`); past those that fit, the
     grid scrolls sideways.
 
     Sized to fit its rows (header included, and room for the empty-table overlay), shrunk to the height the sidebar has left
@@ -75,8 +73,8 @@ def run_grid(  # noqa: PLR0913 -- a run list's columns, rows, selection and swat
     the rows actually in view, so a 500-run sweep costs the DOM what a 15-run one does. A run drawn in the charts has its
     color there as a dot (`swatches`).
     """
-    row_height = TWO_LINE_ROW_HEIGHT if any(EXPERIMENT_FIELD in row for row in rows) else ROW_HEIGHT
-    column_defs = [*column_defs, *(value_column_def(rows, key) for key in values)]
+    row_height = TWO_LINE_ROW_HEIGHT if any(_columns.EXPERIMENT_FIELD in row for row in rows) else ROW_HEIGHT
+    column_defs = [*column_defs, *(_columns.value_column_def(rows, key) for key in values)]
     # The grid sizes its header to the names it wraps: the table is as tall as its rows under the header it will have, its
     # border and, if it has columns that may not fit, a sideways scrollbar.
     longest = max((len(column.get("headerName") or "") for column in column_defs), default=0)
@@ -102,7 +100,7 @@ def run_grid(  # noqa: PLR0913 -- a run list's columns, rows, selection and swat
         # A dedicated already-stringified field, not `params.data.run_id` directly -- dash-ag-grid's
         # string-prop JS parser only supports bare expressions (no function calls like `String(...)`),
         # so casting has to happen on the Python side instead.
-        getRowId=f"params.data.{ROW_ID_FIELD}",
+        getRowId=f"params.data.{_columns.ROW_ID_FIELD}",
         # `getRowId` (and the numeric columns' `valueFormatter`, via `column_def`) are JS expression
         # strings -- dash-ag-grid silently no-ops any string-valued JS prop unless this is set. Safe
         # here: every such string is static and written by us, never derived from user/request data.
@@ -121,7 +119,7 @@ def run_grid(  # noqa: PLR0913 -- a run list's columns, rows, selection and swat
                 # With a filter on, the header checkbox is the runs it matches, not every run of a long experiment.
                 "selectAll": "filtered",
             },
-            "rowClassRules": {"dl-run-focused": f"params.data.{FOCUSED_FIELD}"},
+            "rowClassRules": {"dl-run-focused": f"params.data.{_columns.FOCUSED_FIELD}"},
             # The checkbox column takes no more room than its checkbox, so the run's name can have it.
             "selectionColumnDef": {"width": 32, "minWidth": 32, "maxWidth": 32, "resizable": False},
             "tooltipShowDelay": 300,

@@ -15,17 +15,8 @@ from weakref import WeakSet
 
 from pydantic import BaseModel
 
+from dlboard import models
 from dlboard.client.artifacts.overlay import DEFAULT_CLASS_COLORS, DEFAULT_MASK_OPACITY
-from dlboard.models import (
-    LayerKind,
-    OverlayKey,
-    artifact_column,
-    artifact_fname_column,
-    artifact_keys_in,
-    artifact_tags_column,
-    layer_kind,
-    overlay_key,
-)
 from dlboard.plugins.charts._artifact_tags import parse_tags
 from dlboard.serve import AssetKind, serve_asset
 
@@ -44,20 +35,20 @@ class DrawnLayer(BaseModel, frozen=True):
     """A layer to draw over one picture, as the browser is told it: which file it is, and what kind of layer."""
 
     url: str
-    kind: LayerKind
+    kind: models.LayerKind
     layer: str
     """The artifact key of the layer, which its style, and a viewer's change, is looked up by."""
 
 
 def is_overlay_of(key: str, image_key: str | None) -> bool:
     """Whether `key` is an overlay of the picture under `image_key` (never, with no picture)."""
-    overlay = OverlayKey.parse(key)
+    overlay = models.OverlayKey.parse(key)
     return overlay is not None and overlay.image_key == image_key
 
 
 def layer_label(key: str, image_key: str) -> str:
     """What a layer is called where it is shown: an overlay of the picture under `image_key` by its name, any other artifact by its key."""
-    overlay = OverlayKey.parse(key)
+    overlay = models.OverlayKey.parse(key)
     return overlay.label if overlay is not None and overlay.image_key == image_key else key
 
 
@@ -66,7 +57,7 @@ def overlay_keys_of(image_key: str, columns: Iterable[str]) -> list[str]:
     present = set(columns)
     return sorted(
         key
-        for key in artifact_keys_in(present, overlay_key(image_key), prefix=True)
+        for key in models.artifact_keys_in(present, models.overlay_key(image_key), prefix=True)
         if is_overlay_of(key, image_key)
     )
 
@@ -75,10 +66,10 @@ def drawn_layers(row: dict[Hashable, typing.Any], layers: list[str]) -> list[Dra
     """The layers a picture's `row` of the panel dataframe has a file for, in the order of `layers`."""
     drawn: list[DrawnLayer] = []
     for key in layers:
-        url, fname = row.get(artifact_column(key)), row.get(artifact_fname_column(key))
+        url, fname = row.get(models.artifact_column(key)), row.get(models.artifact_fname_column(key))
         # A layer the run did not log at this step holds NaN, which is no string.
         if isinstance(url, str) and isinstance(fname, str):
-            kind = layer_kind(parse_tags(row.get(artifact_tags_column(key))), fname)
+            kind = models.layer_kind(parse_tags(row.get(models.artifact_tags_column(key))), fname)
             if kind is not None:
                 drawn.append(DrawnLayer(url=url, kind=kind, layer=key))
     return drawn

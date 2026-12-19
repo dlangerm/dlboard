@@ -1,5 +1,5 @@
 """
-A run's uncommitted changes (`RUN_CONTEXT_DIFF_KEY`, logged with `DLBOARD_CONTEXT_DIFF=true`) as a diff, a page of files at a time.
+A run's uncommitted changes (`models.RUN_CONTEXT_DIFF_KEY`, logged with `DLBOARD_CONTEXT_DIFF=true`) as a diff, a page of files at a time.
 
 The panel reads only which runs logged one. The server reads the diff of the run picked (at most `DLBOARD_GIT_DIFF_READ_KB`
 of it), parses it and sends the page of files on show, so the browser never holds more than a page however big the diff is.
@@ -27,20 +27,7 @@ from dash.exceptions import PreventUpdate
 from pydantic import AnyUrl, BaseModel, Field, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dlboard.models import (
-    DISPLAY_SECTION,
-    EXPERIMENT_COLUMN,
-    FILE_KIND_TAG,
-    RUN_CONTEXT_DIFF_KEY,
-    RUN_NAME_COLUMN,
-    ChartType,
-    ColumnKind,
-    DataRequest,
-    FileKind,
-    MetricColumn,
-    RenderContext,
-    artifact_column,
-)
+from dlboard import models
 from dlboard.plugins.charts._instance import chart_instance
 from dlboard.serve import AssetKind, get_artifact_store, get_data_store, serve_asset
 from dlboard.serve._pages._dash_helpers import TriggeredId, require_triggered_id
@@ -48,7 +35,6 @@ from dlboard.serve._pages._dash_helpers import TriggeredId, require_triggered_id
 if typing.TYPE_CHECKING:
     from dash.development.base_component import Component
 
-    from dlboard.models import Artifact, ArtifactStore, DataStore
 
 _CSS_PATH: Final = Path(__file__).with_name("git_diff.css")
 _RUN: Final = "dl-diff-run"
@@ -151,13 +137,13 @@ def parse_diff(text: str) -> list[DiffFile]:
 class GitDiffSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docstrings=True):
     """Diff settings."""
 
-    key: str = RUN_CONTEXT_DIFF_KEY
+    key: str = models.RUN_CONTEXT_DIFF_KEY
     """The artifact key the diff is logged under."""
     files_per_page: int = Field(default=10, ge=1, le=100)
     """How many files each page shows."""
     max_lines: int = Field(default=400, ge=10, le=5000)
     """The most lines of one file shown: a longer file is cut, and says how many lines were left out."""
-    width: typing.Annotated[int, DISPLAY_SECTION] = Field(default=760, ge=320)
+    width: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=760, ge=320)
     """Width in px where the panel packs its charts; in a grid, the chart fills its cell."""
 
 
@@ -184,15 +170,15 @@ class _PageId(TriggeredId, frozen=True, extra="forbid"):
 
 def _runs(dataframe: pd.DataFrame, key: str) -> dict[int, tuple[int, str]]:
     """The runs that logged a diff under `key`, newest first, each with its experiment and its name."""
-    url_column = artifact_column(key)
+    url_column = models.artifact_column(key)
     if dataframe.empty or url_column not in dataframe.columns:
         return {}
-    logged = dataframe[dataframe[url_column].notna()].drop_duplicates(MetricColumn.RUN_ID)
+    logged = dataframe[dataframe[url_column].notna()].drop_duplicates(models.MetricColumn.RUN_ID)
     found: dict[int, tuple[int, str]] = {}
     for row in logged.to_dict("records"):
-        run = int(row[MetricColumn.RUN_ID])
-        name = row.get(RUN_NAME_COLUMN)
-        found[run] = (int(row[EXPERIMENT_COLUMN]), name if isinstance(name, str) else f"Run {run}")
+        run = int(row[models.MetricColumn.RUN_ID])
+        name = row.get(models.RUN_NAME_COLUMN)
+        found[run] = (int(row[models.EXPERIMENT_COLUMN]), name if isinstance(name, str) else f"Run {run}")
     return {run: found[run] for run in sorted(found, reverse=True)}
 
 
@@ -226,7 +212,7 @@ def _file_view(file: DiffFile, max_lines: int) -> Component:
 
 
 def draw_page(
-    shown: Shown, data_store: DataStore[...], artifact_store: ArtifactStore[...]
+    shown: Shown, data_store: models.DataStore[...], artifact_store: models.ArtifactStore[...]
 ) -> tuple[list[Component], str, int]:
     """
     The page of files `shown` is on (the last, if it is past it), what is said of where it is, and how many pages there are.
@@ -256,7 +242,7 @@ def draw_page(
     return [_file_view(file, shown.max_lines) for file in on_page], position, pages
 
 
-class GitDiffChart(ChartType[GitDiffSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
+class GitDiffChart(models.ChartType[GitDiffSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
     """A run's uncommitted changes as a diff, a page of files at a time."""
 
     name: typing.ClassVar[str] = "git_diff"
@@ -268,19 +254,22 @@ class GitDiffChart(ChartType[GitDiffSettings, pd.DataFrame, dmc.Stack], frozen=T
 
     @typing.override
     @classmethod
-    def can_display_artifact(cls, artifact: Artifact) -> bool:
-        """A run's uncommitted changes, or any file logged as a diff (`FileKind.DIFF`)."""
-        return artifact.key == RUN_CONTEXT_DIFF_KEY or artifact.tags.get(FILE_KIND_TAG) == FileKind.DIFF
+    def can_display_artifact(cls, artifact: models.Artifact) -> bool:
+        """A run's uncommitted changes, or any file logged as a diff (`models.FileKind.DIFF`)."""
+        return (
+            artifact.key == models.RUN_CONTEXT_DIFF_KEY
+            or artifact.tags.get(models.FILE_KIND_TAG) == models.FileKind.DIFF
+        )
 
     @typing.override
     @classmethod
     def render(cls, parameters: GitDiffSettings, dataframe: pd.DataFrame) -> dmc.Stack:
-        return cls.render_in(parameters, dataframe, RenderContext())
+        return cls.render_in(parameters, dataframe, models.RenderContext())
 
     @typing.override
     @classmethod
     def render_in(
-        cls, parameters: GitDiffSettings, dataframe: pd.DataFrame, context: RenderContext
+        cls, parameters: GitDiffSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         runs = _runs(dataframe, parameters.key)
         if not runs:
@@ -341,9 +330,9 @@ class GitDiffChart(ChartType[GitDiffSettings, pd.DataFrame, dmc.Stack], frozen=T
 
     @typing.override
     @classmethod
-    def data_request(cls, parameters: GitDiffSettings) -> DataRequest:
+    def data_request(cls, parameters: GitDiffSettings) -> models.DataRequest:
         # Which runs logged one: a URL each. The diff itself is read by the server, a page at a time, when it is shown.
-        return DataRequest(artifacts=frozenset({parameters.key}))
+        return models.DataRequest(artifacts=frozenset({parameters.key}))
 
     @typing.override
     @classmethod
@@ -352,8 +341,8 @@ class GitDiffChart(ChartType[GitDiffSettings, pd.DataFrame, dmc.Stack], frozen=T
 
     @typing.override
     @classmethod
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
-        return {"key": ColumnKind.ARTIFACT}
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
+        return {"key": models.ColumnKind.ARTIFACT}
 
 
 def plug(app: dash.Dash) -> None:

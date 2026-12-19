@@ -11,19 +11,8 @@ import dash_mantine_components as dmc
 import pandas as pd
 from pydantic import BaseModel, Field, model_validator
 
-from dlboard.models import (
-    DISPLAY_SECTION,
-    LAYERED,
-    RUN_NAME_COLUMN,
-    ChartType,
-    ColumnKind,
-    DataRequest,
-    KeyPatterns,
-    MetricColumn,
-    MetricReduction,
-    MetricReductions,
-    NamePatternList,
-)
+from dlboard import models
+from dlboard.plugins.charts import _grouping
 from dlboard.plugins.charts._axis_label import (
     DEFAULT_MAX_AXIS_LABEL_CHARS,
     VALUE_AXIS_WIDTH,
@@ -33,14 +22,6 @@ from dlboard.plugins.charts._axis_label import (
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
-from dlboard.plugins.charts._grouping import (
-    column_as_metrics,
-    frame_column,
-    latest_per_run,
-    metric_columns,
-    metric_labels,
-    names_several,
-)
 from dlboard.plugins.charts._legend import Legend, runs_legend
 from dlboard.plugins.charts._themed_figure import chart_height
 from dlboard.plugins.charts.line_chart import not_against_itself
@@ -62,9 +43,9 @@ Aggregation = typing.Literal["latest", "mean", "median", "min", "max", "sum", "c
 class BarChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docstrings=True):
     """Bar chart settings."""
 
-    metrics: NamePatternList = Field(min_length=1)
+    metrics: models.NamePatternList = Field(min_length=1)
     """The metrics to aggregate onto the bars: names, and patterns (`test/f1/*`) for many at once."""
-    x_axis: typing.Annotated[str, LAYERED] = ""
+    x_axis: typing.Annotated[str, models.LAYERED] = ""
     """
     The metric or hyperparameter key to group bars by, e.g. "hidden_size": a group for each value, with a bar in it for each
     run that has it; `run_id` for a bar per run. Blank for a group for each metric, named by what a pattern's `*` or `#`
@@ -72,38 +53,38 @@ class BarChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_doc
     """
     aggregation: Aggregation = Field(default="latest")
     """How to combine a run's values in one group into its bar: its last-logged value ("latest", which reads no more than that), or an aggregate of every one it logged there."""
-    orientation: typing.Annotated[typing.Literal["horizontal", "vertical"], DISPLAY_SECTION] = Field(
+    orientation: typing.Annotated[typing.Literal["horizontal", "vertical"], models.DISPLAY_SECTION] = Field(
         default="horizontal"
     )
     """horizontal draws upright bars with groups along the x-axis (the default); vertical draws sideways bars with groups along the y-axis."""
-    sort: typing.Annotated[typing.Literal["none", "ascending", "descending"], DISPLAY_SECTION] = Field(
+    sort: typing.Annotated[typing.Literal["none", "ascending", "descending"], models.DISPLAY_SECTION] = Field(
         default="ascending"
     )
     """Order bars by x_axis value -- numerically if every group parses as a number, alphabetically otherwise. 'none' keeps groups in first-seen order."""
-    x_axis_type: typing.Annotated[typing.Literal["auto", "number", "category", "date"], DISPLAY_SECTION] = (
-        Field(default="auto")
-    )
+    x_axis_type: typing.Annotated[
+        typing.Literal["auto", "number", "category", "date"], models.DISPLAY_SECTION
+    ] = Field(default="auto")
     """How to interpret x_axis values for sorting/parsing: "auto" detects numbers vs text (the previous behavior); "number" and "date" force numeric/timestamp parsing even when values look like text; "category" always sorts/groups them as plain text, e.g. to keep "v2" before "v10" instead of numeric order."""
-    legend: typing.Annotated[Legend, DISPLAY_SECTION] = Legend.AUTO
+    legend: typing.Annotated[Legend, models.DISPLAY_SECTION] = Legend.AUTO
     """"auto" draws no legend of the runs: the run table keys each run by its color, and the tooltip names it."""
-    height: typing.Annotated[int, DISPLAY_SECTION] = 300
-    width: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None)
+    height: typing.Annotated[int, models.DISPLAY_SECTION] = 300
+    width: typing.Annotated[int | None, models.DISPLAY_SECTION] = Field(default=None)
     """Overall chart width in px. Leave blank to size it automatically from height."""
     max_axis_label_chars: typing.Annotated[
-        MaxAxisLabelChars, DISPLAY_SECTION, Field(title="Max axis label characters")
+        MaxAxisLabelChars, models.DISPLAY_SECTION, Field(title="Max axis label characters")
     ] = DEFAULT_MAX_AXIS_LABEL_CHARS
     """Longest axis title, in characters. A longer metric name is shortened to its last characters behind an ellipsis, so it stays inside the chart; raise it for a taller or wider chart."""
 
     @model_validator(mode="before")
     @classmethod
     def _column_is_one_metric(cls, data: object) -> object:  # dlboard-ignore[forbid-string-ignore]
-        return column_as_metrics(data)
+        return _grouping.column_as_metrics(data)
 
     @model_validator(mode="after")
     def _distinct_axes(self) -> typing.Self:
         for metric in self.metrics:
             not_against_itself(metric, self.x_axis)
-        if self.x_axis and names_several(self.metrics):
+        if self.x_axis and _grouping.names_several(self.metrics):
             msg = "A bar chart of several metrics has a group for each: leave its x axis blank"
             raise ValueError(msg)
         return self
@@ -137,7 +118,7 @@ def _per_run_values(
     """A row per run, and per value of `by` if given: `column` aggregated over its rows there (last, for "latest"), as `_VALUE`."""
     keys = [by] if by else list[str]()
     if aggregation == "latest":
-        rows = latest_per_run(dataframe, [*keys, column])
+        rows = _grouping.latest_per_run(dataframe, [*keys, column])
     else:
         # `by` is the run itself when the bars are the runs.
         rows = (
@@ -156,7 +137,7 @@ def _bars(
         (metric,) = metrics
         rows = _per_run_values(dataframe, metric, x_col, parameters.aggregation)
         return rows.assign(**{_GROUP: rows[x_col]})
-    labels = metric_labels(parameters.metrics, metrics)
+    labels = _grouping.metric_labels(parameters.metrics, metrics)
     return pd.concat(
         [
             _per_run_values(dataframe, metric, None, parameters.aggregation).assign(**{_GROUP: label})
@@ -184,16 +165,18 @@ def _groups(bars: pd.DataFrame, parameters: BarChartSettings) -> pd.DataFrame:
 
 def _is_named_run_axis(x_col: str, dataframe: pd.DataFrame) -> bool:
     """Whether the groups are the runs, which `dataframe` has the names of."""
-    return x_col == MetricColumn.RUN_ID and RUN_NAME_COLUMN in dataframe.columns
+    return x_col == models.MetricColumn.RUN_ID and models.RUN_NAME_COLUMN in dataframe.columns
 
 
 def _run_labels(run_ids: pd.Series[typing.Any], dataframe: pd.DataFrame) -> list[str]:
     """Each of `run_ids` by its name in `dataframe` (else "Run <id>"), by name and id where two share a name."""
     names: dict[str, typing.Any] = {}
-    if RUN_NAME_COLUMN in dataframe.columns:
-        named = dataframe.drop_duplicates(MetricColumn.RUN_ID)
+    if models.RUN_NAME_COLUMN in dataframe.columns:
+        named = dataframe.drop_duplicates(models.MetricColumn.RUN_ID)
         # By text, since a chart whose x-axis type is "category" has its ids as text.
-        names = dict(zip(named[MetricColumn.RUN_ID].astype(str), named[RUN_NAME_COLUMN], strict=True))
+        names = dict(
+            zip(named[models.MetricColumn.RUN_ID].astype(str), named[models.RUN_NAME_COLUMN], strict=True)
+        )
     labels = [
         name if isinstance(name := names.get(str(run_id)), str) and name else f"Run {run_id}"
         for run_id in run_ids
@@ -225,7 +208,7 @@ def _coerce_x_axis(dataframe: pd.DataFrame, x_col: str, x_axis_type: str) -> Non
                     dataframe[x_col] = pd.to_datetime(dataframe[x_col], utc=True, format="ISO8601")
 
 
-class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
+class BarChart(models.ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
     """A bar chart comparing an aggregated metric across groups of a metric or hyperparameter."""
 
     name: typing.ClassVar[str] = "bar"
@@ -244,10 +227,10 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
         if dataframe.empty:
             return nothing_logged(drawn)
         dataframe = dataframe.copy()
-        metrics = metric_columns(dataframe, parameters.metrics)
+        metrics = _grouping.metric_columns(dataframe, parameters.metrics)
         if not metrics:
             return nothing_logged(drawn)
-        x_col = frame_column(dataframe, parameters.x_axis) if parameters.x_axis else None
+        x_col = _grouping.frame_column(dataframe, parameters.x_axis) if parameters.x_axis else None
 
         for metric in metrics:
             if str(dataframe[metric].dtype) in ("object", "str"):
@@ -275,7 +258,7 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
         x_title = (
             "run"
             if by_run_name
-            else parameters.x_axis or (drawn if names_several(parameters.metrics) else "metric")
+            else parameters.x_axis or (drawn if _grouping.names_several(parameters.metrics) else "metric")
         )
         tick_key = parameters.x_axis or _METRIC_TICK
 
@@ -361,18 +344,22 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
 
     @classmethod
     @typing.override
-    def data_request(cls, parameters: BarChartSettings) -> DataRequest:
+    def data_request(cls, parameters: BarChartSettings) -> models.DataRequest:
         # A bar of a run's latest value is taken from the run's series itself, so it needs no more; any other
         # aggregation is of the steps a run logged in a group, so the chart reads them all, as a line chart does.
         # x_axis may be a metric or a hyperparameter -- which, the data says when it comes back, so it is asked for as
         # both; asking for a key that isn't a real hyperparameter reads nothing. A pattern is read as every metric it names.
-        reduction = MetricReduction.LATEST if parameters.aggregation == "latest" else MetricReduction.HISTORY
-        metrics = KeyPatterns(tuple(parameters.metrics))
+        reduction = (
+            models.MetricReduction.LATEST
+            if parameters.aggregation == "latest"
+            else models.MetricReduction.HISTORY
+        )
+        metrics = models.KeyPatterns(tuple(parameters.metrics))
         x_axis = frozenset({parameters.x_axis} if parameters.x_axis else ())
-        return DataRequest(
+        return models.DataRequest(
             metrics=metrics.exact | x_axis,
             metric_patterns=metrics.wildcards,
-            reductions=MetricReductions(default=reduction),
+            reductions=models.MetricReductions(default=reduction),
             hparams=x_axis,
         )
 
@@ -383,8 +370,8 @@ class BarChart(ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True
 
     @classmethod
     @typing.override
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
-        return {"metrics": ColumnKind.METRIC, "x_axis": ColumnKind.GROUPING}
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
+        return {"metrics": models.ColumnKind.METRIC, "x_axis": models.ColumnKind.GROUPING}
 
 
 def plug(app: Dash) -> None:

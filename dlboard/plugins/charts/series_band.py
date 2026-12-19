@@ -18,20 +18,7 @@ import pandas as pd
 from dash import html
 from pydantic import BaseModel, Field
 
-from dlboard.models import (
-    ADVANCED_SECTION,
-    DEFAULT_RENDER_CONTEXT,
-    DISPLAY_SECTION,
-    RUN_NAME_COLUMN,
-    ChartType,
-    ColumnKind,
-    DataRequest,
-    MetricColumn,
-    NamePatternList,
-    RenderContext,
-    SeriesBand,
-    SeriesBandRequest,
-)
+from dlboard import models
 from dlboard.plugins.charts._band_traces import nested_band
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET, serve_chart_tooltip
@@ -73,24 +60,24 @@ def _opaque_to(color: str, opacity: float) -> str:
 class SeriesBandSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docstrings=True):
     """Series band settings."""
 
-    metrics: NamePatternList = Field(default_factory=list)
+    metrics: models.NamePatternList = Field(default_factory=list)
     """The metrics whose values are spread: names, and patterns (`layer_*/grad_norm`, `accuracy/#,#/*`) for many at once."""
-    group_by: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None, ge=0)
+    group_by: typing.Annotated[int | None, models.DISPLAY_SECTION] = Field(default=None, ge=0)
     """Which `*` or `#` of the pattern (0 for the first) names the group a metric is in, so `accuracy/#,#/*` grouped by 2 is a band for each class. Leave blank for one band over every metric."""
-    grid: typing.Annotated[int, DISPLAY_SECTION] = Field(default=32, ge=2, le=64)
+    grid: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=32, ge=2, le=64)
     """At most this many steps are drawn, fewer over thousands of metrics, which cost a read each. The grid is as fine as that allows, and always ends on a run's last step."""
-    runs: typing.Annotated[int, DISPLAY_SECTION] = Field(default=1, ge=1, le=3)
+    runs: typing.Annotated[int, models.DISPLAY_SECTION] = Field(default=1, ge=1, le=3)
     """How many of the panel's newest runs are drawn. Each one costs a read of every metric the band spreads over."""
-    show_mean: typing.Annotated[bool, DISPLAY_SECTION] = False
+    show_mean: typing.Annotated[bool, models.DISPLAY_SECTION] = False
     """Draw the mean as a thinner dotted line beside the median. Across metrics of different scales it follows the largest."""
-    legend: typing.Annotated[Legend, DISPLAY_SECTION] = Legend.AUTO
+    legend: typing.Annotated[Legend, models.DISPLAY_SECTION] = Legend.AUTO
     """"auto" draws one when there are groups, naming each by its color and each run by its dash; a run alone is keyed by the run table and named by the tooltip."""
-    max_groups: typing.Annotated[int, ADVANCED_SECTION] = Field(
+    max_groups: typing.Annotated[int, models.ADVANCED_SECTION] = Field(
         default=12, ge=1, le=24, title="Max groups (Group by)"
     )
     """The most groups drawn, by their names in order: each is a band for each run, and more are unreadable."""
-    height: typing.Annotated[int, DISPLAY_SECTION] = 300
-    width: typing.Annotated[int | None, DISPLAY_SECTION] = Field(default=None)
+    height: typing.Annotated[int, models.DISPLAY_SECTION] = 300
+    width: typing.Annotated[int | None, models.DISPLAY_SECTION] = Field(default=None)
     """Overall chart width in px. Leave blank to size it automatically from height."""
 
 
@@ -98,7 +85,7 @@ class _BandLine(BaseModel, frozen=True, extra="forbid"):
     """
     One median line of the chart, as its tooltip reads it: the spread at each of its steps, and which traces draw it.
 
-    The statistics are columns, a value per step (`SeriesBand`'s). `color` is a theme variable the browser resolves
+    The statistics are columns, a value per step (`models.SeriesBand`'s). `color` is a theme variable the browser resolves
     (`plotly_colors.js`), and `dash` an SVG dash array, so the tooltip keys each line as the chart draws it.
     """
 
@@ -141,8 +128,8 @@ class SeriesBandHover(BaseModel, frozen=True, extra="forbid"):
     lines: list[_BandLine]
 
 
-def _request(parameters: SeriesBandSettings) -> SeriesBandRequest:
-    return SeriesBandRequest(
+def _request(parameters: SeriesBandSettings) -> models.SeriesBandRequest:
+    return models.SeriesBandRequest(
         patterns=frozenset(parameters.metrics),
         grid=parameters.grid,
         runs=parameters.runs,
@@ -151,11 +138,11 @@ def _request(parameters: SeriesBandSettings) -> SeriesBandRequest:
     )
 
 
-def _bands(dataframe: pd.DataFrame, column: str) -> dict[tuple[int, str], list[SeriesBand]]:
+def _bands(dataframe: pd.DataFrame, column: str) -> dict[tuple[int, str], list[models.SeriesBand]]:
     """The bands the panel read for this chart, by run and group, in that order, each in step order."""
     if column not in dataframe.columns:
         return {}
-    lines: dict[tuple[int, str], list[SeriesBand]] = {}
+    lines: dict[tuple[int, str], list[models.SeriesBand]] = {}
     for band in sorted(
         (band for cell in dataframe[column].dropna() for band in cell),
         key=lambda band: (band.run_id, band.group, band.step),
@@ -165,14 +152,20 @@ def _bands(dataframe: pd.DataFrame, column: str) -> dict[tuple[int, str], list[S
 
 
 def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
-    if RUN_NAME_COLUMN not in dataframe.columns or MetricColumn.RUN_ID not in dataframe.columns:
+    if models.RUN_NAME_COLUMN not in dataframe.columns or models.MetricColumn.RUN_ID not in dataframe.columns:
         return {}
-    named = dataframe.dropna(subset=[RUN_NAME_COLUMN]).drop_duplicates(subset=[MetricColumn.RUN_ID])
-    return dict(zip(named[MetricColumn.RUN_ID], named[RUN_NAME_COLUMN], strict=True))
+    named = dataframe.dropna(subset=[models.RUN_NAME_COLUMN]).drop_duplicates(
+        subset=[models.MetricColumn.RUN_ID]
+    )
+    return dict(zip(named[models.MetricColumn.RUN_ID], named[models.RUN_NAME_COLUMN], strict=True))
 
 
 def _figure(
-    lines: dict[tuple[int, str], list[SeriesBand]], names: dict[int, str], *, title: str, show_mean: bool
+    lines: dict[tuple[int, str], list[models.SeriesBand]],
+    names: dict[int, str],
+    *,
+    title: str,
+    show_mean: bool,
 ) -> tuple[list[dict[str, typing.Any]], SeriesBandHover]:
     """
     The traces of every line (its extremes, its quartiles, its median and its mean), and what the tooltip reads of them.
@@ -287,7 +280,7 @@ def _layout(hover: SeriesBandHover, *, legend: bool) -> dict[str, typing.Any]:
     )
 
 
-def _note(lines: dict[tuple[int, str], list[SeriesBand]]) -> dmc.Text:
+def _note(lines: dict[tuple[int, str], list[models.SeriesBand]]) -> dmc.Text:
     """What the chart is of: how many metrics (the most a group logged at a step, summed), and how it draws them."""
     most: dict[str, int] = {}
     for (_, group), rows in lines.items():
@@ -302,7 +295,9 @@ def _note(lines: dict[tuple[int, str], list[SeriesBand]]) -> dmc.Text:
     return dmc.Text(f"{sum(most.values()):,} metrics{groups}, {drawn}", size="xs", c="dimmed")
 
 
-class SeriesBandChart(ChartType[SeriesBandSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
+class SeriesBandChart(
+    models.ChartType[SeriesBandSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"
+):
     """The spread of many metrics' values at each step: a median line between quartiles, inside the extremes."""
 
     name: typing.ClassVar[str] = "series_band"
@@ -315,12 +310,12 @@ class SeriesBandChart(ChartType[SeriesBandSettings, pd.DataFrame, dmc.Stack], fr
     @classmethod
     @typing.override
     def render(cls, parameters: SeriesBandSettings, dataframe: pd.DataFrame) -> dmc.Stack:
-        return cls.render_in(parameters, dataframe, DEFAULT_RENDER_CONTEXT)
+        return cls.render_in(parameters, dataframe, models.DEFAULT_RENDER_CONTEXT)
 
     @classmethod
     @typing.override
     def render_in(
-        cls, parameters: SeriesBandSettings, dataframe: pd.DataFrame, context: RenderContext
+        cls, parameters: SeriesBandSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         title = ", ".join(parameters.metrics)
         lines = _bands(dataframe, _request(parameters).column)
@@ -340,9 +335,9 @@ class SeriesBandChart(ChartType[SeriesBandSettings, pd.DataFrame, dmc.Stack], fr
 
     @classmethod
     @typing.override
-    def data_request(cls, parameters: SeriesBandSettings) -> DataRequest:
+    def data_request(cls, parameters: SeriesBandSettings) -> models.DataRequest:
         # The spread is read in place of the metrics themselves, so the panel reads none of them for this chart.
-        return DataRequest(series=frozenset({_request(parameters)} if parameters.metrics else ()))
+        return models.DataRequest(series=frozenset({_request(parameters)} if parameters.metrics else ()))
 
     @classmethod
     @typing.override
@@ -351,8 +346,8 @@ class SeriesBandChart(ChartType[SeriesBandSettings, pd.DataFrame, dmc.Stack], fr
 
     @classmethod
     @typing.override
-    def field_column_kinds(cls) -> dict[str, ColumnKind]:
-        return {"metrics": ColumnKind.METRIC}
+    def field_column_kinds(cls) -> dict[str, models.ColumnKind]:
+        return {"metrics": models.ColumnKind.METRIC}
 
 
 def plug(app: Dash) -> None:
