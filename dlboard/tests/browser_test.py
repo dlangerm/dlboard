@@ -2819,6 +2819,9 @@ def test_a_panels_charts_are_paged_and_filtered_by_metric_name(
     # Measured once every chart is drawn: a card not yet drawn is shorter, and the page then too short to scroll its
     # header away, which it stays when the cards grow later.
     expect(charts.locator(".recharts-surface")).to_have_count(12)
+    # And once the panel has finished opening: until then it is clipped to the height it had before the charts were drawn,
+    # so the page is too short in the same way (#1008).
+    expect(panel).not_to_have_css("overflow", "hidden")
 
     # Nothing sits above the charts: the filter is in the panel's header, and the pager (centered) is
     # under the last chart.
