@@ -56,6 +56,12 @@ PINS_TOOLTIP: Final = "DlboardPinsTooltip"
 EYE_RENDERER: Final = "DlboardEye"
 """How a run is drawn or hidden in a cell: an eye, open if the cell's value is true. A click is reported as the grid's `cellRendererData`."""
 
+EYE_HEADER: Final = "DlboardEyeHeader"
+"""How a run list's eye column is headed: an eye that draws or hides every run its filters let through. Takes `headerComponentParams` of `store`, the list's request store."""
+
+ROW_MENU_RENDERER: Final = "DlboardRowMenu"
+"""A run's ⋯ at its row's end, opening a menu of what can be done to it alone. Takes `cellRendererParams` of `offered`, the actions it lists; a choice is reported as the grid's `cellRendererData`."""
+
 RUN_LINK_RENDERER: Final = "DlboardRunLink"
 """How a run's name is shown in a cell: a link to the page of that run, which is its row's `_href`."""
 

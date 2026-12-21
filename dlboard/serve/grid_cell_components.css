@@ -96,7 +96,15 @@
   color: var(--mantine-color-text);
 }
 
+/* `DlboardEyeHeader` over a list some of whose runs are drawn: open, as a few are, but faint, as not all are. */
+.dl-eye.dl-eye-some {
+  opacity: 0.5;
+}
+
+.ag-root .ag-header-cell.dl-eye-header-cell .ag-header-cell-comp-wrapper,
+.ag-root .ag-header-cell.dl-eye-header-cell,
 .ag-root .ag-cell.dl-eye-cell,
+.ag-root .ag-cell.dl-row-menu-cell,
 .ag-root .ag-cell.dl-status-cell {
   display: flex;
   align-items: center;
@@ -142,9 +150,74 @@
   background-color: var(--mantine-color-blue-light);
 }
 
-/* The bar of actions on the selected rows, above a run list. */
+/* The row over a run list (`run_list_header`): its name at the start, what applies to the whole list at the end. */
+.dl-run-list-header {
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  margin-bottom: 4px;
+}
+
+.dl-run-list-title {
+  margin-right: auto;
+}
+
+/* A part of the header drawn again on its own, whose children are the row's own. */
+.dl-run-list-slot {
+  display: contents;
+}
+
+/* What is said about the list as a whole (the runs drawn are picked), on a line of its own beneath the row. */
+.dl-run-list-notice {
+  order: 1;
+  flex-basis: 100%;
+}
+
+/* The bar of actions on the selected rows: over the header row, in its place, while a row is selected; so it takes no room,
+   and the list never moves as a selection comes and goes. Tinted, so the row reads as a mode, not as the list's name. */
 .dl-run-list-bar {
-  padding-bottom: var(--mantine-spacing-xs);
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 4px;
+  border-radius: var(--mantine-radius-sm);
+  background: linear-gradient(var(--mantine-color-blue-light), var(--mantine-color-blue-light)), var(--mantine-color-body);
+}
+
+.dl-run-list-count {
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+/* A sidebar too narrow for the bar's every word: its menus lose their chevrons, and its count the word "selected". */
+@container (max-width: 300px) {
+  .dl-run-list-bar .mantine-Button-section[data-position="right"],
+  .dl-run-list-count-word {
+    display: none;
+  }
+}
+
+/* The "more" menu, at the bar's far end: past the everyday actions. */
+.dl-run-list-bar > :last-child {
+  margin-left: auto;
+}
+
+/* The Pins menu's button, marked while one of its chips filters the list. */
+.dl-pins-menu:has(.dl-pins-filter input:checked) .dl-pins-target {
+  color: var(--mantine-color-blue-light-color);
+  background-color: var(--mantine-color-blue-light);
+}
+
+.dl-pins-filter {
+  padding: 2px 12px 6px;
 }
 
 /* `DlboardPins`: a run's pins, as one pin; a run with none shows a faint pin on its hovered row. */
@@ -278,4 +351,88 @@
   background: var(--mantine-color-default-hover);
   color: var(--mantine-color-dimmed);
   font-size: var(--mantine-font-size-xs);
+}
+
+/* `DlboardRowMenu`: a run's ⋯, at its row's end, shown as the row is hovered (always, where nothing hovers), or while open. */
+.dl-row-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: var(--mantine-color-dimmed);
+  font-size: 1rem;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.ag-row-hover .dl-row-menu-button,
+.dl-row-menu-button:focus-visible,
+.dl-row-menu-button.dl-row-menu-open {
+  opacity: 1;
+}
+
+.dl-row-menu-button:hover,
+.dl-row-menu-button.dl-row-menu-open {
+  color: var(--mantine-color-text);
+  background-color: var(--mantine-color-default-hover);
+}
+
+@media (hover: none) {
+  .dl-row-menu-button {
+    opacity: 1;
+  }
+}
+
+/* The menu it opens, in a portal: a Mantine menu's look. */
+.dl-row-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 11rem;
+  padding: 4px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background-color: var(--mantine-color-body);
+  box-shadow: var(--mantine-shadow-md);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.dl-row-menu-tag {
+  padding: 2px 2px 4px;
+}
+
+.dl-row-menu-tag input {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-text);
+  font: inherit;
+}
+
+.dl-row-menu-item {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dl-row-menu-item:hover,
+.dl-row-menu-item:focus-visible {
+  background-color: var(--mantine-color-default-hover);
+}
+
+.dl-row-menu-item.dl-row-menu-danger {
+  color: var(--mantine-color-red-filled);
 }

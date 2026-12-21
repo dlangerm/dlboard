@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from dlboard._compat import StrEnum
-from dlboard.serve._component_ids import DivId, PatternId, StoreId
+from dlboard.serve._component_ids import ButtonId, DivId, PatternId, StoreId
 
 if TYPE_CHECKING:
     from dlboard.models import PinColor
@@ -43,13 +43,18 @@ def bar_id(surface: RunListSurface) -> DivId[RunList]:
 
 
 def count_id(surface: RunListSurface) -> DivId[RunList]:
-    """The bar's "N selected"."""
+    """How many rows the bar acts on: the number alone, which the bar says "selected" after where there is room."""
     return DivId(f"run-list-count-{surface}")
+
+
+def clear_id(surface: RunListSurface) -> ButtonId[RunList]:
+    """The bar's Clear, which deselects every row."""
+    return ButtonId(f"run-list-clear-{surface}")
 
 
 class TagPicker(PatternId[RunList]):
     """
-    The bar's tag box: what is typed in it is put on the selected rows, or taken off them.
+    The tag box of the bar's Tags menu: what is typed in it is put on the selected rows, or taken off them.
 
     Its id names the project whose tags it offers, so the one callback that searches them serves every page of a surface.
     """

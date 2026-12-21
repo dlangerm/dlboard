@@ -340,6 +340,9 @@ ignore_names = [
   "VIOLET",
   "PINK",
   "GRAY",
+  # `Icon.EYE_OFF` -- served as the `dl-icon-eye-off` class every `Icon` gets, and drawn only by the run list's eyes in
+  # `grid_cell_components.js`, which name that class, never the member.
+  "EYE_OFF",
   # `Colorscale`'s Plotly scales (`plugins/charts/histogram.py`) -- the chart editor lists the whole enum, and a scale is
   # handed to Plotly by its value, so none is named in code vulture can see.
   "VIRIDIS",

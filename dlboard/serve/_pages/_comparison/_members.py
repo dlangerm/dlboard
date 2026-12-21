@@ -39,14 +39,14 @@ from dlboard.serve._pages._experiment._compare import (
     addable_comparisons,
     compare,
     compare_menu,
-    compare_pins_menu,
+    pins_menu,
 )
 from dlboard.serve._pages._experiment._focus import experiment_href
 from dlboard.serve._pages._experiment._paging import Paging
 from dlboard.serve._pages._experiment._run_compare import COMPARE_MODAL_ID, COMPARE_RUNS_ID, diff_of
 from dlboard.serve._pages._experiment._views import VIEW_NOTIFY_ID
 from dlboard.serve._pages._pins._pin_filter import pin_filter, register_pin_filter
-from dlboard.serve._pages._pins._pin_menus import pin_menus
+from dlboard.serve._pages._pins._pin_menus import pin_menu
 from dlboard.serve._pages._pins._row_pins import PINS_FIELD, pin_cells_by_run, pin_column_def, pin_or_unpin
 from dlboard.serve._pages._run_list import _columns
 from dlboard.serve._pages._run_list import _rows as run_rows
@@ -195,77 +195,65 @@ def render_members(
         return None
     columns = page.document.hparam_columns
     catalog = ColumnCatalog.of_page(store, page)
-    actions = [
-        _run_list.simple_action(
-            _run_list.RunListSurface.COMPARISON, _run_list.RunAction.DRAW, "Show", icon_name=Icon.EYE
-        ),
-        _run_list.simple_action(
-            _run_list.RunListSurface.COMPARISON, _run_list.RunAction.HIDE, "Hide", icon_name=Icon.EYE_OFF
-        ),
-        _run_list.simple_action(
-            _run_list.RunListSurface.COMPARISON, _run_list.RunAction.DIFF, "Diff", icon_name=Icon.COMPARE
-        ),
-        *pin_menus(_run_list.RunListSurface.COMPARISON),
-        compare_menu(_run_list.RunListSurface.COMPARISON, addable, current=page.id, here=can_edit),
-        *_run_list.mark_actions(_run_list.RunListSurface.COMPARISON, store, project_id),
-        *(
-            [
-                _run_list.simple_action(
-                    _run_list.RunListSurface.COMPARISON,
-                    _run_list.RunAction.REMOVE,
-                    "Remove",
-                    icon_name=Icon.CLOSE,
-                )
-            ]
-            if can_edit
-            else []
-        ),
-    ]
+    surface = _run_list.RunListSurface.COMPARISON
+    bar = _run_list.action_bar(
+        surface,
+        compare_menu(surface, addable, current=page.id, here=can_edit, diff=True),
+        pin_menu(surface),
+        _run_list.tag_menu(surface, store, project_id),
+        more=[
+            *_run_list.keep_items(surface),
+            *(
+                [
+                    dmc.MenuDivider(),
+                    _run_list.menu_action(
+                        surface, _run_list.RunAction.REMOVE, "Remove from comparison", icon_name=Icon.CLOSE
+                    ),
+                ]
+                if can_edit
+                else []
+            ),
+        ],
+    )
     return html.Div(
         [
-            dmc.Group(
+            _run_list.run_list_header(
                 [
-                    dmc.Group(
-                        [
-                            _dash_helpers.section_label("Runs"),
-                            dmc.Text(
-                                _hidden_count(
-                                    len(rows), len([r for r in rows if not r[_columns.DRAWN_FIELD]])
-                                ),
-                                id=_HIDDEN_COUNT_ID,
-                                size="xs",
-                                c="dimmed",
-                            ),
-                        ],
-                        gap="xs",
-                    ),
-                    dmc.Group(
-                        [
-                            *([add_runs_button()] if can_edit else []),
-                            *columns_picker(
-                                COMPARISON_COLUMNS_PICKER,
-                                catalog.hparams,
-                                catalog.metrics,
-                                [k for k in columns if k in catalog.hparams or k in catalog.metrics],
-                            ),
-                        ],
-                        gap="xs",
+                    _dash_helpers.section_label("Runs"),
+                    dmc.Text(
+                        _hidden_count(len(rows), len([r for r in rows if not r[_columns.DRAWN_FIELD]])),
+                        id=_HIDDEN_COUNT_ID,
+                        size="xs",
+                        c="dimmed",
                     ),
                 ],
-                justify="space-between",
-            ),
-            compare_pins_menu(_run_list.RunListSurface.COMPARISON, counts, here=can_edit),
-            _run_list.action_bar(_run_list.RunListSurface.COMPARISON, *actions),
-            pin_filter(
-                _run_list.RunListSurface.COMPARISON, {cell.color for cells in pins.values() for cell in cells}
+                pins_menu(
+                    surface,
+                    counts,
+                    pin_filter(surface, {cell.color for cells in pins.values() for cell in cells}),
+                    here=can_edit,
+                ),
+                *([add_runs_button()] if can_edit else []),
+                *columns_picker(
+                    COMPARISON_COLUMNS_PICKER,
+                    catalog.hparams,
+                    catalog.metrics,
+                    [k for k in columns if k in catalog.hparams or k in catalog.metrics],
+                ),
+                bar,
             ),
             run_grid(
                 ids.COMPARISON_GRID_ID,
                 [
-                    _columns.eye_column_def(),
+                    _columns.eye_column_def(_run_list.RunListSurface.COMPARISON),
                     _columns.name_column_def(swatch=True),
                     pin_column_def(),
                     _columns.status_column_def(),
+                    _columns.row_menu_column_def(
+                        _run_list.RunAction.TAG,
+                        _run_list.RunAction.KEEP,
+                        *([_run_list.RunAction.REMOVE] if can_edit else []),
+                    ),
                 ],
                 rows,
                 picked,

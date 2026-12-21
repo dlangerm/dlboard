@@ -6,7 +6,7 @@ import pendulum
 import pytest
 
 from dlboard.models import NamedPin, PinColor, RunPin
-from dlboard.serve._pages._pins._pin_menus import pin_menus
+from dlboard.serve._pages._pins._pin_menus import pin_menu
 from dlboard.serve._pages._pins._pin_view import pin_cells, pin_css_color, pin_glyph
 from dlboard.serve._pages._run_list import RunListSurface
 
@@ -52,7 +52,7 @@ def _texts(node: object) -> list[str]:
 
 @pytest.mark.parametrize("surface", list(RunListSurface))
 def test_no_colour_is_ever_named_in_text_a_pin_shows(surface: RunListSurface) -> None:
-    shown = [text.lower() for menu in pin_menus(surface) for text in _texts(menu)]
+    shown = [text.lower() for text in _texts(pin_menu(surface))]
     shown += [text.lower() for color in PinColor for text in _texts(pin_glyph(color))]
 
     assert not [

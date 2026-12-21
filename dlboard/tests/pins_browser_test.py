@@ -1,4 +1,4 @@
-"""Pinning runs in a real browser: the pin on a run and its editor, the bar's Pin and Unpin, and the chips that find a pinned run."""
+"""Pinning runs in a real browser: the pin on a run and its editor, the bar's Pin and Unpin, and the Pins menu's chips that find a pinned run."""
 
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ def test_the_bar_pins_and_unpins_every_selected_run(
     expect(rows.nth(1).locator(_PIN)).to_have_count(1)
     expect(rows.nth(2).locator(_PIN)).to_have_count(0)
 
-    _bar(page).get_by_role("button", name="Unpin", exact=True).click()
+    _bar(page).get_by_role("button", name="Pin", exact=True).click()
     page.get_by_role("menuitem", name="Unpin green").click()
     expect(rows.nth(0).locator(_PIN)).to_have_count(0)
     expect(rows.nth(1).locator(_PIN)).to_have_count(0)
@@ -132,6 +132,7 @@ def test_a_pinned_run_far_down_a_long_list_is_found_by_its_pin_chip(
     page.reload()
     expect(rows.first).to_be_visible()
 
+    page.get_by_role("button", name="Pins", exact=True).click()
     chips = page.get_by_role("checkbox", name=re.compile("Only .* pins"))
     expect(chips).to_have_count(2)  # a chip for each colour some run has, and no other
     # A chip is a checkbox hidden behind its label, which is what is clicked.
@@ -239,6 +240,7 @@ def test_filtering_the_pinned_runs_by_colour_is_in_the_address(
     grid, rows = _pinned(page)
     expect(grid).to_have_attribute("aria-rowcount", "3")
 
+    page.get_by_role("button", name="Pins", exact=True).click()
     page.get_by_role("checkbox", name="Only plain pins").locator("xpath=following-sibling::label").click()
 
     expect(grid).to_have_attribute("aria-rowcount", "2")
@@ -246,7 +248,9 @@ def test_filtering_the_pinned_runs_by_colour_is_in_the_address(
     expect(page).to_have_url(re.compile(r"pins_color=plain"))
     page.goto(page.url)
     expect(grid).to_have_attribute("aria-rowcount", "2")
-    expect(page.get_by_role("checkbox", name="Only plain pins")).to_be_checked()
+    expect(
+        page.get_by_role("checkbox", name="Only plain pins", include_hidden=True)
+    ).to_be_checked()  # in the menu, closed
     assert page.url.endswith(f"/project/{project_id}?pins_color=plain")
     assert console_errors == []
 
@@ -273,7 +277,8 @@ def test_the_selected_pinned_runs_are_deleted_from_the_project_page(
     _, rows = _pinned(page)
     rows.filter(has_text="gamma").locator(".ag-selection-checkbox input").check()
 
-    page.locator("#run-list-bar-project").get_by_role("button", name="Delete").click()
+    page.locator("#run-list-bar-project").get_by_role("button", name="More actions").click()
+    page.get_by_role("menuitem", name="Delete").click()
     page.get_by_role("dialog", name="Delete these runs?").get_by_role("button", name="Delete").click()
 
     expect(page.get_by_text("alpha")).to_be_visible()
@@ -293,13 +298,15 @@ def test_unpinning_takes_a_run_out_of_a_colour_filter_it_no_longer_matches(
     page.get_by_role("menuitem", name="Pin red").click()
     expect(page.get_by_text("Pinned 2 runs")).to_be_visible()
     page.reload()
+    page.get_by_role("button", name="Pins", exact=True).click()
     page.get_by_role("checkbox", name="Only red pins").locator("xpath=following-sibling::label").click()
     expect(rows).to_have_count(2)
+    page.keyboard.press("Escape")
 
     rows.nth(1).locator(".ag-selection-checkbox input").uncheck()
     rows.nth(0).locator(".ag-selection-checkbox input").uncheck()
     rows.nth(1).locator(".ag-selection-checkbox input").check()
-    _bar(page).get_by_role("button", name="Unpin", exact=True).click()
+    _bar(page).get_by_role("button", name="Pin", exact=True).click()
     page.get_by_role("menuitem", name="Unpin red").click()
 
     expect(rows).to_have_count(1)
@@ -319,10 +326,10 @@ def test_the_unpin_menu_offers_only_the_colours_you_hold_on_the_selected_runs(
     unpin_colors = page.get_by_role("menuitem", name=re.compile("^Unpin "))
 
     def offered(*selected: int) -> None:
-        """Select exactly the runs at `selected`, and open the Unpin menu."""
+        """Select exactly the runs at `selected`, and open the Pin menu, to see what it offers to unpin."""
         for index in range(3):
             rows.nth(index).locator(".ag-selection-checkbox input").set_checked(index in selected)
-        _bar(page).get_by_role("button", name="Unpin", exact=True).click()
+        _bar(page).get_by_role("button", name="Pin", exact=True).click()
 
     offered(0)
     expect(unpin_colors).to_have_count(1)

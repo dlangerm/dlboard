@@ -11,6 +11,20 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Added
+
+* **Each run has a ⋯ at the end of its row**, shown as you hover it, to act on that run alone without selecting it: add a tag or remove one of its tags, **Keep** or **Release** it, take it out of a comparison, or delete it.
+
+### Changed
+
+* **A run list starts right under its header, which becomes the bar of actions once a run is selected.**
+  The bar takes the header row's place, as a mail client's does, rather than a box of its own over the list: with nothing selected the row is the list's name, its **Pins** menu and its columns, and the list never moves as a selection comes and goes.
+  The bar's actions are menus: **Compare** (with **Diff side by side**, which was its own button), **Pin** (pinning and unpinning in one), **Tags** (a tag box with **Add** and **Remove**) and **⋯** (**Keep**, **Release**, **Remove from comparison** and, last and in red, **Delete**).
+  It used to be up to twelve buttons that wrapped onto three lines in the sidebar.
+  It says how many runs are selected, with **✕** to deselect them all.
+  The pin chips and **Compare pins** are one **Pins** menu in the header, whose button is marked while a chip filters the list.
+  Show and Hide left the bar for the eye in the list's header, which draws or hides every run the list's filters let through, as the checkbox beside it selects them; it is faint while only some are drawn.
+
 ## [0.29.1] - 2026-12-19
 
 ### Changed

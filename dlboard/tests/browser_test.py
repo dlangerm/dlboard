@@ -157,7 +157,8 @@ def _diff_runs(page: Page, *runs: models.Run) -> None:
         )
         box.check()
         expect(box).to_be_checked()
-    page.get_by_role("button", name="Diff").click()
+    page.get_by_role("button", name="Compare", exact=True).click()
+    page.get_by_role("menuitem", name="Diff side by side").click()
 
 
 def _create_panel(page: Page, name: str) -> None:

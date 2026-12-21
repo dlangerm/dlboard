@@ -1,4 +1,4 @@
-"""The grids' scripts: the value functions of `grid_formatters.js` and the cell components of `grid_cell_components.js`."""
+"""The grids' scripts: the value functions of `grid_formatters.js` and the cell and header components of `grid_cell_components.js`."""
 
 from __future__ import annotations
 
@@ -7,20 +7,24 @@ from typing import TYPE_CHECKING
 import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
+from playwright.sync_api import expect
 
 from dlboard.models import PinColor
 from dlboard.serve._grid import (
     CHOICE_RENDERER,
+    EYE_HEADER,
     EYE_RENDERER,
     GRID_CELL_COMPONENTS_JS,
     GRID_FORMATTERS_JS,
     KEY_PICKER_EDITOR,
     PINS_RENDERER,
     PINS_TOOLTIP,
+    ROW_MENU_RENDERER,
     RUN_LINK_RENDERER,
     SLIDER_RENDERER,
 )
 from dlboard.serve._pages._pins._pin_view import PinCell
+from dlboard.serve._pages._run_list import RunAction, RunActionRequest
 
 if TYPE_CHECKING:
     from dlboard.conftest import ScriptPage
@@ -94,6 +98,7 @@ _RENDER = """([name, props]) => {
         node: { setDataValue: record("setDataValue") },
         column: { getColId: () => "col" },
         setData: record("setData"),
+        ...(props.grid ? { api: window.dlGrids[props.grid].api } : {}),
         stopEditing: record("stopEditing"),
         onValueChange: record("onValueChange"),
         ...(name === "DlboardKeyPicker" ? { ref: window.dlEditor } : {}),
@@ -190,6 +195,46 @@ def test_an_eye_asks_to_hide_a_drawn_run_and_draw_a_hidden_one(
     assert _calls(script_page) == [["setData", {"action": action, "run_ids": [3]}]]
 
 
+@pytest.mark.parametrize(
+    ("drawn", "classes", "label", "action"),
+    [
+        ([True, True], {"dl-icon-eye"}, "Hide every run listed", RunAction.HIDE),
+        ([True, False], {"dl-icon-eye", "dl-eye-some"}, "Show every run listed", RunAction.DRAW),
+        ([False, None], {"dl-icon-eye-off"}, "Show every run listed", RunAction.DRAW),
+    ],
+)
+def test_the_eye_over_the_eyes_draws_every_run_listed_or_hides_them_all_if_all_are(
+    script_page: ScriptPage, drawn: list[bool | None], classes: set[str], label: str, action: RunAction
+) -> None:
+    script_page.grid("grid", [{"run_id": run, "col": on} for run, on in enumerate(drawn, start=1)])
+    _render(script_page, EYE_HEADER, grid="grid", store="requests")
+    eye = script_page.page.get_by_label(label)
+
+    assert set((eye.get_attribute("class") or "").split()) == {"dl-icon", "dl-eye", *classes}
+    eye.dispatch_event("click")  # an icon, drawn by the app's icon CSS
+
+    [(store, props)] = script_page.set_props
+    request = RunActionRequest.model_validate(props["data"])
+    assert (store, request.action, request.run_ids) == ("requests", action, frozenset({1, 2}))
+
+
+def test_the_eye_over_the_eyes_follows_them_and_asks_nothing_of_an_empty_list(
+    script_page: ScriptPage,
+) -> None:
+    script_page.grid("grid", [{"run_id": 1, "col": False}, {"run_id": 2, "col": False}])
+    _render(script_page, EYE_HEADER, grid="grid", store="requests")
+
+    script_page.page.evaluate("window.dlGrids.grid.api.getRowNode('1').setDataValue('col', true)")
+    expect(script_page.page.locator(".dl-eye-some")).to_have_count(1)
+    script_page.page.evaluate("window.dlGrids.grid.api.getRowNode('2').setDataValue('col', true)")
+    expect(script_page.page.get_by_label("Hide every run listed")).to_have_count(1)
+
+    script_page.grid("empty", [])
+    _render(script_page, EYE_HEADER, grid="empty", store="requests")
+    script_page.page.get_by_label("Show every run listed").dispatch_event("click")
+    assert script_page.set_props == []
+
+
 def test_a_run_link_names_the_run_and_goes_to_it_without_a_page_load(script_page: ScriptPage) -> None:
     data = {"_href": "/experiment/2?runs=3", "_experiment": "exp", "_tags": ["best", "old"], "_kept": True}
     _render(script_page, RUN_LINK_RENDERER, value="run 3", data=data)
@@ -236,6 +281,59 @@ def test_pins_open_an_editor_that_toggles_yours_and_stays_open_as_its_cell_is_re
     page.keyboard.press("Escape")
 
     assert page.locator(".dl-pin-editor").count() == 0
+
+
+@pytest.mark.parametrize(
+    ("kept", "choice", "asked"),
+    [
+        (False, "Keep", {"action": RunAction.KEEP}),
+        (True, "Release", {"action": RunAction.RELEASE}),
+        (False, "Remove tag best", {"action": RunAction.UNTAG, "tag": "best"}),
+        (False, "Delete…", {"action": RunAction.DELETE}),
+    ],
+)
+def test_a_rows_menu_asks_for_what_is_chosen_on_its_run_alone(
+    script_page: ScriptPage, kept: bool, choice: str, asked: dict[str, object]
+) -> None:
+    offered = [RunAction.TAG, RunAction.KEEP, RunAction.DELETE]
+    _render(
+        script_page, ROW_MENU_RENDERER, data={"run_id": 4, "_tags": ["best"], "_kept": kept}, offered=offered
+    )
+
+    script_page.page.get_by_label("Actions on this run").click()
+    script_page.page.get_by_role("menuitem", name=choice).click()
+
+    assert _calls(script_page) == [["setData", {**asked, "run_ids": [4]}]]
+    assert script_page.page.locator(".dl-row-menu").count() == 0
+
+
+def test_a_rows_menu_tags_its_run_with_what_is_typed_and_offers_only_what_its_list_does(
+    script_page: ScriptPage,
+) -> None:
+    page = script_page.page
+    _render(script_page, ROW_MENU_RENDERER, data={"run_id": 4}, offered=[RunAction.TAG, RunAction.REMOVE])
+    page.get_by_label("Actions on this run").click()
+
+    assert page.get_by_role("menuitem").all_inner_texts() == ["Remove from comparison"]
+    expect(page.get_by_label("Add a tag")).to_be_focused()
+    page.keyboard.press("Enter")  # nothing typed asks for nothing
+    page.keyboard.type(" best ")
+    page.keyboard.press("Enter")
+
+    assert _calls(script_page) == [["setData", {"action": "tag", "tag": "best", "run_ids": [4]}]]
+
+
+def test_a_rows_menu_stays_open_as_its_cell_is_redrawn_and_closes_on_escape(script_page: ScriptPage) -> None:
+    page = script_page.page
+    _render(script_page, ROW_MENU_RENDERER, data={"run_id": 4}, offered=[RunAction.KEEP])
+    page.get_by_label("Actions on this run").click()
+
+    _render(script_page, ROW_MENU_RENDERER, data={"run_id": 4, "_kept": True}, offered=[RunAction.KEEP])
+    expect(page.get_by_role("menuitem", name="Release")).to_be_visible()
+    page.keyboard.press("Escape")
+
+    assert page.locator(".dl-row-menu").count() == 0
+    assert page.get_by_label("Actions on this run").get_attribute("aria-expanded") == "false"
 
 
 @pytest.mark.parametrize(

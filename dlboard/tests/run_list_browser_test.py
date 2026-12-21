@@ -81,31 +81,35 @@ def test_the_eye_draws_a_run_and_the_checkbox_only_selects_it(
     _, _, rows = _experiment_of_runs(page, live_server_url, "Eye Experiment", 3)
     curves = page.locator(_CURVES)
     expect(curves).to_have_count(3)
-    expect(_bar(page)).to_be_hidden()
+    expect(_bar(page)).to_be_hidden()  # nothing selected: the header row is the list's name and its tools
     panels = _mark_the_panels(page)
 
-    # Selecting a run draws nothing and hides nothing: it offers the actions on it.
+    # Selecting a run draws nothing and hides nothing: the bar of actions on it takes the header row's place.
     rows.first.locator(_CHECKBOX).check()
     expect(_bar(page)).to_be_visible()
     expect(_bar(page).get_by_text("1 selected")).to_be_visible()
     expect(curves).to_have_count(3)
 
-    # The bar acts on what is selected, and what it hid is still selected for the next thing.
-    _bar(page).get_by_role("button", name="Hide").click()
+    # The eye is the run's own: one click, nothing to select first; what it hid stays selected for the next thing.
+    rows.first.locator(".dl-eye").click()
     expect(curves).to_have_count(2)
     expect(rows.first.locator(".dl-eye")).to_have_class(re.compile(r"dl-icon-eye-off"))
     expect(rows.first.locator(_CHECKBOX)).to_be_checked()
-    _bar(page).get_by_role("button", name="Show").click()
+    rows.first.locator(".dl-eye").click()
     expect(curves).to_have_count(3)
 
-    # The eye is the run's own: one click, nothing to select first.
-    rows.nth(1).locator(".dl-eye").click()
-    expect(curves).to_have_count(2)
-    rows.nth(1).locator(".dl-eye").click()
+    # The eye over the eyes hides every run listed, and draws them all again; its own eye says which it will do.
+    header = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-header")
+    header.get_by_role("button", name="Hide every run listed").click()
+    expect(curves).to_have_count(0)
+    header.get_by_role("button", name="Show every run listed").click()
     expect(curves).to_have_count(3)
+    expect(header.get_by_role("button", name="Hide every run listed")).to_be_visible()
     assert panels.get_attribute("data-marker") == "untouched"
 
-    rows.first.locator(_CHECKBOX).uncheck()
+    # Clear deselects every row, and gives the header row back.
+    _bar(page).get_by_role("button", name="Clear selection").click()
+    expect(rows.first.locator(_CHECKBOX)).not_to_be_checked()
     expect(_bar(page)).to_be_hidden()
     assert console_errors == []
 
@@ -157,14 +161,16 @@ def test_deleting_the_selected_runs_asks_once_and_deletes_them_all(
     rows.nth(0).locator(_CHECKBOX).check()
     rows.nth(1).locator(_CHECKBOX).check()
 
-    _bar(page).get_by_role("button", name="Delete").click()
+    _bar(page).get_by_role("button", name="More actions").click()
+    page.get_by_role("menuitem", name="Delete").click()
     dialog = page.get_by_role("dialog", name="Delete these runs?")
     expect(dialog).to_contain_text("these 2 runs")
     dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).to_be_hidden()
     expect(rows).to_have_count(3)
 
-    _bar(page).get_by_role("button", name="Delete").click()
+    _bar(page).get_by_role("button", name="More actions").click()
+    page.get_by_role("menuitem", name="Delete").click()
     dialog.get_by_role("button", name="Delete").click()
 
     expect(rows).to_have_count(1)
@@ -182,7 +188,8 @@ def test_a_diff_of_more_runs_than_it_can_read_side_by_side_is_refused(
     for index in range(6):
         rows.nth(index).locator(_CHECKBOX).check()
 
-    _bar(page).get_by_role("button", name="Diff").click()
+    _bar(page).get_by_role("button", name="Compare", exact=True).click()
+    page.get_by_role("menuitem", name="Diff side by side").click()
 
     expect(page.get_by_text("Too many runs to diff")).to_be_visible()
     expect(page.get_by_role("dialog", name="Compare runs")).to_have_count(0)
@@ -354,12 +361,12 @@ def test_a_teammates_first_pin_adds_the_menu_that_compares_the_pins_without_draw
     _, runs, _rows = _experiment_of_runs(page, live_server_url, "Teammate Compare Experiment", 2)
     store = get_system_data_store()
     teammate = store.get_or_create_user(models.Principal.unverified("teammate")).id
-    expect(page.get_by_role("button", name="Compare pins")).to_have_count(0)
+    expect(page.get_by_role("button", name="Pins", exact=True)).to_have_count(0)
     grid = _mark_the_grid(page)
 
     store.pin_runs(teammate, frozenset({runs[1].id}), models.PinColor.RED)
 
-    compare = page.get_by_role("button", name="Compare pins")
+    compare = page.get_by_role("button", name="Pins", exact=True)
     expect(compare).to_be_visible(timeout=8000)
     assert grid.locator(".ag-root-wrapper").get_attribute("data-marker") == "untouched"
     compare.click()

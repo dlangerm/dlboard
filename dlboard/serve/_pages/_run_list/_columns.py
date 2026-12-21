@@ -1,4 +1,4 @@
-"""The columns and fields every run list has: an eye, the run's name as a link, and how it ended."""
+"""The columns and fields every run list has: an eye, the run's name as a link, how it ended, and a menu of what to do to it."""
 
 from __future__ import annotations
 
@@ -6,14 +6,17 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from dlboard import models
 from dlboard.models import RUN_NAME_COLUMN, MetricColumn
+from dlboard.serve import _grid
 from dlboard.serve._format import format_duration
-from dlboard.serve._grid import EYE_RENDERER, RUN_LINK_RENDERER, column_def, infer_column_dtype
 from dlboard.serve._pages._dataframe_helpers import run_display_name
+from dlboard.serve._pages._run_list._ids import request_store_id
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from dlboard.models import Run
+    from dlboard.serve._pages._run_list._ids import RunListSurface
+    from dlboard.serve._pages._run_list._model import RunAction
 
 ROW_ID_FIELD: Final = "_row_id"
 SWATCH_FIELD: Final = "_swatch"
@@ -37,6 +40,7 @@ NAME_MIN_WIDTH: Final = 160
 VALUE_MIN_WIDTH: Final = 80
 """A hyperparameter's or metric's column: past this the columns scroll sideways rather than squeeze it further."""
 STATUS_WIDTH: Final = 32
+ROW_MENU_WIDTH: Final = 32
 """A mark of how the run ended (`_status_look`), which leaves the name the room "✕ 1h 2m" took; its hint says how long."""
 
 
@@ -96,18 +100,49 @@ def run_fields(run: Run, tags: Sequence[str] = ()) -> dict[str, Any]:
     }
 
 
-def eye_column_def() -> dict[str, Any]:
-    """Whether the run is drawn in the charts, as an eye to click. Sorts the drawn runs together."""
+def eye_column_def(surface: RunListSurface) -> dict[str, Any]:
+    """
+    Whether the run is drawn in the charts, as an eye to click.
+
+    Its header is an eye too (`EYE_HEADER`), which draws or hides every run the list's filters let through, written to the
+    request store of `surface`'s list as its other actions are.
+    """
     return {
         "field": DRAWN_FIELD,
         "headerName": "",
-        "headerTooltip": "Drawn in the charts",
-        "cellRenderer": EYE_RENDERER,
+        "headerComponent": _grid.EYE_HEADER,
+        "headerComponentParams": {"store": request_store_id(surface)},
+        "cellRenderer": _grid.EYE_RENDERER,
         "cellClass": "dl-eye-cell",
-        "sortable": True,
+        "headerClass": "dl-eye-header-cell",
+        "sortable": False,
         "filter": False,
         "width": EYE_COLUMN_WIDTH,
         "maxWidth": EYE_COLUMN_WIDTH,
+        "suppressSizeToFit": True,
+    }
+
+
+def row_menu_column_def(*offered: RunAction) -> dict[str, Any]:
+    """
+    A ⋯ at the end of each row, shown as the row is hovered, which opens a menu of the `offered` actions on that run alone.
+
+    Pinned to the list's right edge, so it stays in reach however many columns scroll past. A choice is written to the list's
+    request store as an eye's is, without selecting the run: what was selected stays so.
+    """
+    return {
+        "colId": "_menu",
+        "headerName": "",
+        "sortable": False,
+        "filter": False,
+        "pinned": "right",
+        "lockPinned": True,
+        "suppressMovable": True,
+        "cellRenderer": _grid.ROW_MENU_RENDERER,
+        "cellRendererParams": {"offered": [action.value for action in offered]},
+        "cellClass": "dl-row-menu-cell",
+        "width": ROW_MENU_WIDTH,
+        "maxWidth": ROW_MENU_WIDTH,
         "suppressSizeToFit": True,
     }
 
@@ -130,7 +165,7 @@ def name_column_def(*, swatch: bool) -> dict[str, Any]:
             "function": f"params.data.{RUN_NAME_COLUMN} + ' ' + (params.data.{TAGS_FIELD} || []).join(' ')"
             f" + ' ' + (params.data.{STATUS_FIELD} || '')"
         },
-        "cellRenderer": RUN_LINK_RENDERER,
+        "cellRenderer": _grid.RUN_LINK_RENDERER,
         # A sidebar this narrow cuts a long name off: its whole name is its tooltip.
         "tooltipField": RUN_NAME_COLUMN,
         "minWidth": NAME_MIN_WIDTH,
@@ -168,4 +203,4 @@ def status_column_def() -> dict[str, Any]:
 
 def value_column_def(rows: list[dict[str, Any]], key: str) -> dict[str, Any]:
     """A hyperparameter's or metric's column, typed by the values `rows` hold, no narrower than `VALUE_MIN_WIDTH`."""
-    return column_def(key, infer_column_dtype(rows, key), minWidth=VALUE_MIN_WIDTH)
+    return _grid.column_def(key, _grid.infer_column_dtype(rows, key), minWidth=VALUE_MIN_WIDTH)
