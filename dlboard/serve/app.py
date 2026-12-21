@@ -68,7 +68,7 @@ _ASSETS = [
     # The slider and the key picker the chart editor edits its tables with (`serve/_grid.py`).
     (AssetKind.SCRIPT, GRID_CELL_COMPONENTS_JS),
     (AssetKind.STYLESHEET, GRID_CELL_COMPONENTS_CSS),
-    # What the Unpin menu offers, set by the run list's selection and row-update scripts (`_pages/_pins/_pin_menus.py`).
+    # What the Pin menu offers to unpin, set by the run list's selection and row-update scripts (`_pages/_pins/_pin_menus.py`).
     (AssetKind.SCRIPT, Path(__file__).parent / "_pages" / "_pins" / "unpin_colors.js"),
     # The button of a pin's notice that compares every run pinned in its colour (`_pages/_pins/_row_pins.py`).
     (AssetKind.SCRIPT, Path(__file__).parent / "_pages" / "_pins" / "pin_notice_compare.js"),

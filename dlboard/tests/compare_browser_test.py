@@ -87,8 +87,9 @@ def test_pinning_runs_of_two_experiments_and_comparing_the_pins_is_one_menu_away
     page.get_by_role("menuitem", name="Pin red").click()
     expect(page.get_by_text("Pinned 1 run")).to_be_visible()
 
-    # Without leaving the page: compare what is pinned red.
-    page.get_by_role("button", name="Compare pins").click()
+    # Without leaving the page: compare what is pinned red, from the Pins menu the bar gives back once the selection is cleared.
+    page.get_by_role("button", name="Clear selection").click()
+    page.get_by_role("button", name="Pins", exact=True).click()
     page.get_by_role("menuitem", name="Compare red pins").click()
 
     expect(page).to_have_url(re.compile(r"/comparison/\d+$"))
@@ -177,7 +178,7 @@ def test_comparing_the_same_pinned_runs_again_opens_the_comparison_already_made(
     opened = page.url
 
     page.goto(f"{live_server_url}/project/{comparison.project_id}")
-    page.get_by_role("button", name="Compare pins").click()
+    page.get_by_role("button", name="Pins", exact=True).click()
     page.get_by_role("menuitem", name="Compare red pins").click()
 
     expect(page.get_by_text("Opened your comparison of these runs.")).to_be_visible()
@@ -204,7 +205,7 @@ def test_adding_pinned_runs_to_a_comparison_on_screen_changes_it_and_forks_nothi
     rows = page.locator("#comparison-members-grid .ag-center-cols-container .ag-row")
     expect(rows).to_have_count(1)
 
-    page.get_by_role("button", name="Compare pins").click()
+    page.get_by_role("button", name="Pins", exact=True).click()
     page.get_by_role("menuitem", name="Add red pins to this comparison").click()
 
     expect(rows).to_have_count(2)

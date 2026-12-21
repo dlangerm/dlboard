@@ -45,7 +45,7 @@ from dlboard.serve._pages._experiment._compare import (
     addable_comparisons,
     compare,
     compare_menu,
-    compare_pins_menu,
+    pins_menu,
 )
 from dlboard.serve._pages._experiment._focus import experiment_href, unfocused_href
 from dlboard.serve._pages._experiment._live_updates import (
@@ -58,7 +58,7 @@ from dlboard.serve._pages._experiment._run_compare import COMPARE_MODAL_ID, COMP
 from dlboard.serve._pages._experiment._shown_runs import ShownRunsSettings, shown_run_ids
 from dlboard.serve._pages._experiment._views import VIEW_NOTIFY_ID
 from dlboard.serve._pages._pins._pin_filter import pin_filter, pin_filter_id, register_pin_filter
-from dlboard.serve._pages._pins._pin_menus import pin_menus
+from dlboard.serve._pages._pins._pin_menus import pin_menu
 from dlboard.serve._pages._pins._row_pins import (
     PINS_FIELD,
     experiment_pin_cells,
@@ -225,10 +225,13 @@ def _build_hparam_datatable(
     table_id: str,
 ) -> dag.AgGrid:
     column_defs = [
-        _columns.eye_column_def(),
+        _columns.eye_column_def(_run_list.RunListSurface.EXPERIMENT),
         _columns.name_column_def(swatch=True),
         pin_column_def(),
         _columns.status_column_def(),
+        _columns.row_menu_column_def(
+            _run_list.RunAction.TAG, _run_list.RunAction.KEEP, _run_list.RunAction.DELETE
+        ),
     ]
     return run_grid(table_id, column_defs, rows, picked, swatches=True, values=selected)
 
@@ -252,17 +255,11 @@ def _render_hparam_panel(
     applied = [k for k in selected if k in hparam_keys or k in metric_keys]
     return html.Div(
         [
-            dmc.Group(
-                [
-                    section_label("Runs"),
-                    *columns_picker(NAVBAR_COLUMNS_PICKER, hparam_keys, metric_keys, applied),
-                ],
-                align="center",
-                justify="space-between",
-                gap="xs",
-                wrap="nowrap",
+            _run_list.run_list_header(
+                [section_label("Runs")],
+                html.Div(head, id=NAVBAR_RUN_HEAD.of(), className="dl-run-list-slot"),
+                *columns_picker(NAVBAR_COLUMNS_PICKER, hparam_keys, metric_keys, applied),
             ),
-            html.Div(head, id=NAVBAR_RUN_HEAD.of()),
             html.Div(table, id=NAVBAR_HPARAM_TABLE_BODY_ID),
         ]
     )
@@ -281,12 +278,11 @@ def _run_head(
     store: DataStore[...], experiment_id: int, selection: _Selection, chips: Sequence[str]
 ) -> list[Component]:
     """
-    What sits above the table and changes with what is drawn, compared or pinned.
+    The parts of the list's header that change with what is drawn, compared or pinned.
 
-    The bar of actions on the selected runs, the menu that compares the runs pinned in a colour, the runs logged after the
-    drawn ones with the way back to the view's own, and the pin chips that find a pinned run. Redrawn by the actions that
-    change any of it, in place of the list. Read after the list's signature check, so a list nobody has changed reads none
-    of the comparisons or pin counts.
+    Its Pins menu, the runs logged after the drawn ones with the way back to the view's own (on a line beneath), and the bar of
+    actions on the selected runs. Redrawn by the actions that change any of it, in place of the list. Read after the list's
+    signature check, so a list nobody has changed reads none of the comparisons or pin counts.
     """
     surface = _run_list.RunListSurface.EXPERIMENT
     project_id = _project_of(store, experiment_id)
@@ -311,42 +307,34 @@ def _run_head(
                 justify="space-between",
                 gap="xs",
                 wrap="nowrap",
+                className="dl-run-list-notice",
             )
         ]
         if selection.chosen
         else []
     )
-    compare_pins = compare_pins_menu(surface, store.pin_counts(project_id))
-    return [
-        _run_list.action_bar(
-            surface,
-            _run_list.simple_action(surface, _run_list.RunAction.DRAW, "Show", icon_name=Icon.EYE),
-            _run_list.simple_action(surface, _run_list.RunAction.HIDE, "Hide", icon_name=Icon.EYE_OFF),
-            _run_list.simple_action(surface, _run_list.RunAction.DIFF, "Diff", icon_name=Icon.COMPARE),
-            *pin_menus(surface),
-            compare_menu(surface, addable_comparisons(store, project_id)),
-            *_run_list.mark_actions(surface, store, project_id),
-            _run_list.simple_action(
-                surface, _run_list.RunAction.DELETE, "Delete", icon_name=Icon.DELETE, color="red"
-            ),
-        ),
-        *([compare_pins] if compare_pins is not None else []),
-        *drawn,
-        *_pin_chips(store, experiment_id, chips),
-    ]
-
-
-def _pin_chips(store: DataStore[...], experiment_id: int, chips: Sequence[str]) -> list[Component]:
-    """The pin chips for the colours some run of the experiment is pinned in, with the ones the grid is filtered to picked."""
     present = {
         cell.color
         for cells in experiment_pin_cells(store, experiment_id, get_current_user().id).values()
         for cell in cells
     }
+    pins = pins_menu(surface, store.pin_counts(project_id), pin_filter(surface, present, value=chips))
     return [
-        chip
-        for chip in [pin_filter(_run_list.RunListSurface.EXPERIMENT, present, value=chips)]
-        if chip is not None
+        *([pins] if pins is not None else []),
+        *drawn,
+        _run_list.action_bar(
+            surface,
+            compare_menu(surface, addable_comparisons(store, project_id), diff=True),
+            pin_menu(surface),
+            _run_list.tag_menu(surface, store, project_id),
+            more=[
+                *_run_list.keep_items(surface),
+                dmc.MenuDivider(),
+                _run_list.menu_action(
+                    surface, _run_list.RunAction.DELETE, "Delete…", icon_name=Icon.DELETE, color="red"
+                ),
+            ],
+        ),
     ]
 
 

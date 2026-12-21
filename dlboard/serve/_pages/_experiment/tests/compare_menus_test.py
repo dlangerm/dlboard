@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dlboard.models import ComparisonSummary, PinColor
-from dlboard.serve._pages._experiment._compare import OFFERED_COMPARISONS, compare_menu, compare_pins_menu
+from dlboard.serve._pages._experiment._compare import OFFERED_COMPARISONS, compare_menu, pins_menu
 from dlboard.serve._pages._run_list import RunListSurface
 
 
@@ -55,10 +55,12 @@ def test_someone_elses_shared_comparison_is_offered_with_whose_it_is() -> None:
     assert "comparison 7 · bob" in str(menu.to_plotly_json())
 
 
-def test_the_pins_menu_is_there_only_for_a_colour_with_runs_pinned_in_it() -> None:
-    assert compare_pins_menu(RunListSurface.PROJECT, {}) is None
+def test_the_pins_menu_is_there_only_if_something_is_pinned_and_compares_only_a_colour_with_runs_in_it() -> (
+    None
+):
+    assert pins_menu(RunListSurface.PROJECT, {}, None) is None
 
-    menu = compare_pins_menu(RunListSurface.PROJECT, {PinColor.RED: 3, PinColor.TEAL: 1})
+    menu = pins_menu(RunListSurface.PROJECT, {PinColor.RED: 3, PinColor.TEAL: 1}, None)
 
     assert menu is not None
     assert _item_ids(menu) == ["red", "teal"]

@@ -54,7 +54,12 @@ interface AgGridApi<D = RunRow> {
     onFilterChanged(): void;
     getSelectedRows(): D[];
     getSelectedNodes(): AgGridRowNode<D>[];
+    deselectAll(): void;
     forEachNode(visit: (node: AgGridRowNode<D>) => void): void;
+    forEachNodeAfterFilter(visit: (node: AgGridRowNode<D>) => void): void;
+    addEventListener(event: string, listener: () => void): void;
+    removeEventListener(event: string, listener: () => void): void;
+    isDestroyed(): boolean;
     applyTransaction(transaction: { add: Partial<D>[] }): { add: AgGridRowNode<D>[] };
     startEditingCell(params: { rowIndex: number; colKey: string }): void;
 }

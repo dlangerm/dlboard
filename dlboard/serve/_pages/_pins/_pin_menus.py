@@ -1,4 +1,4 @@
-"""The Pin and Unpin menus of a run list's bar: the colours to pin the selected runs in, as pins in those colours."""
+"""The Pin menu of a run list's bar: the colours to pin the selected runs in, and the ones to unpin them from, as pins."""
 
 from __future__ import annotations
 
@@ -7,9 +7,8 @@ from typing import TYPE_CHECKING, Any, cast
 import dash_mantine_components as dmc
 
 from dlboard.models import PinColor
-from dlboard.serve import Icon, icon
 from dlboard.serve._pages._pins._pin_view import pin_glyph
-from dlboard.serve._pages._run_list import RunAction, RunListSurface
+from dlboard.serve._pages._run_list import RunAction, RunListSurface, menu_button
 from dlboard.serve._pages._run_list._ids import action_button
 
 if TYPE_CHECKING:
@@ -24,50 +23,43 @@ def _unpin_item_style(color: PinColor) -> dict[str, str]:
     return {"display": f"var(--dl-unpin-{color.value}, none)"}
 
 
-def _colors_menu(surface: RunListSurface, action: RunAction, label: str) -> Component:
-    """A button that opens the colours to `action` the selected runs in: each a pin in its colour, named only to a screen reader."""
-    buttons = action_button(surface)
+def _colors(surface: RunListSurface, action: RunAction, label: str) -> Component:
+    """The colours to `action` the selected runs in: each a pin in its colour, named only to a screen reader."""
     unpinning = action is RunAction.UNPIN
+    return dmc.SimpleGrid(
+        [
+            dmc.MenuItem(
+                pin_glyph(color),
+                id=action_button(surface).of(action, color=color),
+                p=6,
+                style=_unpin_item_style(color) if unpinning else None,
+                **cast("dict[str, Any]", {"aria-label": f"{label} {color.value}"}),
+            )
+            for color in PinColor
+        ],
+        cols=_COLUMNS,
+        spacing=2,
+    )
+
+
+def pin_menu(surface: RunListSurface) -> Component:
+    """The Pin menu of `surface`'s bar: a colour to pin the selected runs in, or one of yours on them to take back."""
     return dmc.Menu(
         [
-            dmc.MenuTarget(
-                dmc.Button(
-                    label,
-                    variant="light",
-                    color="gray",
-                    size="compact-xs",
-                    leftSection=icon(Icon.PIN),
-                    rightSection=icon(Icon.CHEVRON_DOWN),
-                )
-            ),
+            dmc.MenuTarget(menu_button("Pin")),
             dmc.MenuDropdown(
                 [
-                    dmc.SimpleGrid(
-                        [
-                            dmc.MenuItem(
-                                pin_glyph(color),
-                                id=buttons.of(action, color=color),
-                                p=6,
-                                style=_unpin_item_style(color) if unpinning else None,
-                                **cast("dict[str, Any]", {"aria-label": f"{label} {color.value}"}),
-                            )
-                            for color in PinColor
-                        ],
-                        cols=_COLUMNS,
-                        spacing=2,
-                    ),
-                    *(
-                        [
-                            dmc.Text(
-                                "You hold no pin on these",
-                                size="xs",
-                                c="dimmed",
-                                p=6,
-                                style={"display": "var(--dl-unpin-none, none)"},
-                            )
-                        ]
-                        if unpinning
-                        else []
+                    dmc.MenuLabel("Pin in"),
+                    _colors(surface, RunAction.PIN, "Pin"),
+                    dmc.MenuDivider(),
+                    dmc.MenuLabel("Unpin"),
+                    _colors(surface, RunAction.UNPIN, "Unpin"),
+                    dmc.Text(
+                        "You hold no pin on these",
+                        size="xs",
+                        c="dimmed",
+                        p=6,
+                        style={"display": "var(--dl-unpin-none, none)"},
                     ),
                 ]
             ),
@@ -75,11 +67,3 @@ def _colors_menu(surface: RunListSurface, action: RunAction, label: str) -> Comp
         position="bottom-start",
         withinPortal=True,
     )
-
-
-def pin_menus(surface: RunListSurface) -> list[Component]:
-    """The Pin and Unpin menus for the bar of `surface`'s list."""
-    return [
-        _colors_menu(surface, RunAction.PIN, "Pin"),
-        _colors_menu(surface, RunAction.UNPIN, "Unpin"),
-    ]

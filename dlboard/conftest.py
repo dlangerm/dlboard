@@ -1275,13 +1275,14 @@ _SET_TRIGGERED: typing.Final = """
 _FAKE_GRID: typing.Final = """([id, rows, columns, selected, ready]) => {
     window.dlGrids ??= {};
     let loaded;
-    const grid = { rows, selected, filterModel: {}, refreshed: [], filtered: 0, editing: null };
+    const grid = { rows, selected, filterModel: {}, refreshed: [], filtered: 0, editing: null, listeners: {} };
+    grid.fire = (event) => (grid.listeners[event] || []).forEach((listener) => listener());
     const whenReady = new Promise((resolve) => { loaded = resolve; });
     grid.ready = () => loaded(grid.api);
     const node = (row) => ({
         data: row,
         rowIndex: grid.rows.indexOf(row),
-        setDataValue: (field, value) => { row[field] = value; },
+        setDataValue: (field, value) => { row[field] = value; grid.fire("cellValueChanged"); },
         setSelected: (on) => {
             const at = grid.rows.indexOf(row);
             grid.selected = [...grid.selected.filter((i) => i !== at), ...(on ? [at] : [])];
@@ -1300,7 +1301,14 @@ _FAKE_GRID: typing.Final = """([id, rows, columns, selected, ready]) => {
         onFilterChanged: () => { grid.filtered += 1; },
         getSelectedRows: () => grid.selected.map((i) => grid.rows[i]),
         getSelectedNodes: () => grid.selected.map((i) => node(grid.rows[i])),
+        deselectAll: () => { grid.selected = []; },
+        isDestroyed: () => false,
         forEachNode: (visit) => grid.rows.forEach((row) => visit(node(row))),
+        forEachNodeAfterFilter: (visit) => grid.rows.forEach((row) => visit(node(row))),
+        addEventListener: (event, listener) => { (grid.listeners[event] ??= []).push(listener); },
+        removeEventListener: (event, listener) => {
+            grid.listeners[event] = (grid.listeners[event] || []).filter((l) => l !== listener);
+        },
         applyTransaction: ({ add }) => {
             grid.rows.push(...add);
             return { add: add.map(node) };
@@ -1412,7 +1420,7 @@ class ScriptPage:
         many times its filters ran (`filtered`) and the cell it is editing.
         """
         return self.page.evaluate(
-            "(id) => { const { api, ready, whenReady, loaded, ...state } = window.dlGrids[id]; return state; }",
+            "(id) => { const { api, ready, whenReady, loaded, fire, listeners, ...state } = window.dlGrids[id]; return state; }",
             grid_id,
         )
 

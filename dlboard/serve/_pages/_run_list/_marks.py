@@ -1,5 +1,5 @@
 """
-Marking runs from a run list: Keep and Release, and a tag box with Tag and Untag; the lock and the Tags column patched in place.
+Marking runs from a run list: Keep and Release, and a Tags menu to add or remove one; the lock and the Tags column patched in place.
 
 Keeping takes a run out of retention's reach, so it is an editor's; releasing it, an owner's. A tag is the project's, shared by
 everyone in it, so putting one on or taking one off is an editor's (`AuthorizingDataStore`). The answer is the runs' rows with
@@ -9,13 +9,13 @@ their marks as they are now (`_rows.RowUpdates`), as pinning's is, so that it ne
 from __future__ import annotations
 
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import dash_mantine_components as dmc
 
 from dlboard.serve import Icon, get_current_user, get_data_store
 from dlboard.serve._pages._dash_helpers import NoticeColor, notice
-from dlboard.serve._pages._run_list._bar import TAG_PICKER_LIMIT, simple_action
+from dlboard.serve._pages._run_list._bar import TAG_PICKER_LIMIT, menu_action, menu_button, simple_action
 from dlboard.serve._pages._run_list._columns import KEPT_FIELD, TAGS_FIELD
 from dlboard.serve._pages._run_list._ids import tag_picker
 from dlboard.serve._pages._run_list._model import RunAction
@@ -94,26 +94,62 @@ def mark_runs(request: RunActionRequest, grid: str) -> Patched:
     return Patched(rows.dump(), notice(*done, color=NoticeColor.GRAY))
 
 
-def mark_actions(surface: RunListSurface, store: DataStore[...], project_id: int) -> list[Component]:
-    """
-    The bar's Keep and Release for `surface`'s list, and its tag box with Tag and Untag, which put what is typed on or off.
-
-    The box offers the project's first tags, and searches the rest on the server as someone types (`register_run_list`).
-    """
+def keep_items(surface: RunListSurface) -> list[Component]:
+    """Keep and Release, for the "more" menu of `surface`'s bar."""
     return [
-        simple_action(surface, RunAction.KEEP, "Keep", icon_name=Icon.KEPT),
-        simple_action(surface, RunAction.RELEASE, "Release", icon_name=Icon.RELEASED),
-        dmc.Autocomplete(
-            id=tag_picker(surface).of(project_id),
-            data=store.search_tags(project_id, limit=TAG_PICKER_LIMIT),
-            limit=TAG_PICKER_LIMIT,
-            placeholder="tag",
-            size="xs",
-            w=112,
-            # The bar is drawn again whenever the list changes under it (someone else tagged a run): what is typed stays.
-            persistence=True,
-            persistence_type="memory",
-        ),
-        simple_action(surface, RunAction.TAG, "Tag", icon_name=Icon.TAG),
-        simple_action(surface, RunAction.UNTAG, "Untag", icon_name=Icon.CLOSE),
+        menu_action(surface, RunAction.KEEP, "Keep", icon_name=Icon.KEPT),
+        menu_action(surface, RunAction.RELEASE, "Release", icon_name=Icon.RELEASED),
     ]
+
+
+def tag_menu(surface: RunListSurface, store: DataStore[...], project_id: int) -> Component:
+    """
+    The bar's Tags menu for `surface`'s list: a tag box, with Add and Remove to put what is typed on the selected runs or off.
+
+    The box offers the project's first tags, and searches the rest on the server as someone types (`register_run_list`). A
+    popover rather than a menu, which would take the keys typed in the box for its own; the box's options are drawn inside it,
+    so picking one is not a click outside that closes it, and Add and Remove sit beside the box, where its options never cover
+    them.
+    """
+    return dmc.Popover(
+        [
+            dmc.PopoverTarget(menu_button("Tags")),
+            dmc.PopoverDropdown(
+                dmc.Stack(
+                    [
+                        dmc.Group(
+                            [
+                                dmc.Autocomplete(
+                                    id=tag_picker(surface).of(project_id),
+                                    data=store.search_tags(project_id, limit=TAG_PICKER_LIMIT),
+                                    limit=TAG_PICKER_LIMIT,
+                                    placeholder="Tag name",
+                                    size="xs",
+                                    flex=1,
+                                    comboboxProps={"withinPortal": False},
+                                    # The bar is drawn again whenever the list changes under it (someone else tagged a run):
+                                    # what is typed stays.
+                                    persistence=True,
+                                    persistence_type="memory",
+                                    **cast(
+                                        "dict[str, Any]", {"data-autofocus": True, "aria-label": "Tag name"}
+                                    ),
+                                ),
+                                simple_action(surface, RunAction.TAG, "Add", icon_name=Icon.ADD),
+                                simple_action(surface, RunAction.UNTAG, "Remove", icon_name=Icon.CLOSE),
+                            ],
+                            gap=4,
+                            wrap="nowrap",
+                        ),
+                        dmc.Text("Tags are shared with everyone in the project.", size="xs", c="dimmed"),
+                    ],
+                    gap="xs",
+                ),
+            ),
+        ],
+        position="bottom-start",
+        width=320,
+        trapFocus=True,
+        withinPortal=True,
+        shadow="md",
+    )

@@ -105,7 +105,8 @@ def test_a_run_taken_out_of_a_shared_comparison_leaves_its_chart_and_forks_nothi
     expect(page.locator(_CURVES)).to_have_count(2)
 
     page.locator(_ROWS).first.locator(_CHECKBOX).check()
-    page.locator("#run-list-bar-comparison").get_by_role("button", name="Remove").click()
+    page.locator("#run-list-bar-comparison").get_by_role("button", name="More actions").click()
+    page.get_by_role("menuitem", name="Remove from comparison").click()
 
     expect(page.locator(_ROWS)).to_have_count(1)
     expect(page.locator(_CURVES)).to_have_count(1)
@@ -199,7 +200,7 @@ def test_every_run_pinned_in_a_colour_is_added_to_a_shared_comparison_by_anyone_
     assert console_errors == []
 
 
-def test_the_bar_hides_shows_and_pins_the_selected_runs_of_a_comparison(
+def test_the_header_eye_hides_and_shows_every_run_and_the_bar_pins_the_selected_ones_of_a_comparison(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     comparison = _a_shared_comparison_of_two_experiments("Bar Project")
@@ -211,12 +212,13 @@ def test_the_bar_hides_shows_and_pins_the_selected_runs_of_a_comparison(
     rows.nth(0).locator(_CHECKBOX).check()
     rows.nth(1).locator(_CHECKBOX).check()
 
-    bar.get_by_role("button", name="Hide").click()
+    header = page.locator("#comparison-members-grid .ag-header")
+    header.get_by_role("button", name="Hide every run listed").click()
     expect(page.locator(_CURVES)).to_have_count(0)
     expect(page.get_by_text("2 · 2 hidden")).to_be_visible()
-    bar.get_by_role("button", name="Show").click()
+    header.get_by_role("button", name="Show every run listed").click()
     expect(page.locator(_CURVES)).to_have_count(2)
-    # The runs stayed selected through both, so the bar still acts on them.
+    # The runs stayed selected through both, so the bar acts on them.
     bar.get_by_role("button", name="Pin", exact=True).click()
     page.get_by_role("menuitem", name="Pin green").click()
     expect(rows.nth(0).locator(".dl-pins .dl-icon-pin:not(.dl-pin-ghost)")).to_have_count(1)
@@ -426,7 +428,8 @@ def test_the_runs_of_a_comparison_are_diffed_across_experiments_and_the_link_reo
 
     for row in range(2):
         page.locator(_ROWS).nth(row).locator(_CHECKBOX).check()
-    page.locator("#run-list-bar-comparison").get_by_role("button", name="Diff").click()
+    page.locator("#run-list-bar-comparison").get_by_role("button", name="Compare", exact=True).click()
+    page.get_by_role("menuitem", name="Diff side by side").click()
 
     grid = page.locator(f"#{COMPARE_GRID_ID}")
     expect(grid.get_by_role("columnheader", name="baseline / fluffy")).to_be_visible()

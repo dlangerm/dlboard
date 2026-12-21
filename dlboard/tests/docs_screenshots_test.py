@@ -50,6 +50,8 @@ from dlboard.serve._pages._experiment._notes import NOTES_THREAD_ID
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.serve._pages._experiment._run_compare import MAX_COMPARED_RUNS
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
+from dlboard.serve._pages._run_list import RunListSurface
+from dlboard.serve._pages._run_list._ids import bar_id
 from dlboard.serve._pages._simple_project_page import PROJECT_TABS_ID
 
 if TYPE_CHECKING:
@@ -906,8 +908,11 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
                 f"document.getElementById('{NAVBAR_RUN_LIST_ID}').getBoundingClientRect().width > 500"
             )
             rows.filter(has_text="lr=3e-3").locator(".ag-selection-checkbox input").check()
-            page.get_by_placeholder("tag").fill("b")
-            expect(page.get_by_role("option", name="best")).to_be_visible()
+            page.locator(f"#{bar_id(RunListSurface.EXPERIMENT)}").get_by_role("button", name="Tags").click()
+            page.get_by_placeholder("Tag name").fill("b")
+            page.get_by_role("option", name="best").click()
+            expect(page.get_by_role("option", name="best")).to_have_count(0)
+            expect(page.get_by_role("button", name="Add", exact=True)).to_be_visible()
             return run_list
         case DocScreenshot.BAR_CHART:
             # Each run's latest validation loss, a group of bars per batch size: the two runs at 64 stand side by side.
@@ -1017,7 +1022,10 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             expect(rows.first).to_be_visible()
             for index in range(min(rows.count(), MAX_COMPARED_RUNS)):
                 rows.nth(index).locator(".ag-selection-checkbox input").check()
-            page.get_by_role("button", name="Diff").click()
+            page.locator(f"#{bar_id(RunListSurface.EXPERIMENT)}").get_by_role(
+                "button", name="Compare", exact=True
+            ).click()
+            page.get_by_role("menuitem", name="Diff side by side").click()
             dialog = page.get_by_role("dialog", name="Compare runs")
             # Differences only: the sweep varies the learning rate and batch size, and every run ends at its own metrics.
             expect(dialog.locator(".ag-center-cols-container .ag-row")).not_to_have_count(0)

@@ -34,7 +34,7 @@ from dlboard.serve._pages._experiment._compare import (
     addable_comparisons,
     compare,
     compare_menu,
-    compare_pins_menu,
+    pins_menu,
 )
 from dlboard.serve._pages._experiment._focus import experiment_href
 from dlboard.serve._pages._experiment_picker import (
@@ -42,7 +42,7 @@ from dlboard.serve._pages._experiment_picker import (
     experiment_search_store,
     register_experiment_search,
 )
-from dlboard.serve._pages._pins._pin_menus import pin_menus
+from dlboard.serve._pages._pins._pin_menus import pin_menu
 from dlboard.serve._pages._pins._pin_view import pin_cells, pin_glyph
 from dlboard.serve._pages._pins._row_pins import PINS_FIELD, pin_column_def, pin_or_unpin
 from dlboard.serve._pages._run_list import _columns
@@ -173,6 +173,9 @@ def pinned_runs_list(store: DataStore[...], found: PinnedRuns, me: int, flt: Pin
             _columns.name_column_def(swatch=False),
             pin_column_def(),
             _columns.status_column_def(),
+            _columns.row_menu_column_def(
+                _run_list.RunAction.TAG, _run_list.RunAction.KEEP, _run_list.RunAction.DELETE
+            ),
         ],
         _rows(store, found, me),
         (),
@@ -189,33 +192,54 @@ def render_pinned_runs(store: DataStore[...], project_id: int, flt: PinFilter) -
     pinners = sorted(
         store.list_pinners(project_id), key=lambda pinner: (pinner.user_id != me, pinner.username.lower())
     )
+    surface = _run_list.RunListSurface.PROJECT
     return html.Div(
         [
-            dmc.Group(
+            _run_list.run_list_header(
                 [
                     section_label("Pinned runs"),
                     dmc.Text(_count(found), size="xs", c="dimmed", id=PINNED_COUNT_ID),
                 ],
-                gap="xs",
-            ),
-            dmc.ChipGroup(
-                dmc.Group(
-                    [
-                        dmc.Chip(
-                            pin_glyph(color),
-                            value=color.value,
-                            size="xs",
-                            variant="outline",
-                            **typing.cast("dict[str, Any]", {"aria-label": f"Only {color.value} pins"}),
-                        )
-                        for color in PinColor
-                        if color in counts
-                    ],
-                    gap=4,
+                pins_menu(
+                    surface,
+                    counts,
+                    dmc.ChipGroup(
+                        dmc.Group(
+                            [
+                                dmc.Chip(
+                                    pin_glyph(color),
+                                    value=color.value,
+                                    size="xs",
+                                    variant="outline",
+                                    **typing.cast(
+                                        "dict[str, Any]", {"aria-label": f"Only {color.value} pins"}
+                                    ),
+                                )
+                                for color in PinColor
+                                if color in counts
+                            ],
+                            gap=4,
+                        ),
+                        id=PINNED_COLORS_ID,
+                        multiple=True,
+                        value=[color.value for color in PinColor if color in flt.colors],
+                    )
+                    if counts
+                    else None,
                 ),
-                id=PINNED_COLORS_ID,
-                multiple=True,
-                value=[color.value for color in PinColor if color in flt.colors],
+                _run_list.action_bar(
+                    surface,
+                    compare_menu(surface, addable_comparisons(store, project_id)),
+                    pin_menu(surface),
+                    _run_list.tag_menu(surface, store, project_id),
+                    more=[
+                        *_run_list.keep_items(surface),
+                        dmc.MenuDivider(),
+                        _run_list.menu_action(
+                            surface, _run_list.RunAction.DELETE, "Delete…", icon_name=Icon.DELETE, color="red"
+                        ),
+                    ],
+                ),
             ),
             html.Details(
                 [
@@ -275,20 +299,6 @@ def render_pinned_runs(store: DataStore[...], project_id: int, flt: PinFilter) -
                     ),
                 ],
                 open=bool(flt.pinned_by or flt.experiment is not None or flt.q),
-            ),
-            compare_pins_menu(_run_list.RunListSurface.PROJECT, counts),
-            _run_list.action_bar(
-                _run_list.RunListSurface.PROJECT,
-                *pin_menus(_run_list.RunListSurface.PROJECT),
-                compare_menu(_run_list.RunListSurface.PROJECT, addable_comparisons(store, project_id)),
-                *_run_list.mark_actions(_run_list.RunListSurface.PROJECT, store, project_id),
-                _run_list.simple_action(
-                    _run_list.RunListSurface.PROJECT,
-                    _run_list.RunAction.DELETE,
-                    "Delete",
-                    icon_name=Icon.DELETE,
-                    color="red",
-                ),
             ),
             html.Div(pinned_runs_list(store, found, me, flt), id=PINNED_LIST_ID),
             dmc.Pagination(

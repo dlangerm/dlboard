@@ -71,7 +71,7 @@ Beside it, a `git_diff` chart shows a run's `git.diff` itself, a page of files a
 The server reads the diff and sends the page on show, so a large one costs the browser a page; only someone who can read the run sees it.
 
 ![A diff chart: a run's uncommitted changes to two files, each with its hunk, added lines green and removed lines red](images/git-diff-chart.png)
-The run compare (**Diff**) lists all of it as *Context*, beside the hyperparameters, so "Differences" shows the commit, the command or the package versions two runs did not share.
+The run compare (**Compare** › **Diff side by side**) lists all of it as *Context*, beside the hyperparameters, so "Differences" shows the commit, the command or the package versions two runs did not share.
 Nothing about it fails or holds up a run: what can't be found (no git, a notebook) is left out, and a server older than this answers with a warning.
 Turn parts off with `DLBOARD_CONTEXT_GIT`, `DLBOARD_CONTEXT_COMMAND` (if your arguments carry secrets) and `DLBOARD_CONTEXT_PACKAGES`, or `RunSettings(context=ContextSettings(...))`.
 Environment variables are never recorded.

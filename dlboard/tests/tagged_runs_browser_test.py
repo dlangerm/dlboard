@@ -43,8 +43,10 @@ def test_the_bar_tags_the_selected_runs_and_untags_them(
     tagged = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .dl-run-tag", has_text="baseline")
 
     rows.nth(0).locator(".ag-selection-checkbox input").check()
-    bar.get_by_placeholder("tag").fill(" Baseline")
-    bar.get_by_role("button", name="Tag", exact=True).click()
+    bar.get_by_role("button", name="Tags").click()
+    tags = page.get_by_role("dialog").filter(has=page.get_by_placeholder("Tag name"))
+    tags.get_by_placeholder("Tag name").fill(" Baseline")
+    tags.get_by_role("button", name="Add", exact=True).click()
     expect(page.get_by_text("Tagged 1 run 'baseline'")).to_be_visible()
     expect(tagged).to_have_count(1)
 
@@ -56,11 +58,14 @@ def test_the_bar_tags_the_selected_runs_and_untags_them(
     expect(rows).to_have_count(1)
     page.keyboard.press("Escape")
 
-    bar.get_by_role("button", name="Untag", exact=True).click()
+    # What was typed is still in the box, which the bar keeps as it is drawn again.
+    bar.get_by_role("button", name="Tags").click()
+    tags.get_by_role("button", name="Remove", exact=True).click()
     expect(page.get_by_text("Took 'baseline' off 1 run")).to_be_visible()
     expect(tagged).to_have_count(0)
 
     # The project keeps the tag, and the box offers it to whoever types part of it.
-    bar.get_by_placeholder("tag").fill("BASE")
+    bar.get_by_role("button", name="Tags").click()
+    tags.get_by_placeholder("Tag name").fill("BASE")
     expect(page.get_by_role("option", name="baseline")).to_be_visible()
     assert console_errors == []

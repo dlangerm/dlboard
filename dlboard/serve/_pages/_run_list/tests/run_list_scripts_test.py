@@ -1,6 +1,6 @@
 """
-A run list's scripts: `action_gate.js`, `cell_gate.js`, `click_gate.js`, `selection_bar.js`, `hparam_cols_changed.js`,
-`reload_page.js` and `apply_row_updates.js`.
+A run list's scripts: `action_gate.js`, `cell_gate.js`, `click_gate.js`, `selection_bar.js`, `clear_selection.js`,
+`hparam_cols_changed.js`, `reload_page.js` and `apply_row_updates.js`.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from dlboard.serve._pages._run_list import RunAction, RunActionRequest
 from dlboard.serve._pages._run_list._bar import (
     _ACTION_GATE_JS,
     _CELL_GATE_JS,
+    _CLEAR_SELECTION_JS,
     _CLICK_GATE_JS,
     _SELECTION_BAR_JS,
 )
@@ -134,7 +135,23 @@ def test_the_bar_shows_once_a_row_is_selected_and_says_how_many(
 ) -> None:
     shown = script_page.call(_SELECTION_BAR_JS.source, selected)
 
-    assert shown == [{"display": "block" if count else "none"}, f"{count} selected"]
+    assert shown == [{"display": "flex" if count else "none"}, str(count)]
+
+
+@pytest.mark.parametrize(
+    ("clicks", "ready", "cleared"), [(None, True, False), (1, True, True), (1, False, False)]
+)
+def test_clear_deselects_every_row_of_a_drawn_grid_once_clicked(
+    script_page: ScriptPage, clicks: int | None, ready: bool, cleared: bool
+) -> None:
+    script_page.grid("grid", [{"run_id": 1}, {"run_id": 2}], selected=[0, 1], ready=ready)
+
+    assert script_page.call(_CLEAR_SELECTION_JS.source, clicks, "grid") == NO_UPDATE
+    assert (
+        script_page.call(_CLEAR_SELECTION_JS.source, 1, None) == NO_UPDATE
+    )  # no grid drawn: nothing to clear
+
+    assert script_page.grid_state("grid")["selected"] == ([] if cleared else [0, 1])
 
 
 @pytest.mark.parametrize(

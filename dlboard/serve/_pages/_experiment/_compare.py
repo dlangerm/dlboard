@@ -12,16 +12,17 @@ import typing
 from typing import TYPE_CHECKING, Any
 
 import dash_mantine_components as dmc
+from dash import html
 
 from dlboard import models
 from dlboard.models import PinColor
 from dlboard.serve import Icon, get_current_user, get_data_store, icon
 from dlboard.serve._backend._comparison_settings import ComparisonSettings
+from dlboard.serve._pages import _run_list
 from dlboard.serve._pages._dash_helpers import NoticeColor, notice
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment._page_repository import unique_comparison_name
 from dlboard.serve._pages._pins._pin_view import pin_glyph
-from dlboard.serve._pages._run_list import RunAction, RunActionRequest, RunListSurface
 from dlboard.serve._pages._run_list._ids import action_button
 from dlboard.serve._url import relative_path
 
@@ -51,38 +52,40 @@ def addable_comparisons(store: DataStore[...], project_id: int) -> list[Comparis
 
 
 def compare_menu(
-    surface: RunListSurface,
+    surface: _run_list.RunListSurface,
     addable: Sequence[ComparisonSummary],
     *,
     current: int | None = None,
     here: bool = False,
+    diff: bool = False,
 ) -> Component:
     """
     A menu that starts a comparison of the selected runs, or adds them to one of `addable` (not `current`, the one on screen).
 
     `here` (the page is an editable comparison) makes the first item add to `current` rather than start a new one: a view is
     not forked by a change to the runs it draws. Offers a bounded few of the others: a project can have as many comparisons
-    as its people make.
+    as its people make. `diff` (the page has the A/B modal) offers that first: both are ways to look at runs together.
     """
     buttons = action_button(surface)
     others = [c for c in addable if c.id != current][:OFFERED_COMPARISONS]
     return dmc.Menu(
         [
-            dmc.MenuTarget(
-                dmc.Button(
-                    "Compare",
-                    variant="light",
-                    color="gray",
-                    size="compact-xs",
-                    leftSection=icon(Icon.COMPARE),
-                    rightSection=icon(Icon.CHEVRON_DOWN),
-                )
-            ),
+            dmc.MenuTarget(_run_list.menu_button("Compare")),
             dmc.MenuDropdown(
                 [
+                    *(
+                        [
+                            _run_list.menu_action(
+                                surface, _run_list.RunAction.DIFF, "Diff side by side", icon_name=Icon.COMPARE
+                            ),
+                            dmc.MenuDivider(),
+                        ]
+                        if diff
+                        else []
+                    ),
                     dmc.MenuItem(
                         "Add to this comparison" if here else "New comparison",
-                        id=buttons.of(RunAction.COMPARE_NEW),
+                        id=buttons.of(_run_list.RunAction.COMPARE_NEW),
                         leftSection=icon(Icon.ADD),
                     ),
                     *(
@@ -93,7 +96,7 @@ def compare_menu(
                                 dmc.MenuItem(
                                     c.name
                                     + ("" if c.owner_id == get_current_user().id else f" · {c.owner_name}"),
-                                    id=buttons.of(RunAction.COMPARE_ADD, comparison_id=c.id),
+                                    id=buttons.of(_run_list.RunAction.COMPARE_ADD, comparison_id=c.id),
                                 )
                                 for c in others
                             ),
@@ -109,50 +112,78 @@ def compare_menu(
     )
 
 
-def compare_pins_menu(
-    surface: RunListSurface, counts: Mapping[PinColor, int], *, here: bool = False
+def pins_menu(
+    surface: _run_list.RunListSurface,
+    counts: Mapping[PinColor, int],
+    chips: Component | None,
+    *,
+    here: bool = False,
 ) -> Component | None:
     """
-    A menu that compares every run of the project pinned in a colour: each colour a pin, with how many runs it holds.
+    A list's Pins menu, in its header: the `chips` that show only its runs pinned in some colours, and the colours to compare.
 
-    Needs no runs selected, since what it compares is what has been pinned. `here` adds those runs to the comparison on
-    screen instead of starting one. `None` when nothing is pinned.
+    Each colour to compare is a pin, with how many runs of the project it holds: a click compares them all, whoever pinned
+    them, or adds them to the comparison on screen (`here`). Neither needs a run selected. The menu's button is marked while a
+    chip is picked (`dl-pins-menu`'s style), as the list is then filtered by it. `None` when nothing is pinned.
     """
-    if not counts:
+    if not counts and chips is None:
         return None
     buttons = action_button(surface)
-    return dmc.Menu(
-        [
-            dmc.MenuTarget(
-                dmc.Button(
-                    "Compare pins",
-                    variant="subtle",
-                    color="gray",
-                    size="compact-xs",
-                    leftSection=icon(Icon.PIN),
-                    rightSection=icon(Icon.CHEVRON_DOWN),
-                )
-            ),
-            dmc.MenuDropdown(
-                [
-                    dmc.MenuItem(
-                        dmc.Group([pin_glyph(color), dmc.Text(str(counts[color]), size="sm")], gap="xs"),
-                        id=buttons.of(RunAction.COMPARE_PINS, color=color),
-                        **typing.cast(
-                            "dict[str, Any]",
-                            {
-                                "aria-label": f"{'Add' if here else 'Compare'} {color.value} pins"
-                                + (" to this comparison" if here else "")
-                            },
-                        ),
+    return html.Div(
+        dmc.Menu(
+            [
+                dmc.MenuTarget(
+                    dmc.Button(
+                        "Pins",
+                        variant="subtle",
+                        color="gray",
+                        size="compact-xs",
+                        leftSection=icon(Icon.PIN),
+                        rightSection=icon(Icon.CHEVRON_DOWN),
+                        className="dl-pins-target",
                     )
-                    for color in PinColor
-                    if color in counts
-                ]
-            ),
-        ],
-        position="bottom-start",
-        withinPortal=True,
+                ),
+                dmc.MenuDropdown(
+                    [
+                        *(
+                            [dmc.MenuLabel("Show only"), html.Div(chips, className="dl-pins-filter")]
+                            if chips is not None
+                            else []
+                        ),
+                        *([dmc.MenuDivider()] if chips is not None and counts else []),
+                        *(
+                            [dmc.MenuLabel("Add to this comparison" if here else "Compare all pinned")]
+                            if counts
+                            else []
+                        ),
+                        *(
+                            dmc.MenuItem(
+                                dmc.Group(
+                                    [pin_glyph(color), dmc.Text(str(counts[color]), size="sm")], gap="xs"
+                                ),
+                                id=buttons.of(_run_list.RunAction.COMPARE_PINS, color=color),
+                                **typing.cast(
+                                    "dict[str, Any]",
+                                    {
+                                        "aria-label": f"{'Add' if here else 'Compare'} {color.value} pins"
+                                        + (" to this comparison" if here else "")
+                                    },
+                                ),
+                            )
+                            for color in PinColor
+                            if color in counts
+                        ),
+                    ]
+                ),
+            ],
+            position="bottom-end",
+            # In the header's own tree, not a portal, so the button can be marked by the chips picked in it; fixed, so the
+            # sidebar's scrolling does not cut it off. Kept mounted, so the chips filter the list with it closed.
+            withinPortal=False,
+            floatingStrategy="fixed",
+            keepMounted=True,
+        ),
+        className="dl-pins-menu",
     )
 
 
@@ -257,7 +288,7 @@ def _add(run_ids: Collection[int], comparison_id: int) -> Compared:
 
 
 def compare(
-    request: RunActionRequest,
+    request: _run_list.RunActionRequest,
     *,
     project_id: int,
     layout: page_model.BasicExperimentPage | None,
@@ -271,16 +302,16 @@ def compare(
     compared is added to it, and no new comparison (a view with new runs in it) is made.
     """
     match request.action:
-        case RunAction.COMPARE_NEW if here is not None:
+        case _run_list.RunAction.COMPARE_NEW if here is not None:
             return _add_here(request.run_ids, here)
-        case RunAction.COMPARE_NEW:
+        case _run_list.RunAction.COMPARE_NEW:
             return _start(request.run_ids, project_id, layout)
-        case RunAction.COMPARE_ADD:
+        case _run_list.RunAction.COMPARE_ADD:
             if request.comparison_id is None:
                 msg = f"{request.action} takes a comparison"
                 raise ValueError(msg)
             return _add(request.run_ids, request.comparison_id)
-        case RunAction.COMPARE_PINS:
+        case _run_list.RunAction.COMPARE_PINS:
             if request.color is None:
                 msg = f"{request.action} takes a colour"
                 raise ValueError(msg)
@@ -293,17 +324,17 @@ def compare(
                 return _add_here(pinned, here)
             return _start(pinned, project_id, layout)
         case (
-            RunAction.DRAW
-            | RunAction.HIDE
-            | RunAction.DIFF
-            | RunAction.DELETE
-            | RunAction.PIN
-            | RunAction.UNPIN
-            | RunAction.REMOVE
-            | RunAction.KEEP
-            | RunAction.RELEASE
-            | RunAction.TAG
-            | RunAction.UNTAG
+            _run_list.RunAction.DRAW
+            | _run_list.RunAction.HIDE
+            | _run_list.RunAction.DIFF
+            | _run_list.RunAction.DELETE
+            | _run_list.RunAction.PIN
+            | _run_list.RunAction.UNPIN
+            | _run_list.RunAction.REMOVE
+            | _run_list.RunAction.KEEP
+            | _run_list.RunAction.RELEASE
+            | _run_list.RunAction.TAG
+            | _run_list.RunAction.UNTAG
         ):
             msg = f"{request.action} is not a comparison"
             raise ValueError(msg)
