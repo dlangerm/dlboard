@@ -22,7 +22,7 @@ from dlboard.serve import sql
 from dlboard.serve._backend._app_state import APP_STATE_ROW_ID, AppState
 from dlboard.serve._backend._comparison_settings import ComparisonSettings
 from dlboard.serve._backend._foreign_keys import ForeignKey, ForeignKeyKind
-from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, MetricRow
+from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, MetricRow, SeriesMark
 from dlboard.serve._backend._metric_sample_settings import MetricSampleSettings
 from dlboard.serve._backend._purge_work import blob_deletion
 from dlboard.serve._backend._schema_upgrade import run_migrations
@@ -589,10 +589,6 @@ def _distinct_keys(table: sa.Table, experiment_id: int) -> sa.CTE:
     return keys.union_all(sa.select(next_key).where(keys.c.key.is_not(None)))
 
 
-_COMPOUND_SELECT_TERMS: Final = 500
-"""How many SELECTs one `UNION ALL` may chain: SQLite's `SQLITE_LIMIT_COMPOUND_SELECT`, 500 by default."""
-
-
 def _named(
     rows: Sequence[tuple[Any, ...]],
     columns: Sequence[tuple[str, type[sa.types.TypeEngine[Any]]]],
@@ -602,8 +598,9 @@ def _named(
     """
     `rows` as a table of `columns`, to probe each by its index rather than hop through every value a table holds.
 
-    A UNION ALL of literals rather than VALUES: SQLite cannot name the columns of a VALUES list. Its cap on a
-    compound SELECT is why the literals are unioned in blocks under that cap, and the blocks unioned in turn.
+    A VALUES list, named by a WITH as SQLite cannot name the columns of one otherwise. Not a UNION ALL of a
+    SELECT each, which Postgres plans one by one: 8 ms for the 200 metrics of a batch, every time one is
+    logged.
 
     The values are written into the statement rather than bound, by the dialect's own escaping of a literal: thousands
     of them would pass the number of parameters one statement may bind (32,766 on some SQLite builds). And the
@@ -613,7 +610,7 @@ def _named(
     (SQLite's default is 1,000,000 bytes: about 20,000 names of 30 characters).
     """
     if not rows:
-        msg = f"cannot name no rows as table {name!r}: a UNION ALL needs a SELECT"
+        msg = f"cannot name no rows as table {name!r}: a VALUES list needs a row"
         raise ValueError(msg)
     # A driver that takes `%s` parameters has its dialect write a `%` in a literal twice, and so does `text` for the
     # whole statement: it is written once here, for `text` to do it.
@@ -622,21 +619,17 @@ def _named(
         cast("Callable[[object], str]", sql_type().literal_processor(dialect=dialect))
         for _, sql_type in columns
     ]
-    blocks = [
-        "SELECT * FROM ("
-        + " UNION ALL ".join(
-            "SELECT "
-            + ", ".join(
-                f"{escape(value).replace('%%', percent)} AS {column}"
-                for value, escape, (column, _) in zip(row, escapes, columns, strict=True)
-            )
-            for row in block
-        )
-        + f") AS block_{at}"
-        for at, block in enumerate(itertools.batched(rows, _COMPOUND_SELECT_TERMS))
-    ]
+    values = ", ".join(
+        "("
+        + ", ".join(escape(value).replace("%%", percent) for value, escape in zip(row, escapes, strict=True))
+        + ")"
+        for row in rows
+    )
+    statement = (
+        f"WITH listed({', '.join(column for column, _ in columns)}) AS (VALUES {values}) SELECT * FROM listed"
+    )
     # A `:` is how `text` marks a parameter of its own, and `\:` is how it is told there is none.
-    text = " UNION ALL ".join(blocks).replace(":", "\\:")
+    text = statement.replace(":", "\\:")
     return (
         sa.text(text).columns(*(sa.column(column, sql_type()) for column, sql_type in columns)).subquery(name)
     )
@@ -943,9 +936,19 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         A no-op by default: SQLite has no such switch for one transaction.
         """
 
-    def _touch(self, experiment_ids: Collection[int], change: _Touch, *, seen: Collection[int] = ()) -> None:
+    def _touch(
+        self,
+        experiment_ids: Collection[int],
+        change: _Touch,
+        *,
+        seen: Collection[int] = (),
+        logged: Collection[models.LoggedMetrics] = (),
+    ) -> None:
         """
         Move on each experiment's counter a live page polls for `change` (`_Touch`), and note the runs `seen` (`_seen`).
+
+        A run whose `logged` metrics landed behind what it had logged has that counted in the same
+        transaction, so a page that finds the experiment changed finds the rewritten series changed too.
 
         One transaction, which does not wait for the disk to commit (`_skip_flush`), after the write's own commit, not
         folded into it: every write to an experiment moves its counter on, so the experiment's row would be locked for as
@@ -972,8 +975,10 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 conn.execute(
                     sa.update(experiments).where(experiments.c.id.in_(set(experiment_ids))).values(values)
                 )
-            if seen:
-                conn.execute(self._seen(seen))
+            # Built on `_named` when metrics were logged, so kept out of the statement cache: see `_execute`.
+            uncached: dict[str, Any] = {"compiled_cache": None} if logged else {}
+            for note in self._seen(seen, logged) if seen else ():
+                conn.execute(note, execution_options=uncached)
 
     def get_project_stats(self) -> dict[int, models.ProjectStats]:
         """Every (non-deleted) project's activity; a project with no experiments is simply absent."""
@@ -1680,32 +1685,83 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             ],
             live_runs={m.run_id for m in metric},
         )
-        self._touch({m.experiment_id for m in metric}, _Touch.ACTIVITY, seen={m.run_id for m in metric})
+        self._touch(
+            {m.experiment_id for m in metric},
+            _Touch.ACTIVITY,
+            seen={m.run_id for m in metric},
+            logged=metric,
+        )
 
-    def _seen(self, run_ids: Collection[int]) -> sa.Update:
+    def _seen(
+        self, run_ids: Collection[int], logged: Collection[models.LoggedMetrics] = ()
+    ) -> Iterator[sa.Update]:
         """
         Note that `run_ids` were heard from now: their `last_seen_at`, and a run that was given up as lost runs again.
 
         At most once every `_SEEN_EVERY` a run (a lost run at once): its batches arrive every few seconds, and a write
         each would be a write per batch more on `Run`. Run by `_touch`, and self-healing as it is: the next batch notes the
         run again.
+
+        A run that `logged` metrics behind what it had logged already has that counted with it
+        (`Run.rewrites`), in the same statement, so that a batch waits on no other. More than one only for a
+        batch of more than `_IN_BATCH` series.
         """
         runs, now = self._tables[models.Run], pendulum.now(pendulum.UTC)
         lost = runs.c.lost_at.is_not(None)
-        return (
-            sa.update(runs)
-            .where(
-                runs.c.id.in_(set(run_ids)),
-                sa.or_(runs.c.last_seen_at.is_(None), runs.c.last_seen_at < now - _SEEN_EVERY, lost),
+        latest: dict[tuple[int, int, str], int] = {}
+        for entry in logged:
+            for key in entry.metrics:
+                series = (entry.run_id, entry.experiment_id, key)
+                latest[series] = max(entry.step, latest.get(series, entry.step))
+        for series_steps in itertools.batched(latest.items(), _IN_BATCH) if latest else [()]:
+            went_back = self._went_back([(*series, step) for series, step in series_steps])
+            yield (
+                sa.update(runs)
+                .where(
+                    runs.c.id.in_(set(run_ids)),
+                    sa.or_(
+                        runs.c.last_seen_at.is_(None),
+                        runs.c.last_seen_at < now - _SEEN_EVERY,
+                        lost,
+                        went_back,
+                    ),
+                )
+                .values(
+                    last_seen_at=now,
+                    status=sa.case((lost, models.RunStatus.RUNNING.value), else_=runs.c.status),
+                    ended_at=sa.case((lost, sa.null()), else_=runs.c.ended_at),
+                    done_at=sa.case((lost, sa.null()), else_=runs.c.done_at),
+                    lost_at=None,
+                    rewrites=runs.c.rewrites + sa.case((went_back, 1), else_=0),
+                )
             )
-            .values(
-                last_seen_at=now,
-                status=sa.case((lost, models.RunStatus.RUNNING.value), else_=runs.c.status),
-                ended_at=sa.case((lost, sa.null()), else_=runs.c.ended_at),
-                done_at=sa.case((lost, sa.null()), else_=runs.c.done_at),
-                lost_at=None,
-            )
+
+    def _went_back(self, written: Sequence[tuple[int, int, str, int]]) -> sa.ColumnElement[bool]:
+        """
+        Whether a run (of the statement this is put in) has a later step of a metric than the last just `written` of it.
+
+        Each of `written` is a run, its experiment, a key and the last step of it in a batch. A batch that
+        holds a series' last step is its newest write, which `metric_series_marks` tells it by, so only one
+        that ends behind it counts. Asked once the batch is committed, so of two of one run written at once,
+        whichever commits last sees the other.
+        """
+        if not written:
+            return sa.false()
+        m, runs = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
+        columns = [
+            ("run_id", sa.Integer),
+            ("experiment_id", sa.Integer),
+            ("key", sa.String),
+            ("step", sa.Integer),
+        ]
+        batch = _named(written, columns, "written", self._engine.dialect)
+        later = sa.exists().where(
+            m.c.experiment_id == batch.c.experiment_id,
+            m.c.key == batch.c.key,
+            m.c.run_id == batch.c.run_id,
+            m.c.step > batch.c.step,
         )
+        return runs.c.id.in_(sa.select(batch.c.run_id).where(later))
 
     def heartbeat(self, run_id: int) -> None:
         """A run's client says it is alive, between batches (a long evaluation): as `_seen`."""
@@ -2211,6 +2267,30 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             sa.select(named.c.key, sa.func.coalesce(longest, 0)).order_by(named.c.key), uncached=True
         )
         return [MetricKeySummary(key, max_steps_per_run) for key, max_steps_per_run in rows]
+
+    def metric_series_marks(
+        self, experiment_id: int, keys: frozenset[str], *, run_ids: frozenset[int] | None
+    ) -> list[SeriesMark]:
+        """How far each live run's series of each of `keys` has been written, by one probe of the index for each."""
+        if not keys:
+            return []
+        m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
+        named = _named_keys(keys, self._engine.dialect)
+        newest = (
+            sa.select(m.c.id)
+            .where(*_series(m, experiment_id, named.c.key, r.c.id))
+            .order_by(m.c.step.desc(), m.c.id.desc())
+            .limit(1)
+            .correlate(named, r)
+            .scalar_subquery()
+        )
+        rows = self._execute(
+            sa.select(r.c.id, named.c.key, newest, r.c.rewrites)
+            .select_from(named.join(r, sa.true()))
+            .where(*_live_runs(r, experiment_id), *_runs_among(r.c.id, run_ids)),
+            uncached=True,
+        )
+        return [SeriesMark._make(row) for row in rows if row[2] is not None]
 
     def fetch_series_band(
         self,

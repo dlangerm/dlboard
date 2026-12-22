@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from pydantic import AnyUrl
     from werkzeug.datastructures import FileStorage
 
-    from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary
+    from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, SeriesMark
     from dlboard.serve._backend._run_guards import RunGuard
 
 
@@ -593,6 +593,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
     def summarize_metric_steps(self, experiment_id: int, keys: frozenset[str]) -> list[MetricKeySummary]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.summarize_metric_steps(experiment_id, keys)
+
+    def metric_series_marks(
+        self, experiment_id: int, keys: frozenset[str], *, run_ids: frozenset[int] | None
+    ) -> list[SeriesMark]:
+        self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
+        return self._inner.metric_series_marks(experiment_id, keys, run_ids=run_ids)
 
     def fetch_series_band(
         self,

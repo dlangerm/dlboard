@@ -53,7 +53,7 @@ from dlboard.serve._backend._data_store import ARTIFACT_STORE
 from dlboard.serve._backend._metric_frame import MetricFrame
 from dlboard.serve._custodian import TaskContext, get_system_task_store, registered_tasks
 from dlboard.serve._custodian._supervisor import CustodianSettings
-from dlboard.serve._pages._experiment._panel_data import PanelData, WideHistory
+from dlboard.serve._pages._experiment._panel_data import NO_STAMP, PanelData, WideHistory
 from dlboard.serve._url import URL_JS
 from dlboard.serve.telemetry import LOGS, METRICS, _instrument
 
@@ -882,6 +882,10 @@ class OneFrame:
     def wide_history(self, chart: models.ChartInstance[Any, Any]) -> WideHistory | None:  # noqa: ARG002
         """Never too wide: the frame is the test's own."""
         return None
+
+    def stamp(self, chart: models.ChartInstance[Any, Any]) -> str:  # noqa: ARG002
+        """None: the frame was read from no store."""
+        return NO_STAMP
 
 
 def panel_data_of(wide: pd.DataFrame) -> PanelData:

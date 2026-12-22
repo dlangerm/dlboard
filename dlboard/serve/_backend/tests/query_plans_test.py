@@ -48,6 +48,7 @@ _COUNTED_BY_PAGE = "(page_id, run_id)"
 _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     "summarize_metric_keys": lambda s, e: s.summarize_metric_keys(e),
     "summarize_metric_steps": lambda s, e: s.summarize_metric_steps(e, frozenset({"loss"})),
+    "metric_series_marks": lambda s, e: s.metric_series_marks(e, frozenset({"loss"}), run_ids=None),
     "fetch_series_band": lambda s, e: s.fetch_series_band(e, groups={"loss": ""}, run_ids=None, grid=4),
     "summarize_histogram_keys": lambda s, e: s.summarize_histogram_keys(e),
     "summarize_artifact_keys": lambda s, e: s.summarize_artifact_keys(e),

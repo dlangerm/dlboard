@@ -181,7 +181,7 @@ To log into a run that already exists instead of creating one — resuming it, o
 
 **How much to log.**
 How often you log decides how fast a chart of it draws.
-A line chart reads every point logged of its metrics for the runs shown, then thins them to `max_points` (500 by default) per run to draw, so it costs what was logged, not what is drawn: about 5 ms per thousand points on a laptop, which a live update repeats for each open panel.
+A line chart reads every point logged of its metrics for the runs shown, then thins them to `max_points` (500 by default) per run to draw, so it costs what was logged, not what is drawn: about 5 ms per thousand points on a laptop, which a live update repeats for each chart whose metrics were logged to since the last one.
 Only a series longer than `DLBOARD_SAMPLE_METRICS_OVER` (40,000 values, a system metric of a run of days) is read as a sample of about 4,000 of its steps instead, which costs the same however long the run trained; a spike between two sampled steps is not drawn.
 A line chart's "read sample size" (or its panel's, or the page's) reads a larger sample, which catches more of them and takes longer, or a smaller one, which is faster.
 The run list, the lists of metrics and artifacts, a bar chart of each run's latest value (its default) and a table with a row per run do not grow with the steps logged; a bar chart that aggregates the steps of each run (`mean`, `sum`, ...) reads every one, as a line chart does.

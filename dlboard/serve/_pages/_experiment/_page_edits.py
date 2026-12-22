@@ -12,10 +12,10 @@ never to the browser's copy of it: a copy can be stale, and writing it back woul
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Annotated, Any
 
-from dash import State, no_update
+from dash import NoUpdate, State, no_update
 from structlog.stdlib import get_logger
 
 from dlboard.serve import get_data_store
@@ -32,9 +32,10 @@ from dlboard.serve._pages._experiment._panel_view import accordion_view, resolve
 from dlboard.serve._pages._experiment._shown_runs import page_scope
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from dash import html
+    from dash.development.base_component import Component
 
     from dlboard import models
     from dlboard.models import DataStore
@@ -174,6 +175,7 @@ def fetch_open_panel_dataframes(
     page: BasicExperimentPage,
     chart_ids: list[chart_view.ChartID],
     paging: Paging,
+    shown: Mapping[tuple[str, int | None], panel_data.DrawnFrom],
 ) -> tuple[dict[str, panel_data.PanelData], bool]:
     """
     Fetch the dataframe of each panel with charts on screen, for just those charts -- once per panel.
@@ -183,67 +185,110 @@ def fetch_open_panel_dataframes(
     panels are open. And not for the panel's other charts: only one page of them is on screen (see
     `Paging`), so a redraw costs what that page does, however many charts the panel holds. Of the runs the page draws
     (`page_scope`): an experiment's shown runs, or a comparison's but the ones the viewer hid.
+
+    Nor for a chart that still has the stamp it was drawn with (`shown`): its data has not changed, which its
+    stamp tells without reading it. A panel of such charts alone is not in what is returned.
     """
     scope = page_scope(store, page, paging.hidden, paging.focus)
     names = panel_data.experiment_names(store, scope)
     panels_by_name = {p.name: p for p in page.panels}
-    mounted: dict[str, set[int]] = {}
-    for chart_id in chart_ids:
-        if chart_id.index is not None:
-            mounted.setdefault(chart_id.panel, set()).add(chart_id.index)
-    dataframes: dict[str, panel_data.PanelData] = {}
+    on_screen = {
+        (at.panel, at.index): panel.charts[at.index]
+        for at in chart_ids
+        if (panel := panels_by_name.get(at.panel)) is not None
+        and at.index is not None
+        and at.index < len(panel.charts)
+    }
     reads = panel_data.ExperimentReads(store)  # its metric names and run names, read once for every panel
     ok = True
-    for panel_name, indexes in mounted.items():
-        panel = panels_by_name.get(panel_name)
-        if panel is None:
-            continue
-        shown = panel.model_copy(update={"charts": [c for i, c in enumerate(panel.charts) if i in indexes]})
+    try:
+        stamps = panel_data.chart_stamps(store, scope, on_screen.values(), names, reads)
+    except Exception:  # noqa: BLE001 -- with no stamps every chart is read, and the badge says something failed
+        _log.exception("Failed to stamp the charts on screen for a redraw")
+        stamps, ok = dict[str, str](), False
+    stale: dict[str, list[models.ChartInstance[Any, Any]]] = {}
+    for (panel_name, index), chart in on_screen.items():
+        drawn_from = shown.get((panel_name, index))
+        if drawn_from is None or not drawn_from.is_current(stamps.get(chart.id, panel_data.NO_STAMP)):
+            stale.setdefault(panel_name, []).append(chart)
+    dataframes: dict[str, panel_data.PanelData] = {}
+    for panel_name, charts in stale.items():
+        panel = panels_by_name[panel_name].model_copy(update={"charts": charts})
         try:
-            dataframes[panel_name] = panel_data.scope_panel_data(store, scope, shown, names, reads)
+            data = panel_data.scope_panel_data(store, scope, panel, names, reads)
         except Exception:  # noqa: BLE001 -- one bad panel must not break the whole redraw
             _log.exception("Failed to fetch panel %r for a redraw", panel_name)
             ok = False
+        else:
+            dataframes[panel_name] = replace(data, stamps=stamps)
     return dataframes, ok
+
+
+type ChartBodies = list[list[Component] | NoUpdate]
+"""
+A value for the `children` of each chart body on screen (`CHART_BODY.all()`): `no_update` for one left as it
+is.
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class Redrawn:
+    """What a redraw in place changes of the charts on screen."""
+
+    bodies: ChartBodies
+    """What `CHART_BODY.all()`'s `children` become: `no_update` for each chart whose data has not changed."""
+    stamps: Mapping[tuple[str, int | None], str]
+    """
+    The stamp now of each chart that was read again and found to show the same data (a batch sent twice, say).
+
+    Its body is left alone, so its stamp has to be moved on by itself, or every poll after would read it
+    again.
+    """
+    ok: bool
+    """Whether everything was read and drawn."""
 
 
 def refresh_chart_bodies(
     chart_ids: list[chart_view.ChartID],
     panels_by_name: dict[str, models.PanelInstance[Any, Any]],
     dataframes: dict[str, panel_data.PanelData],
-    shown: dict[tuple[str, int | None], str],
+    shown: Mapping[tuple[str, int | None], panel_data.DrawnFrom],
     page_size: int,
-) -> tuple[list[Any], bool]:
+) -> Redrawn:
     """
     The new body of each chart whose data is no longer what its on-screen body was drawn from.
 
-    `shown` is the `chart_data_fingerprint` each chart's body carries (`chart_body`); one that still
-    matches what the data says now is left alone (`no_update`).
+    `shown` is what each chart's body says it was drawn from (`chart_body`); one that still has the stamp or
+    the fingerprint of the data as it is now is left alone (`no_update`).
     """
-    contents: list[Any] = []
+    contents: ChartBodies = []
+    stamps: dict[tuple[str, int | None], str] = {}
     ok = True
     for chart_id in chart_ids:
         panel_name, index = chart_id.panel, chart_id.index
         panel = panels_by_name.get(panel_name)
         data = dataframes.get(panel_name)
+        drawn_from = shown.get((panel_name, index))
         if panel is None or data is None or index is None or index >= len(panel.charts):
             contents.append(no_update)
             continue
+        chart = panel.charts[index]
+        stamp = data.stamp(chart)
+        if drawn_from is not None and drawn_from.is_current(stamp):
+            contents.append(no_update)
+            continue
         try:
-            frame = data.for_chart(panel.charts[index])
-            if panel_data.chart_data_fingerprint(frame) == shown.get((panel_name, index)):
+            fingerprint = panel_data.chart_data_fingerprint(data.for_chart(chart))
+            if drawn_from is not None and fingerprint == drawn_from.fingerprint:
                 contents.append(no_update)
+                stamps[panel_name, index] = stamp
             else:
-                contents.append(
-                    chart_view.chart_body(
-                        panel, index, frame, page_size, wide=data.wide_history(panel.charts[index])
-                    )
-                )
+                contents.append(chart_view.chart_body(panel, index, data, page_size))
         except Exception:  # noqa: BLE001 -- one bad chart must not break the whole redraw
             _log.exception("Failed to redraw chart %r", f"{panel_name}:{index}")
             contents.append(no_update)
             ok = False
-    return contents, ok
+    return Redrawn(contents, stamps, ok)
 
 
 class ChartsOnScreen(CallbackStates):
@@ -259,22 +304,29 @@ class ChartsOnScreen(CallbackStates):
     chart_ids: Annotated[list[chart_view.ChartID], State(chart_view.CHART_BODY.all(), "id")]
     fingerprint_ids: Annotated[list[chart_view.ChartID], State(chart_view.CHART_FINGERPRINT.all(), "id")]
     fingerprints: Annotated[list[str], State(chart_view.CHART_FINGERPRINT.all(), "children")]
+    stamp_ids: Annotated[list[chart_view.ChartID], State(chart_view.CHART_STAMP.all(), "id")]
+    stamps: Annotated[list[str], State(chart_view.CHART_STAMP.all(), "children")]
 
-    def unchanged(self) -> list[Any]:
+    def unchanged(self) -> ChartBodies:
         """The value of `CHART_BODY.all()`'s `children` that leaves every chart as it is."""
         return [no_update] * len(self.chart_ids)
 
-    def redraw(
-        self, store: DataStore[...], page: BasicExperimentPage, paging: Paging
-    ) -> tuple[list[Any], bool]:
-        """A new body for each chart on screen whose data, as `page` and `paging` draw it, changed; and whether all read."""
+    def restamped(self, stamps: Mapping[tuple[str, int | None], str]) -> list[str | NoUpdate]:
+        """The value of `CHART_STAMP.all()`'s `children` that moves on the `stamps` given, and leaves the rest."""
+        return [stamps.get((i.panel, i.index), no_update) for i in self.stamp_ids]
+
+    def redraw(self, store: DataStore[...], page: BasicExperimentPage, paging: Paging) -> Redrawn:
+        """A new body for each chart on screen whose data, as `page` and `paging` draw it, changed."""
         page = page.drawn()
-        dataframes, fetched = fetch_open_panel_dataframes(store, page, self.chart_ids, paging)
+        stamps = {(i.panel, i.index): s for i, s in zip(self.stamp_ids, self.stamps, strict=True)}
         shown = {
-            (i.panel, i.index): fingerprint
+            (i.panel, i.index): panel_data.DrawnFrom(
+                fingerprint, stamps.get((i.panel, i.index), panel_data.NO_STAMP)
+            )
             for i, fingerprint in zip(self.fingerprint_ids, self.fingerprints, strict=True)
         }
-        contents, drawn = refresh_chart_bodies(
+        dataframes, fetched = fetch_open_panel_dataframes(store, page, self.chart_ids, paging, shown)
+        redrawn = refresh_chart_bodies(
             self.chart_ids, {p.name: p for p in page.panels}, dataframes, shown, paging.sizes.charts
         )
-        return contents, fetched and drawn
+        return replace(redrawn, ok=fetched and redrawn.ok)

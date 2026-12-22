@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 import dash_mantine_components as dmc
 import pendulum
-from dash import Dash, Input, Output, State, html, no_update
+from dash import Dash, Input, NoUpdate, Output, State, html, no_update
 from dash.dcc import Interval, Store
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from structlog.stdlib import get_logger
@@ -135,15 +135,18 @@ def register_live_update_callbacks(app: Dash) -> None:
     # flash a coarser rebuild would cause. Moves `STATE_LAST_KNOWN_REVISION` on, which the navbar
     # run-comparison table (`_runs_table.py`) listens to and reads its own data for.
     #
-    # Each open *panel* is still fetched only once per tick (``edits.ChartsOnScreen.redraw`, as a Show or Hide does
-    # the initial render makes) -- "Auto-generate charts" routinely groups several charts sharing a
-    # panel, and fetching once per panel rather than once per chart keeps this poll's per-tick cost
-    # proportional to how many panels are open, not how many charts they hold. Each chart's own
-    # `chart_data_fingerprint` (of its own frame of what the panel read) is what
-    # decides whether *that* chart's body actually needs to be replaced -- compared with the one the body
-    # on screen carries, so a chart that was just mounted is not redrawn for nothing. ---
+    # Most charts are not read at all: each is stamped first (`_panel_data.chart_stamps`), by a probe of each
+    # series that costs the same however much was logged, and one whose stamp is the one its body carries has
+    # nothing new. For the rest, each open *panel* is fetched only once per tick
+    # (``edits.ChartsOnScreen.redraw`, as a Show or Hide does the initial render makes) -- "Auto-generate
+    # charts" routinely groups several charts sharing a panel, and fetching once per panel rather than once
+    # per chart keeps this poll's per-tick cost proportional to how many panels are open, not how many charts
+    # they hold. Each chart's own `chart_data_fingerprint` (of its own frame of what the panel read) is what
+    # decides whether *that* chart's body actually needs to be replaced -- compared with the one the body on
+    # screen carries, so a chart that was just mounted is not redrawn for nothing. ---
     @app.callback(
         Output(chart_view.CHART_BODY.all(), "children"),
+        Output(chart_view.CHART_STAMP.all(), "children"),
         Output(STATE_LAST_KNOWN_REVISION, "data", allow_duplicate=True),
         Output(STATE_LAST_FETCH_AT, "data", allow_duplicate=True),
         Output(LIVE_STATUS_ID, "children"),
@@ -154,7 +157,14 @@ def register_live_update_callbacks(app: Dash) -> None:
     )
     def poll_for_updates(
         _n_intervals: int, states: dict[str, Any]
-    ) -> tuple[list[Any], Any, Any, Component, Any]:
+    ) -> tuple[
+        edits.ChartBodies,
+        list[str | NoUpdate],
+        str | NoUpdate,
+        str | NoUpdate,
+        Component,
+        int | NoUpdate,
+    ]:
         polled = _PollStates.model_validate(states)
         drawn = page_model.BasicExperimentPage.model_validate_json(polled.page_json)
         store = get_data_store()
@@ -187,21 +197,36 @@ def register_live_update_callbacks(app: Dash) -> None:
         table_behind = polled.run_table_revision not in {None, revision}
 
         if not ok or not experiments or (revision == polled.last_known_revision and not table_behind):
-            return polled.unchanged(), no_update, fetched_at, live_status_badge(ok=ok), notes_revision
+            return (
+                polled.unchanged(),
+                polled.restamped({}),
+                no_update,
+                fetched_at,
+                live_status_badge(ok=ok),
+                notes_revision,
+            )
 
         try:
             page = repo.load_page(store, repo.ref_of(drawn))
         except LookupError:  # a comparison that is gone, or no longer yours: nothing to draw it from
             _log.warning("Live-update poll found page %s gone", drawn.id)
-            return polled.unchanged(), no_update, fetched_at, live_status_badge(ok=False), notes_revision
-        contents, redrawn = polled.redraw(store, page, Paging.model_validate_json(polled.paging_json))
+            return (
+                polled.unchanged(),
+                polled.restamped({}),
+                no_update,
+                fetched_at,
+                live_status_badge(ok=False),
+                notes_revision,
+            )
+        redrawn = polled.redraw(store, page, Paging.model_validate_json(polled.paging_json))
         # The revision moves on only once every chart is drawn from it: kept back, the next tick tries a chart that
         # failed again (and the badge says so meanwhile), where moved on it would find "nothing changed" and say Live.
         return (
-            contents,
-            revision if redrawn else no_update,
+            redrawn.bodies,
+            polled.restamped(redrawn.stamps),
+            revision if redrawn.ok else no_update,
             fetched_at,
-            live_status_badge(ok=redrawn),
+            live_status_badge(ok=redrawn.ok),
             notes_revision,
         )
 

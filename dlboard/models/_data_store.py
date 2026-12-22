@@ -46,7 +46,7 @@ if typing.TYPE_CHECKING:
     from werkzeug.datastructures import FileStorage
 
     from dlboard import models
-    from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary
+    from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, SeriesMark
 
 
 Pace: typing.TypeAlias = Callable[[], AbstractContextManager[None]]
@@ -394,6 +394,17 @@ class DataStore(typing.Protocol[_P]):
         How many steps each of `keys` logged in a run, at most (see `MetricKeySummary`), judged on the newest runs.
 
         A key no live run logged comes back with 0. Probes only `keys`, so it costs what asking for them costs.
+        """
+        ...
+
+    def metric_series_marks(
+        self, experiment_id: int, keys: frozenset[str], *, run_ids: frozenset[int] | None
+    ) -> list[SeriesMark]:
+        """
+        How far each live run's series of each of `keys` has been written; none for a series nothing was logged to.
+
+        What a live page asks before it reads anything: series whose marks have not moved need not be read
+        again. One probe per run and key, however long the series are.
         """
         ...
 

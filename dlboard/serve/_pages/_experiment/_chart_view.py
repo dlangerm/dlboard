@@ -60,6 +60,8 @@ CHART_BODY: Final = ChartPattern("chart-body")
 """A chart item's body: the chart itself, what a live update replaces."""
 CHART_FINGERPRINT: Final = ChartPattern("chart-fingerprint")
 """The hidden node inside a `CHART_BODY` that carries the `chart_data_fingerprint` of the data it was drawn from."""
+CHART_STAMP: Final = ChartPattern("chart-stamp")
+"""The hidden node beside it that carries the `chart_stamps` stamp taken just before that data was read."""
 CHART_DRAFT: Final = ChartPattern("chart-draft")
 """
 Where the chart editor draws the chart being edited, in its own card: while it holds something, the card shows it in
@@ -164,31 +166,29 @@ def _refused(wide: WideHistory) -> Component:
 def chart_body(
     panel: models.PanelInstance[Any, Any],
     index: int,
-    dataframe: pd.DataFrame,
+    frames: ChartFrames,
     page_size: int,
-    *,
-    wide: WideHistory | None,
 ) -> list[Component]:
     """
-    What a chart item shows below its controls: the chart, and a hidden node holding the fingerprint it is drawn from.
+    What a chart item shows below its controls: the chart, and hidden nodes holding the fingerprint and stamp of its data.
 
-    The fingerprint travels with the DOM it describes (not in a store the page keeps beside it), so a
+    They travel with the DOM they describe (not in a store the page keeps beside it), so a
     chart mounted any way at all -- first load, a panel opening, a page of charts, an edit -- says what
     it was drawn from, and the poll redraws it only when that is no longer what the data says. A chart over
-    too many metrics' every step (`wide`, refused) shows why it is not drawn instead.
+    too many metrics' every step (a refused `WideHistory`) shows why it is not drawn instead.
     """
     chart = panel.charts[index]
-    fingerprint = html.Div(
-        chart_data_fingerprint(dataframe),
-        id=CHART_FINGERPRINT.of(panel.name, index),
-        hidden=True,
-    )
+    dataframe, wide = frames.for_chart(chart), frames.wide_history(chart)
+    drawn_from = [
+        html.Div(chart_data_fingerprint(dataframe), id=CHART_FINGERPRINT.of(panel.name, index), hidden=True),
+        html.Div(frames.stamp(chart), id=CHART_STAMP.of(panel.name, index), hidden=True),
+    ]
     drawn = (
         _refused(wide)
         if wide is not None and wide.refused
         else _draw_chart(panel, chart, chart.id, dataframe, page_size)
     )
-    return [drawn, fingerprint]
+    return [drawn, *drawn_from]
 
 
 def draft_view(
@@ -273,7 +273,6 @@ def render_chart_item(
     untouched one too.
     """
     chart = panel.charts[index]
-    dataframe, wide = frames.for_chart(chart), frames.wide_history(chart)
     context = models.RenderContext(columns=panel.grid_columns, page_size=page_size, chart_id=chart.id)
     lock = tooltipped_action_icon(
         Icon.KEPT if chart.locked else Icon.RELEASED,
@@ -332,7 +331,7 @@ def render_chart_item(
     # The badge (when present) must be a *sibling* of `hover_controls`, not nested inside it --
     # `dl-chart-controls`'s opacity:0-until-hover applies to its whole subtree, and this badge
     # is the one thing here that's supposed to stay visible without hovering.
-    badge = _read_badge(chart, wide)
+    badge = _read_badge(chart, frames.wide_history(chart))
     keeps_view = models.ChartTypeRegistry.keeps_viewer_state(chart)
     # A locked chart says so without a hover, as the badge does: it is drawn unlike its neighbours, and this is why.
     shown = [*([badge] if badge else []), *([lock] if chart.locked else [])]
@@ -347,7 +346,7 @@ def render_chart_item(
             hover_controls,
             *([_view_bar()] if keeps_view else []),
             html.Div(
-                chart_body(panel, index, dataframe, page_size, wide=wide),
+                chart_body(panel, index, frames, page_size),
                 id=CHART_BODY.of(panel.name, index),
                 className="dl-chart-body",
             ),
