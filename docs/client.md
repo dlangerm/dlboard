@@ -181,9 +181,14 @@ To log into a run that already exists instead of creating one — resuming it, o
 
 **How much to log.**
 How often you log decides how fast a chart of it draws.
-A line chart reads every point logged of its metrics for the runs shown, then thins them to `max_points` (500 by default) per run to draw, so it costs what was logged, not what is drawn: about 5 ms per thousand points on a laptop, which a live update repeats for each chart whose metrics were logged to since the last one.
-Only a series longer than `DLBOARD_SAMPLE_METRICS_OVER` (40,000 values, a system metric of a run of days) is read as a sample of about 4,000 of its steps instead, which costs the same however long the run trained; a spike between two sampled steps is not drawn.
-A line chart's "read sample size" (or its panel's, or the page's) reads a larger sample, which catches more of them and takes longer, or a smaller one, which is faster.
+A line chart of a run with up to `max_points` values of a metric (500 by default; a value per epoch, say) is drawn through every one.
+Of a longer run the database reads every value (faster on Postgres than on SQLite) and sends back the lowest and the highest in each of half as many slices of the steps: so a chart costs the browser no more however long the run trained, and still shows every spike.
+A point of such a line is not a value logged at its step, so the hover card gives the range of the slice's values and the steps it spans.
+A chart reads at most `DLBOARD_MAX_METRIC_VALUES` (500,000) values of a metric, so that a page of long runs still opens: 20 runs of 25,000 each, say.
+Of runs that logged more together, it draws the newest that fit, says how many it left out, and names them when you hover over that: show fewer runs to see them.
+What it does draw is never a sample, and the newest run is drawn however long it is, so one far over the limit is slow to open.
+The limit is each metric's own, so one dense metric leaves runs out of its own charts and of no other on the page.
+A line against another metric keeps to it for both, and is the slowest to open at the limit, as the server reads every value of the two to pair them.
 The run list, the lists of metrics and artifacts, a bar chart of each run's latest value (its default) and a table with a row per run do not grow with the steps logged; a bar chart that aggregates the steps of each run (`mean`, `sum`, ...) reads every one, as a line chart does.
 A table with a row per step sends every one of its rows to the browser, so past `DLBOARD_MAX_TABLE_ROWS` (5,000) it says how many instead of drawing them: a row per epoch, or per run, stays small.
 For a long run, log less often rather than expecting every step to be cheap:

@@ -34,6 +34,18 @@ pulls that section's body into the GitHub release notes and publishes both distr
 * **A line chart sends the browser only the points it draws.**
   Each run used to be filled in at every step any other run was drawn at, for the hover card to name every run's nearest value, so a chart of 20 runs that log at different steps sent some 60 numbers for each point on it.
   The browser now finds the nearest value itself, so the hover card says what it did, and a panel of 20 long runs sends a fifth to a twenty-fifth of what it used to when it opens or a live update redraws it.
+* **A line chart of a long run opens several times faster, and shows every spike.**
+  The server used to read every value of up to 40,000 a run and thin them itself.
+  The database now finds the lowest and the highest value in each slice of the steps (250 of them, half of `max_points`, by default), for every run with more than `max_points` values, and the chart is drawn through those.
+  A smoothed line is the same curve as before, over every value logged, and a grouped chart draws its runs' true mean in each slice.
+  On such a line a point stands for a slice, so the hover card gives the range of its values and the steps it spans rather than one value at one step.
+  A run of 500 values or fewer is drawn as before.
+  No line chart is drawn from a sample any more, so its "read sample size" setting is gone (a chart saved with one loads as before), and `DLBOARD_SAMPLE_METRICS_OVER` and `DLBOARD_METRIC_SAMPLE_SIZE` do nothing now.
+  Of runs that logged more than 500,000 values of a metric together (`DLBOARD_MAX_METRIC_VALUES`), a chart draws the newest that fit, says how many it left out, and names them.
+  A line against another metric, or with `sample` off, reads every value of both as before, and now has the same limit.
+  On a log axis, a smoothed line is now smoothed over every value, the ones at or below 0 included, so it is the curve a linear axis shows.
+  A panel's series bands are read together, where each chart of one used to be three queries of its own.
+  A `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_metric_slices`, and a `fetch_series_bands` in place of its `fetch_series_band`; and no metric may be logged under a name that starts with `slice__`.
 
 ## [0.29.1] - 2026-12-19
 

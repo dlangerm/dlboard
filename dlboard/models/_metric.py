@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple, TypeVar
 
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
@@ -11,7 +12,7 @@ from dlboard.models._column_affixes import COLUMN_PREFIXES, misread_metric_keys
 from dlboard.models._histogram import Histogram, UnderlyingHistogramTableEntry
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
 # Pre-3.12 `TypeVar` style: the client's floor is 3.10.
 _Logged = TypeVar("_Logged")
@@ -29,18 +30,31 @@ class MetricReduction(StrEnum):
     """
     How much of a metric's series a reader needs: what a store has to read to answer, and so what it costs.
 
-    Anything but `HISTORY` and `SAMPLED` is answered with a row per run and key (at the series' latest step for the
-    ones that have no step of their own), however many steps were logged -- see `DataStore.fetch_metrics`.
+    Anything but `HISTORY`, `SLICED` and `NEWEST_RUNS` is answered with a row per run and key (at the series'
+    latest step for the ones that have no step of their own), however many steps were logged -- see
+    `DataStore.fetch_metrics`.
     """
 
     HISTORY = "history"
     """Every step. A chart that draws the series itself, or one that has not said otherwise."""
-    SAMPLED = "sampled"
+    SLICED = "sliced"
     """
-    Every step of a series short enough to draw whole; of a longer one, enough of its steps to draw its line.
+    Every step of a series short enough to draw whole; of a longer one, the lowest and the highest value in
+    each slice of its steps, the slices the same for every run of a metric, so what is drawn of it hides none
+    of its spikes.
 
-    A line over the steps (or their timestamps) thins a long series to what it can draw anyway, so it need not read all
-    of it. Unlike the others, it is answered with many rows per run and key: a sample, evenly over the series' steps.
+    Of a metric whose runs logged too much to read them all, the newest that can be: which others logged it is
+    said (`left_out_column`), for the chart to say so.
+
+    The database reads every step, and sends back two rows a slice (`slice_low_column`):
+    `DataStore.fetch_metric_slices` answers it, not `fetch_metrics`.
+    """
+    NEWEST_RUNS = "newest_runs"
+    """
+    Every step, of as many of the newest runs of a metric as can be read together (`DLBOARD_MAX_METRIC_VALUES`).
+
+    For a chart that pairs its metrics by the steps they were logged at, which `SLICED` would not keep. The runs
+    left out are said as `SLICED` says them.
     """
     LATEST = "latest"
     FIRST = "first"
@@ -54,12 +68,10 @@ class MetricReduction(StrEnum):
         return self not in (MetricReduction.LATEST, MetricReduction.FIRST)
 
 
-MIN_SAMPLE_SIZE: Final = 2
+DEFAULT_SLICES: Final = 500
 """
-The fewest values a `SAMPLED` read may be asked for.
-
-A sample's spans of steps start at multiples of their width, so a series with steps both below 1 and above it needs two
-of them however wide they are: a sample of one could never be made.
+The most slices a long series is cut into, unless a chart asks for more: about one for each pixel of a line
+chart.
 """
 
 
@@ -73,21 +85,50 @@ class MetricReductions(BaseModel, frozen=True, extra="forbid"):
 
     default: MetricReduction = MetricReduction.HISTORY
     by_column: dict[str, MetricReduction] = Field(default_factory=dict)
-    sample_size: int | None = Field(default=None, ge=MIN_SAMPLE_SIZE)
-    """The most values `SAMPLED` reads of a long series; `None` for the server's own (`DLBOARD_METRIC_SAMPLE_SIZE`)."""
+    slices: int = Field(default=DEFAULT_SLICES, ge=1)
+    """
+    The most slices `SLICED` cuts a series' steps into: one of at most twice as many values is read whole.
+    """
+    slice_average: float | None = Field(default=None, ge=0, lt=1)
+    """
+    What average of each slice `SLICED` reads too, if any (`slice_average_column`): its mean at 0, and above
+    that the series smoothed with this weight, every value of it, as it stands at the slice's end.
+    """
 
     def of(self, column: str) -> MetricReduction:
         """How the metric called `column` is read."""
         return self.by_column.get(column, self.default)
 
-    @property
-    def samples(self) -> bool:
-        """Whether any metric is read `SAMPLED`."""
-        return MetricReduction.SAMPLED in (self.default, *self.by_column.values())
-
     def __hash__(self) -> int:
         """As a frozen model's, but its columns' reductions too, which a dict cannot be: so a `DataRequest` is a key."""
-        return hash((self.default, frozenset(self.by_column.items()), self.sample_size))
+        return hash(
+            (
+                self.default,
+                frozenset(self.by_column.items()),
+                self.slices,
+                self.slice_average,
+            )
+        )
+
+
+class SliceAverage(NamedTuple):
+    """An average of each slice of some metrics' steps (`MetricReductions.slice_average`)."""
+
+    metrics: frozenset[str] | None
+    """`None` for every metric."""
+    smoothing: float
+
+
+@dataclass(frozen=True, slots=True)
+class MetricSlicing:
+    """How `DataStore.fetch_metric_slices` cuts what it reads: see `MetricReductions`, whose fields these are."""
+
+    slices: int = DEFAULT_SLICES
+    averages: frozenset[SliceAverage] = frozenset()
+
+    def smoothings(self, metric: str) -> frozenset[float]:
+        """The weight of each average asked for of `metric`."""
+        return frozenset(a.smoothing for a in self.averages if a.metrics is None or metric in a.metrics)
 
 
 class UnderlyingMetricTableEntry(BaseModel, frozen=True, extra="forbid"):
@@ -174,6 +215,15 @@ class LoggedMetrics(BaseModel, frozen=True, extra="ignore"):
                 counts=histogram.counts,
                 nonfinite=histogram.nonfinite,
             )
+
+
+class SeriesBandRead(NamedTuple):
+    """What one chart draws the spread of: each group of keys in each of `run_ids`, over at most `grid` cells."""
+
+    groups: Mapping[str, str]
+    """Each key's group, by the label the band of it carries."""
+    run_ids: frozenset[int]
+    grid: int
 
 
 class SeriesBand(NamedTuple):

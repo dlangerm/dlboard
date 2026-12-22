@@ -12,7 +12,7 @@ import pytest
 from pydantic import BaseModel
 
 from dlboard import models
-from dlboard.conftest import panel_data_of
+from dlboard.conftest import panel_data_of, recorded_statements
 from dlboard.models import (
     HPARAM_COLUMN_PREFIX,
     RUN_NAME_COLUMN,
@@ -37,7 +37,7 @@ from dlboard.serve._backend._artifact_download import artifact_url
 from dlboard.serve._pages._experiment import _panel_data as panel_data
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
@@ -632,3 +632,55 @@ def test_one_experiments_runs_are_fetched_exactly_as_before_and_no_runs_are_no_r
         "fluffy"
     }  # named for its experiment only when there is more than one
     assert panel_data.scope_panel_data(store, {}, panel).for_chart(chart).empty
+
+
+_ONE_OF_MANY: dict[str, Callable[[int], dict[str, Any]]] = {
+    LineChart.name: lambda i: {"metrics": [f"m{i}"], "x_axis": "step", "smoothing": i / 4},
+    TableChart.name: lambda i: {"show_metrics": [f"m{i}"], "show_hparams": []},
+    SeriesBandChart.name: lambda i: {"metrics": [f"m{i}", "m0"], "runs": 1 + i % 3, "grid": 2 + i},
+}
+"""The settings of each of a panel's charts of a type, by the number of the chart."""
+
+
+@pytest.mark.parametrize("chart_type", _ONE_OF_MANY)
+def test_a_panel_of_many_charts_asks_the_database_as_often_as_a_panel_of_one(
+    store: SQLLiteStore, experiment_id: int, chart_type: str
+) -> None:
+    """And hands each what it would be handed by itself, whatever the others ask for."""
+    for first in range(3):
+        run = store.create_run(models.NewRun(experiment_id=experiment_id))
+        store.log_metrics(
+            models.LoggedMetrics(
+                metrics={f"m{i}": float(step * i) for i in range(4) if step <= 3 + 2 * i},
+                step=step,
+                experiment_id=experiment_id,
+                run_id=run.id,
+                timestamp_utc=_TS,
+            )
+            for step in range(first, 9)
+        )
+    charts = [
+        ChartInstance[Any, Any](chart_type=chart_type, parameters=_ONE_OF_MANY[chart_type](i))
+        for i in range(4)
+    ]
+
+    def drawn(data: panel_data.PanelData, chart: ChartInstance[Any, Any]) -> pd.DataFrame:
+        """
+        Its frame but for the rows that hold nothing of it: steps only other charts' metrics were logged at.
+        """
+        frame = data.for_chart(chart)
+        own = [column for column in frame.columns if column not in models.NO_DATA_COLUMNS]
+        return frame.dropna(how="all", subset=own).reset_index(drop=True)
+
+    def read(charts: list[ChartInstance[Any, Any]]) -> tuple[int, panel_data.PanelData]:
+        panel = PanelInstance[Any, Any](name="p", charts=charts)
+        with recorded_statements(store._engine) as statements:
+            data = panel_data.fetch_panel_data(store, experiment_id, panel, run_ids=None)
+        return len(statements), data
+
+    asked, together = read(charts)
+
+    for chart in charts:
+        asked_alone, alone = read([chart])
+        assert asked == asked_alone
+        pd.testing.assert_frame_equal(drawn(together, chart), drawn(alone, chart))

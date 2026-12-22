@@ -13,7 +13,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from dlboard.models import RenderContext, hparam_column
-from dlboard.plugins.charts._run_groups import grouped_traces, groups_of, nearest_filled
+from dlboard.plugins.charts._run_groups import RunValues, grouped_traces, groups_of, nearest_filled
 from dlboard.plugins.charts.line_chart import LineChart, LineChartSettings
 from dlboard.serve import series_color
 
@@ -96,7 +96,9 @@ def test_groups_on_one_chart_never_look_alike_however_their_values_hash() -> Non
     # Nine groups and eight colors: two values' hashes always share a color here (they do for 32 and 64 alone).
     pivot = pd.DataFrame({"step": [0], **{str(run): [float(run)] for run in range(9)}})
 
-    traces, _ = grouped_traces(pivot, "step", {run: str(run) for run in range(9)}, "seed", max_groups=9)
+    traces, _ = grouped_traces(
+        RunValues(pivot, pivot, pivot), "step", {run: str(run) for run in range(9)}, "seed", max_groups=9
+    )
 
     means = [trace["line"] for trace in traces if "name" in trace]
     assert len({(line["color"], line["dash"]) for line in means}) == 9
@@ -106,7 +108,9 @@ def test_groups_on_one_chart_never_look_alike_however_their_values_hash() -> Non
 def test_groups_past_max_groups_are_left_out_and_counted() -> None:
     pivot = pd.DataFrame({"step": [0], "1": [1.0], "2": [2.0], "3": [3.0]})
 
-    traces, left_out = grouped_traces(pivot, "step", {1: "a", 2: "b", 3: "c"}, "opt", max_groups=2)
+    traces, left_out = grouped_traces(
+        RunValues(pivot, pivot, pivot), "step", {1: "a", 2: "b", 3: "c"}, "opt", max_groups=2
+    )
 
     assert ([trace["name"] for trace in traces if "name" in trace], left_out) == (
         ["opt=a (1 runs)", "opt=b (1 runs)"],

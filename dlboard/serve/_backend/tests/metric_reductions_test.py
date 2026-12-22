@@ -57,9 +57,18 @@ _WRITES = st.lists(
     max_size=14,
 )
 _REDUCTIONS = st.sampled_from(
-    sorted(set(models.MetricReduction) - {models.MetricReduction.HISTORY, models.MetricReduction.SAMPLED})
+    sorted(
+        set(models.MetricReduction)
+        - {
+            models.MetricReduction.HISTORY,
+            models.MetricReduction.SLICED,
+            models.MetricReduction.NEWEST_RUNS,
+        }
+    )
 )
-"""The reductions to a row per run and key: a sample is `metric_sample_test.py`'s."""
+"""
+The reductions to a row per run and key: slices and the newest runs are `metric_slices_test.py`'s.
+"""
 
 
 def _reduced(
@@ -90,7 +99,11 @@ def _reduced(
                 reduced[name] = (steps[-1], max(values))
             case models.MetricReduction.MEAN:
                 reduced[name] = (steps[-1], sum(values) / len(values))
-            case models.MetricReduction.HISTORY | models.MetricReduction.SAMPLED:
+            case (
+                models.MetricReduction.HISTORY
+                | models.MetricReduction.SLICED
+                | models.MetricReduction.NEWEST_RUNS
+            ):
                 raise NotImplementedError
     return reduced
 
@@ -180,7 +193,7 @@ def _a_stock_sqlite(tmp_path: Path) -> tuple[SQLLiteStore, int, models.Run]:
     "reduction",
     [
         models.MetricReduction.HISTORY,
-        models.MetricReduction.SAMPLED,
+        models.MetricReduction.NEWEST_RUNS,
         models.MetricReduction.LATEST,
         models.MetricReduction.FIRST,
         models.MetricReduction.MEAN,

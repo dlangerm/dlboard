@@ -126,13 +126,13 @@ def test_a_slow_redraw_of_a_toggled_run_leaves_the_charts_uncovered(
     curves = page.locator(_CURVES)
     expect(curves).to_have_count(2)
     store_type = type(get_system_data_store())
-    fetch_metrics = store_type.fetch_metrics
+    fetch = store_type.fetch_metric_slices
 
-    def slow_fetch_metrics(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 -- whatever the store's does
+    def slow_fetch(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 -- whatever the store's does
         time.sleep(0.8)
-        return fetch_metrics(*args, **kwargs)
+        return fetch(*args, **kwargs)
 
-    monkeypatch.setattr(store_type, "fetch_metrics", slow_fetch_metrics)
+    monkeypatch.setattr(store_type, "fetch_metric_slices", slow_fetch)
     page.evaluate(
         """(content) => {
             window.dlPanelLoaderSeen = false;

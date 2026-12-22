@@ -28,7 +28,6 @@ from dlboard._telemetry.traces import SpanKind, TraceKey, span
 from dlboard.serve import telemetry
 from dlboard.serve._artifact_frame import build_artifacts_dataframe
 from dlboard.serve._backend._metric_frame import MetricFrame
-from dlboard.serve._backend._metric_sample_settings import MetricSampleSettings
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name, run_display_name
 from dlboard.serve._pages._experiment._paging import visible_chart_indexes
 from dlboard.serve._pages._experiment._shown_runs import page_scope
@@ -88,8 +87,9 @@ class WideHistory:
 def _history_width(request: models.DataRequest, known_keys: Collection[str]) -> int:
     """How many metrics' every step `request` reads: none for one of every metric, which says so on its own."""
     columns = _metric_columns(request, known_keys) or set()
+    every_step = (models.MetricReduction.HISTORY, models.MetricReduction.NEWEST_RUNS)
     return sum(
-        column not in models.MetricColumn and request.reductions.of(column) is models.MetricReduction.HISTORY
+        column not in models.MetricColumn and request.reductions.of(column) in every_step
         for column in columns
     )
 
@@ -288,8 +288,9 @@ class PanelData:
                 selected := frame.select(
                     key
                     for key in frame.keys
-                    if request.reductions.of(key) is reduction
-                    and (request.every_metric or request.draws_metric(key))
+                    for metric in [models.metric_of_column(key)]
+                    if request.reductions.of(metric) is reduction
+                    and (request.every_metric or request.draws_metric(metric))
                 )
             ).keys
         ]
@@ -531,22 +532,26 @@ def fetch_panel_data(
         if (width := _history_width(request, known_keys)) > limits.wide_history_metrics
     }
     read = [request for request in requests if request not in wide or not wide[request].refused]
-    # A long series is sampled once for the panel, as finely as the finest of its charts asks.
-    server_size = MetricSampleSettings().metric_sample_size
-    sample_size = max(
-        (r.reductions.sample_size or server_size for r in read if r.reductions.samples), default=server_size
+    # A long series is sliced once for the panel, as finely as the finest of its charts asks.
+    slicing = models.MetricSlicing(
+        slices=max((r.reductions.slices for r in read), default=models.DEFAULT_SLICES),
+        averages=frozenset(
+            models.SliceAverage(None if columns is None else frozenset(columns), average)
+            for r in read
+            if (average := r.reductions.slice_average) is not None
+            for columns in [_metric_columns(r, known_keys)]
+        ),
     )
+
+    def fetch_metrics(reduction: models.MetricReduction, keys: frozenset[str] | None) -> MetricFrame:
+        if reduction is models.MetricReduction.SLICED:
+            return store.fetch_metric_slices(experiment_id, slicing, keys=keys, run_ids=run_ids)
+        return store.fetch_metrics(experiment_id, keys=keys, run_ids=run_ids, reduction=reduction)
+
     metrics = {
         reduction: _read(
             _MetricRead(PanelRead.METRICS, reduction, unscoped=columns is None),
-            functools.partial(
-                store.fetch_metrics,
-                experiment_id,
-                keys=None if columns is None else frozenset(columns),
-                run_ids=run_ids,
-                reduction=reduction,
-                sample_size=sample_size,
-            ),
+            functools.partial(fetch_metrics, reduction, None if columns is None else frozenset(columns)),
         )
         for reduction, columns in metrics_by_reduction(read, known_keys).items()
     }
@@ -592,13 +597,16 @@ def fetch_panel_data(
         if histogram_keys
         else pd.DataFrame()
     )
-    series = {
-        request.column: _read(
+    series = (
+        _read(
             _Read(PanelRead.SERIES_BANDS),
-            functools.partial(_series_band_frame, store, experiment_id, request, known_keys, run_ids),
+            functools.partial(
+                _series_band_frames, store, experiment_id, series_requests, known_keys, run_ids
+            ),
         )
-        for request in series_requests
-    }
+        if series_requests
+        else dict[str, pd.DataFrame]()
+    )
     windows = {
         window: _artifact_window_frame(store, experiment_id, window, run_ids)
         for window in frozenset[models.ArtifactWindow]().union(*(r.artifact_windows for r in requests))
@@ -710,21 +718,33 @@ def build_series_band_dataframe(
     )
 
 
-def _series_band_frame(
+def _series_band_frames(
     store: DataStore[...],
     experiment_id: int,
-    request: models.SeriesBandRequest,
+    requests: Sequence[models.SeriesBandRequest],
     known_keys: typing.Sequence[str],
     run_ids: frozenset[int] | None,
-) -> pd.DataFrame:
-    """The spread of the metrics `request` asks for, over the newest `request.runs` of `run_ids` (every run if `None`)."""
-    groups = request.groups(known_keys)
-    newest = frozenset(run.id for run in store.get_runs(experiment_id, limit=request.runs, run_ids=run_ids))
-    if not groups or not newest:
-        return pd.DataFrame()
-    grid = request.cells_for(len(groups), len(newest))
-    bands = store.fetch_series_band(experiment_id, groups=groups, run_ids=newest, grid=grid)
-    return build_series_band_dataframe(request, bands)
+) -> dict[str, pd.DataFrame]:
+    """
+    The spread of the metrics each of `requests` asks for, by its column, over its newest runs of `run_ids`.
+
+    Read together, however many of a panel's charts draw one.
+    """
+    limit = max(request.runs for request in requests)
+    newest = [run.id for run in store.get_runs(experiment_id, limit=limit, run_ids=run_ids)]
+    groups = [request.groups(known_keys) for request in requests]
+    bands = store.fetch_series_bands(
+        experiment_id,
+        [
+            models.SeriesBandRead(grouped, runs, request.cells_for(len(grouped), len(runs)))
+            for request, grouped in zip(requests, groups, strict=True)
+            for runs in [frozenset(newest[: request.runs])]
+        ],
+    )
+    return {
+        request.column: build_series_band_dataframe(request, spread)
+        for request, spread in zip(requests, bands, strict=True)
+    }
 
 
 def any_lightning(data_store: DataStore[...], experiment_ids: Iterable[int]) -> bool:

@@ -79,14 +79,21 @@ def test_group_by_draws_the_bands_of_one_metric_alone() -> None:
         LineChartSettings(metrics=["train/*"], x_axis="step", group_by="lr")
 
 
-def test_a_line_chart_saved_with_its_one_column_loads_as_that_one_metric() -> None:
-    saved = LineChartSettings.model_validate({"column": "loss", "x_axis": "step"})
+@pytest.mark.parametrize(
+    "saved",
+    [
+        pytest.param({"column": "loss"}, id="its one column"),
+        pytest.param({"metrics": ["loss"], "read_sample_size": 50_000}, id="how large a sample to read"),
+    ],
+)
+def test_a_line_chart_saved_with_a_setting_it_had_before_loads(saved: dict[str, object]) -> None:
+    loaded = LineChartSettings.model_validate({**saved, "x_axis": "step"})
 
-    assert saved == LineChartSettings(metrics=["loss"], x_axis="step")
+    assert loaded == LineChartSettings(metrics=["loss"], x_axis="step")
 
 
 def test_a_pattern_is_read_as_the_metrics_it_names() -> None:
     request = LineChart.data_request(LineChartSettings(metrics=["train/*", "val/loss"], x_axis="step"))
 
     assert (request.metrics, request.metric_patterns) == ({"val/loss", "step"}, {"train/*"})
-    assert request.reductions.default == MetricReduction.SAMPLED
+    assert request.reductions.default == MetricReduction.SLICED

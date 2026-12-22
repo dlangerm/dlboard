@@ -9,7 +9,7 @@ from contextlib import AbstractContextManager
 
 from dlboard.models._artifact import ArtifactSize
 from dlboard.models._comparison import ComparisonFilter
-from dlboard.models._metric import MetricReduction, SeriesBand
+from dlboard.models._metric import MetricReduction, MetricSlicing, SeriesBand
 from dlboard.models._pin import PinColor
 from dlboard.models._scoped_setting import Overwrite
 
@@ -37,7 +37,7 @@ _Dataframe = typing.TypeVar("_Dataframe")
 _Chart = typing.TypeVar("_Chart")
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
+    from collections.abc import Collection, Iterable, Mapping, Sequence
     from datetime import datetime
 
     from flask import Response
@@ -353,19 +353,40 @@ class DataStore(typing.Protocol[_P]):
         keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
         reduction: MetricReduction = MetricReduction.HISTORY,
-        sample_size: int | None = None,
     ) -> MetricFrame:
         """
         An experiment's (non-deleted runs') metrics -- only `keys`, if given, else every metric.
 
-        Every step, unless a `reduction` asks for less (`MetricReduction`): then a row per run and key (or, `SAMPLED`, a
-        sample of at most `sample_size` of a long series' steps, the store's own size if `None`), found without reading
-        the rest, so what it costs does not grow with how long the runs trained.
+        Every step, unless a `reduction` asks for less (`MetricReduction`): then a row per run and key, found without
+        reading the rest, so what it costs does not grow with how long the runs trained.
 
         A `reduction` is a hint, not a contract: a store may always return every step instead, and the reader
         reduces it itself (a chart's own reduction of the rows it is handed gives the same answer). So a store that
         cannot reduce cheaply need not, and a `MetricReduction` added later does not break one that predates it.
         """
+
+    def fetch_metric_slices(
+        self,
+        experiment_id: int,
+        slicing: MetricSlicing,
+        *,
+        keys: frozenset[str] | None = None,
+        run_ids: frozenset[int] | None,
+    ) -> MetricFrame:
+        """
+        An experiment's (non-deleted runs') metrics as `MetricReduction.SLICED`: only `keys`, if given.
+
+        A series of at most `2 * slicing.slices` values is every one of them. A longer one is two rows for
+        each slice of its steps: the lowest value (`slice_low_column`) at the slice's first step, and at its
+        last the highest, under the metric's own name, with the averages asked for (`slice_average_column`).
+        The slices are the same for every run of a metric, so lines drawn from them meet, and start at a
+        multiple of their width, a power of two, so they stay put as a run trains. A step logged twice counts
+        as its newest write.
+
+        Of the runs of a metric that logged more than can be read of it, the newest are read, each whole. Each
+        other has a row that says so, and no value (`left_out_column`).
+        """
+        ...
 
     def metric_series(
         self, experiment_id: int, *, run_id: int, key: str, after: tuple[int, int] | None, limit: int
@@ -408,23 +429,19 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def fetch_series_band(
-        self,
-        experiment_id: int,
-        *,
-        groups: Mapping[str, str],
-        run_ids: frozenset[int] | None,
-        grid: int,
-    ) -> list[SeriesBand]:
+    def fetch_series_bands(
+        self, experiment_id: int, reads: Sequence[models.SeriesBandRead]
+    ) -> list[list[SeriesBand]]:
         """
-        Per live run and group, the spread of its keys' values over the cells of a grid of at most `grid` steps.
+        For each of `reads`, per live run and group, the spread of its keys' values over a grid of its steps.
 
+        All of them at once, as a panel of a dozen such charts asks for a dozen: a store reads them together.
         `groups` maps each key to the label it is grouped under, so one read gives a band for each class of a family
-        of keys (`""` throughout for a single band). The grid runs from the first step any key logged to the last,
-        which ends the last cell, and is as fine as `grid` allows. A key counts in a cell if its newest write there is
-        a number, however its steps are spaced (a run logged every 50 steps still has a value in each cell that
-        holds one of them), and a cell nothing was logged in has no band. What is read is what the grid needs, not
-        every step a run trained.
+        of keys (`""` throughout for a single band). A read's grid runs from the first step any of its keys
+        logged to the last, which ends the last cell, and is as fine as its `grid` allows. A key counts in a
+        cell if its newest write there is a number, however its steps are spaced (a run logged every 50 steps
+        still has a value in each cell that holds one of them), and a cell nothing was logged in has no band.
+        What is read is what the grid needs, not every step a run trained.
         """
         ...
 

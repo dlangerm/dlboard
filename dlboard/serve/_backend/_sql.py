@@ -31,6 +31,23 @@ if typing.TYPE_CHECKING:
     from dlboard.serve._backend._foreign_keys import ForeignKey
 
 
+type AnyRow = sa.Row[*tuple[typing.Any, ...]]
+"""
+A result row of any shape -- `Row` is generic over its columns' types, which raw aggregates don't pin down.
+"""
+
+
+class SqlDialect(enum.StrEnum):
+    """
+    The databases a store's statements are written for, by what SQLAlchemy calls each.
+
+    For a `match` where they need different SQL: a dialect it has no case for then fails the type check here, or raises.
+    """
+
+    POSTGRES = "postgresql"
+    SQLITE = "sqlite"
+
+
 ID_KEY: typing.Final = "id"
 
 # Fields no `update()` may ever write, regardless of what value the caller's in-memory model

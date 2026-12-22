@@ -1,4 +1,7 @@
-"""`fetch_series_band`: across groups of keys, the spread of their values over the cells of a run, on a grid of steps."""
+"""
+`fetch_series_bands`: across groups of keys, the spread of their values over the cells of a run, on a grid of
+steps.
+"""
 
 from __future__ import annotations
 
@@ -39,10 +42,19 @@ def _log(store: SQLLiteStore, run: models.Run, step: int, metrics: Mapping[str, 
     )
 
 
+def _bands(
+    store: SQLLiteStore, experiment_id: int, groups: dict[str, str], grid: int
+) -> list[models.SeriesBand]:
+    """One chart's bands, over every run."""
+    runs = frozenset(run.id for run in store.get_runs(experiment_id, run_ids=None))
+    [bands] = store.fetch_series_bands(experiment_id, [models.SeriesBandRead(groups, runs, grid)])
+    return bands
+
+
 def _band(
     store: SQLLiteStore, experiment_id: int, keys: set[str], grid: int, *, group: str = ""
 ) -> list[models.SeriesBand]:
-    return store.fetch_series_band(experiment_id, groups=dict.fromkeys(keys, group), run_ids=None, grid=grid)
+    return _bands(store, experiment_id, dict.fromkeys(keys, group), grid)
 
 
 def _run(store: SQLLiteStore, experiment_id: int) -> models.Run:
@@ -166,11 +178,11 @@ def test_each_group_is_banded_apart_in_the_one_read(store: SQLLiteStore, experim
         {"acc/1/dog": 1.0, "acc/2/dog": 3.0, "acc/1/cat": 10.0, "acc/2/cat": 30.0, "loss": 99.0},
     )
 
-    bands = store.fetch_series_band(
+    bands = _bands(
+        store,
         experiment_id,
-        groups={"acc/1/dog": "dog", "acc/2/dog": "dog", "acc/1/cat": "cat", "acc/2/cat": "cat"},
-        run_ids=None,
-        grid=8,
+        {"acc/1/dog": "dog", "acc/2/dog": "dog", "acc/1/cat": "cat", "acc/2/cat": "cat"},
+        8,
     )
 
     assert bands == [

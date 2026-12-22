@@ -7,10 +7,12 @@ import itertools
 import json
 import math
 from abc import ABC, abstractmethod
+from collections import Counter
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
+import numpy as np
 import pendulum
 import sqlalchemy as sa
 from pydantic import BaseModel
@@ -23,14 +25,17 @@ from dlboard.serve._backend._app_state import APP_STATE_ROW_ID, AppState
 from dlboard.serve._backend._comparison_settings import ComparisonSettings
 from dlboard.serve._backend._foreign_keys import ForeignKey, ForeignKeyKind
 from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, MetricRow, SeriesMark
-from dlboard.serve._backend._metric_sample_settings import MetricSampleSettings
+from dlboard.serve._backend._metric_read_settings import MetricReadSettings
+from dlboard.serve._backend._metric_slices import NEGLIGIBLE, Slices, reach, sliced_rows
 from dlboard.serve._backend._purge_work import blob_deletion
 from dlboard.serve._backend._schema_upgrade import run_migrations
 from dlboard.serve._custodian._models import RunEnded, WorkItem
 from dlboard.serve._custodian._sql import TASK_TABLES, TASK_UNIQUE_COLUMNS, SQLTaskStore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence, Set
+
+    from dlboard.serve._backend._sql import AnyRow
 
 
 _log = get_logger(__name__)
@@ -44,9 +49,6 @@ ordinary query at `begin()` time) reads this via `conn.get_execution_options()` 
 lock for just this one transaction, instead of paying for it on every query for the engine's whole
 lifetime.
 """
-
-type AnyRow = sa.Row[*tuple[Any, ...]]
-"""A result row of any shape -- `Row` is generic over its columns' types, which raw aggregates don't pin down."""
 
 _OWNS = ForeignKeyKind.OWNERSHIP
 
@@ -90,6 +92,9 @@ _SUMMARIES: Final[
     models.MetricReduction.MEAN: sa.func.avg,
 }
 """What each `MetricReduction` that summarizes a whole series is, in SQL."""
+
+_UNCACHED: Final[Mapping[str, Any]] = {"compiled_cache": None}
+"""How a statement built on `_named` is executed: see `_execute`."""
 
 # Declares every column's foreign key relationship: what it references, and whether it's OWNERSHIP
 # (the parent in the delete/restore/purge hierarchy -- gets a real `ON DELETE CASCADE`, and is what
@@ -551,6 +556,17 @@ def _among_keys(column: sa.ColumnElement[str], keys: frozenset[str] | None) -> l
     ]
 
 
+def _as_stored(metrics: sa.Table) -> list[sa.ColumnElement[Any]]:
+    """
+    The columns of a `MetricRow`, the timestamp left as it is stored.
+
+    `MetricFrame.from_rows` has to read it as a column of timestamps anyway, and parsing each one here as well
+    (the column type does) was a third of what a read of every row cost.
+    """
+    stored = sa.type_coerce(metrics.c.timestamp_utc, sa.types.NullType()).label("timestamp_utc")
+    return [stored if name == "timestamp_utc" else metrics.c[name] for name in MetricRow._fields]
+
+
 def _live_runs(runs: sa.Table, experiment_id: int) -> list[sa.ColumnElement[bool]]:
     """What selects an experiment's runs that are not soft-deleted."""
     return [runs.c.experiment_id == experiment_id, runs.c.deleted_at.is_(None)]
@@ -590,7 +606,7 @@ def _distinct_keys(table: sa.Table, experiment_id: int) -> sa.CTE:
 
 
 def _named(
-    rows: Sequence[tuple[Any, ...]],
+    rows: Collection[tuple[Any, ...]],
     columns: Sequence[tuple[str, type[sa.types.TypeEngine[Any]]]],
     name: str,
     dialect: sa.Dialect,
@@ -684,6 +700,16 @@ def _logged_keys(table: sa.Table, runs: sa.Table, experiment_id: int) -> sa.Subq
     )
     logged_by_live_run = first_live_run.is_not(None)
     return sa.select(keys.c.key).where(keys.c.key.is_not(None), logged_by_live_run).subquery("logged_keys")
+
+
+def _named_left_out(
+    ends: Mapping[tuple[int, str], tuple[int, int]], left_out: Collection[tuple[int, str]]
+) -> Iterator[tuple[int, int, str, float, None]]:
+    """What says that each series `left_out` was not read (`left_out_column`): a row at its first step, of its `ends`."""
+    # The first step stays put while the run logs on.
+    return (
+        (run_id, ends[run_id, key][0], models.left_out_column(key), 1.0, None) for run_id, key in left_out
+    )
 
 
 class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
@@ -1810,7 +1836,6 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
         reduction: models.MetricReduction = models.MetricReduction.HISTORY,
-        sample_size: int | None = None,
     ) -> MetricFrame:
         """
         An experiment's (non-deleted runs') metrics -- only `keys`, if given, else every metric.
@@ -1818,12 +1843,11 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         Every step, unless a `reduction` asks for less: then a row per run and key, found without reading the rest.
         """
         match reduction:
-            case models.MetricReduction.HISTORY:
+            # `fetch_metric_slices` is what slices.
+            case models.MetricReduction.HISTORY | models.MetricReduction.SLICED:
                 rows = self._execute(self._metric_history(experiment_id, keys, run_ids))
-            case models.MetricReduction.SAMPLED:
-                rows = self._metric_samples(
-                    experiment_id, keys, run_ids, MetricSampleSettings().of_size(sample_size)
-                )
+            case models.MetricReduction.NEWEST_RUNS:
+                rows = self._newest_runs(experiment_id, keys, run_ids)
             case models.MetricReduction.LATEST:
                 rows = self._metric_ends(experiment_id, keys, run_ids, latest=True)
             case models.MetricReduction.FIRST:
@@ -1844,12 +1868,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         # metrics' logical owner (see `_mark_deleted`), so a join against `Run` is sufficient.
         m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
         key_filter = _among_keys(m.c.key, keys)
-        # The timestamp is left as stored: `MetricFrame.from_rows` has to read it as a column of timestamps anyway, and
-        # parsing each one here as well (the column type does) was a third of what this cost.
-        stored = sa.type_coerce(m.c.timestamp_utc, sa.types.NullType()).label("timestamp_utc")
         # `ORDER BY m.id` is insertion order, which is what `MetricFrame.from_rows`' last-write-wins needs.
         return (
-            sa.select(*(stored if f == "timestamp_utc" else m.c[f] for f in MetricRow._fields))
+            sa.select(*_as_stored(m))
             .join(r, m.c.run_id == r.c.id)
             .where(
                 m.c.experiment_id == experiment_id,
@@ -1860,27 +1881,290 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             .order_by(m.c.id)
         )
 
-    def _metric_samples(
+    def _newest_runs(
+        self, experiment_id: int, keys: frozenset[str] | None, run_ids: frozenset[int] | None
+    ) -> Iterator[AnyRow | tuple[int, int, str, float, None]]:
+        """Every row of each live run's series of `keys`, but of those that `_past_the_limit` finds, which are only named."""
+        keys = frozenset(self.summarize_metric_keys(experiment_id)) if keys is None else keys
+        if not keys:
+            return
+        with self._begin(autocommit=True) as conn:
+            long = self._long_series(conn, experiment_id, keys, run_ids, over=2 * models.DEFAULT_SLICES)
+            left_out = self._past_the_limit(conn, experiment_id, long, MetricReadSettings().max_metric_values)
+            yield from self._short_series(conn, experiment_id, keys, run_ids, left_out)
+            yield from _named_left_out(long, left_out)
+
+    def fetch_metric_slices(
         self,
         experiment_id: int,
-        keys: frozenset[str] | None,
+        slicing: models.MetricSlicing,
+        *,
+        keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
-        limits: MetricSampleSettings,
-    ) -> list[AnyRow]:
+    ) -> MetricFrame:
         """
-        Each live run's series of each key: whole if it has at most `sample_metrics_over` rows, else sampled.
+        Each live run's series of each key: whole if two rows a slice would be no fewer, else sliced.
 
-        A long series is read as `_metric_sample` reads it, and the rest by `_metric_history`, which never visits a long
-        series' rows: each read names only the runs whose series of its keys are short. They share one connection, so a
-        read of short series costs one statement more than `HISTORY`'s (on SQLite, a connection is opened per call).
+        The database reads every row of a sliced series, but sends back a row a slice. Of the runs with a series
+        of a key to slice, those that `_past_the_limit` finds are only named (`left_out_column`).
         """
         keys = frozenset(self.summarize_metric_keys(experiment_id)) if keys is None else keys
         if not keys:
-            return []
+            return MetricFrame.from_rows([])
+        with self._begin(autocommit=True) as conn:
+            long = self._long_series(conn, experiment_id, keys, run_ids, over=2 * slicing.slices)
+            rows = self._short_series(conn, experiment_id, keys, run_ids, long)
+            if not long:
+                return MetricFrame.from_rows(rows)
+            left_out = self._past_the_limit(conn, experiment_id, long, MetricReadSettings().max_metric_values)
+            sliced = {series: ends for series, ends in long.items() if series not in left_out}
+            # Of each metric, the averages its own charts draw: read together, however many ways a panel's are
+            # smoothed.
+            smoothings = {key: tuple(sorted(slicing.smoothings(key))) for _, key in sliced}
+            # Each metric is cut over the steps of its own runs, so that a long one makes no other coarser.
+            spans: dict[str, list[tuple[int, int]]] = {}
+            for (_, key), ends in sliced.items():
+                spans.setdefault(key, []).append(ends)
+            slices = {key: Slices.over(ends, slicing.slices) for key, ends in spans.items()}
+            reduced = self._sliced(conn, experiment_id, set(sliced), slices, smoothings)
+            return MetricFrame.from_rows(
+                itertools.chain(rows, _named_left_out(long, left_out)),
+                [sliced_rows(reduced, smoothings, slices, sliced)],
+            )
+
+    def _past_the_limit(
+        self,
+        conn: sa.Connection,
+        experiment_id: int,
+        long: Mapping[tuple[int, str], tuple[int, int]],
+        limit: int,
+    ) -> set[tuple[int, str]]:
+        """
+        Of the `long` series (a run and a key, the newest run first), those not read: the runs of a key past its `limit`.
+
+        A key's runs are read from the newest on while they hold at most `limit` values together, and its newest
+        run however many it holds. The values are counted by their index alone, a run at a time and up to the
+        limit, so what that costs is bounded by it. A key whose runs span no more steps than that is not
+        counted: they hold no more values, but for steps logged again.
+        """
+        runs: dict[str, list[int]] = {}
+        spanned = Counter[str]()
+        for (run_id, key), (first, last) in long.items():
+            runs.setdefault(key, []).append(run_id)
+            spanned[key] += last - first + 1
+        in_turn = [
+            (key, turn, run_id)
+            for key, of_key in runs.items()
+            if spanned[key] > limit and len(of_key) > 1
+            for turn, run_id in enumerate(of_key)
+        ]
+        if not in_turn:
+            return set()
+        m = self._tables[models.UnderlyingMetricTableEntry]
+        columns = [("key", sa.String), ("turn", sa.Integer), ("run_id", sa.Integer)]
+        named = _named(in_turn, columns, "in_turn", self._engine.dialect)
+        counted = (
+            sa.select(sa.func.count())
+            .select_from(
+                sa.select(m.c.step)
+                .where(*_series(m, experiment_id, named.c.key, named.c.run_id))
+                .limit(limit + 1)
+                .correlate(named)
+                .subquery("held")
+            )
+            .correlate(named)
+            .scalar_subquery()
+        )
+        upto = (
+            sa.select(named.c.key, named.c.turn, counted.label("total"))
+            .where(named.c.turn == 0)
+            .cte("upto", recursive=True)
+        )
+        upto = upto.union_all(
+            sa.select(named.c.key, named.c.turn, upto.c.total + counted)
+            .join(upto, sa.and_(named.c.key == upto.c.key, named.c.turn == upto.c.turn + 1))
+            .where(upto.c.total < limit)
+        )
+        fit = sa.select(upto.c.key, upto.c.turn).where(sa.or_(upto.c.total <= limit, upto.c.turn == 0))
+        read = {(key, turn) for key, turn in conn.execute(fit, execution_options=_UNCACHED)}
+        return {(run_id, key) for key, turn, run_id in in_turn if (key, turn) not in read}
+
+    def _logged_again(
+        self, conn: sa.Connection, experiment_id: int, series: Collection[tuple[int, str]]
+    ) -> set[tuple[int, str]]:
+        """The `series` (each a run and a key) with a step logged more than once, found by their index alone."""
+        m = self._tables[models.UnderlyingMetricTableEntry]
+        columns = [("run_id", sa.Integer), ("key", sa.String)]
+        named = _named(series, columns, "sliced", self._engine.dialect)
+        again = (
+            sa.select(m.c.step)
+            .where(*_series(m, experiment_id, named.c.key, named.c.run_id))
+            .group_by(m.c.step)
+            .having(sa.func.count() > 1)
+            .correlate(named)
+            .exists()
+        )
+        found = conn.execute(sa.select(named.c.run_id, named.c.key).where(again), execution_options=_UNCACHED)
+        return {(run_id, key) for run_id, key in found}
+
+    def _sliced(
+        self,
+        conn: sa.Connection,
+        experiment_id: int,
+        series: Set[tuple[int, str]],
+        slices: Mapping[str, Slices],
+        smoothings: Mapping[str, Sequence[float]],
+    ) -> Iterator[AnyRow]:
+        """
+        A `SliceRow` for each of its key's `slices` of each of the `series` (a run and a key): see `_metric_slices`.
+
+        On Postgres in one statement however many series there are (and one more for those with a step logged
+        twice), so a chart of many runs and metrics waits on the database once.
+        """
+        m, dialect = self._tables[models.UnderlyingMetricTableEntry], self._engine.dialect
+        # Each series is named with how it is cut, and the weight of each of its averages and how far that
+        # reaches: 0 where it has fewer.
+        most = max(len(weights) for weights in smoothings.values())
+        weights = {
+            key: [
+                number
+                for smoothing in itertools.islice(itertools.chain(averaged, itertools.repeat(0.0)), most)
+                for number in (smoothing, reach(smoothing) if smoothing else 0)
+            ]
+            for key, averaged in smoothings.items()
+        }
+        columns: list[tuple[str, type[sa.types.TypeEngine[Any]]]] = [
+            ("run_id", sa.Integer),
+            ("key", sa.String),
+            ("origin", sa.Integer),
+            ("stride", sa.Integer),
+            *(
+                (name, kind)
+                for n in range(most)
+                for name, kind in ((f"smoothing_{n}", sa.Double), (f"reach_{n}", sa.Integer))
+            ),
+        ]
+
+        def of_one(
+            named: Mapping[str, sa.ColumnElement[Any]], *, again: bool, named_by: sa.FromClause | None
+        ) -> sa.Select[*tuple[Any, ...]]:
+            return self._metric_slices(
+                _series(m, experiment_id, named["key"], named["run_id"]),
+                (named["origin"], named["stride"]),
+                [(named[f"smoothing_{n}"], named[f"reach_{n}"]) for n in range(most)],
+                again=again,
+                named_by=named_by,
+            )
+
+        logged_again = self._logged_again(conn, experiment_id, series)
+        for again, alike in ((False, series - logged_again), (True, logged_again)):
+            if not alike:
+                continue
+            rows = ((run_id, key, *slices[key], *weights[key]) for run_id, key in alike)
+            match sql.SqlDialect(dialect.name):
+                case sql.SqlDialect.POSTGRES:
+                    # Each is reduced on its own (LATERAL), in the order the index hands over its steps: a GROUP
+                    # BY of them all would hold, or sort, every row of every series.
+                    named = _named(list(rows), columns, "sliced", dialect)
+                    each = of_one(dict(named.c.items()), again=again, named_by=named).lateral("each")
+                    every = sa.select(named.c.key, named.c.run_id, *each.c).join(each, sa.true())
+                    yield from conn.execute(every, execution_options=_UNCACHED)
+                case sql.SqlDialect.SQLITE:
+                    # SQLite has no LATERAL, and runs in this process: a statement each waits on nothing, and is
+                    # its quickest.
+                    bound = {name: sa.bindparam(name, type_=kind) for name, kind in columns}
+                    each = of_one(bound, again=again, named_by=None).subquery("each")
+                    one = sa.select(bound["key"].label("key"), bound["run_id"].label("run_id"), *each.c)
+                    for row in rows:
+                        yield from conn.execute(one, dict(zip(bound, row, strict=True)))
+
+    def _metric_slices(
+        self,
+        series: Sequence[sa.ColumnElement[bool]],
+        slices: tuple[sa.ColumnElement[int], sa.ColumnElement[int]],
+        averages: Sequence[tuple[sa.ColumnElement[float], sa.ColumnElement[int]]],
+        *,
+        again: bool,
+        named_by: sa.FromClause | None = None,
+    ) -> sa.Select[*tuple[Any, ...]]:
+        """
+        What reads the rest of a `SliceRow` for each of the `slices` (as `Slices`) of one series.
+
+        `series` selects its rows (`_series`).
+
+        `named_by` is the table that names the series, if another statement reads this for each row of it.
+
+        A sum for each of `averages` (the weight it is smoothed by, and its `reach`) follows: of the slice's
+        values at 0, and above it of each weighed by how many come after it in the slice. `sliced_rows` makes
+        the average of either, and carries the latter from slice to slice. `again` counts a step logged twice
+        as its newest write, which costs a sort: a step logged once is its only one.
+        """
+        m = self._tables[models.UnderlyingMetricTableEntry]
+        origin, stride = slices
+        at = (m.c.step - origin) // stride
+        newest = sa.func.row_number().over(partition_by=m.c.step, order_by=m.c.id.desc())
+        logged = (
+            sa.select(
+                m.c.step,
+                at.label("at"),
+                m.c.value,
+                # Read as stored, as `_metric_history` reads it.
+                sa.type_coerce(m.c.timestamp_utc, sa.types.NullType()).label("timestamp_utc"),
+                (newest if again else sa.literal(1)).label("newest"),
+            )
+            .where(*series)
+            .correlate(named_by)
+            .subquery("logged")
+        )
+        after = sa.func.row_number().over(partition_by=logged.c.at, order_by=logged.c.step.desc()) - 1
+        numbers = (
+            sa.select(*logged.c, after.label("after"))
+            .where(_is_number(logged.c.value), logged.c.newest == 1)
+            .subquery("numbers")
+        )
+        value = numbers.c.value
+
+        def weighed(
+            smoothing: sa.ColumnElement[float], reach: sa.ColumnElement[int]
+        ) -> sa.ColumnElement[float]:
+            # A weight that is negligible is left out, and so is a value that even the least weight left would
+            # make too small for a float: Postgres refuses such a product, rather than calling it 0.
+            least = float(np.finfo(np.float64).tiny) / NEGLIGIBLE
+            matters = sa.and_(numbers.c.after < reach, sa.func.abs(value) > least)
+            by = sa.cast(smoothing, sa.Double)
+            product = value * (1 - by) * sa.func.power(by, numbers.c.after)
+            return sa.func.sum(sa.case((smoothing == 0, value), (matters, product), else_=0.0))
+
+        return sa.select(
+            numbers.c.at,
+            sa.func.min(value),
+            sa.func.max(value),
+            sa.func.min(numbers.c.timestamp_utc),
+            sa.func.max(numbers.c.timestamp_utc),
+            sa.func.count(),
+            *(weighed(smoothing, reach).label(f"sum_{n}") for n, (smoothing, reach) in enumerate(averages)),
+        ).group_by(numbers.c.at)
+
+    def _long_series(
+        self,
+        conn: sa.Connection,
+        experiment_id: int,
+        keys: frozenset[str],
+        run_ids: frozenset[int] | None,
+        *,
+        over: int,
+    ) -> dict[tuple[int, str], tuple[int, int]]:
+        """
+        The live runs' series of `keys` of more than `over` rows, by run and key: the first step of each and its last.
+
+        A long series is told from a short one by a walk of the index that stops a row past the limit: what it
+        costs is bounded by the limit, never by how long the series is. Its ends are probed only for the long
+        ones, which come the newest run first.
+        """
         m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
         logged = _named_keys(keys, self._engine.dialect)
         series = (
-            sa.select(r.c.id.label("run_id"), logged.c.key)
+            sa.select(r.c.id.label("run_id"), logged.c.key, r.c.created_at)
             .select_from(logged.join(r, sa.true()))
             .where(*_live_runs(r, experiment_id), *_runs_among(r.c.id, run_ids))
             .subquery("series")
@@ -1897,115 +2181,50 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 .scalar_subquery()
             )
 
-        # A long series is told from a short one by a walk of the index that stops a row past the limit: what it costs is
-        # bounded by the limit, never by how long the series is. Its ends are probed only for the long ones.
-        uncached: dict[str, Any] = {"compiled_cache": None}  # a statement on `_named`: see `_execute`
-        with self._begin(autocommit=True) as conn:
-            long = {
-                (run_id, key): (first, last)
-                for run_id, key, first, last in conn.execute(
-                    sa.select(
-                        series.c.run_id,
-                        series.c.key,
-                        nth_step(m.c.step.asc(), 0),
-                        nth_step(m.c.step.desc(), 0),
-                    ).where(nth_step(m.c.step.asc(), limits.sample_metrics_over).is_not(None)),
-                    execution_options=uncached,
-                )
-            }
-            if not long:
-                return list(conn.execute(self._metric_history(experiment_id, keys, run_ids)))
-            runs = (
-                frozenset(conn.scalars(sa.select(r.c.id).where(*_live_runs(r, experiment_id))))
-                if run_ids is None
-                else run_ids
-            )
-            # Keys whose short series are of the same runs are read together.
-            whole: dict[frozenset[int], set[str]] = {}
-            for key in keys:
-                whole.setdefault(runs - {run_id for run_id, of in long if of == key}, set()).add(key)
-            reads = [
-                self._metric_history(experiment_id, frozenset(of_keys), among)
-                for among, of_keys in whole.items()
-                if among
-            ]
-            sample = self._metric_sample(experiment_id, long, limits.metric_sample_size)
-            return [
-                *(row for read in reads for row in conn.execute(read)),
-                *conn.execute(sample, execution_options=uncached),
-            ]
-
-    def _metric_sample(
-        self, experiment_id: int, long: Mapping[tuple[int, str], tuple[int, int]], points: int
-    ) -> sa.Select[*tuple[Any, ...]]:
-        """
-        What reads each `long` series at its newest write in each of at most `points` cells of its steps.
-
-        `long` names each series by its run and key, with its first step and its last. Each cell's write is found by one
-        probe of the index, and the statement is built on `_named`.
-
-        A cell spans a power of two steps, the smallest that makes the cells that few, so the steps a series is read at
-        stay put as its run trains, until its stride doubles. Unlike `_grid_cells`', which start at the first step, a cell
-        starts at a multiple of its span: series logged at the same steps (a run's system metrics) are read at the same
-        ones even if one of them started later, so their lines and tooltips still meet.
-
-        The cells are made by the database, from each series' first cell: as `_named` rows, the thousands of a few long
-        series would take longer to write into the statement than the probes take to run.
-        """
-        cells_of = list[tuple[int, str, int, int, int]]()
-        for (run_id, key), (first, last) in long.items():
-            stride = 1
-            while (last - 1) // stride - (first - 1) // stride >= points:
-                stride *= 2
-            cells_of.append((run_id, key, (first - 1) // stride * stride, stride, last))
-        m = self._tables[models.UnderlyingMetricTableEntry]
-        named = _named(
-            cells_of,
-            [
-                ("run_id", sa.Integer),
-                ("key", sa.String),
-                ("after", sa.Integer),
-                ("stride", sa.Integer),
-                ("last", sa.Integer),
-            ],
-            "sampled",
-            self._engine.dialect,
-        )
-        # Each cell is the steps after `after`, up to and including `after + stride`: the next one starts where it ends.
-        cells = sa.select(*named.c).cte("cells", recursive=True)
-        cells = cells.union_all(
+        ends = (
             sa.select(
-                cells.c.run_id, cells.c.key, cells.c.after + cells.c.stride, cells.c.stride, cells.c.last
-            ).where(cells.c.after + cells.c.stride < cells.c.last)
-        )
-        newest_write = (
-            sa.select(m.c.id)
-            .where(
-                *_series(m, experiment_id, cells.c.key, cells.c.run_id),
-                m.c.step > cells.c.after,
-                m.c.step <= cells.c.after + cells.c.stride,
+                series.c.run_id, series.c.key, nth_step(m.c.step.asc(), 0), nth_step(m.c.step.desc(), 0)
             )
-            .order_by(m.c.step.desc(), m.c.id.desc())
-            .limit(1)
-            .correlate(cells)
-            .scalar_subquery()
+            .where(nth_step(m.c.step.asc(), over).is_not(None))
+            .order_by(series.c.created_at.desc(), series.c.run_id.desc())
         )
-        # `OFFSET 0` keeps the probe from being folded into each place its id is read, which would run it again for each.
-        picked = sa.select(cells.c.run_id, cells.c.key, newest_write.label("id")).offset(0).subquery("picked")
-        found = m.alias("found")
+        return {
+            (run_id, key): (first, last)
+            for run_id, key, first, last in conn.execute(ends, execution_options=_UNCACHED)
+        }
 
-        def of_the_pick(column: sa.ColumnElement[Any]) -> sa.ScalarSelect[Any]:
-            return sa.select(column).where(found.c.id == picked.c.id).correlate(picked).scalar_subquery()
-
-        # The timestamp is read as stored, as `_metric_history` reads it.
-        stored = sa.type_coerce(found.c.timestamp_utc, sa.types.NullType())
-        return sa.select(
-            picked.c.run_id,
-            of_the_pick(found.c.step),
-            picked.c.key,
-            of_the_pick(found.c.value),
-            of_the_pick(stored),
-        ).where(picked.c.id.is_not(None))
+    def _short_series(
+        self,
+        conn: sa.Connection,
+        experiment_id: int,
+        keys: frozenset[str],
+        run_ids: frozenset[int] | None,
+        long: Collection[tuple[int, str]],
+    ) -> Iterator[AnyRow]:
+        """Every row of the live runs' series of `keys` but the `long` ones, whose rows are never visited."""
+        if not long:
+            yield from conn.execute(self._metric_history(experiment_id, keys, run_ids))
+            return
+        m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
+        columns = [("run_id", sa.Integer), ("key", sa.String)]
+        left_out = _named(long, columns, "long_series", self._engine.dialect)
+        logged = _named_keys(keys, self._engine.dialect)
+        short = (
+            sa.select(r.c.id.label("run_id"), logged.c.key)
+            .select_from(logged.join(r, sa.true()))
+            .where(
+                *_live_runs(r, experiment_id),
+                *_runs_among(r.c.id, run_ids),
+                sa.tuple_(r.c.id, logged.c.key).not_in(sa.select(left_out.c.run_id, left_out.c.key)),
+            )
+            .subquery("short")
+        )
+        yield from conn.execute(
+            sa.select(*_as_stored(m))
+            .select_from(short.join(m, sa.and_(*_series(m, experiment_id, short.c.key, short.c.run_id))))
+            .order_by(m.c.id),
+            execution_options=_UNCACHED,
+        )
 
     def check_stored_timestamps(self) -> None:
         """
@@ -2292,39 +2511,49 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         return [SeriesMark._make(row) for row in rows if row[2] is not None]
 
-    def fetch_series_band(
-        self,
-        experiment_id: int,
-        *,
-        groups: Mapping[str, str],
-        run_ids: frozenset[int] | None,
-        grid: int,
-    ) -> list[models.SeriesBand]:
+    def fetch_series_bands(
+        self, experiment_id: int, reads: Sequence[models.SeriesBandRead]
+    ) -> list[list[models.SeriesBand]]:
         """
-        Per live run and group, the spread of its keys' values over the cells of a grid of at most `grid` steps.
+        For each of `reads`, per live run and group, the spread of its keys' values over a grid of its steps.
 
         A key counts in a cell if its newest write there is a number, a step logged twice counting its newest write as
         in `MetricFrame.from_rows`. The quantiles are nearest-rank. What it reads is an ordered probe of the index for
         each key, run and cell (the key's newest write in the cell), and one pass over those values, so it does not
         grow with the steps a run trained, and a run that logs every 50 steps is as well covered as one that logs every
-        step.
+        step. Two statements, however many `reads` there are: where each one's grid runs, and the bands.
         """
-        if not groups:
-            return []
-        m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
-        labels = sorted(set(groups.values()))
-        label_ids = {label: at for at, label in enumerate(labels)}
-        logged = _named(
-            [(key, label_ids[label]) for key, label in sorted(groups.items())],
-            [("key", sa.String), ("grp", sa.Integer)],
-            "logged",
+        bands: list[list[models.SeriesBand]] = [[] for _ in reads]
+        labels = {(at, label) for at, read in enumerate(reads) for label in read.groups.values()}
+        groups = dict(enumerate(sorted(labels)))
+        in_runs = [(at, run_id) for at, read in enumerate(reads) for run_id in sorted(read.run_ids)]
+        if not groups or not in_runs:
+            return bands
+        m, r, dialect = (
+            self._tables[models.UnderlyingMetricTableEntry],
+            self._tables[models.Run],
             self._engine.dialect,
         )
+        group_ids = {group: grp for grp, group in groups.items()}
+        grids = {at: read.grid for at, read in enumerate(reads)}
+        logged = _named(
+            [
+                (at, key, group_ids[at, label])
+                for at, read in enumerate(reads)
+                for key, label in sorted(read.groups.items())
+            ],
+            [("read", sa.Integer), ("key", sa.String), ("grp", sa.Integer)],
+            "logged",
+            dialect,
+        )
+        asked = _named(in_runs, [("read", sa.Integer), ("run_id", sa.Integer)], "asked", dialect)
         runs = (
-            sa.select(r.c.id.label("run_id"))
-            .where(*_live_runs(r, experiment_id), *_runs_among(r.c.id, run_ids))
+            sa.select(asked.c.read, r.c.id.label("run_id"))
+            .join(r, r.c.id == asked.c.run_id)
+            .where(*_live_runs(r, experiment_id))
             .subquery("runs")
         )
+        series = logged.join(runs, runs.c.read == logged.c.read)
 
         def an_end_of_the_series(order: sa.UnaryExpression[int]) -> sa.ScalarSelect[Any]:
             return (
@@ -2338,22 +2567,27 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
         ends = (
             sa.select(
+                logged.c.read,
                 an_end_of_the_series(m.c.step.asc()).label("first"),
                 an_end_of_the_series(m.c.step.desc()).label("last"),
             )
-            .select_from(logged.join(runs, sa.true()))
+            .select_from(series)
             .subquery("ends")
         )
-        first, last = self._execute(
-            sa.select(sa.func.min(ends.c.first), sa.func.max(ends.c.last)), uncached=True
-        )[0]
-        if first is None or last is None:
-            return []
+        cells = [
+            (at, *cell)
+            for at, first, last in self._execute(
+                sa.select(ends.c.read, sa.func.min(ends.c.first), sa.func.max(ends.c.last))
+                .where(ends.c.first.is_not(None))
+                .group_by(ends.c.read),
+                uncached=True,
+            )
+            for cell in _grid_cells(first, last, grids[at])
+        ]
+        if not cells:
+            return bands
         at_cell = _named(
-            _grid_cells(first, last, grid),
-            [("after", sa.Integer), ("until", sa.Integer)],
-            "cells",
-            self._engine.dialect,
+            cells, [("read", sa.Integer), ("after", sa.Integer), ("until", sa.Integer)], "cells", dialect
         )
         # The newest write of each key in each run's cell: one ordered probe of the index per combination, with
         # nothing in it but the cell's bounds, so the planner has no other plan to choose.
@@ -2380,7 +2614,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 logged.c.key,
                 newest_value.label("value"),
             )
-            .select_from(logged.join(runs, sa.true()).join(at_cell, sa.true()))
+            .select_from(series.join(at_cell, at_cell.c.read == logged.c.read))
             .offset(0)
             .subquery("written")
         )
@@ -2427,7 +2661,10 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             .order_by(ranked.c.run_id, ranked.c.grp, ranked.c.step),
             uncached=True,
         )
-        return [models.SeriesBand._make((run_id, labels[grp], *rest)) for run_id, grp, *rest in rows]
+        for run_id, grp, *rest in rows:
+            at, label = groups[grp]
+            bands[at].append(models.SeriesBand._make((run_id, label, *rest)))
+        return bands
 
     def fetch_histograms(
         self,

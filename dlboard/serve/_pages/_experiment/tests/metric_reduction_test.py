@@ -14,7 +14,13 @@ from dash._utils import to_json
 
 from dlboard import models
 from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend
-from dlboard.models import ChartInstance, DataRequest, MetricReduction, MetricReductions, PanelInstance
+from dlboard.models import (
+    ChartInstance,
+    DataRequest,
+    MetricReduction,
+    MetricReductions,
+    PanelInstance,
+)
 from dlboard.plugins.charts._table_settings import Aggregate, TableRows
 from dlboard.plugins.charts.bar_chart import BarChart
 from dlboard.plugins.charts.line_chart import LineChart
@@ -129,12 +135,12 @@ _BAR = _chart("bar", column="loss", x_axis="lr")
         pytest.param([_BAR], {MetricReduction.LATEST: {"loss", "lr"}}, id="one-chart"),
         pytest.param(
             [_BAR, _chart("line", column="acc", x_axis="step")],
-            {MetricReduction.LATEST: {"loss", "lr"}, MetricReduction.SAMPLED: {"acc", "step"}},
+            {MetricReduction.LATEST: {"loss", "lr"}, MetricReduction.SLICED: {"acc", "step"}},
             id="different-metrics-each-as-asked",
         ),
         pytest.param(
             [_BAR, _LINE],
-            {MetricReduction.LATEST: {"loss", "lr"}, MetricReduction.SAMPLED: {"loss", "step"}},
+            {MetricReduction.LATEST: {"loss", "lr"}, MetricReduction.SLICED: {"loss", "step"}},
             id="a-metric-they-disagree-on-is-read-both-ways",
         ),
         pytest.param(
@@ -147,8 +153,8 @@ _BAR = _chart("bar", column="loss", x_axis="lr")
         ),
         pytest.param(
             [_chart("table", show_metrics=["*"]), _LINE],
-            {MetricReduction.LATEST: None, MetricReduction.SAMPLED: {"loss", "step"}},
-            id="every-metric-as-the-table-asks-and-the-line-sampled",
+            {MetricReduction.LATEST: None, MetricReduction.SLICED: {"loss", "step"}},
+            id="every-metric-as-the-table-asks-and-the-line-sliced",
         ),
         pytest.param([_chart("table", show_metrics=[])], {}, id="no-metrics"),
     ],
@@ -181,25 +187,63 @@ def test_a_panel_whose_charts_need_different_fetches_draws_each_from_its_own(
     assert bars.groupby("run_id").loss.count().tolist() == [1, 1, 1]
 
 
-def test_a_panel_samples_a_long_series_as_finely_as_its_finest_line_chart_asks(
+def test_a_line_chart_names_the_runs_it_leaves_out(
     store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A line chart that asks for no size of its own is drawn from the finer sample too: each series is read once."""
-    monkeypatch.setenv("DLBOARD_SAMPLE_METRICS_OVER", "4")
-    monkeypatch.setenv("DLBOARD_METRIC_SAMPLE_SIZE", "4")
+    """However it draws the others: a group is of the runs drawn."""
+    monkeypatch.setenv("DLBOARD_MAX_METRIC_VALUES", "70")  # two of the three runs' 31 values
     _train(store, experiment_id)
-    coarse = _chart("line", column="loss", x_axis="step")
-    fine = _chart("line", column="loss", x_axis="step", read_sample_size=16)
+    oldest = min(store.get_runs(experiment_id, run_ids=None), key=lambda run: run.id)
 
-    def most_read(*charts: ChartInstance[Any, Any]) -> list[int]:
-        panel = PanelInstance[pd.DataFrame, object](name="p", charts=list(charts))
+    def said(**settings: object) -> str:
+        chart = _chart("line", column="loss", x_axis="step", max_points=4, **settings)
+        panel = PanelInstance[pd.DataFrame, object](name="p", charts=[chart])
         data = panel_data.fetch_panel_data(store, experiment_id, panel, run_ids=None)
-        return [data.for_chart(chart).groupby("run_id").loss.count().max() for chart in charts]
+        return json.dumps(_drawn(chart, data.for_chart(chart)))
 
-    [alone] = most_read(coarse)
-    together = most_read(coarse, fine)
-    assert alone <= 4 < together[0] <= 16
-    assert together[0] == together[1]
+    alone, grouped = said(), said(group_by="lr")
+    for text in (alone, grouped):
+        assert "1 of 3 runs not drawn" in text
+        assert f"Show fewer runs to see the others: {oldest.name}" in text
+    assert "2 groups of 2 runs" in grouped
+    monkeypatch.undo()
+    assert "not drawn" not in said()
+
+
+def test_a_line_against_another_metric_names_the_runs_left_out_of_either(
+    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run has a line only where it logged both, so one that never logged the other is not among them."""
+    many = 2 * models.DEFAULT_SLICES + 1
+    monkeypatch.setenv("DLBOARD_MAX_METRIC_VALUES", str(2 * many))
+    logged = {  # how many steps of each, the oldest run first
+        "no-x": {"loss": many},
+        "x-unread": {"loss": 5, "examples": many},
+        "loss-unread": {"loss": many, "examples": 5},
+        "read": {"loss": many, "examples": many},
+        "newest": {"loss": many, "examples": many},
+    }
+    for name, steps in logged.items():
+        run = store.create_run(models.NewRun(experiment_id=experiment_id, name=name))
+        store.log_metrics(
+            models.LoggedMetrics(
+                metrics={key: float(step) for key, held in steps.items() if step < held},
+                step=step,
+                experiment_id=experiment_id,
+                run_id=run.id,
+                timestamp_utc=_TS.add(seconds=step),
+            )
+            for step in range(many)
+        )
+    chart = _chart("line", column="loss", x_axis="examples")
+    panel = PanelInstance[pd.DataFrame, object](name="p", charts=[chart])
+
+    said = json.dumps(
+        _drawn(chart, panel_data.fetch_panel_data(store, experiment_id, panel, run_ids=None).for_chart(chart))
+    )
+
+    assert "2 of 4 runs not drawn" in said
+    assert "Show fewer runs to see the others: loss-unread, x-unread" in said
 
 
 def test_a_mean_beside_a_line_of_the_same_metric_is_read_as_a_mean_and_the_line_as_its_series(
@@ -215,7 +259,7 @@ def test_a_mean_beside_a_line_of_the_same_metric_is_read_as_a_mean_and_the_line_
 
     data = panel_data.fetch_panel_data(store, experiment_id, panel, run_ids=None)
 
-    assert set(data.metrics) == {MetricReduction.MEAN, MetricReduction.SAMPLED}
+    assert set(data.metrics) == {MetricReduction.MEAN, MetricReduction.SLICED}
     assert data.for_chart(mean).groupby("run_id").loss.count().tolist() == [1, 1, 1]
     assert data.for_chart(line).groupby("run_id").loss.count().tolist() == [30, 29, 30]  # the second diverged
     alone = PanelInstance[pd.DataFrame, object](name="p", charts=[mean])

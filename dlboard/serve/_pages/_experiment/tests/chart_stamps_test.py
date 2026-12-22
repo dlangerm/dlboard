@@ -28,6 +28,8 @@ from dlboard.serve._pages._experiment._page_edits import (
 from dlboard.serve._pages._experiment._paging import Paging
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import pytest
 
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
@@ -199,13 +201,14 @@ def test_a_poll_reads_only_the_charts_whose_series_were_logged_to(
     screen = _Screen.of(store, experiment_id)
     shown = screen.drawn()
     read: list[frozenset[str] | None] = []
-    fetch_metrics = store.fetch_metrics
+    for method in ("fetch_metrics", "fetch_metric_slices"):  # what the table reads, and what the lines do
+        fetch = getattr(store, method)
 
-    def spy(experiment_id: int, **kwargs: Any) -> Any:  # noqa: ANN401
-        read.append(kwargs["keys"])
-        return fetch_metrics(experiment_id, **kwargs)
+        def spy(*args: Any, fetch: Callable[..., Any] = fetch, **kwargs: Any) -> Any:  # noqa: ANN401
+            read.append(kwargs["keys"])
+            return fetch(*args, **kwargs)
 
-    monkeypatch.setattr(store, "fetch_metrics", spy)
+        monkeypatch.setattr(store, method, spy)
 
     assert screen.poll(shown)[0] == {}
     assert read == []
@@ -215,6 +218,7 @@ def test_a_poll_reads_only_the_charts_whose_series_were_logged_to(
 
     assert [body is not no_update for body in redrawn.bodies] == [False, True, True, False]
     # The chart of `acc`, and the one of every metric; not the ones of `loss` alone.
+    assert read
     assert all(keys is None or "acc" in keys for keys in read)
 
 

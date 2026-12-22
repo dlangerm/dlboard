@@ -49,7 +49,9 @@ _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     "summarize_metric_keys": lambda s, e: s.summarize_metric_keys(e),
     "summarize_metric_steps": lambda s, e: s.summarize_metric_steps(e, frozenset({"loss"})),
     "metric_series_marks": lambda s, e: s.metric_series_marks(e, frozenset({"loss"}), run_ids=None),
-    "fetch_series_band": lambda s, e: s.fetch_series_band(e, groups={"loss": ""}, run_ids=None, grid=4),
+    "fetch_series_bands": lambda s, e: s.fetch_series_bands(
+        e, [models.SeriesBandRead({"loss": ""}, frozenset({1}), 4)]
+    ),
     "summarize_histogram_keys": lambda s, e: s.summarize_histogram_keys(e),
     "summarize_artifact_keys": lambda s, e: s.summarize_artifact_keys(e),
     "fetch_metrics, latest": lambda s, e: s.fetch_metrics(e, reduction=MetricReduction.LATEST, run_ids=None),
@@ -163,37 +165,85 @@ def test_a_read_seeks_a_table_by_experiment(
     _assert_seeks(store, postgres_settings, statement, parameters)
 
 
-def test_every_statement_of_a_sampled_read_seeks_the_metrics_by_experiment(
+def test_a_read_of_the_newest_runs_is_three_statements_that_each_seek_the_series_they_read(
     store: PostgresStore,
     postgres_settings: PostgresSettings,
     experiment_id: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Which series are too long to read whole, the sample of those, and the rest read whole."""
-    monkeypatch.setenv("DLBOARD_SAMPLE_METRICS_OVER", "4")
-    monkeypatch.setenv("DLBOARD_METRIC_SAMPLE_SIZE", "4")  # a series no longer than its sample is read whole
-    run = store.create_run(models.NewRun(experiment_id=experiment_id))
-    store.log_metrics(
-        models.LoggedMetrics(
-            metrics={"loss": 1.0} | ({"acc": 0.5} if step < 3 else {}),
-            step=step,
-            experiment_id=experiment_id,
-            run_id=run.id,
-            timestamp_utc=pendulum.now("UTC"),
+    """Which series are long, which of those fit, and every row of the runs that do."""
+    monkeypatch.setattr(models, "DEFAULT_SLICES", 2)
+    monkeypatch.setenv("DLBOARD_MAX_METRIC_VALUES", "25")  # two runs of the three
+    for _ in range(3):
+        run = store.create_run(models.NewRun(experiment_id=experiment_id))
+        store.log_metrics(
+            models.LoggedMetrics(
+                metrics={"loss": 1.0, "acc": 0.5},
+                step=step,
+                experiment_id=experiment_id,
+                run_id=run.id,
+                timestamp_utc=pendulum.now("UTC"),
+            )
+            for step in range(10)
         )
-        for step in range(10)
-    )
 
     statements = _recorded(
         store,
         lambda: store.fetch_metrics(
-            experiment_id, keys=frozenset({"loss", "acc"}), run_ids=None, reduction=MetricReduction.SAMPLED
+            experiment_id,
+            keys=frozenset({"loss", "acc"}),
+            run_ids=None,
+            reduction=MetricReduction.NEWEST_RUNS,
         ),
     )
 
     reads = [(s, p) for s, p in statements if '"UnderlyingMetricTableEntry"' in s]
     assert len(reads) == 3
     for statement, parameters in reads:
+        _assert_seeks(store, postgres_settings, statement, parameters)
+
+
+def test_a_sliced_read_is_as_many_statements_however_many_series_it_is_of_and_each_seeks_them(
+    store: PostgresStore,
+    postgres_settings: PostgresSettings,
+    experiment_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    A chart of 20 runs of 10 metrics waits on the database as often as one of 1 of each, whichever series are
+    long and however many runs are left out.
+    """
+    monkeypatch.setenv("DLBOARD_MAX_METRIC_VALUES", "25")  # two runs of the four
+    keys = [f"m{i}" for i in range(6)]
+    for run_number in range(4):
+        run = store.create_run(models.NewRun(experiment_id=experiment_id))
+        store.log_metrics(
+            models.LoggedMetrics(
+                # Each run's short series are of other metrics than the next one's, and each long one has a
+                # step sent twice.
+                metrics={key: 1.0 for i, key in enumerate(keys) if step < 2 or (i + run_number) % 3},
+                step=step,
+                experiment_id=experiment_id,
+                run_id=run.id,
+                timestamp_utc=pendulum.now("UTC"),
+            )
+            for step in (*range(10), *([9] if run_number % 2 else []))
+        )
+
+    def read(keys: frozenset[str], run_ids: frozenset[int] | None) -> list[Statement]:
+        slicing = models.MetricSlicing(slices=2, averages=frozenset({models.SliceAverage(None, 0.6)}))
+        statements = _recorded(
+            store,
+            lambda: store.fetch_metric_slices(experiment_id, slicing, keys=keys, run_ids=run_ids),
+        )
+        return [s for s in statements if '"UnderlyingMetricTableEntry"' in s.sql]
+
+    of_one = read(frozenset({"m0", "m1"}), frozenset({run.id}))
+    of_many = read(frozenset(keys), None)
+
+    # With those that have a step twice read apart from those that do not, and the values of the runs counted.
+    assert len(of_many) <= len(of_one) + 2
+    for statement, parameters in of_many:
         _assert_seeks(store, postgres_settings, statement, parameters)
 
 

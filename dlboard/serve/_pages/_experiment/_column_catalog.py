@@ -218,6 +218,7 @@ class ColumnCatalog:
                 return list(self.hparams)
             case (
                 models.ColumnKind.SERIES_BAND
+                | models.ColumnKind.SLICE
                 | models.ColumnKind.FAMILY
                 | models.ColumnKind.CLAIMED
                 | models.ColumnKind.RUN_CONTEXT

@@ -23,11 +23,17 @@ HISTOGRAM_COLUMN_PREFIX: typing.Final = "histogram__"
 SERIES_BAND_COLUMN_PREFIX: typing.Final = "series_band__"
 """Series-band columns are prefixed for the same reason; each cell holds a `SeriesBand`, or NaN where the grid has no step."""
 
+SLICE_COLUMN_PREFIX: typing.Final = "slice__"
+"""
+What a slice of a metric's steps holds beside its highest value (`slice_low_column`, `slice_average_column`).
+"""
+
 COLUMN_PREFIXES: typing.Final = (
     HPARAM_COLUMN_PREFIX,
     ARTIFACT_COLUMN_PREFIX,
     HISTOGRAM_COLUMN_PREFIX,
     SERIES_BAND_COLUMN_PREFIX,
+    SLICE_COLUMN_PREFIX,
 )
 """What starts a column that is not a metric's: no metric key may start with one."""
 

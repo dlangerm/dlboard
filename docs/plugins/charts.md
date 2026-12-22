@@ -92,9 +92,10 @@ Settings are grouped into collapsible sections (Data, Display, and a chart type'
 The built-in line charts, and the image series that steps through logged images.
 A line chart's `metrics` may name several, or a pattern (`train/loss_*`): each metric is then a color of its own, named in a key under the chart by what the pattern's `*` or `#` stood for, and each run's lines are told apart by a dash of their own, as a series band's runs are; it draws at most `max_metrics` (12) and says how many it left out.
 A chart of several metrics has no `group_by`, and one saved with one `column` loads as `metrics` of that one.
-A line chart's `smoothing` (0 to 0.99) smooths each run as TensorBoard does, a debiased moving average computed over every point read before the line is thinned, so the curve is the same at any `max_points`; the tooltip names each logged value beside its smoothed one.
-Over the steps or their times, with `sample` on, it reads a series of more than `DLBOARD_SAMPLE_METRICS_OVER` (40,000) values as a sample of its steps (see [Client & logging](../client.md)), and smooths the sample.
-Its `read_sample_size` sets how large the sample is, `DLBOARD_METRIC_SAMPLE_SIZE` (4,096) if blank; a panel's or the page's chart settings can set it for every line chart in them, and a panel reads each series once, at the largest size its charts ask for.
+A line chart's `smoothing` (0 to 0.99) smooths each run as TensorBoard does, a debiased moving average over every value logged, so the curve is the same at any `max_points`; the tooltip names each logged value beside its smoothed one.
+Over the steps or their times, with `sample` on, it draws a run of more than `max_points` values through the lowest and the highest in each of half as many slices of its steps, which the database finds, and the tooltip names both and the steps they are from; smoothed, it draws the smoothed line at the end of each slice.
+Of runs that logged more than `DLBOARD_MAX_METRIC_VALUES` (500,000) values of a metric together, it draws the newest that fit, and says how many it left out and which (see [Client & logging](../client.md)).
+Against another metric, or with `sample` off, it has the same limit for each of the metrics it reads, and a run that either leaves out is not drawn.
 Its `y_scale` of `log` spaces values by order of magnitude, leaving out (and saying how many) values at or below 0.
 Its `group_by` names a hyperparameter: a line per value of it (at most `max_groups`), the mean of its runs in a band from the lowest to the highest, over the runs the panel draws, in a color that comes from the value (unless another value on the chart has it first: no two groups are drawn alike, and past eight the colors come round again dashed); it groups by one key and exact values only, and draws with Plotly, which bands need:
 
@@ -207,7 +208,10 @@ Subclass `ChartType` and implement its abstract methods:
   - `reductions` — how much of each metric the chart draws from, by column.
     `MetricReductions(default=...,     by_column={...})` names a `MetricReduction` for every column, or for the ones in `by_column`.
     A chart that shows where each run ended up, or a summary of its series, says so (`LATEST`, `FIRST`, `MIN`, `MAX` or `MEAN`) and is handed a row per run and metric instead of a row per step, which is what keeps it cheap on a long run: `LATEST` and `FIRST` are probes of the index, the others are computed by the database.
-    A chart that draws the series itself keeps the default, or, if it thins a long series to what it can draw anyway, says `SAMPLED`: a series of more than `DLBOARD_SAMPLE_METRICS_OVER` values is then read at about `DLBOARD_METRIC_SAMPLE_SIZE` of its steps (or the `sample_size` the reductions ask for), the newest value in each span of them, and a shorter one whole.
+    A chart that draws the series itself keeps the default, or, if it thins a long series to what it can draw anyway, says `SLICED`, as the line chart does: a long series is then read as two rows for each slice of its steps: its lowest value (`models.slice_low_column(metric)`) at the slice's first step, and its highest, in the metric's own column, at its last.
+    `slices` says how many at most, and `slice_average` asks for each slice's mean (0) or the smoothed series there (its weight) in `models.slice_average_column(metric, slice_average)`.
+    Of runs that logged too much of a metric to read together (`DLBOARD_MAX_METRIC_VALUES`), the oldest are not read: each is a row with a 1 in `models.left_out_column(metric)`, for the chart to say so.
+    `NEWEST_RUNS`, which a line chart against another metric asks for, is every step of a series, with the same limit on the runs: for a chart that pairs its metrics by the steps they were logged at.
     Two charts of one panel that read a metric differently each get it as they asked: a mean beside a line chart of the same metric is the database's to compute, not a history to fetch.
     A chart of every metric takes its `default` for all of them, except the ones `by_column` names.
   - `hparams` and `hparam_patterns` — the hyperparameters drawn, by name and by pattern (`EVERY_KEY` for every one).

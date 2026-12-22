@@ -86,14 +86,14 @@ function dlboardLinePoints(rows, axisName) {
 }
 
 /**
- * The row of a line's point nearest `x`, the earlier of two as near; none outside the range the line was logged over, or a
+ * Which of a line's points is nearest `x`, the earlier of two as near; -1 outside the range the line was logged over, or a
  * run that stopped early would show its final value out to the longest run's last step, as if it had kept logging it.
  * @param {LinePoints | undefined} points
  * @param {number} x
  */
-function dlboardNearestRow(points, x) {
+function dlboardNearestPoint(points, x) {
     if (!points || !(x >= points.at[0] && x <= points.at[points.at.length - 1])) {
-        return null;
+        return -1;
     }
     // The first point at or past `x`.
     let low = 0;
@@ -106,7 +106,50 @@ function dlboardNearestRow(points, x) {
             high = middle;
         }
     }
-    return points.rows[low > 0 && x - points.at[low - 1] <= points.at[low] - x ? low - 1 : low];
+    return low > 0 && x - points.at[low - 1] <= points.at[low] - x ? low - 1 : low;
+}
+
+/**
+ * What a line's point nearest `x` says: its value, and the x it was logged at. A long run's point stands for a slice of its
+ * steps (`_rows` in `line_chart.py`), drawn from the lowest value logged in it, where it starts, to the highest, where it ends:
+ * either end says both, over the x's of the slice, since neither value was logged at its own.
+ * @typedef {{ value: unknown, low: unknown, from?: unknown, at: unknown, raw?: unknown }} NearestValue
+ * @param {LinePoints | undefined} points
+ * @param {string} name
+ * @param {string} axisName
+ * @param {number} x
+ * @returns {NearestValue | null}
+ */
+function dlboardNearestValue(points, name, axisName, x) {
+    let index = dlboardNearestPoint(points, x);
+    if (!points || index < 0) {
+        return null;
+    }
+    const row = points.rows[index];
+    const raw = row[`${name}__raw`];
+    if (raw != null) {
+        return { value: row[name], low: row[`${name}__low`] ?? raw, at: row[axisName], raw };
+    }
+    /** @param {number} at */
+    const endsSlice = (at) => points.rows[at]?.[`${name}__slice`] != null;
+    if (endsSlice(index + 1)) {
+        index += 1;
+    }
+    const end = points.rows[index];
+    const start = endsSlice(index) ? points.rows[index - 1] : end;
+    return { value: end[name], low: start[name], from: start[axisName], at: end[axisName] };
+}
+
+/**
+ * A slice's lowest value and its highest, or the one value when they are the same, as they are for a single logged point.
+ * @param {unknown} low
+ * @param {unknown} high
+ */
+function dlboardFormatRange(low, high) {
+    if (low === high) {
+        return dlboardFormatValue(high);
+    }
+    return `${dlboardFormatValue(low)} to ${dlboardFormatValue(high)}`;
 }
 
 // The custom `content` of the tooltip: the hovered x-value under its axis name, then one row per
@@ -116,7 +159,7 @@ function dlboardNearestRow(points, x) {
 // logged exactly at the hovered x: runs routinely log at different x's, and would pop in and out of the
 // tooltip depending on exactly which is hovered. Recharts hands over the hovered row alone, so the rest
 // are read from the chart itself, by its id. The x a value came from is shown beside the run's name
-// whenever it differs, so it never reads as if it were logged right at the cursor. A run with no value
+// whenever the header does not say it, so it never reads as if it were logged right at the cursor. A run with no value
 // here (the cursor is outside the range it logged over) is left out entirely.
 /**
  * A line of the chart, as `line_chart.py` names it to the tooltip.
@@ -150,19 +193,24 @@ window.dashMantineFunctions.lineChartTooltip = (props) => {
     const formatX = (x) => (props.labelFormatter ? props.labelFormatter(x, props.payload) : String(x));
     const runs = (props.series || [])
         .map((s) => {
-            const nearest = dlboardNearestRow(points.get(s.name), at) || {};
-            return {
-                series: s,
-                value: nearest[s.name],
-                sourceX: nearest[axisName],
-                // A smoothed run's logged value, named beside its smoothed one.
-                raw: nearest[`${s.name}__raw`],
-            };
+            return { series: s, ...dlboardNearestValue(points.get(s.name), s.name, axisName, at) };
         })
         .filter((run) => run.value != null)
         .sort((a, b) => Number(b.value) - Number(a.value));
     const shown = runs.slice(0, DLBOARD_TOOLTIP_MAX_ROWS);
     const hidden = runs.length - shown.length;
+    // Long runs of a metric are cut into the same slices, so the steps of the one under the cursor are said once, in the
+    // header: beside every run's name there is no room for them.
+    const slice = shown.find(
+        (run) =>
+            run.from != null &&
+            dlboardAxisPosition(run.from) <= at &&
+            at <= dlboardAxisPosition(run.at) &&
+            run.from !== run.at,
+    );
+    const header = slice ? { from: slice.from, at: slice.at } : { from: hoveredX, at: hoveredX };
+    /** @param {unknown} from @param {unknown} to */
+    const formatSpan = (from, to) => (from === to ? formatX(to) : `${formatX(from)} to ${formatX(to)}`);
 
     return h(
         "div",
@@ -172,7 +220,7 @@ window.dashMantineFunctions.lineChartTooltip = (props) => {
             "div",
             { className: "dl-chart-tooltip-header" },
             h("span", { className: "dl-chart-tooltip-axis" }, axisName),
-            h("span", { className: "dl-chart-tooltip-x" }, formatX(hoveredX)),
+            h("span", { className: "dl-chart-tooltip-x" }, formatSpan(header.from, header.at)),
         ),
         shown.map((run) =>
             h(
@@ -196,19 +244,24 @@ window.dashMantineFunctions.lineChartTooltip = (props) => {
                     "span",
                     { className: "dl-chart-tooltip-label" },
                     h("span", { className: "dl-chart-tooltip-name" }, run.series.label),
-                    run.sourceX !== hoveredX
-                        ? h("span", { className: "dl-chart-tooltip-source" }, `@ ${formatX(run.sourceX)}`)
+                    (run.from ?? run.at) !== header.from || run.at !== header.at
+                        ? h(
+                              "span",
+                              { className: "dl-chart-tooltip-source" },
+                              `@ ${formatSpan(run.from ?? run.at, run.at)}`,
+                          )
                         : null,
                 ),
                 h(
                     "span",
                     { className: "dl-chart-tooltip-value" },
-                    dlboardFormatValue(run.value),
+                    // A smoothed run's value is one number: what it was logged as in that slice is beside it.
+                    run.raw != null ? dlboardFormatValue(run.value) : dlboardFormatRange(run.low, run.value),
                     run.raw != null
                         ? h(
                               "span",
                               { className: "dl-chart-tooltip-raw" },
-                              ` (${dlboardFormatValue(run.raw)})`,
+                              ` (${dlboardFormatRange(run.low, run.raw)})`,
                           )
                         : null,
                 ),

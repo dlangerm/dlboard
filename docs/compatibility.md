@@ -23,6 +23,7 @@ Breaking any of these needs a migration path and a deprecation window of at leas
     Views saved before that change may still hold `open_panel` and `active_tab` keys; they still load, and those keys are ignored.
     A view also saves its chart settings: a panel's `chart_settings`, the page's (`chart_settings` among its page settings), and which charts are `locked`, each by a setting's name.
     A view saved before them has none, and is drawn as it was.
+    A line chart saved with a `read_sample_size`, and chart settings that set one, still load: it is ignored, as every value is read now.
     A view with no `selected_runs` draws the newest runs (20 by default, `DLBOARD_DEFAULT_SHOWN_RUNS`); one saved before they existed has `excluded_runs` instead: it draws the newest of the runs it does not leave out.
   - Chart type names (`line`, `bar`, `image`, `table`, `histogram`, `files`, `series_band`, `plotly`, `console`, `scatter`, `parallel_coordinates`, `run_context`, `git_diff`).
   - The *values* of every setting of a built-in chart that has a fixed set of them, as saved in a chart's parameters: a table chart's `mode` (`runs`, `pivot`, `artifacts`) and `rows`, a histogram chart's `display` and `colorscale`, a bar chart's `aggregation`, `orientation`, `sort` and `x_axis_type`, a line chart's `x_axis_type` and `y_scale`, a scatter chart's `x_scale` and `y_scale`, and an image chart's layer visibility and tag units.

@@ -573,12 +573,20 @@ class AuthorizingDataStore(models.DataStore[[]]):
         keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
         reduction: models.MetricReduction = models.MetricReduction.HISTORY,
-        sample_size: int | None = None,
     ) -> MetricFrame:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
-        return self._inner.fetch_metrics(
-            experiment_id, keys=keys, run_ids=run_ids, reduction=reduction, sample_size=sample_size
-        )
+        return self._inner.fetch_metrics(experiment_id, keys=keys, run_ids=run_ids, reduction=reduction)
+
+    def fetch_metric_slices(
+        self,
+        experiment_id: int,
+        slicing: models.MetricSlicing,
+        *,
+        keys: frozenset[str] | None = None,
+        run_ids: frozenset[int] | None,
+    ) -> MetricFrame:
+        self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
+        return self._inner.fetch_metric_slices(experiment_id, slicing, keys=keys, run_ids=run_ids)
 
     def metric_series(
         self, experiment_id: int, *, run_id: int, key: str, after: tuple[int, int] | None, limit: int
@@ -600,16 +608,11 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.metric_series_marks(experiment_id, keys, run_ids=run_ids)
 
-    def fetch_series_band(
-        self,
-        experiment_id: int,
-        *,
-        groups: Mapping[str, str],
-        run_ids: frozenset[int] | None,
-        grid: int,
-    ) -> list[models.SeriesBand]:
+    def fetch_series_bands(
+        self, experiment_id: int, reads: Sequence[models.SeriesBandRead]
+    ) -> list[list[models.SeriesBand]]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
-        return self._inner.fetch_series_band(experiment_id, groups=groups, run_ids=run_ids, grid=grid)
+        return self._inner.fetch_series_bands(experiment_id, reads)
 
     def fetch_histograms(
         self,
