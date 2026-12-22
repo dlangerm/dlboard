@@ -38,7 +38,12 @@ from dlboard.plugins.retention._candidates import Candidates, Rules
 from dlboard.plugins.retention._rules import RetentionRule, RetentionUnit, RunAge, RunCount
 from dlboard.plugins.retention._settings import RetentionSettings
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog, summary_hparam_keys
-from dlboard.serve._pages._experiment._panel_data import fetch_panel_data, scope_panel_data
+from dlboard.serve._pages._experiment._panel_data import (
+    ExperimentReads,
+    chart_stamps,
+    fetch_panel_data,
+    scope_panel_data,
+)
 from dlboard.serve._pages._experiment._run_compare import load_run_compare
 
 if TYPE_CHECKING:
@@ -393,6 +398,29 @@ def test_a_line_of_a_series_too_long_to_read_whole_reads_no_more_for_an_experime
     assert read_long.rows <= 2 * read_short.rows, (
         f"{read_long.rows} rows for {_LONG} steps, {read_short.rows}"
     )
+    assert read_long.pages <= 2 * read_short.pages + 10, (
+        f"{read_long.pages} pages for {_LONG} steps, {read_short.pages}"
+    )
+
+
+def test_a_poll_that_finds_nothing_changed_reads_no_more_for_an_experiment_that_trained_longer(
+    store: PostgresStore,
+) -> None:
+    """
+    A live page asks this every few seconds of every chart on screen, for each of its viewers, so it reads no series to answer.
+
+    Not even one short enough for a line chart to read whole, whose cost grows until it is sampled.
+    """
+    project_id = store.create_project(models.NewProject(name="p", description="d")).id
+    short, long = _train(store, project_id, _SHORT), _train(store, project_id, _LONG)
+
+    def stamped(experiment_id: int) -> _Work:
+        scope = {experiment_id: frozenset(run.id for run in store.get_runs(experiment_id, run_ids=None))}
+        return _work(store, lambda: chart_stamps(store, scope, _LINES.charts, {}, ExperimentReads(store)))
+
+    read_short, read_long = stamped(short), stamped(long)
+
+    assert 0 < read_long.rows <= read_short.rows
     assert read_long.pages <= 2 * read_short.pages + 10, (
         f"{read_long.pages} pages for {_LONG} steps, {read_short.pages}"
     )

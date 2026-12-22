@@ -1566,6 +1566,49 @@ def test_live_update_poll_patches_only_the_chart_whose_data_changed(
     assert console_errors == []
 
 
+def test_a_live_update_that_finds_the_same_data_leaves_the_chart_and_moves_its_stamp_on(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """
+    A batch a client sends twice changes nothing drawn, so the chart must not pop, but its stamp must move on.
+
+    Left behind, the stamp would have every later poll read the chart again to find it unchanged.
+    Two steps, for a line chart: one of a single step a run is a bar chart of its latest value, which has no stamp.
+    """
+    _create_project_and_experiment(page, live_server_url, "Resent Batch Experiment")
+    page.locator(".experiment-card").click()
+    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    api = BasicDlboardAPI(live_server_url)
+    run = api.create_run(models.NewRun(experiment_id=experiment_id))
+    batch = [
+        models.LoggedMetrics(
+            experiment_id=experiment_id,
+            run_id=run.id,
+            step=step,
+            metrics={"loss": 1.0},
+            timestamp_utc=pendulum.now("UTC"),
+        )
+        for step in range(2)
+    ]
+    api.log_metric_batch(batch)
+    page.reload()
+    _auto_generate_charts(page)
+    chart = page.locator(".dl-chart-item > .dl-chart-body > *").first
+    chart.evaluate("el => el.setAttribute('data-marker', 'untouched')")
+    fingerprint, stamp = (page.locator(f'[id*="{kind}"]') for kind in ("chart-fingerprint", "chart-stamp"))
+    drawn, stamped = fingerprint.text_content(), stamp.text_content()
+    assert drawn
+    assert stamped
+
+    api.log_metric_batch(batch)
+
+    # The poll runs every 2 s in these tests: comfortably more than a cycle.
+    expect(stamp).not_to_have_text(stamped, timeout=8000)
+    expect(fingerprint).to_have_text(drawn)
+    assert chart.get_attribute("data-marker") == "untouched"
+    assert console_errors == []
+
+
 def test_live_update_toggle_pauses_polling_and_persists_across_reload(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:

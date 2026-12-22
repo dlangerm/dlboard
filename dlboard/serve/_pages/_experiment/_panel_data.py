@@ -2,7 +2,8 @@
 A panel's data: what the page fetches for the charts on screen, and the fingerprint that says when it changed.
 
 No Dash. The callbacks fetch the `PanelFrames` of the panels on screen here and hand them to the views, which
-never see a store, and the live poll compares `chart_data_fingerprint`s to decide which charts to redraw.
+never see a store. The live poll compares `chart_stamps` to decide which charts to read again, and of those the
+`chart_data_fingerprint`s to decide which to redraw.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel, PositiveInt, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from structlog.stdlib import get_logger
 
@@ -97,6 +98,7 @@ class PanelRead(StrEnum):
     """What one of a panel's reads from the store is for: how its span and its `_READS` series are told apart."""
 
     KEY_NAMES = "key_names"
+    SERIES_MARKS = "series_marks"
     METRICS = "metrics"
     ARTIFACTS = "artifacts"
     ARTIFACT_STEPS = "artifact_steps"
@@ -187,6 +189,10 @@ class ChartFrames(typing.Protocol):
         """How many metrics' every step `chart` draws, if more than the page lets pass without saying so."""
         ...
 
+    def stamp(self, chart: models.ChartInstance[Any, Any]) -> str:
+        """What `chart_stamps` said of `chart` just before its frame was read."""
+        ...
+
 
 @dataclass(frozen=True)
 class PanelData:
@@ -214,6 +220,8 @@ class PanelData:
     """
     contexts: pd.DataFrame = field(default_factory=pd.DataFrame)
     """What produced each run read, a row per run with one (`models.RUN_CONTEXT_COLUMN`), for the charts that ask for it."""
+    stamps: Mapping[str, str] = field(default_factory=dict)
+    """What `chart_stamps` said of the panel's charts just before any of this was read."""
 
     @classmethod
     def stacked(cls, parts: Sequence[PanelData]) -> PanelData:
@@ -260,6 +268,10 @@ class PanelData:
     def wide_history(self, chart: models.ChartInstance[Any, Any]) -> WideHistory | None:
         """How many metrics' every step `chart` draws, if more than `HistoryLimitSettings` lets pass unsaid."""
         return self.wide.get(chart.data_request())
+
+    def stamp(self, chart: models.ChartInstance[Any, Any]) -> str:
+        """What `chart_stamps` said of `chart` just before its frame was read: `NO_STAMP` for one it says nothing of."""
+        return self.stamps.get(chart.id, NO_STAMP)
 
     def for_chart(self, chart: models.ChartInstance[Any, Any]) -> pd.DataFrame:
         """
@@ -359,13 +371,16 @@ def panel_frames(
     experiments = experiment_names(store, scope)
     reads = ExperimentReads(store)  # each experiment's metric names and run names, read once for every panel
     wanted = frozenset(names)
-    frames: dict[str, ChartFrames] = {}
-    for panel in page.panels:
-        indexes = visible_chart_indexes(panel, paging).items
-        if panel.name in wanted and indexes:
-            shown = panel.model_copy(update={"charts": [panel.charts[i] for i in indexes]})
-            frames[panel.name] = scope_panel_data(store, scope, shown, experiments, reads)
-    return frames
+    shown = [
+        panel.model_copy(update={"charts": [panel.charts[i] for i in indexes]})
+        for panel in page.panels
+        if panel.name in wanted and (indexes := visible_chart_indexes(panel, paging).items)
+    ]
+    stamps = chart_stamps(store, scope, (c for panel in shown for c in panel.charts), experiments, reads)
+    return {
+        panel.name: replace(scope_panel_data(store, scope, panel, experiments, reads), stamps=stamps)
+        for panel in shown
+    }
 
 
 def experiment_names(store: DataStore[...], scope: RunScope) -> Mapping[int, str]:
@@ -724,6 +739,113 @@ def any_lightning(data_store: DataStore[...], experiment_ids: Iterable[int]) -> 
         and experiment.source == models.ExperimentSource.PYTORCH_LIGHTNING
         for experiment_id in experiment_ids
     )
+
+
+NO_STAMP: typing.Final = ""
+"""The stamp of a chart that has none (`chart_stamps`): the live poll reads it again to tell whether it changed."""
+
+
+class DrawnFrom(typing.NamedTuple):
+    """What a chart on screen was drawn from: its data's `chart_data_fingerprint`, and its stamp just before it was read."""
+
+    fingerprint: str
+    stamp: str
+
+    def is_current(self, stamp: str) -> bool:
+        """Whether the data is known unchanged, `stamp` being its stamp now, without reading it."""
+        return stamp == self.stamp != NO_STAMP
+
+
+def _stamped_request(chart: models.ChartInstance[Any, Any]) -> models.DataRequest | None:
+    """
+    What `chart` asks for, if it can be told unchanged by its metrics' marks, its hyperparameters and its runs.
+
+    Not one that reads only a value per run, which costs what its marks would. Nor one of artifacts, histograms, series
+    bands or run contexts, which have no marks. Nor one whose settings no longer validate: it fails as its panel is read.
+    """
+    try:
+        request = chart.data_request()
+    except (ValidationError, models.UnknownChartTypeError):
+        return None
+    reductions = (request.reductions.default, *request.reductions.by_column.values())
+    unmarked = (
+        request.artifacts,
+        request.artifact_prefixes,
+        request.artifact_windows,
+        request.histograms,
+        request.series,
+        request.run_context,
+    )
+    return request if any(r.reads_every_step for r in reductions) and not any(unmarked) else None
+
+
+def chart_stamps(
+    store: DataStore[...],
+    scope: RunScope,
+    charts: Iterable[models.ChartInstance[Any, Any]],
+    names: Mapping[int, str],
+    reads: ExperimentReads,
+) -> Mapping[str, str]:
+    """
+    What says, without reading it, whether the data of each of `charts` has changed: a hash, by the chart's id.
+
+    A live update asks this of every chart on screen before it reads any, as reading a chart of long series only to find
+    it unchanged costs as much as drawing it. It covers all a frame is made of: how far each of its series has been
+    written (`DataStore.metric_series_marks`), and the names and hyperparameters of its runs. It must be taken *before*
+    the data is read, so what is logged between the two makes it differ next time. It can differ where nothing drawn has
+    (a batch sent twice), which `chart_data_fingerprint` settles once the data is read.
+
+    One read of each experiment for all of `charts`; a chart it cannot tell of (`_stamped_request`) is left out.
+    """
+    requests = {chart.id: request for chart in charts if (request := _stamped_request(chart)) is not None}
+    if not requests:
+        return {}
+    limit = HistoryLimitSettings().max_history_metrics
+    made_of: dict[models.DataRequest, list[object]] = {
+        request: [request.reductions.model_dump(mode="json")] for request in requests.values()
+    }
+    for experiment_id, run_ids in sorted(scope.items()):
+        known = reads.metric_keys(experiment_id) if any(r.metric_patterns for r in made_of) else list[str]()
+        # One over too many metrics' history is refused, not read (`fetch_panel_data`): there is nothing to save it.
+        made_of = {r: parts for r, parts in made_of.items() if _history_width(r, known) <= limit}
+        columns = {
+            request: set(known) if request.every_metric else _metric_columns(request, known) or set[str]()
+            for request in made_of
+        }
+        marks = _read(
+            _Read(PanelRead.SERIES_MARKS),
+            functools.partial(
+                store.metric_series_marks,
+                experiment_id,
+                frozenset[str]().union(*columns.values()) - frozenset(models.MetricColumn),
+                run_ids=run_ids,
+            ),
+        )
+        hparams = (
+            sorted((h.run_id, h.raw_hparams) for h in store.fetch_hyperparams(experiment_id, run_ids=run_ids))
+            if any(r.hparams or r.hparam_patterns for r in made_of)
+            else list[tuple[int, str]]()
+        )
+        runs = reads.run_names(experiment_id, run_ids) if marks or hparams else pd.DataFrame()
+        called = (
+            dict[int, str]() if runs.empty else runs.set_index("run_id")[models.RUN_NAME_COLUMN].to_dict()
+        )
+        for request, parts in made_of.items():
+            own = sorted(mark for mark in marks if mark.key in columns[request])
+            parts += [
+                (experiment_id, names.get(experiment_id)),
+                [(*mark, called.get(mark.run_id)) for mark in own],
+                [(*own_hparams, called.get(own_hparams[0])) for own_hparams in hparams]
+                if request.hparams or request.hparam_patterns
+                else None,
+            ]
+    return {
+        chart_id: hashlib.blake2b(
+            json.dumps(made_of[request], sort_keys=True).encode(), digest_size=16
+        ).hexdigest()
+        for chart_id, request in requests.items()
+        if request in made_of
+    }
 
 
 type _Cell = BaseModel | dict[str, Any] | list[Any] | tuple[Any, ...] | str | float | None

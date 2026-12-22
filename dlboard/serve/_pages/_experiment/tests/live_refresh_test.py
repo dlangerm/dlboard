@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typing
+from dataclasses import replace
 from typing import Any, ClassVar
 
 import pandas as pd
@@ -36,19 +37,23 @@ def _print(chart: ChartInstance[Any, Any], wide: pd.DataFrame) -> str:
     return panel_data.chart_data_fingerprint(panel_data_of(wide).for_chart(chart))
 
 
-def _shown(df: pd.DataFrame) -> dict[tuple[str, int | None], str]:
-    """The fingerprints the bodies on screen carry, as the poll reads them back from the page."""
-    return {("p", i): _print(chart, df) for i, chart in enumerate(_PANEL.charts)}
+def _shown(df: pd.DataFrame) -> dict[tuple[str, int | None], panel_data.DrawnFrom]:
+    """What the bodies on screen say they were drawn from, as the poll reads it back from the page."""
+    return {
+        ("p", i): panel_data.DrawnFrom(_print(chart, df), panel_data.NO_STAMP)
+        for i, chart in enumerate(_PANEL.charts)
+    }
 
 
 def test_a_body_carries_the_fingerprint_of_the_data_it_was_drawn_from() -> None:
     body = chart_view.chart_body(
-        _PANEL, 0, panel_data_of(_BEFORE).for_chart(_PANEL.charts[0]), page_size=12, wide=None
+        _PANEL, 0, replace(panel_data_of(_BEFORE), stamps={_PANEL.charts[0].id: "s"}), page_size=12
     )
 
     carried = _props(body[1])
     assert carried["id"] == chart_view.CHART_FINGERPRINT.of("p", 0)
     assert carried["children"] == _print(_PANEL.charts[0], _BEFORE)
+    assert _props(body[2])["children"] == "s"
 
 
 def _body_ids() -> list[chart_view.ChartID]:
@@ -59,24 +64,24 @@ def _body_ids() -> list[chart_view.ChartID]:
 def test_only_a_chart_whose_data_moved_gets_a_new_body_and_the_rest_are_left_alone() -> None:
     chart_ids = _body_ids()
 
-    contents, ok = refresh_chart_bodies(
+    redrawn = refresh_chart_bodies(
         chart_ids, {"p": _PANEL}, {"p": panel_data_of(_AFTER)}, _shown(_BEFORE), page_size=12
     )
 
-    assert ok
-    assert contents[1] is no_update  # no new point for "acc"
-    new_body: list[Any] = contents[0]
+    assert redrawn.ok
+    assert redrawn.bodies[1] is no_update  # no new point for "acc"
+    new_body: list[Any] = redrawn.bodies[0]
     assert _props(new_body[1])["children"] == _print(_PANEL.charts[0], _AFTER)
 
 
 def test_a_chart_just_drawn_from_the_current_data_is_not_redrawn_by_the_next_poll() -> None:
     chart_ids = _body_ids()
 
-    contents, _ok = refresh_chart_bodies(
+    redrawn = refresh_chart_bodies(
         chart_ids, {"p": _PANEL}, {"p": panel_data_of(_AFTER)}, _shown(_AFTER), page_size=12
     )
 
-    assert contents == [no_update, no_update]
+    assert redrawn.bodies == [no_update, no_update]
 
 
 # ---- what a chart's fingerprint covers ----

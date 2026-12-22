@@ -113,6 +113,15 @@ class Run(NewRun, frozen=True, extra="ignore"):
     kept_by: int | None = None
     """The user who kept this run, while it is kept."""
 
+    rewrites: int = 0
+    """
+    How many batches logged a metric only at earlier steps than the run had already logged it at: what a run resumed from
+    a checkpoint does, until it is past where it was. Server-managed.
+
+    A series is only ever added to, so its newest write says whether anything was logged to it, but for a step written
+    behind it, which this counts (`SeriesMark`). A `DataStore` not built on `SQLStoreBase` must count them itself.
+    """
+
     deleted_by: int | None = None
     """The user who soft-deleted this run, if it's been deleted."""
 

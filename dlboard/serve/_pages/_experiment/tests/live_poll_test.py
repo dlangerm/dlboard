@@ -46,7 +46,7 @@ def test_a_tick_fetches_only_the_charts_on_screen(
 
     monkeypatch.setattr(store, "fetch_metrics", spy)
 
-    dataframes, ok = fetch_open_panel_dataframes(store, page, on_screen, Paging())
+    dataframes, ok = fetch_open_panel_dataframes(store, page, on_screen, Paging(), shown={})
 
     assert ok
     assert set(dataframes) == {"p"}
@@ -112,10 +112,10 @@ def test_a_comparison_polls_every_experiment_it_draws_and_reads_their_runs_but_t
     assert revision() != before
 
     on_screen = [chart_view.ChartID.model_validate(chart_view.CHART_CONTENT.of("p", 0))]
-    every, ok = fetch_open_panel_dataframes(store, comparison, on_screen, Paging())
+    every, ok = fetch_open_panel_dataframes(store, comparison, on_screen, Paging(), shown={})
     assert ok
     assert set(every["p"].for_chart(chart).run_id) == {run.id for run in runs}
     unhidden, _ = fetch_open_panel_dataframes(
-        store, comparison, on_screen, Paging(hidden=frozenset({runs[0].id}))
+        store, comparison, on_screen, Paging(hidden=frozenset({runs[0].id})), shown={}
     )
     assert set(unhidden["p"].for_chart(chart).run_id) == {runs[1].id}
