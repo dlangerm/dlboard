@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+import pandas as pd
 import pendulum
 import pytest
 
@@ -24,8 +26,6 @@ from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.serve._pages._experiment._panel_data import fetch_panel_data
 
 if TYPE_CHECKING:
-    import pandas as pd
-
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 LineChart.register(allow_override=True)
@@ -68,7 +68,6 @@ def test_a_line_chart_reads_no_more_of_a_run_than_its_width_can_show(
     assert len(frame) <= _RUNS * _POINTS
 
 
-@pytest.mark.xfail(strict=True, reason="each run is filled in at every step any other run is drawn at")
 def test_a_line_chart_sends_no_more_of_a_run_than_its_width_can_show(
     store: SQLLiteStore, experiment_id: int
 ) -> None:
@@ -78,3 +77,17 @@ def test_a_line_chart_sends_no_more_of_a_run_than_its_width_can_show(
     line_chart, *_ = find_all_props(chart, lambda props: "data" in props)
     sent = sum(value is not None for row in line_chart["data"] for value in row.values())
     assert sent <= _RUNS * 2 * _POINTS
+
+
+@pytest.mark.xfail(
+    strict=True, reason="a chart draws every step any chart of its panel picks, so they hover together"
+)
+def test_a_line_chart_in_a_panel_of_many_metrics_draws_no_more_of_a_run_than_its_width_can_show() -> None:
+    steps, metrics = 5 * _POINTS, ["loss", *(f"metric_{i}" for i in range(11))]
+    values = np.random.default_rng(0).random((steps, len(metrics)))
+    panel_frame = pd.DataFrame(values, columns=pd.Index(metrics)).assign(run_id=1, step=np.arange(steps))
+
+    chart = _CHART.render(panel_frame, models.DEFAULT_RENDER_CONTEXT)
+
+    line_chart, *_ = find_all_props(chart, lambda props: "data" in props)
+    assert len(line_chart["data"]) <= _POINTS

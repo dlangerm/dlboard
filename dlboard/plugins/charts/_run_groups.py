@@ -3,7 +3,7 @@ A line chart's runs grouped by a hyperparameter's value: a mean line per value, 
 
 Deliberately narrow (#699): one key, its values compared as they read, at most `max_groups` groups, over the runs the panel
 already draws -- a pandas reduction of the chart's own frame, with no read of its own. Each run counts at every x
-within the range it logged over, by its nearest logged value there (`_nearest_fill_pivot`'s `__y` columns), so runs
+within the range it logged over, by its nearest logged value there (`nearest_filled`), so runs
 that logged at different steps still share a mean. Drawn with Plotly (`_themed_figure`), since Mantine's line chart
 draws no band; a group's color comes from its value, the same on every chart and page, unless another value on the chart
 takes it first (`group_slots`).
@@ -14,6 +14,7 @@ from __future__ import annotations
 import typing
 import zlib
 
+import numpy as np
 import pandas as pd
 
 from dlboard.models import MetricColumn, hparam_column
@@ -57,18 +58,54 @@ def group_slots(groups: list[str]) -> dict[str, int]:
     return taken
 
 
+def nearest_filled(points: pd.DataFrame, x_axis: str, line: str, value: str) -> pd.DataFrame:
+    """
+    `points` (a row each: its `x_axis`, which `line` it is on, its `value`) as a row per x, and a column per line.
+
+    Runs routinely log at different x's, so each line has its *nearest* value at every x any of them has, the
+    earlier of two as near: its group's mean is then of the same runs all the way along. Filling stops at a
+    line's own first and last x: a run that stopped early would else count at its final value out to the
+    longest run's last step.
+    """
+    every, first, row = np.unique(_axis_positions(points[x_axis]), return_index=True, return_inverse=True)
+    column, lines = pd.factorize(points[line], sort=True)
+    shape, last = (len(every), len(lines)), len(every) - 1
+    values = np.full(shape, np.nan)
+    values[row, column] = points[value]
+    # The row of the point each line has at or before every x, and at or after it: -1 and past the last, where
+    # it has none.
+    before, after = np.full(shape, -1), np.full(shape, last + 1)
+    before[row, column] = after[row, column] = row
+    before = np.maximum.accumulate(before)
+    after = np.minimum.accumulate(after[::-1])[::-1]
+    in_range: np.ndarray = (before >= 0) & (after <= last)
+    before, after = before.clip(min=0), after.clip(max=last)
+    at = every[:, np.newaxis]
+    after_is_nearer: np.ndarray = every[after] - at < at - every[before]
+    nearest = np.where(after_is_nearer, after, before)
+    filled = np.where(in_range, np.take_along_axis(values, nearest, axis=0), np.nan)
+    return pd.DataFrame(filled, columns=lines.astype(str)).assign(
+        **{x_axis: points[x_axis].iloc[first].reset_index(drop=True)}
+    )
+
+
+def _axis_positions(x: pd.Series) -> np.ndarray:
+    """Where each x sits on the axis, as numbers to measure distances with: a time as its integer ticks."""
+    return x.to_numpy(dtype="int64" if pd.api.types.is_datetime64_any_dtype(x) else float)
+
+
 def grouped_traces(
     pivot: pd.DataFrame, x_axis: str, groups: dict[int, str], key: str, max_groups: int
 ) -> tuple[list[dict[str, typing.Any]], int]:
     """
-    Plotly traces of each group's band and mean over `pivot` (`_nearest_fill_pivot`'s), and how many groups were left out.
+    Plotly traces of each group's band and mean over `pivot` (`nearest_filled`), and how many groups were left out.
 
     Groups are drawn in the order of their values, the first `max_groups` of them.
     """
     members: dict[str, list[str]] = {}
     for run, group in groups.items():
-        if f"{run}__y" in pivot.columns:
-            members.setdefault(group, []).append(f"{run}__y")
+        if str(run) in pivot.columns:
+            members.setdefault(group, []).append(str(run))
     drawn = sorted(members)[:max_groups]
     x = pivot[x_axis].tolist()
     traces: list[dict[str, typing.Any]] = []
