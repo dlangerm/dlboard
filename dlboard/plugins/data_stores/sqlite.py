@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
 import time
 from pathlib import Path
@@ -76,6 +77,11 @@ def _configure_connection(dbapi_connection: sqlite3.Connection, _record: Connect
     # emitting our own explicit `BEGIN` below, in the `begin` hook) fixes both: the lock is taken
     # at a point we choose, not at an implicit first write.
     dbapi_connection.isolation_level = None
+    # A slice's smoothed average is a sum of powers (`SQLStoreBase._metric_slices`), which SQLite can be built without.
+    try:
+        dbapi_connection.execute("SELECT power(1, 1)")
+    except sqlite3.OperationalError:
+        dbapi_connection.create_function("power", 2, math.pow, deterministic=True)
 
 
 def _set_wal_mode(dbapi_connection: sqlite3.Connection) -> None:

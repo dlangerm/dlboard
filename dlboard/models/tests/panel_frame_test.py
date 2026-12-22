@@ -22,6 +22,9 @@ from dlboard.models import (
     column_kind,
     histogram_column,
     hparam_column,
+    metric_of_column,
+    slice_average_column,
+    slice_low_column,
 )
 from dlboard.models._column_affixes import (
     ARTIFACT_COLUMN_SUFFIXES,
@@ -96,6 +99,9 @@ def test_a_column_kind_is_read_back_from_the_name_its_helper_made(key: str) -> N
     assert column_kind(hparam_column(key)) is ColumnKind.HPARAM
     assert column_kind(artifact_column(key)) is column_kind(artifact_tags_column(key)) is ColumnKind.ARTIFACT
     assert column_kind(histogram_column(key)) is ColumnKind.HISTOGRAM
+    for sliced in (slice_low_column(key), slice_average_column(key, 0.9)):
+        assert column_kind(sliced) is ColumnKind.SLICE
+        assert metric_of_column(sliced) == key
     assert column_kind(key) is ColumnKind.METRIC
 
 

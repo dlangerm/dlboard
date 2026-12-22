@@ -38,13 +38,13 @@ def test_a_tick_fetches_only_the_charts_on_screen(
     # The ids the browser reports back for the charts it shows -- JSON a callback reads as `ChartID`s.
     on_screen = [chart_view.ChartID.model_validate(chart_view.CHART_CONTENT.of("p", i)) for i in range(6, 9)]
     fetched: list[frozenset[str] | None] = []
-    fetch_metrics = store.fetch_metrics
+    fetch = store.fetch_metric_slices
 
-    def spy(experiment_id: int, **kwargs: Any) -> Any:  # noqa: ANN401
+    def spy(experiment_id: int, slicing: models.MetricSlicing, **kwargs: Any) -> Any:  # noqa: ANN401
         fetched.append(kwargs["keys"])
-        return fetch_metrics(experiment_id, **kwargs)
+        return fetch(experiment_id, slicing, **kwargs)
 
-    monkeypatch.setattr(store, "fetch_metrics", spy)
+    monkeypatch.setattr(store, "fetch_metric_slices", spy)
 
     dataframes, ok = fetch_open_panel_dataframes(store, page, on_screen, Paging(), shown={})
 

@@ -98,16 +98,16 @@ def test_a_line_chart_samples_to_no_fewer_points_than_sampling_can_pick() -> Non
 @pytest.mark.parametrize(
     ("x_axis", "sample", "reduction"),
     [
-        ("step", True, MetricReduction.SAMPLED),
-        ("timestamp_utc", True, MetricReduction.SAMPLED),
+        ("step", True, MetricReduction.SLICED),
+        ("timestamp_utc", True, MetricReduction.SLICED),
         ("epoch", True, MetricReduction.HISTORY),
         ("step", False, MetricReduction.HISTORY),
     ],
 )
-def test_a_thinned_line_over_the_steps_or_their_times_reads_a_sample_of_a_long_series(
+def test_a_thinned_line_over_the_steps_or_their_times_reads_a_long_series_in_slices(
     x_axis: str, sample: bool, reduction: MetricReduction
 ) -> None:
-    """Against another metric, a sample of each would pair their values only where their steps met: it reads every step."""
+    """Against another metric, a slice of each would pair values that were not logged together: it reads every step."""
     settings = LineChartSettings(metrics=["loss"], x_axis=x_axis, sample=sample)
 
     assert LineChart.data_request(settings).reductions.default is reduction

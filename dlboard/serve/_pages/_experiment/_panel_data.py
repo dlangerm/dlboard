@@ -288,8 +288,9 @@ class PanelData:
                 selected := frame.select(
                     key
                     for key in frame.keys
-                    if request.reductions.of(key) is reduction
-                    and (request.every_metric or request.draws_metric(key))
+                    for metric in [models.metric_of_column(key)]
+                    if request.reductions.of(metric) is reduction
+                    and (request.every_metric or request.draws_metric(metric))
                 )
             ).keys
         ]
@@ -531,22 +532,33 @@ def fetch_panel_data(
         if (width := _history_width(request, known_keys)) > limits.wide_history_metrics
     }
     read = [request for request in requests if request not in wide or not wide[request].refused]
-    # A long series is sampled once for the panel, as finely as the finest of its charts asks.
+    # A long series is sliced or sampled once for the panel, as finely as the finest of its charts asks.
     server_size = MetricSampleSettings().metric_sample_size
     sample_size = max(
         (r.reductions.sample_size or server_size for r in read if r.reductions.samples), default=server_size
     )
+    slicing = models.MetricSlicing(
+        slices=max((r.reductions.slices for r in read), default=models.DEFAULT_SLICES),
+        sample_size=sample_size,
+        averages=frozenset(
+            models.SliceAverage(None if columns is None else frozenset(columns), average)
+            for r in read
+            if (average := r.reductions.slice_average) is not None
+            for columns in [_metric_columns(r, known_keys)]
+        ),
+    )
+
+    def fetch_metrics(reduction: models.MetricReduction, keys: frozenset[str] | None) -> MetricFrame:
+        if reduction is models.MetricReduction.SLICED:
+            return store.fetch_metric_slices(experiment_id, slicing, keys=keys, run_ids=run_ids)
+        return store.fetch_metrics(
+            experiment_id, keys=keys, run_ids=run_ids, reduction=reduction, sample_size=sample_size
+        )
+
     metrics = {
         reduction: _read(
             _MetricRead(PanelRead.METRICS, reduction, unscoped=columns is None),
-            functools.partial(
-                store.fetch_metrics,
-                experiment_id,
-                keys=None if columns is None else frozenset(columns),
-                run_ids=run_ids,
-                reduction=reduction,
-                sample_size=sample_size,
-            ),
+            functools.partial(fetch_metrics, reduction, None if columns is None else frozenset(columns)),
         )
         for reduction, columns in metrics_by_reduction(read, known_keys).items()
     }

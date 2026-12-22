@@ -87,16 +87,18 @@ class MetricFrame:
     _frame: pd.DataFrame = field(repr=False)
 
     @classmethod
-    def from_rows(cls, rows: Iterable[Sequence[object]]) -> MetricFrame:
+    def from_rows(cls, rows: Iterable[Sequence[object]], more: Sequence[pd.DataFrame] = ()) -> MetricFrame:
         """
         Pivot stored rows (a `MetricRow` each, as a tuple of its fields), in the order they were written, into wide form.
 
         A timestamp is an ISO-8601 string or an aware datetime.
 
         A key logged more than once at the same `(run_id, step)` keeps the value written *last*; a
-        row's timestamp is the earliest of those logged at its `(run_id, step)`.
+        row's timestamp is the earliest of those logged at its `(run_id, step)`. `more` is rows already in columns.
         """
         long = pd.DataFrame(list(rows), columns=list(MetricRow._fields))
+        if more := [frame for frame in more if not frame.empty]:
+            long = pd.concat([long, *more] if len(long) else more, ignore_index=True)
         long = long.drop_duplicates(subset=[*_INDEX, _KEY], keep="last")
         long[MetricColumn.TIMESTAMP_UTC] = pd.to_datetime(
             long[MetricColumn.TIMESTAMP_UTC], utc=True, format="ISO8601"

@@ -8,6 +8,7 @@ import typing
 from pathlib import Path
 
 import dash_mantine_components as dmc
+import numpy as np
 import pandas as pd
 from dash import html
 from pydantic import BaseModel, Field, model_validator
@@ -25,7 +26,7 @@ from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._grouping import column_as_metrics, metric_columns, metric_labels, names_several
 from dlboard.plugins.charts._instance import chart_instance
 from dlboard.plugins.charts._legend import Legend, runs_legend
-from dlboard.plugins.charts._run_groups import grouped_traces, groups_of, nearest_filled
+from dlboard.plugins.charts._run_groups import RunValues, grouped_traces, groups_of, nearest_filled
 from dlboard.plugins.charts._sampling import DEFAULT_MAX_POINTS, MIN_MAX_POINTS, shared_sample_grid
 from dlboard.plugins.charts._themed_figure import (
     chart_height,
@@ -116,43 +117,74 @@ _GROUPED_KIND: typing.Final = "grouped-line"
 """The kind of a grouped line chart's graph (`themed_graph`)."""
 
 _RAW: typing.Final = "__raw"
-"""The suffix of a smoothed run's logged values: its frame column, and its cell in a row (`"<run_id>__raw"`)."""
+"""The suffix of a smoothed run's logged value, or the highest in its slice: its cell in a row (`"<run_id>__raw"`)."""
+_LOWEST: typing.Final = "__low"
+"""The suffix of the lowest value in a slice of a smoothed run's steps, in the row its smoothed one is in."""
+_SLICE: typing.Final = "__slice"
+"""The suffix of what marks a point as the end of a slice of a run's steps, which the run's point before it starts."""
 _VALUE: typing.Final = "__value__"
 """A line's values, in the frame its lines are drawn from, whichever metric they are of."""
 _LINE: typing.Final = "__line__"
 """Which line (`_Line.key`) a point of that frame is on."""
+_LOW: typing.Final = "__low__"
+"""The lowest value logged in the slice of steps a point of that frame stands for; missing for a value logged at its x."""
+_HIGH: typing.Final = "__high__"
+"""The highest there; for a smoothed line of values logged at their x, the value itself."""
+_FROM: typing.Final = "__from__"
+"""The x that slice starts at: the point's own is where it ends."""
 
 
-def _smoothed(df: pd.DataFrame, x_axis: str, column: str, weight: float) -> pd.DataFrame:
+def _sliced(points: pd.DataFrame) -> pd.Series:
+    """Which of `points` stand for a slice of their run's steps: none has the columns of one if no run was sliced."""
+    return points[_LOW].notna() if _LOW in points.columns else pd.Series(data=False, index=points.index)
+
+
+def _smoothed(points: pd.DataFrame, x_axis: str, weight: float) -> pd.DataFrame:
     """
-    `df` with each line's `column` smoothed in x order, and what it logged kept beside it (`column + _RAW`).
+    `points` with each line's value smoothed in x order, and what it logged kept beside it (`_HIGH`).
 
     TensorBoard's debiased exponential moving average, which is pandas' `ewm(adjust=True)`: each point a weighted mean of
     the run's points up to it, the latest weighted most. Smoothed here, over every point read, before the line is
-    thinned to `max_points`: smoothing the thinned points would draw a different curve at every `max_points`.
+    thinned to `max_points`: smoothing the thinned points would draw a different curve at every `max_points`. A sliced
+    line is smoothed already, over every value it logged (`MetricReductions.slice_average`).
     """
     if not weight:
-        return df
+        return points
+    whole = ~_sliced(points)
+    if not whole.any():
+        return points
 
     def average(values: pd.Series) -> pd.Series:
         return values.ewm(alpha=1 - weight, adjust=True).mean()
 
-    ordered = df.sort_values([_LINE, x_axis])
-    return ordered.assign(
-        **{f"{column}{_RAW}": ordered[column], column: ordered.groupby(_LINE)[column].transform(average)}
+    logged = points[whole].sort_values([_LINE, x_axis])
+    smoothed = logged.assign(
+        **{_HIGH: logged[_VALUE], _VALUE: logged.groupby(_LINE)[_VALUE].transform(average)}
     )
+    return smoothed if whole.all() else pd.concat([smoothed, points[~whole]], ignore_index=True)
 
 
-def _placeable(df: pd.DataFrame, column: str, y_scale: YScale) -> tuple[pd.DataFrame, list[dmc.Text]]:
-    """The points of `df` a `y_scale` axis can place, and a note of how many it can't: a log axis has no 0 or below."""
+def _placeable(
+    points: pd.DataFrame, y_scale: YScale, *, by_average: bool
+) -> tuple[pd.DataFrame, list[dmc.Text]]:
+    """
+    The `points` a `y_scale` axis can place, and a note of how many it can't: a log axis has no 0 or below.
+
+    A slice drawn from its lowest value to its highest, not `by_average`, is drawn at its highest alone if only that can be
+    placed. Such a slice has one value or more at or below 0, so the note says "at least".
+    """
     match y_scale:
         case "linear":
-            return df, []
+            return points, []
         case "log":
-            placeable = df[column] > 0
-            unplaceable = (~placeable).sum()
-            note = f"{unplaceable:,} values at or below 0 left out: a log scale can't place them"
-            return df[placeable], [dmc.Text(note, size="xs", c="dimmed")] if unplaceable else []
+            placeable, sliced = points[_VALUE] > 0, _sliced(points)
+            left_out = (~placeable).sum()
+            if sliced.any() and not by_average:
+                half_placed = placeable & (points[_LOW] <= 0)
+                left_out += half_placed.sum()
+                points = points.assign(**{of: points[of].mask(half_placed) for of in (_LOW, _FROM)})
+            note = f"{'at least ' if sliced.any() else ''}{left_out:,} values at or below 0 left out: a log scale can't place them"
+            return points[placeable], [dmc.Text(note, size="xs", c="dimmed")] if left_out else []
 
 
 def _y_axis_props(y_scale: YScale) -> dict[str, typing.Any]:
@@ -168,21 +200,37 @@ def _y_axis_props(y_scale: YScale) -> dict[str, typing.Any]:
             return props | {"scale": "log", "domain": ["auto", "auto"], "allowDataOverflow": True}
 
 
-def _rows(points: pd.DataFrame, x_axis: str) -> list[dict[str, typing.Any]]:
+def _rows(points: pd.DataFrame, x_axis: str, *, smoothed: bool) -> list[dict[str, typing.Any]]:
     """
     A row per x that *any* line has a point at, holding only the lines logged there, each under its `_Line.key`.
 
     Runs routinely log at different x's, so most rows are of a line or two: a cell for every line in every one of them
     was most of what a chart sent. The line is drawn straight between a run's own points (Mantine's `connectNulls`), and
-    the tooltip finds each run's nearest one in the browser (`line_chart_tooltip.js`), from these rows. A smoothed run's
-    logged value is beside its smoothed one (`key + _RAW`).
+    the tooltip finds each run's nearest one in the browser (`line_chart_tooltip.js`), from these rows. A `smoothed` run's
+    logged value is beside its smoothed one (`key + _RAW`). A slice is drawn from its lowest value, where it starts, to its
+    highest, where it ends, marked there (`key + _SLICE`) for the tooltip to name both. A smoothed run has a point where it
+    ends, with its lowest value beside the others (`key + _LOWEST`).
     """
-    xs = points[x_axis].tolist()
-    rows: dict[typing.Any, dict[str, typing.Any]] = {x: {x_axis: x} for x in sorted(set(xs))}
-    for column, suffix in ((_VALUE, ""), (f"{_VALUE}{_RAW}", _RAW)):
-        if column in points.columns:
-            for x, line, value in zip(xs, points[_LINE].tolist(), points[column].tolist(), strict=True):
-                rows[x][f"{line}{suffix}"] = value
+    sliced = _sliced(points)
+    slices = points[sliced] if sliced.any() else None
+    cells = [(points[x_axis], points[_LINE], "", points[_VALUE])]
+    if smoothed:
+        cells.append((points[x_axis], points[_LINE], _RAW, points[_HIGH]))
+        if slices is not None:
+            cells.append((slices[x_axis], slices[_LINE], _LOWEST, slices[_LOW]))
+    elif slices is not None:
+        # A slice of a single step is its highest value alone.
+        spread = slices[slices[_FROM] != slices[x_axis]]
+        cells += [
+            (spread[_FROM], spread[_LINE], "", spread[_LOW]),
+            (spread[x_axis], spread[_LINE], _SLICE, pd.Series(1, index=spread.index)),
+        ]
+    rows: dict[typing.Any, dict[str, typing.Any]] = {
+        x: {x_axis: x} for x in sorted(set[typing.Any]().union(*(xs.tolist() for xs, *_ in cells)))
+    }
+    for xs, lines, suffix, values in cells:
+        for x, line, value in zip(xs.tolist(), lines.tolist(), values.tolist(), strict=True):
+            rows[x][f"{line}{suffix}"] = value
     return list(rows.values())
 
 
@@ -220,11 +268,11 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
     max_points: typing.Annotated[int, models.ADVANCED_SECTION] = Field(
         default=DEFAULT_MAX_POINTS, ge=MIN_MAX_POINTS
     )
-    """Target point count per run when sample is enabled. A series of more than `DLBOARD_SAMPLE_METRICS_OVER` (40,000) values is read as a sample of at most its read sample size, so no more of it is drawn."""
+    """Target point count per run when sample is enabled. A run of more than twice as many values is drawn through the lowest and the highest in each of at most this many slices of its steps, so its every spike shows. A panel cuts its runs once, as finely as the finest of its charts asks."""
     read_sample_size: typing.Annotated[int | None, models.ADVANCED_SECTION] = Field(
         default=None, ge=models.MIN_SAMPLE_SIZE
     )
-    """How many values of a series of more than `DLBOARD_SAMPLE_METRICS_OVER` (40,000) to read, at most (and at least half as many), evenly over its steps; blank for the server's `DLBOARD_METRIC_SAMPLE_SIZE` (4,096). More catches more of the spikes between sampled steps, and reads longer: a sample at least as large as a series reads it whole. A panel's or the page's chart settings can set it for every line chart in them, and a panel reads each series once, at the largest size its charts ask for."""
+    """How many values of a series of more than `DLBOARD_SLICE_METRICS_UP_TO` (300,000) to read, at most (and at least half as many), evenly over its steps; blank for the server's `DLBOARD_METRIC_SAMPLE_SIZE` (4,096). More catches more of the spikes between sampled steps, and reads longer: a sample at least as large as a series reads it whole. A panel's or the page's chart settings can set it for every line chart in them, and a panel reads each series once, at the largest size its charts ask for."""
     max_axis_label_chars: typing.Annotated[
         MaxAxisLabelChars, models.DISPLAY_SECTION, Field(title="Max axis label characters")
     ] = DEFAULT_MAX_AXIS_LABEL_CHARS
@@ -267,6 +315,11 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
         return self
 
     @property
+    def slice_average(self) -> float | None:
+        """What it draws of a slice of a long series: its average smoothed so, its mean (0) for a group's; `None` for its lowest and highest."""
+        return self.smoothing or (0.0 if self.group_by else None)
+
+    @property
     def title(self) -> str:
         """What it draws, as its title says it."""
         return ", ".join(self.metrics)
@@ -288,7 +341,11 @@ class _Lines:
     """The lines a chart draws, however it draws them: each run's points."""
 
     points: pd.DataFrame
-    """A row each: its x, the line it is on (`_LINE`) and its value there (`_VALUE`), no two of a line at one x."""
+    """
+    A row each: its x, the line it is on (`_LINE`) and its value there (`_VALUE`), no two of a line at one x.
+
+    One that stands for a slice of the run's steps has where it starts (`_FROM`), and its lowest and highest value.
+    """
     lines: list[_Line]
     metrics: list[str]
     """The metrics drawn: a color each, when there are several."""
@@ -297,19 +354,55 @@ class _Lines:
     """Whether a run has a single point, drawn as a dot: there is no line to draw of it."""
 
 
+def _slices(
+    dataframe: pd.DataFrame, x_col: str, x_values: pd.Series, metric: str, average: float | None
+) -> pd.DataFrame:
+    """
+    A row for each slice of each run whose `metric` was sliced: its x, `_FROM`, `_LOW`, `_HIGH` and what is drawn of it.
+
+    The frame has a slice's lowest value on one row and its highest on another, in step order, so a run's first of either are
+    of its first slice, and so on (a slice of one step has both on one row).
+    """
+    low = models.slice_low_column(metric)
+    if low not in dataframe.columns:
+        return pd.DataFrame(columns=[x_col, "run_id", metric, _LOW, _HIGH, _FROM])
+    placed = dataframe.assign(**{x_col: x_values}).sort_values(["run_id", models.MetricColumn.STEP])
+    starts = placed[placed[low].notna()]
+    ends = placed[placed[metric].notna() & placed["run_id"].isin(starts["run_id"])]
+    return pd.DataFrame(
+        {
+            x_col: ends[x_col].to_numpy(),
+            "run_id": ends["run_id"].to_numpy(),
+            metric: ends[
+                metric if average is None else models.slice_average_column(metric, average)
+            ].to_numpy(),
+            _LOW: starts[low].to_numpy(),
+            _HIGH: ends[metric].to_numpy(),
+            _FROM: starts[x_col].to_numpy(),
+        }
+    )
+
+
 def _points(
-    dataframe: pd.DataFrame, x_col: str, x_values: pd.Series, metrics: list[str]
+    dataframe: pd.DataFrame, x_col: str, x_values: pd.Series, metrics: list[str], average: float | None
 ) -> tuple[pd.DataFrame, dict[str, _Line]]:
     """
     Each line's points, its run's mean at each x, as `_VALUE` on the line `_LINE`; and the lines, by `_Line.key`.
 
     A chart of one metric keys its lines by their runs alone, as it always did.
+
+    A long series is a point for each slice of its steps (`MetricReduction.SLICED`), at the slice's end: its value is the
+    slice's `average` (`MetricReductions.slice_average`), or its highest if none is drawn.
     """
     per_metric: list[pd.DataFrame] = []
     lines: dict[str, _Line] = {}
     for index, metric in enumerate(metrics):
         logged = dataframe[["run_id", metric]].assign(**{x_col: x_values}).dropna(subset=[x_col, metric])
-        means = logged.groupby([x_col, "run_id"], as_index=False)[[metric]].mean()
+        slices = _slices(dataframe, x_col, x_values, metric, average)
+        whole = logged[~logged["run_id"].isin(slices["run_id"])]
+        means = whole.groupby([x_col, "run_id"], as_index=False)[[metric]].mean()
+        if len(slices):
+            means = pd.concat([means, slices], ignore_index=True)
         suffix = f"_m{index}" if len(metrics) > 1 else ""
         per_metric.append(
             means.rename(columns={metric: _VALUE}).assign(
@@ -342,9 +435,12 @@ def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | d
     ):  # rows, but no x the axis can place (no date, for a date axis): say so, not a blank chart
         return nothing_to_place(parameters.title, x_col)
 
-    read = int(dataframe.loc[has_x, metrics].notna().to_numpy().sum())
-    df, known = _points(dataframe, x_col, x_values, metrics)
-    df, notes = _placeable(df, _VALUE, parameters.y_scale)
+    average = parameters.slice_average
+    df, known = _points(dataframe, x_col, x_values, metrics, average)
+    # What a sliced series was read as is what is drawn of it: only the others can be read for more than that.
+    read = (~_sliced(df)).sum()
+    df = _smoothed(df, x_col, parameters.smoothing)
+    df, notes = _placeable(df, parameters.y_scale, by_average=average is not None)
     if len(named) > len(metrics):
         notes.append(
             dmc.Text(
@@ -353,8 +449,8 @@ def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | d
                 c="dimmed",
             )
         )
-    df = _smoothed(df, x_col, _VALUE, parameters.smoothing)
-    if parameters.sample:
+    sliced = _sliced(df)
+    if parameters.sample and not sliced.all():
         # Sample against every sibling metric column sharing this x-axis, not just this
         # chart's own -- so every chart in the panel picks the same x-values and stays
         # aligned when synced, regardless of which metric each one plots.
@@ -362,7 +458,10 @@ def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | d
             {
                 str(c)
                 for c, dtype in dataframe.dtypes.items()
-                if c not in _BOOKKEEPING_COLS and c != x_col and pd.api.types.is_numeric_dtype(dtype)
+                if c not in _BOOKKEEPING_COLS
+                and c != x_col
+                and not str(c).startswith(models.SLICE_COLUMN_PREFIX)
+                and pd.api.types.is_numeric_dtype(dtype)
             }
             | set(metrics)
         )
@@ -372,7 +471,9 @@ def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | d
         grid = shared_sample_grid(
             wide, x_col=x_col, group_col="run_id", value_cols=value_cols, max_points=parameters.max_points
         )
-        df = df.merge(grid, on=["run_id", parameters.x_axis], how="inner")
+        # A slice is drawn already as far apart as the chart's points are.
+        picked = df[~sliced].merge(grid, on=["run_id", x_col], how="inner")
+        df = pd.concat([picked, df[sliced]], ignore_index=True) if sliced.any() else picked
     if df.empty:  # every value was one a log scale can't place
         return titled(parameters.title, nothing_to_place(parameters.title, x_col), *notes)
     if read > READ_NOTE_FACTOR * parameters.max_points:
@@ -394,8 +495,18 @@ def _grouped(parameters: LineChartSettings, dataframe: pd.DataFrame, chart_id: s
     if not isinstance(lines, _Lines):
         return lines
     groups = groups_of(dataframe, parameters.group_by)
+    points = lines.points
+    if parameters.smoothing or not _sliced(points).any():
+        values = RunValues(*[nearest_filled(points, parameters.x_axis, _LINE, _VALUE)] * 3)
+    else:
+        # A slice's mean, in a band of all that was logged in it. On a log axis, its lowest value can be one it can't place.
+        ends = points[[_LOW, _HIGH]].where(lambda of: of > (0 if parameters.y_scale == "log" else -np.inf))
+        drawn = points.assign(**{end: ends[end].fillna(points[_VALUE]) for end in (_LOW, _HIGH)})
+        values = RunValues(
+            *(nearest_filled(drawn, parameters.x_axis, _LINE, of) for of in (_LOW, _VALUE, _HIGH))
+        )
     traces, left_out = grouped_traces(
-        nearest_filled(lines.points, parameters.x_axis, _LINE, _VALUE),
+        values,
         parameters.x_axis,
         groups,
         parameters.group_by,
@@ -516,7 +627,7 @@ class LineChart(models.ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], fr
         plot = dmc.LineChart(
             id=plot_id,
             h=chart_height(parameters.height),
-            data=_rows(lines.points, parameters.x_axis),  # pyrefly: ignore [bad-argument-type]
+            data=_rows(lines.points, parameters.x_axis, smoothed=bool(parameters.smoothing)),  # pyrefly: ignore [bad-argument-type]
             dataKey=parameters.x_axis,
             series=series,  # pyrefly: ignore [bad-argument-type]
             xAxisLabel=fit_axis_label(parameters.x_axis, parameters.max_axis_label_chars),
@@ -581,7 +692,10 @@ class LineChart(models.ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], fr
             hparams=hparams,
             reductions=(
                 models.MetricReductions(
-                    default=models.MetricReduction.SAMPLED, sample_size=parameters.read_sample_size
+                    default=models.MetricReduction.SLICED,
+                    sample_size=parameters.read_sample_size,
+                    slices=parameters.max_points,
+                    slice_average=parameters.slice_average,
                 )
                 if sampled
                 else models.MetricReductions()

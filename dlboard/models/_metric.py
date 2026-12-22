@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple, TypeVar
 
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
@@ -29,7 +30,7 @@ class MetricReduction(StrEnum):
     """
     How much of a metric's series a reader needs: what a store has to read to answer, and so what it costs.
 
-    Anything but `HISTORY` and `SAMPLED` is answered with a row per run and key (at the series' latest step for the
+    Anything but `HISTORY`, `SAMPLED` and `SLICED` is answered with a row per run and key (at the series' latest step for the
     ones that have no step of their own), however many steps were logged -- see `DataStore.fetch_metrics`.
     """
 
@@ -41,6 +42,14 @@ class MetricReduction(StrEnum):
 
     A line over the steps (or their timestamps) thins a long series to what it can draw anyway, so it need not read all
     of it. Unlike the others, it is answered with many rows per run and key: a sample, evenly over the series' steps.
+    """
+    SLICED = "sliced"
+    """
+    Every step of a series short enough to draw whole; of a longer one, the lowest and the highest value in each slice of
+    its steps, the slices the same for every series read together, so what is drawn of it hides none of its spikes.
+
+    The database reads every step, and sends back two rows a slice (`slice_low_column`): `DataStore.fetch_metric_slices`
+    answers it, not `fetch_metrics`.
     """
     LATEST = "latest"
     FIRST = "first"
@@ -63,6 +72,10 @@ of them however wide they are: a sample of one could never be made.
 """
 
 
+DEFAULT_SLICES: Final = 500
+"""The most slices a long series is cut into, unless a chart asks for more: about one for each pixel of a line chart."""
+
+
 class MetricReductions(BaseModel, frozen=True, extra="forbid"):
     """
     How a chart reads each metric it draws from: `default` for every metric, unless `by_column` names it.
@@ -74,7 +87,17 @@ class MetricReductions(BaseModel, frozen=True, extra="forbid"):
     default: MetricReduction = MetricReduction.HISTORY
     by_column: dict[str, MetricReduction] = Field(default_factory=dict)
     sample_size: int | None = Field(default=None, ge=MIN_SAMPLE_SIZE)
-    """The most values `SAMPLED` reads of a long series; `None` for the server's own (`DLBOARD_METRIC_SAMPLE_SIZE`)."""
+    """
+    The most values `SAMPLED` reads of a long series, and `SLICED` of one too long to slice; `None` for the server's own
+    (`DLBOARD_METRIC_SAMPLE_SIZE`).
+    """
+    slices: int = Field(default=DEFAULT_SLICES, ge=1)
+    """The most slices `SLICED` cuts a series' steps into: one of at most twice as many values is read whole."""
+    slice_average: float | None = Field(default=None, ge=0, lt=1)
+    """
+    What average of each slice `SLICED` reads too, if any (`slice_average_column`): its mean at 0, and above that the
+    series smoothed with this weight, every value of it, as it stands at the slice's end.
+    """
 
     def of(self, column: str) -> MetricReduction:
         """How the metric called `column` is read."""
@@ -82,12 +105,43 @@ class MetricReductions(BaseModel, frozen=True, extra="forbid"):
 
     @property
     def samples(self) -> bool:
-        """Whether any metric is read `SAMPLED`."""
-        return MetricReduction.SAMPLED in (self.default, *self.by_column.values())
+        """Whether any metric may be read as a sample: `SAMPLED`, or `SLICED` and too long for it."""
+        return not {MetricReduction.SAMPLED, MetricReduction.SLICED}.isdisjoint(
+            (self.default, *self.by_column.values())
+        )
 
     def __hash__(self) -> int:
         """As a frozen model's, but its columns' reductions too, which a dict cannot be: so a `DataRequest` is a key."""
-        return hash((self.default, frozenset(self.by_column.items()), self.sample_size))
+        return hash(
+            (
+                self.default,
+                frozenset(self.by_column.items()),
+                self.sample_size,
+                self.slices,
+                self.slice_average,
+            )
+        )
+
+
+class SliceAverage(NamedTuple):
+    """An average of each slice of some metrics' steps (`MetricReductions.slice_average`)."""
+
+    metrics: frozenset[str] | None
+    """`None` for every metric."""
+    smoothing: float
+
+
+@dataclass(frozen=True)
+class MetricSlicing:
+    """How `DataStore.fetch_metric_slices` cuts what it reads: see `MetricReductions`, whose fields these are."""
+
+    slices: int = DEFAULT_SLICES
+    sample_size: int | None = None
+    averages: frozenset[SliceAverage] = frozenset()
+
+    def smoothings(self, metric: str) -> frozenset[float]:
+        """The weight of each average asked for of `metric`."""
+        return frozenset(a.smoothing for a in self.averages if a.metrics is None or metric in a.metrics)
 
 
 class UnderlyingMetricTableEntry(BaseModel, frozen=True, extra="forbid"):

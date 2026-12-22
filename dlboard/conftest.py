@@ -906,8 +906,12 @@ def panel_data_of(wide: pd.DataFrame) -> PanelData:
     ]
     whole = MetricFrame.from_rows(rows.itertuples(index=False, name=None))
     return PanelData(
-        # A series short enough to read whole is its own sample.
-        metrics={models.MetricReduction.HISTORY: whole, models.MetricReduction.SAMPLED: whole},
+        # A series short enough to read whole is its own sample, and is not cut into slices.
+        metrics={
+            models.MetricReduction.HISTORY: whole,
+            models.MetricReduction.SAMPLED: whole,
+            models.MetricReduction.SLICED: whole,
+        },
         artifacts=pd.DataFrame(),
         hparams=wide[["run_id", *hparams]].drop_duplicates("run_id") if hparams else pd.DataFrame(),
         histograms=pd.DataFrame(),

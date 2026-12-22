@@ -24,6 +24,7 @@ from dlboard.serve._backend._comparison_settings import ComparisonSettings
 from dlboard.serve._backend._foreign_keys import ForeignKey, ForeignKeyKind
 from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, MetricRow, SeriesMark
 from dlboard.serve._backend._metric_sample_settings import MetricSampleSettings
+from dlboard.serve._backend._metric_slices import Slices, reach, sliced_rows
 from dlboard.serve._backend._purge_work import blob_deletion
 from dlboard.serve._backend._schema_upgrade import run_migrations
 from dlboard.serve._custodian._models import RunEnded, WorkItem
@@ -90,6 +91,12 @@ _SUMMARIES: Final[
     models.MetricReduction.MEAN: sa.func.avg,
 }
 """What each `MetricReduction` that summarizes a whole series is, in SQL."""
+
+_UNCACHED: Final[Mapping[str, Any]] = {"compiled_cache": None}
+"""How a statement built on `_named` is executed: see `_execute`."""
+
+_NEXT_TO_NOTHING: Final = 1e-280
+"""A value smaller than this counts as 0 in a weighed sum, so that no product is too small for a float to hold."""
 
 # Declares every column's foreign key relationship: what it references, and whether it's OWNERSHIP
 # (the parent in the delete/restore/purge hierarchy -- gets a real `ON DELETE CASCADE`, and is what
@@ -1815,7 +1822,8 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         Every step, unless a `reduction` asks for less: then a row per run and key, found without reading the rest.
         """
         match reduction:
-            case models.MetricReduction.HISTORY:
+            # `fetch_metric_slices` is what slices.
+            case models.MetricReduction.HISTORY | models.MetricReduction.SLICED:
                 rows = self._execute(self._metric_history(experiment_id, keys, run_ids))
             case models.MetricReduction.SAMPLED:
                 rows = self._metric_samples(
@@ -1857,23 +1865,157 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             .order_by(m.c.id)
         )
 
-    def _metric_samples(
+    def fetch_metric_slices(
         self,
         experiment_id: int,
-        keys: frozenset[str] | None,
+        slicing: models.MetricSlicing,
+        *,
+        keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
-        limits: MetricSampleSettings,
-    ) -> list[AnyRow]:
+    ) -> MetricFrame:
         """
-        Each live run's series of each key: whole if it has at most `sample_metrics_over` rows, else sampled.
+        Each live run's series of each key: whole if two rows a slice would be no fewer, else sliced, else a sample.
 
-        A long series is read as `_metric_sample` reads it, and the rest by `_metric_history`, which never visits a long
-        series' rows: each read names only the runs whose series of its keys are short. They share one connection, so a
-        read of short series costs one statement more than `HISTORY`'s (on SQLite, a connection is opened per call).
+        The database reads every row of a sliced series, but sends back a row a slice. A series of more than
+        `slice_metrics_up_to` rows is too long even for that, and is read as `_metric_sample` reads it.
         """
+        limits = MetricSampleSettings().of_size(slicing.sample_size)
         keys = frozenset(self.summarize_metric_keys(experiment_id)) if keys is None else keys
         if not keys:
-            return []
+            return MetricFrame.from_rows([])
+        with self._begin(autocommit=True) as conn:
+            long = self._long_series(conn, experiment_id, keys, run_ids, over=2 * slicing.slices)
+            rows = self._short_series(conn, experiment_id, keys, run_ids, long)
+            if not long:
+                return MetricFrame.from_rows(rows)
+            # Only a series over more steps than the limit is counted up to it: the rest are shorter, but for steps
+            # logged again.
+            spread = [of for of, (first, last) in long.items() if last - first >= limits.slice_metrics_up_to]
+            too_long = (
+                self._long_series(
+                    conn,
+                    experiment_id,
+                    frozenset(key for _, key in spread),
+                    frozenset(run_id for run_id, _ in spread),
+                    over=limits.slice_metrics_up_to,
+                )
+                if spread
+                else dict[tuple[int, str], tuple[int, int]]()
+            )
+            if too_long:
+                sample = self._metric_sample(experiment_id, too_long, limits.metric_sample_size)
+                rows += conn.execute(sample, execution_options=_UNCACHED)
+            sliced = {series: ends for series, ends in long.items() if series not in too_long}
+            slices = Slices.over(long.values(), slicing.slices)
+            again = self._logged_again(conn, experiment_id, sliced) if sliced else set[tuple[int, str]]()
+            # Series whose averages are alike have the same columns, so their rows are gathered together.
+            rows_of: dict[tuple[float, ...], list[AnyRow]] = {}
+            statements: dict[tuple[tuple[float, ...], bool], sa.Select[*tuple[Any, ...]]] = {}
+            for run_id, key in sliced:
+                read = tuple(sorted(slicing.smoothings(key))), (run_id, key) in again
+                if read not in statements:
+                    statements[read] = self._metric_slices(slices, read[0], again=read[1])
+                # One statement a series, which the index hands over in the order of its steps. One of them all is slower:
+                # it sorts, or hashes, every row of every series.
+                logged = conn.execute(
+                    statements[read], {"experiment": experiment_id, "key": key, "run": run_id}
+                )
+                rows_of.setdefault(read[0], []).extend(logged)
+        return MetricFrame.from_rows(
+            rows, [sliced_rows(of, smoothings, slices, sliced) for smoothings, of in rows_of.items()]
+        )
+
+    def _logged_again(
+        self, conn: sa.Connection, experiment_id: int, series: Iterable[tuple[int, str]]
+    ) -> set[tuple[int, str]]:
+        """The `series` (each a run and a key) with a step logged more than once, found by their index alone."""
+        m = self._tables[models.UnderlyingMetricTableEntry]
+        columns = [("run_id", sa.Integer), ("key", sa.String)]
+        named = _named(list(series), columns, "sliced", self._engine.dialect)
+        again = (
+            sa.select(m.c.step)
+            .where(*_series(m, experiment_id, named.c.key, named.c.run_id))
+            .group_by(m.c.step)
+            .having(sa.func.count() > 1)
+            .correlate(named)
+            .exists()
+        )
+        found = conn.execute(sa.select(named.c.run_id, named.c.key).where(again), execution_options=_UNCACHED)
+        return {(run_id, key) for run_id, key in found}
+
+    def _metric_slices(
+        self, slices: Slices, smoothings: Sequence[float], *, again: bool
+    ) -> sa.Select[*tuple[Any, ...]]:
+        """
+        What reads a `SliceRow` for each slice of the series of an `experiment`, `key` and `run`, bound when it is run.
+
+        An average for each of `smoothings` follows: the slice's mean at 0, and above it the sum of its values, each
+        weighed by how many come after it in the slice (`sliced_rows` carries that from slice to slice). `again` counts a
+        step logged twice as its newest write, which costs a sort: a step logged once is its only one.
+        """
+        m = self._tables[models.UnderlyingMetricTableEntry]
+        at = (m.c.step - sa.literal(slices.origin, sa.Integer)) // sa.literal(slices.stride, sa.Integer)
+        newest = sa.func.row_number().over(partition_by=m.c.step, order_by=m.c.id.desc())
+        logged = (
+            sa.select(
+                m.c.step,
+                at.label("at"),
+                m.c.value,
+                # Read as stored, as `_metric_history` reads it.
+                sa.type_coerce(m.c.timestamp_utc, sa.types.NullType()).label("timestamp_utc"),
+                (newest if again else sa.literal(1)).label("newest"),
+            )
+            .where(
+                m.c.experiment_id == sa.bindparam("experiment"),
+                m.c.key == sa.bindparam("key"),
+                m.c.run_id == sa.bindparam("run"),
+            )
+            .subquery("logged")
+        )
+        after = sa.func.row_number().over(partition_by=logged.c.at, order_by=logged.c.step.desc()) - 1
+        numbers = (
+            sa.select(*logged.c, *([after.label("after")] if any(smoothings) else []))
+            .where(_is_number(logged.c.value), logged.c.newest == 1)
+            .subquery("numbers")
+        )
+        value = numbers.c.value
+
+        def average(smoothing: float) -> sa.ColumnElement[float]:
+            if not smoothing:
+                return sa.func.avg(value)
+            # A weight of next to nothing is left out, and so is a value of next to nothing: Postgres refuses a product too
+            # small for a float, rather than calling it 0.
+            matters = sa.and_(numbers.c.after < reach(smoothing), sa.func.abs(value) > _NEXT_TO_NOTHING)
+            weight = (1 - smoothing) * sa.func.power(sa.cast(smoothing, sa.Double), numbers.c.after)
+            return sa.func.sum(sa.case((matters, value * weight), else_=0.0))
+
+        return sa.select(
+            sa.bindparam("key", type_=sa.String).label("key"),
+            sa.bindparam("run", type_=sa.Integer).label("run_id"),
+            numbers.c.at,
+            sa.func.min(value),
+            sa.func.max(value),
+            sa.func.min(numbers.c.timestamp_utc),
+            sa.func.max(numbers.c.timestamp_utc),
+            sa.func.count(),
+            *(average(smoothing) for smoothing in smoothings),
+        ).group_by(numbers.c.at)
+
+    def _long_series(
+        self,
+        conn: sa.Connection,
+        experiment_id: int,
+        keys: frozenset[str],
+        run_ids: frozenset[int] | None,
+        *,
+        over: int,
+    ) -> dict[tuple[int, str], tuple[int, int]]:
+        """
+        The live runs' series of `keys` of more than `over` rows, by run and key: the first step of each and its last.
+
+        A long series is told from a short one by a walk of the index that stops a row past the limit: what it costs is
+        bounded by the limit, never by how long the series is. Its ends are probed only for the long ones.
+        """
         m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
         logged = _named_keys(keys, self._engine.dialect)
         series = (
@@ -1894,43 +2036,66 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 .scalar_subquery()
             )
 
-        # A long series is told from a short one by a walk of the index that stops a row past the limit: what it costs is
-        # bounded by the limit, never by how long the series is. Its ends are probed only for the long ones.
-        uncached: dict[str, Any] = {"compiled_cache": None}  # a statement on `_named`: see `_execute`
+        ends = sa.select(
+            series.c.run_id, series.c.key, nth_step(m.c.step.asc(), 0), nth_step(m.c.step.desc(), 0)
+        ).where(nth_step(m.c.step.asc(), over).is_not(None))
+        return {
+            (run_id, key): (first, last)
+            for run_id, key, first, last in conn.execute(ends, execution_options=_UNCACHED)
+        }
+
+    def _short_series(
+        self,
+        conn: sa.Connection,
+        experiment_id: int,
+        keys: frozenset[str],
+        run_ids: frozenset[int] | None,
+        long: Collection[tuple[int, str]],
+    ) -> list[AnyRow]:
+        """Every row of the live runs' series of `keys` but the `long` ones, whose rows are never visited."""
+        if not long:
+            return list(conn.execute(self._metric_history(experiment_id, keys, run_ids)))
+        r = self._tables[models.Run]
+        runs = (
+            frozenset(conn.scalars(sa.select(r.c.id).where(*_live_runs(r, experiment_id))))
+            if run_ids is None
+            else run_ids
+        )
+        # Keys whose short series are of the same runs are read together.
+        whole: dict[frozenset[int], set[str]] = {}
+        for key in keys:
+            whole.setdefault(runs - {run_id for run_id, of in long if of == key}, set()).add(key)
+        return [
+            row
+            for among, of_keys in whole.items()
+            if among
+            for row in conn.execute(self._metric_history(experiment_id, frozenset(of_keys), among))
+        ]
+
+    def _metric_samples(
+        self,
+        experiment_id: int,
+        keys: frozenset[str] | None,
+        run_ids: frozenset[int] | None,
+        limits: MetricSampleSettings,
+    ) -> list[AnyRow]:
+        """
+        Each live run's series of each key: whole if it has at most `sample_metrics_over` rows, else sampled.
+
+        A long series is read as `_metric_sample` reads it, and the rest by `_metric_history`, which never visits a long
+        series' rows: each read names only the runs whose series of its keys are short. They share one connection, so a
+        read of short series costs one statement more than `HISTORY`'s (on SQLite, a connection is opened per call).
+        """
+        keys = frozenset(self.summarize_metric_keys(experiment_id)) if keys is None else keys
+        if not keys:
+            return []
         with self._begin(autocommit=True) as conn:
-            long = {
-                (run_id, key): (first, last)
-                for run_id, key, first, last in conn.execute(
-                    sa.select(
-                        series.c.run_id,
-                        series.c.key,
-                        nth_step(m.c.step.asc(), 0),
-                        nth_step(m.c.step.desc(), 0),
-                    ).where(nth_step(m.c.step.asc(), limits.sample_metrics_over).is_not(None)),
-                    execution_options=uncached,
-                )
-            }
-            if not long:
-                return list(conn.execute(self._metric_history(experiment_id, keys, run_ids)))
-            runs = (
-                frozenset(conn.scalars(sa.select(r.c.id).where(*_live_runs(r, experiment_id))))
-                if run_ids is None
-                else run_ids
-            )
-            # Keys whose short series are of the same runs are read together.
-            whole: dict[frozenset[int], set[str]] = {}
-            for key in keys:
-                whole.setdefault(runs - {run_id for run_id, of in long if of == key}, set()).add(key)
-            reads = [
-                self._metric_history(experiment_id, frozenset(of_keys), among)
-                for among, of_keys in whole.items()
-                if among
-            ]
-            sample = self._metric_sample(experiment_id, long, limits.metric_sample_size)
-            return [
-                *(row for read in reads for row in conn.execute(read)),
-                *conn.execute(sample, execution_options=uncached),
-            ]
+            long = self._long_series(conn, experiment_id, keys, run_ids, over=limits.sample_metrics_over)
+            rows = self._short_series(conn, experiment_id, keys, run_ids, long)
+            if long:
+                sample = self._metric_sample(experiment_id, long, limits.metric_sample_size)
+                rows += conn.execute(sample, execution_options=_UNCACHED)
+            return rows
 
     def _metric_sample(
         self, experiment_id: int, long: Mapping[tuple[int, str], tuple[int, int]], points: int

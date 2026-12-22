@@ -34,6 +34,15 @@ pulls that section's body into the GitHub release notes and publishes both distr
 * **A line chart sends the browser only the points it draws.**
   Each run used to be filled in at every step any other run was drawn at, for the hover card to name every run's nearest value, so a chart of 20 runs that log at different steps sent some 60 numbers for each point on it.
   The browser now finds the nearest value itself, so the hover card says what it did, and a panel of 20 long runs sends a fifth to a twenty-fifth of what it used to when it opens or a live update redraws it.
+* **A line chart of a long run opens several times faster, and shows every spike.**
+  The server used to read every value of up to 40,000 a run and thin them itself: a panel of 12 metrics over 20 runs of 8,640 values took 10 seconds to read and now takes about 3.
+  The database now finds the lowest and the highest value in each slice of the steps (at most `max_points` of them, 500 by default), for every run with more than twice that many values, and the chart is drawn through those.
+  A smoothed line is the same curve as before, over every value logged, and a grouped chart draws its runs' true mean in each slice.
+  On such a line a point stands for a slice, so the hover card gives the range of its values and the steps it spans rather than one value at one step.
+  A run of 1,000 values or fewer is drawn as before.
+  A series is now sampled only past 300,000 values (`DLBOARD_SLICE_METRICS_UP_TO`), where a spike between two samples is still not drawn; `DLBOARD_SAMPLE_METRICS_OVER` is left for a plugin's chart that asks for a sample.
+  On a log axis, a smoothed line is now smoothed over every value, the ones at or below 0 included, so it is the curve a linear axis shows.
+  A `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_metric_slices`, and no metric may be logged under a name that starts with `slice__`.
 
 ## [0.29.1] - 2026-12-19
 

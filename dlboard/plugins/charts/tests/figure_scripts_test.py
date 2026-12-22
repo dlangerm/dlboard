@@ -408,3 +408,38 @@ def test_the_tooltip_names_each_runs_nearest_value_where_it_logged_and_none_past
     assert sorted(shown[2:]) == sorted(
         f"run {run}{'' if at == hovered else f'@ x={x[at]}'}{10 * at + run}" for run, at in nearest.items()
     )
+
+
+@pytest.mark.parametrize(
+    ("hovered", "says"),
+    [
+        (0, ["stepx=0 to x=7", "run 1@ x=01", "run 00.1 to 0.9"]),
+        (1, ["stepx=0 to x=7", "run 1@ x=71.5", "run 00.1 to 0.9"]),
+        (3, ["stepx=8 to x=15", "run 1@ x=71.5", "run 00.2 to 0.8"]),
+        (4, ["stepx=16", "run 1@ x=71.5", "run 00.5"]),
+    ],
+)
+def test_either_end_of_a_slice_names_the_values_in_it_and_the_header_its_steps(
+    tooltip: ScriptPage, hovered: int, says: list[str]
+) -> None:
+    """Neither its lowest value nor its highest was logged at the step it is drawn at; a short run's value was, at its own."""
+    rows = [
+        {"step": 0, "0": 0.1, "1": 1.0},
+        {"step": 7, "0": 0.9, "0__slice": 1, "1": 1.5},
+        {"step": 8, "0": 0.2},
+        {"step": 15, "0": 0.8, "0__slice": 1},
+        {"step": 16, "0": 0.5},
+        {"step": 40, "1": 2.0},
+    ]
+
+    shown: list[str] = tooltip.page.evaluate(_RENDER_TOOLTIP, [rows, hovered, _tooltip_props(2)])
+
+    assert shown[1:] == says
+
+
+def test_a_smoothed_slice_is_named_by_its_one_value_beside_all_it_logged(tooltip: ScriptPage) -> None:
+    rows = [{"step": 7, "0": 0.42, "0__low": 0.1, "0__raw": 0.9}]
+
+    assert tooltip.page.evaluate(_RENDER_TOOLTIP, [rows, 0, _tooltip_props(1)])[2:] == [
+        "run 00.42 (0.1 to 0.9)"
+    ]

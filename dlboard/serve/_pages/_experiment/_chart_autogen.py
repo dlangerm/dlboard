@@ -151,6 +151,7 @@ def panel_name_for_group(group: str, kind: models.ColumnKind, *, granularity: st
             | models.ColumnKind.GROUPING
             | models.ColumnKind.LAYER
             | models.ColumnKind.SERIES_BAND
+            | models.ColumnKind.SLICE
             | models.ColumnKind.FAMILY
             | models.ColumnKind.CLAIMED
             | models.ColumnKind.RUN_CONTEXT
@@ -647,6 +648,7 @@ def build_auto_panels(  # noqa: PLR0913
                 | models.ColumnKind.LAYER
                 | models.ColumnKind.RUN_CONTEXT
                 | models.ColumnKind.SERIES_BAND
+                | models.ColumnKind.SLICE
             ):
                 msg = f"no chart is generated for a {kind} key"
                 raise ValueError(msg)

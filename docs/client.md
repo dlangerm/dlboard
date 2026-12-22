@@ -181,8 +181,10 @@ To log into a run that already exists instead of creating one — resuming it, o
 
 **How much to log.**
 How often you log decides how fast a chart of it draws.
-A line chart reads every point logged of its metrics for the runs shown, then thins them to `max_points` (500 by default) per run to draw, so it costs what was logged, not what is drawn: about 5 ms per thousand points on a laptop, which a live update repeats for each chart whose metrics were logged to since the last one.
-Only a series longer than `DLBOARD_SAMPLE_METRICS_OVER` (40,000 values, a system metric of a run of days) is read as a sample of about 4,000 of its steps instead, which costs the same however long the run trained; a spike between two sampled steps is not drawn.
+A line chart of a run with up to 1,000 values of a metric (a value per epoch, say) reads every one, and thins them to `max_points` (500 by default) to draw.
+Of a longer run the database reads every value, a few million a second, and sends back the lowest and the highest in each of at most `max_points` slices of the steps: so a chart costs the browser no more however long the run trained, and still shows every spike.
+A point of such a line is not a value logged at its step, so the hover card gives the range of the slice's values and the steps it spans.
+Only a series longer than `DLBOARD_SLICE_METRICS_UP_TO` (300,000 values) is read as a sample of about 4,000 of its steps instead, which costs the same however long the run trained; a spike between two sampled steps is not drawn.
 A line chart's "read sample size" (or its panel's, or the page's) reads a larger sample, which catches more of them and takes longer, or a smaller one, which is faster.
 The run list, the lists of metrics and artifacts, a bar chart of each run's latest value (its default) and a table with a row per run do not grow with the steps logged; a bar chart that aggregates the steps of each run (`mean`, `sum`, ...) reads every one, as a line chart does.
 A table with a row per step sends every one of its rows to the browser, so past `DLBOARD_MAX_TABLE_ROWS` (5,000) it says how many instead of drawing them: a row per epoch, or per run, stays small.

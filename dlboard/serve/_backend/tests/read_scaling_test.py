@@ -382,17 +382,39 @@ def test_a_comparison_of_two_experiments_reads_no_more_when_each_has_more_runs(s
     assert among_many.pages <= 2 * alone.pages + 10, f"{among_many.pages} pages beside 60 runs, {alone.pages}"
 
 
-def test_a_line_of_a_series_too_long_to_read_whole_reads_no_more_for_an_experiment_that_trained_longer(
+_FEW_POINTS = _LINES.model_copy(
+    update={
+        "charts": [
+            chart.model_copy(update={"parameters": {**chart.parameters, "max_points": 4}})
+            for chart in _LINES.charts
+        ]
+    }
+)
+
+
+def test_a_line_is_sent_no_more_of_an_experiment_that_trained_longer(store: PostgresStore) -> None:
+    """The database reads every step of a long series, and sends back what can be seen of it."""
+    project_id = store.create_project(models.NewProject(name="p", description="d")).id
+    short, long = _train(store, project_id, _SHORT), _train(store, project_id, _LONG)
+
+    read_short = _work(store, lambda: fetch_panel_data(store, short, _FEW_POINTS, run_ids=None)).rows
+    read_long = _work(store, lambda: fetch_panel_data(store, long, _FEW_POINTS, run_ids=None)).rows
+
+    assert read_short > 0
+    assert read_long <= 2 * read_short, f"{read_long} rows for {_LONG} steps, {read_short} for {_SHORT}"
+
+
+def test_a_line_of_a_series_too_long_to_slice_reads_no_more_for_an_experiment_that_trained_longer(
     store: PostgresStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Past `DLBOARD_SAMPLE_METRICS_OVER` a line reads a sample of its series: a run of days costs what one of hours does."""
-    monkeypatch.setenv("DLBOARD_SAMPLE_METRICS_OVER", str(_SHORT // 2))
+    """Past `DLBOARD_SLICE_METRICS_UP_TO` a line reads a sample of its series: twice as long a run costs no more."""
+    monkeypatch.setenv("DLBOARD_SLICE_METRICS_UP_TO", str(_SHORT // 2))
     monkeypatch.setenv("DLBOARD_METRIC_SAMPLE_SIZE", "8")
     project_id = store.create_project(models.NewProject(name="p", description="d")).id
     short, long = _train(store, project_id, _SHORT), _train(store, project_id, _LONG)
 
-    read_short = _work(store, lambda: fetch_panel_data(store, short, _LINES, run_ids=None))
-    read_long = _work(store, lambda: fetch_panel_data(store, long, _LINES, run_ids=None))
+    read_short = _work(store, lambda: fetch_panel_data(store, short, _FEW_POINTS, run_ids=None))
+    read_long = _work(store, lambda: fetch_panel_data(store, long, _FEW_POINTS, run_ids=None))
 
     assert read_short.rows > 0
     assert read_long.rows <= 2 * read_short.rows, (

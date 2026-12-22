@@ -129,12 +129,12 @@ _BAR = _chart("bar", column="loss", x_axis="lr")
         pytest.param([_BAR], {MetricReduction.LATEST: {"loss", "lr"}}, id="one-chart"),
         pytest.param(
             [_BAR, _chart("line", column="acc", x_axis="step")],
-            {MetricReduction.LATEST: {"loss", "lr"}, MetricReduction.SAMPLED: {"acc", "step"}},
+            {MetricReduction.LATEST: {"loss", "lr"}, MetricReduction.SLICED: {"acc", "step"}},
             id="different-metrics-each-as-asked",
         ),
         pytest.param(
             [_BAR, _LINE],
-            {MetricReduction.LATEST: {"loss", "lr"}, MetricReduction.SAMPLED: {"loss", "step"}},
+            {MetricReduction.LATEST: {"loss", "lr"}, MetricReduction.SLICED: {"loss", "step"}},
             id="a-metric-they-disagree-on-is-read-both-ways",
         ),
         pytest.param(
@@ -147,8 +147,8 @@ _BAR = _chart("bar", column="loss", x_axis="lr")
         ),
         pytest.param(
             [_chart("table", show_metrics=["*"]), _LINE],
-            {MetricReduction.LATEST: None, MetricReduction.SAMPLED: {"loss", "step"}},
-            id="every-metric-as-the-table-asks-and-the-line-sampled",
+            {MetricReduction.LATEST: None, MetricReduction.SLICED: {"loss", "step"}},
+            id="every-metric-as-the-table-asks-and-the-line-sliced",
         ),
         pytest.param([_chart("table", show_metrics=[])], {}, id="no-metrics"),
     ],
@@ -185,11 +185,11 @@ def test_a_panel_samples_a_long_series_as_finely_as_its_finest_line_chart_asks(
     store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A line chart that asks for no size of its own is drawn from the finer sample too: each series is read once."""
-    monkeypatch.setenv("DLBOARD_SAMPLE_METRICS_OVER", "4")
+    monkeypatch.setenv("DLBOARD_SLICE_METRICS_UP_TO", "4")
     monkeypatch.setenv("DLBOARD_METRIC_SAMPLE_SIZE", "4")
     _train(store, experiment_id)
-    coarse = _chart("line", column="loss", x_axis="step")
-    fine = _chart("line", column="loss", x_axis="step", read_sample_size=16)
+    coarse = _chart("line", column="loss", x_axis="step", max_points=3)
+    fine = _chart("line", column="loss", x_axis="step", max_points=3, read_sample_size=16)
 
     def most_read(*charts: ChartInstance[Any, Any]) -> list[int]:
         panel = PanelInstance[pd.DataFrame, object](name="p", charts=list(charts))
@@ -215,7 +215,7 @@ def test_a_mean_beside_a_line_of_the_same_metric_is_read_as_a_mean_and_the_line_
 
     data = panel_data.fetch_panel_data(store, experiment_id, panel, run_ids=None)
 
-    assert set(data.metrics) == {MetricReduction.MEAN, MetricReduction.SAMPLED}
+    assert set(data.metrics) == {MetricReduction.MEAN, MetricReduction.SLICED}
     assert data.for_chart(mean).groupby("run_id").loss.count().tolist() == [1, 1, 1]
     assert data.for_chart(line).groupby("run_id").loss.count().tolist() == [30, 29, 30]  # the second diverged
     alone = PanelInstance[pd.DataFrame, object](name="p", charts=[mean])

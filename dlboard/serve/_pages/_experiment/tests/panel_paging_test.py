@@ -8,7 +8,7 @@ import pytest
 
 from dlboard.conftest import find_all_props as _find_all_props
 from dlboard.conftest import find_props as _find_props
-from dlboard.models import NewRun
+from dlboard.models import MetricSlicing, NewRun
 from dlboard.models._view import ChartInstance, PanelInstance
 from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.line_chart import LineChart
@@ -139,13 +139,13 @@ def test_a_panels_data_is_fetched_for_the_shown_charts_only(
     store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fetched: list[frozenset[str] | None] = []
-    fetch_metrics = store.fetch_metrics
+    fetch = store.fetch_metric_slices
 
-    def spy(experiment_id: int, **kwargs: Any) -> Any:  # noqa: ANN401
+    def spy(experiment_id: int, slicing: MetricSlicing, **kwargs: Any) -> Any:  # noqa: ANN401
         fetched.append(kwargs["keys"])
-        return fetch_metrics(experiment_id, **kwargs)
+        return fetch(experiment_id, slicing, **kwargs)
 
-    monkeypatch.setattr(store, "fetch_metrics", spy)
+    monkeypatch.setattr(store, "fetch_metric_slices", spy)
     panels = [PanelInstance[Any, Any](name="p", charts=_charts(14))]
 
     _render(store, experiment_id, panels, SIX_CHARTS.with_charts("p", ChartPaging(page=2)), open_panels=["p"])

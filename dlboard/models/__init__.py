@@ -51,6 +51,7 @@ from dlboard.models._column_affixes import (
     HISTOGRAM_COLUMN_PREFIX,
     HPARAM_COLUMN_PREFIX,
     SERIES_BAND_COLUMN_PREFIX,
+    SLICE_COLUMN_PREFIX,
 )
 from dlboard.models._comment import Comment, NewComment
 from dlboard.models._comparison import (
@@ -89,13 +90,16 @@ from dlboard.models._histogram import (
 from dlboard.models._hparams import FlatHparamDict, HyperParams, NewHyperParams, ValidJsonTypes
 from dlboard.models._key_patterns import KeyPatterns, family_template, literal_prefix
 from dlboard.models._metric import (
+    DEFAULT_SLICES,
     MIN_SAMPLE_SIZE,
     SYSTEM_METRIC_PREFIX,
     LoggedMetrics,
     MetricColumn,
     MetricReduction,
     MetricReductions,
+    MetricSlicing,
     SeriesBand,
+    SliceAverage,
     UnderlyingMetricTableEntry,
 )
 from dlboard.models._panel_frame import (
@@ -113,6 +117,9 @@ from dlboard.models._panel_frame import (
     column_kind,
     histogram_column,
     hparam_column,
+    metric_of_column,
+    slice_average_column,
+    slice_low_column,
 )
 from dlboard.models._pin import NamedPin, NewRunPin, PinColor, PinnedRun, PinnedRuns, Pinner, RunPin
 from dlboard.models._plugin import InstalledPlugin, PluginProtocol
@@ -187,6 +194,7 @@ __all__ = [
     "CONSOLE_KEY",
     "DATA_SECTION",
     "DEFAULT_RENDER_CONTEXT",
+    "DEFAULT_SLICES",
     "DEFAULT_TAG_PRECISION",
     "DISPLAY_SECTION",
     "EVERY_KEY",
@@ -213,6 +221,7 @@ __all__ = [
     "RUN_CONTEXT_DIFF_KEY",
     "RUN_NAME_COLUMN",
     "SERIES_BAND_COLUMN_PREFIX",
+    "SLICE_COLUMN_PREFIX",
     "SUMMARY_RUNS",
     "SYSTEM_ISSUER",
     "SYSTEM_METRIC_PREFIX",
@@ -269,6 +278,7 @@ __all__ = [
     "MetricColumn",
     "MetricReduction",
     "MetricReductions",
+    "MetricSlicing",
     "NamePatternList",
     "NamedPin",
     "NewApiToken",
@@ -334,6 +344,7 @@ __all__ = [
     "SettingValue",
     "SettingsSection",
     "SizeUnit",
+    "SliceAverage",
     "Slider",
     "StepRange",
     "Tag",
@@ -369,6 +380,7 @@ __all__ = [
     "layer_kind",
     "literal_prefix",
     "max_histogram_buckets",
+    "metric_of_column",
     "normalize_tag",
     "opening_span",
     "overlay_image_key",
@@ -376,6 +388,8 @@ __all__ = [
     "plotly_data_key",
     "plotly_template_metrics",
     "require_scope",
+    "slice_average_column",
+    "slice_low_column",
     "steps_around",
     "thinned",
 ]

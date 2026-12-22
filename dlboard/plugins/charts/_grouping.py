@@ -55,8 +55,9 @@ _NOT_METRIC_PREFIXES: typing.Final = (
     models.HPARAM_COLUMN_PREFIX,
     models.ARTIFACT_COLUMN_PREFIX,
     models.HISTOGRAM_COLUMN_PREFIX,
+    models.SLICE_COLUMN_PREFIX,
 )
-"""The columns of a panel frame that hold a hyperparameter, an artifact or a histogram: never a metric a pattern names."""
+"""The columns of a panel frame that hold a hyperparameter, an artifact, a histogram or what is known of a metric's slices: never a metric a pattern names."""
 
 
 def metric_columns(dataframe: pd.DataFrame, metrics: Sequence[str]) -> list[str]:

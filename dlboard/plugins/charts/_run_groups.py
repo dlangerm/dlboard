@@ -98,37 +98,49 @@ def _nearest(xs: np.ndarray, every: np.ndarray) -> np.ndarray:
     return np.where(later_is_nearer, later, earlier)
 
 
+class RunValues(typing.NamedTuple):
+    """Each run's values at every x its group is drawn at (`nearest_filled`, all of the same runs and x's)."""
+
+    lowest: pd.DataFrame
+    average: pd.DataFrame
+    highest: pd.DataFrame
+
+
 def grouped_traces(
-    pivot: pd.DataFrame, x_axis: str, groups: dict[int, str], key: str, max_groups: int
+    values: RunValues, x_axis: str, groups: dict[int, str], key: str, max_groups: int
 ) -> tuple[list[dict[str, typing.Any]], int]:
     """
-    Plotly traces of each group's band and mean over `pivot` (`nearest_filled`), and how many groups were left out.
+    Plotly traces of each group's band and mean over its runs' `values`, and how many groups were left out.
 
     Groups are drawn in the order of their values, the first `max_groups` of them.
     """
     members: dict[str, list[str]] = {}
     for run, group in groups.items():
-        if str(run) in pivot.columns:
+        if str(run) in values.average.columns:
             members.setdefault(group, []).append(str(run))
     drawn = sorted(members)[:max_groups]
-    x = pivot[x_axis].tolist()
+    x = values.average[x_axis].tolist()
     traces: list[dict[str, typing.Any]] = []
     for group, slot in group_slots(drawn).items():
-        values = pivot[members[group]]
+        runs = members[group]
         color = series_color(slot)
         hidden = {"type": "scatter", "mode": "lines", "x": x, "line": {"width": 0}, "hoverinfo": "skip"}
         shared = {"legendgroup": group, "showlegend": False}
-        name = f"{key}={group} ({len(members[group])} runs)"
+        name = f"{key}={group} ({len(runs)} runs)"
         traces += [
-            hidden | shared | {"y": values.max(axis=1).tolist()},
+            hidden | shared | {"y": values.highest[runs].max(axis=1).tolist()},
             hidden
             | shared
-            | {"y": values.min(axis=1).tolist(), "fill": "tonexty", "fillcolor": f"{color}/{_BAND_OPACITY}"},
+            | {
+                "y": values.lowest[runs].min(axis=1).tolist(),
+                "fill": "tonexty",
+                "fillcolor": f"{color}/{_BAND_OPACITY}",
+            },
             {
                 "type": "scatter",
                 "mode": "lines",
                 "x": x,
-                "y": values.mean(axis=1).tolist(),
+                "y": values.average[runs].mean(axis=1).tolist(),
                 "name": name,
                 "legendgroup": group,
                 "line": {"color": color, "width": 2, "dash": series_dash(slot).plotly},

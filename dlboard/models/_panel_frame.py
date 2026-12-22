@@ -121,6 +121,25 @@ def histogram_column(key: str) -> str:
     return f"{_column_affixes.HISTOGRAM_COLUMN_PREFIX}{key}"
 
 
+def slice_low_column(metric: str) -> str:
+    """
+    The panel-dataframe column of the lowest value in each slice of `metric`'s steps (`MetricReduction.SLICED`).
+
+    A slice is two rows of its run: this, at its first step, and its highest value at its last, in the metric's own column.
+    """
+    return f"{_column_affixes.SLICE_COLUMN_PREFIX}low__{metric}"
+
+
+def slice_average_column(metric: str, smoothing: float) -> str:
+    """The panel-dataframe column of each slice's average of `metric` (`MetricReductions.slice_average`), at its last step."""
+    return f"{_column_affixes.SLICE_COLUMN_PREFIX}average {smoothing}__{metric}"
+
+
+def metric_of_column(column: str) -> str:
+    """The metric a panel-dataframe column of a metric is of: its own name, unless it is of the metric's slices."""
+    return column.split("__", 2)[2] if column_kind(column) is ColumnKind.SLICE else column
+
+
 def artifact_column(key: str) -> str:
     """The panel-dataframe column holding each step's download URL for artifact `key`."""
     return f"{_column_affixes.ARTIFACT_COLUMN_PREFIX}{key}"
@@ -181,4 +200,6 @@ def column_kind(column: str) -> ColumnKind:
         return ColumnKind.HISTOGRAM
     if column.startswith(_column_affixes.SERIES_BAND_COLUMN_PREFIX):
         return ColumnKind.SERIES_BAND
+    if column.startswith(_column_affixes.SLICE_COLUMN_PREFIX):
+        return ColumnKind.SLICE
     return ColumnKind.METRIC

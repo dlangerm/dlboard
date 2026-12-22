@@ -89,4 +89,4 @@ def test_a_pattern_is_read_as_the_metrics_it_names() -> None:
     request = LineChart.data_request(LineChartSettings(metrics=["train/*", "val/loss"], x_axis="step"))
 
     assert (request.metrics, request.metric_patterns) == ({"val/loss", "step"}, {"train/*"})
-    assert request.reductions.default == MetricReduction.SAMPLED
+    assert request.reductions.default == MetricReduction.SLICED

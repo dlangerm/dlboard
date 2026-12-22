@@ -9,7 +9,7 @@ from contextlib import AbstractContextManager
 
 from dlboard.models._artifact import ArtifactSize
 from dlboard.models._comparison import ComparisonFilter
-from dlboard.models._metric import MetricReduction, SeriesBand
+from dlboard.models._metric import MetricReduction, MetricSlicing, SeriesBand
 from dlboard.models._pin import PinColor
 from dlboard.models._scoped_setting import Overwrite
 
@@ -366,6 +366,26 @@ class DataStore(typing.Protocol[_P]):
         reduces it itself (a chart's own reduction of the rows it is handed gives the same answer). So a store that
         cannot reduce cheaply need not, and a `MetricReduction` added later does not break one that predates it.
         """
+
+    def fetch_metric_slices(
+        self,
+        experiment_id: int,
+        slicing: MetricSlicing,
+        *,
+        keys: frozenset[str] | None = None,
+        run_ids: frozenset[int] | None,
+    ) -> MetricFrame:
+        """
+        An experiment's (non-deleted runs') metrics as `MetricReduction.SLICED`: only `keys`, if given, else every metric.
+
+        A series of at most `2 * slicing.slices` values is every one of them. A longer one is two rows for each slice of its
+        steps: the lowest value (`slice_low_column`) at the slice's first step, and at its last the highest, under the
+        metric's own name, with the averages asked for (`slice_average_column`). The slices are the same for every series,
+        so lines drawn from them meet, and start at a multiple of their width, a power of two, so they stay put as a run
+        trains. A step logged twice counts as its newest write. A series too long even for the database to read is a
+        sample, as `SAMPLED`'s.
+        """
+        ...
 
     def metric_series(
         self, experiment_id: int, *, run_id: int, key: str, after: tuple[int, int] | None, limit: int

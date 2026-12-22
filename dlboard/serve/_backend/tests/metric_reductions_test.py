@@ -57,9 +57,16 @@ _WRITES = st.lists(
     max_size=14,
 )
 _REDUCTIONS = st.sampled_from(
-    sorted(set(models.MetricReduction) - {models.MetricReduction.HISTORY, models.MetricReduction.SAMPLED})
+    sorted(
+        set(models.MetricReduction)
+        - {
+            models.MetricReduction.HISTORY,
+            models.MetricReduction.SAMPLED,
+            models.MetricReduction.SLICED,
+        }
+    )
 )
-"""The reductions to a row per run and key: a sample is `metric_sample_test.py`'s."""
+"""The reductions to a row per run and key: a sample is `metric_sample_test.py`'s, and slices `metric_slices_test.py`'s."""
 
 
 def _reduced(
@@ -90,7 +97,11 @@ def _reduced(
                 reduced[name] = (steps[-1], max(values))
             case models.MetricReduction.MEAN:
                 reduced[name] = (steps[-1], sum(values) / len(values))
-            case models.MetricReduction.HISTORY | models.MetricReduction.SAMPLED:
+            case (
+                models.MetricReduction.HISTORY
+                | models.MetricReduction.SAMPLED
+                | models.MetricReduction.SLICED
+            ):
                 raise NotImplementedError
     return reduced
 

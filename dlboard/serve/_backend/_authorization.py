@@ -580,6 +580,17 @@ class AuthorizingDataStore(models.DataStore[[]]):
             experiment_id, keys=keys, run_ids=run_ids, reduction=reduction, sample_size=sample_size
         )
 
+    def fetch_metric_slices(
+        self,
+        experiment_id: int,
+        slicing: models.MetricSlicing,
+        *,
+        keys: frozenset[str] | None = None,
+        run_ids: frozenset[int] | None,
+    ) -> MetricFrame:
+        self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
+        return self._inner.fetch_metric_slices(experiment_id, slicing, keys=keys, run_ids=run_ids)
+
     def metric_series(
         self, experiment_id: int, *, run_id: int, key: str, after: tuple[int, int] | None, limit: int
     ) -> list[models.UnderlyingMetricTableEntry]:
