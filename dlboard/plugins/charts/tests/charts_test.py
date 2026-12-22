@@ -264,8 +264,8 @@ def test_line_chart_never_shows_a_run_where_it_did_not_log(logged: dict[int, set
     """
     A run's line goes only through the steps it logged (not a staircase of nearest values), and stops at its last.
 
-    Its tooltip, at any step of its own range, names its nearest logged value (the earlier on a tie) and none past it.
-    Each logged value is `10 * step + run`, so a value says where it came from.
+    A row says nothing of a run that logged nothing at its step, not even that: a cell for each run in every other run's
+    rows was most of what a chart sent.
     """
     df = pd.DataFrame(
         [
@@ -276,17 +276,10 @@ def test_line_chart_never_shows_a_run_where_it_did_not_log(logged: dict[int, set
     )
     chart = LineChart.render(LineChartSettings(metrics=["loss"], x_axis="step", sample=False), df)
 
-    rows: list[dict[str, float]] = _props(chart)["data"]
-    assert [row["step"] for row in rows] == sorted(set().union(*logged.values()))
-    for row, (run, steps) in ((row, run_steps) for row in rows for run_steps in logged.items()):
-        step = row["step"]
-        nearest = min(steps, key=lambda at: (abs(at - step), at))
-        line, tooltip, tooltip_step = row[str(run)], row[f"{run}__y"], row[f"{run}__x"]
-        assert line == 10 * step + run if step in steps else np.isnan(line)
-        if min(steps) <= step <= max(steps):
-            assert (tooltip, tooltip_step) == (10 * nearest + run, nearest)
-        else:
-            assert np.isnan([tooltip, tooltip_step]).all()
+    assert _props(chart)["data"] == [
+        {"step": step, **{str(run): 10.0 * step + run for run in logged if step in logged[run]}}
+        for step in sorted({step for steps in logged.values() for step in steps})
+    ]
 
 
 def test_line_chart_syncs_by_value_not_index() -> None:
@@ -331,7 +324,7 @@ def test_line_chart_over_a_shared_x_value_keeps_every_run_and_draws_a_run_of_one
     plot = _props(chart)
     assert [series["name"] for series in plot["series"]] == [str(run_id) for run_id in lrs]
     for run_id, run_lrs in lrs.items():
-        mine = [row[str(run_id)] for row in plot["data"] if row[str(run_id)] == row[str(run_id)]]  # not NaN
+        mine = [row[str(run_id)] for row in plot["data"] if str(run_id) in row]
         assert len(mine) == len(
             set(run_lrs)
         )  # a value for each of the x's it logged, whoever else logged them

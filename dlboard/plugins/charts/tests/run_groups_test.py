@@ -5,12 +5,15 @@ from __future__ import annotations
 import zlib
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 from dash import dcc
+from hypothesis import given
+from hypothesis import strategies as st
 
 from dlboard.models import RenderContext, hparam_column
-from dlboard.plugins.charts._run_groups import grouped_traces, groups_of
+from dlboard.plugins.charts._run_groups import grouped_traces, groups_of, nearest_filled
 from dlboard.plugins.charts.line_chart import LineChart, LineChartSettings
 from dlboard.serve import series_color
 
@@ -40,6 +43,29 @@ def _traces(**settings: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     return store.data["data"]  # pyrefly: ignore [missing-attribute]
 
 
+@given(st.dictionaries(st.integers(1, 4), st.sets(st.integers(0, 20), min_size=1), min_size=1))
+def test_a_run_counts_at_every_step_of_its_own_range_by_its_nearest_value(
+    logged: dict[int, set[int]],
+) -> None:
+    """The earlier on a tie, and not past its last. Each logged value is `10 * step + run`: it says where it came from."""
+    points = pd.DataFrame(
+        [(run, step, 10.0 * step + run) for run, steps in logged.items() for step in steps],
+        columns=pd.Index(["run", "step", "loss"]),
+    )
+
+    filled = nearest_filled(points, "step", "run", "loss")
+
+    every = sorted({step for steps in logged.values() for step in steps})
+    assert filled["step"].tolist() == every
+    for run, steps in logged.items():
+        own = sorted(steps)  # so that `min` gives the earlier of two as near
+        expected = [
+            10.0 * min(own, key=lambda at, x=x: abs(at - x)) + run if own[0] <= x <= own[-1] else np.nan
+            for x in every
+        ]
+        np.testing.assert_array_equal(filled[str(run)], expected)
+
+
 def test_each_run_is_in_the_group_of_its_value_and_one_given_none_in_its_own() -> None:
     assert groups_of(_seeds(), "lr") == {1: "0.1", 2: "0.1", 3: "0.01", 4: "(none)"}
 
@@ -65,7 +91,7 @@ def test_a_groups_color_comes_from_its_value_on_every_chart() -> None:
 
 def test_groups_on_one_chart_never_look_alike_however_their_values_hash() -> None:
     # Nine groups and eight colors: two values' hashes always share a color here (they do for 32 and 64 alone).
-    pivot = pd.DataFrame({"step": [0], **{f"{run}__y": [float(run)] for run in range(9)}})
+    pivot = pd.DataFrame({"step": [0], **{str(run): [float(run)] for run in range(9)}})
 
     traces, _ = grouped_traces(pivot, "step", {run: str(run) for run in range(9)}, "seed", max_groups=9)
 
@@ -75,7 +101,7 @@ def test_groups_on_one_chart_never_look_alike_however_their_values_hash() -> Non
 
 
 def test_groups_past_max_groups_are_left_out_and_counted() -> None:
-    pivot = pd.DataFrame({"step": [0], "1__y": [1.0], "2__y": [2.0], "3__y": [3.0]})
+    pivot = pd.DataFrame({"step": [0], "1": [1.0], "2": [2.0], "3": [3.0]})
 
     traces, left_out = grouped_traces(pivot, "step", {1: "a", 2: "b", 3: "c"}, "opt", max_groups=2)
 

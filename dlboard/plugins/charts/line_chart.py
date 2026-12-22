@@ -8,7 +8,6 @@ import typing
 from pathlib import Path
 
 import dash_mantine_components as dmc
-import numpy as np
 import pandas as pd
 from dash import html
 from pydantic import BaseModel, Field, model_validator
@@ -24,8 +23,9 @@ from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._grouping import column_as_metrics, metric_columns, metric_labels, names_several
+from dlboard.plugins.charts._instance import chart_instance
 from dlboard.plugins.charts._legend import Legend, runs_legend
-from dlboard.plugins.charts._run_groups import grouped_traces, groups_of
+from dlboard.plugins.charts._run_groups import grouped_traces, groups_of, nearest_filled
 from dlboard.plugins.charts._sampling import DEFAULT_MAX_POINTS, MIN_MAX_POINTS, shared_sample_grid
 from dlboard.plugins.charts._themed_figure import (
     chart_height,
@@ -116,7 +116,7 @@ _GROUPED_KIND: typing.Final = "grouped-line"
 """The kind of a grouped line chart's graph (`themed_graph`)."""
 
 _RAW: typing.Final = "__raw"
-"""The suffix of a smoothed run's logged values: its frame column, and its tooltip one (`"<run_id>__raw__y"`)."""
+"""The suffix of a smoothed run's logged values: its frame column, and its cell in a row (`"<run_id>__raw"`)."""
 _VALUE: typing.Final = "__value__"
 """A line's values, in the frame its lines are drawn from, whichever metric they are of."""
 _LINE: typing.Final = "__line__"
@@ -168,65 +168,22 @@ def _y_axis_props(y_scale: YScale) -> dict[str, typing.Any]:
             return props | {"scale": "log", "domain": ["auto", "auto"], "allowDataOverflow": True}
 
 
-def _nearest_fill_pivot(df: pd.DataFrame, x_axis: str, column: str) -> pd.DataFrame:
+def _rows(points: pd.DataFrame, x_axis: str) -> list[dict[str, typing.Any]]:
     """
-    Pivot `df` (long: `[x_axis, _LINE, column]`) into one row per x that *any* line has a point at.
+    A row per x that *any* line has a point at, holding only the lines logged there, each under its `_Line.key`.
 
-    Each line (a run's, or with several metrics a run's of one of them) gets three columns, named by it as a run's are:
-
-    - `"<run_id>"`, the plotted one: only what the run really logged at that x, empty elsewhere.
-      The line is drawn straight between a run's logged points (Mantine's `connectNulls`), not
-      through values it never logged.
-    - `"<run_id>__y"`, the run's *nearest* logged value (`merge_asof(..., direction="nearest")`),
-      for the tooltip. Runs routinely log at different x's (different step counts, different
-      sampling), so going by the plotted column alone, runs would pop in and out of the tooltip
-      depending on exactly which x is hovered.
-    - `"<run_id>__x"`, the x that nearest value came from, so the tooltip can say where it really
-      came from, rather than implying it was logged at the hovered x.
-
-    Filling stops at a run's own first and last logged x: outside that range the run's cells stay
-    empty. Otherwise a run that stopped early would show its final value out to the longest run's
-    last step, as if it had kept logging it.
-
-    The runs are placed with numpy, once the rows are sorted by run and x, not with a `merge_asof` per run: a chart of
-    a few dozen runs paid more for pandas' calls than for the data, a third of drawing a page of line charts (#744).
+    Runs routinely log at different x's, so most rows are of a line or two: a cell for every line in every one of them
+    was most of what a chart sent. The line is drawn straight between a run's own points (Mantine's `connectNulls`), and
+    the tooltip finds each run's nearest one in the browser (`line_chart_tooltip.js`), from these rows. A smoothed run's
+    logged value is beside its smoothed one (`key + _RAW`).
     """
-    raw = f"{column}{_RAW}"
-    values = [column, *([raw] if raw in df.columns else [])]
-    ordered = df.sort_values([_LINE, x_axis], kind="stable")
-    all_x = ordered[x_axis].drop_duplicates().sort_values().reset_index(drop=True)
-    every, logged = _axis_positions(all_x), _axis_positions(ordered[x_axis])
-    logged_x = ordered[x_axis].to_numpy()
-    logged_values = {value: ordered[value].to_numpy(dtype=float) for value in values}
-    keys, starts = np.unique(ordered[_LINE].to_numpy(), return_index=True)
-    result: dict[str, typing.Any] = {x_axis: all_x}
-    for key, rows in zip(keys, np.split(np.arange(len(ordered)), starts[1:]), strict=True):
-        xs = logged[rows]
-        nearest = rows[_nearest(xs, every)]
-        in_range: np.ndarray = (every >= xs[0]) & (every <= xs[-1])
-        logged_here: np.ndarray = logged[nearest] == every
-        result[str(key)] = np.where(logged_here, logged_values[column][nearest], np.nan)
-        result[f"{key}__y"] = np.where(in_range, logged_values[column][nearest], np.nan)
-        result[f"{key}__x"] = pd.Series(logged_x[nearest]).where(in_range)
-        if raw in values:  # a smoothed line's logged value, named in the tooltip beside its smoothed one
-            result[f"{key}{_RAW}__y"] = np.where(in_range, logged_values[raw][nearest], np.nan)
-    return pd.DataFrame(result)
-
-
-def _axis_positions(x: pd.Series) -> np.ndarray:
-    """Where each x sits on the axis, as numbers to measure distances with: a time as its integer ticks."""
-    return x.to_numpy(dtype="int64" if pd.api.types.is_datetime64_any_dtype(x) else float)
-
-
-def _nearest(xs: np.ndarray, every: np.ndarray) -> np.ndarray:
-    """For each of `every`, the index of the nearest of `xs` (sorted): the earlier of two as near, as `merge_asof`'s."""
-    before = np.searchsorted(xs, every, side="right") - 1
-    after = np.searchsorted(xs, every, side="left")
-    earlier, later = np.clip(before, 0, len(xs) - 1), np.clip(after, 0, len(xs) - 1)
-    later_is_nearer: np.ndarray = (after < len(xs)) & (
-        (before < 0) | (xs[later] - every < every - xs[earlier])
-    )
-    return np.where(later_is_nearer, later, earlier)
+    xs = points[x_axis].tolist()
+    rows: dict[typing.Any, dict[str, typing.Any]] = {x: {x_axis: x} for x in sorted(set(xs))}
+    for column, suffix in ((_VALUE, ""), (f"{_VALUE}{_RAW}", _RAW)):
+        if column in points.columns:
+            for x, line, value in zip(xs, points[_LINE].tolist(), points[column].tolist(), strict=True):
+                rows[x][f"{line}{suffix}"] = value
+    return list(rows.values())
 
 
 def _to_epoch_millis(column: pd.Series) -> pd.Series:
@@ -323,14 +280,15 @@ class _Line:
     """Where its metric is in `_Lines.metrics`."""
     run_id: int
     key: str
-    """What it is called in the pivot and to the tooltip: its run's id, or with several metrics the run's and metric's."""
+    """What it is called in the rows and to the tooltip: its run's id, or with several metrics the run's and metric's."""
 
 
 @dataclasses.dataclass(frozen=True)
 class _Lines:
-    """The lines a chart draws, however it draws them: each run's points, nearest-filled (`_nearest_fill_pivot`)."""
+    """The lines a chart draws, however it draws them: each run's points."""
 
-    pivot: pd.DataFrame
+    points: pd.DataFrame
+    """A row each: its x, the line it is on (`_LINE`) and its value there (`_VALUE`), no two of a line at one x."""
     lines: list[_Line]
     metrics: list[str]
     """The metrics drawn: a color each, when there are several."""
@@ -420,7 +378,7 @@ def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | d
     if read > READ_NOTE_FACTOR * parameters.max_points:
         notes.append(_read_note(read, len(df)))
     return _Lines(
-        pivot=_nearest_fill_pivot(df, x_axis=parameters.x_axis, column=_VALUE),
+        points=df,
         lines=sorted(known[str(line)] for line in df[_LINE].unique()),
         metrics=metrics,
         notes=notes,
@@ -437,7 +395,11 @@ def _grouped(parameters: LineChartSettings, dataframe: pd.DataFrame, chart_id: s
         return lines
     groups = groups_of(dataframe, parameters.group_by)
     traces, left_out = grouped_traces(
-        lines.pivot, parameters.x_axis, groups, parameters.group_by, parameters.max_groups
+        nearest_filled(lines.points, parameters.x_axis, _LINE, _VALUE),
+        parameters.x_axis,
+        groups,
+        parameters.group_by,
+        parameters.max_groups,
     )
     layout = plotly_layout(
         xaxis={
@@ -482,25 +444,24 @@ class LineChart(models.ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], fr
 
     @classmethod
     @typing.override
+    def render(cls, parameters: LineChartSettings, dataframe: pd.DataFrame) -> dmc.Stack:
+        return cls.render_in(parameters, dataframe, models.DEFAULT_RENDER_CONTEXT)
+
+    @classmethod
+    @typing.override
     def render_in(
         cls, parameters: LineChartSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         """A line per run, or with `group_by` a band and a mean line per group of runs (`_run_groups`)."""
-        if dataframe.empty or not parameters.group_by:
-            return cls.render(parameters, dataframe)
-        return _grouped(parameters, dataframe, context.chart_id)
-
-    @classmethod
-    @typing.override
-    def render(cls, parameters: LineChartSettings, dataframe: pd.DataFrame) -> dmc.Stack:
         if dataframe.empty:
             return nothing_logged(parameters.title)
+        if parameters.group_by:
+            return _grouped(parameters, dataframe, context.chart_id)
         # `dataframe` is the caller's (a chart's own frame, but a test or a plugin may share one), so this works
         # on the few columns it needs and never writes to it.
-        # Captured before the columns below are sliced down to just the plotted ones, and before
-        # `_nearest_fill_pivot` rebuilds the frame from scratch -- `run_name` doesn't survive
-        # either. A run with no name in the merged dataframe (an older, pre-auto-naming
-        # row -- see `models.RUN_NAME_COLUMN`) falls back to its bare id, same as everywhere else that
+        # Captured before the columns below are sliced down to just the plotted ones, and before `_points` builds a
+        # frame of its own -- `run_name` doesn't survive either. A run with no name in the merged dataframe (an older,
+        # pre-auto-naming row -- see `models.RUN_NAME_COLUMN`) falls back to its bare id, same as everywhere else that
         # reads `run.name`.
         run_names: dict[typing.Any, typing.Any] = (
             dataframe.drop_duplicates("run_id").set_index("run_id")[models.RUN_NAME_COLUMN].to_dict()
@@ -511,7 +472,6 @@ class LineChart(models.ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], fr
         if not isinstance(lines, _Lines):
             return lines
         notes, has_single_point_run = lines.notes, lines.single_point
-        data = lines.pivot.to_dict(orient="records")
         # Several metrics are a color each, and a run's lines are told apart from the others' by their dash, as a series
         # band's runs are when its colors are the groups: by the run's place among the chart's, since the first runs by id
         # are all solid (`series_dash`). One metric's lines are each run's color and dash, as in every chart.
@@ -552,9 +512,11 @@ class LineChart(models.ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], fr
             x_axis_props["domain"] = ["dataMin", "dataMax"]
         label_formatter = _TOOLTIP_LABEL_FORMATTER.get(parameters.x_axis_type, "lineChartTooltipLabel")
 
+        plot_id = {"type": "line-chart", "instance": chart_instance(context.chart_id, parameters)}
         plot = dmc.LineChart(
+            id=plot_id,
             h=chart_height(parameters.height),
-            data=data,  # pyrefly: ignore [bad-argument-type]
+            data=_rows(lines.points, parameters.x_axis),  # pyrefly: ignore [bad-argument-type]
             dataKey=parameters.x_axis,
             series=series,  # pyrefly: ignore [bad-argument-type]
             xAxisLabel=fit_axis_label(parameters.x_axis, parameters.max_axis_label_chars),
@@ -575,8 +537,9 @@ class LineChart(models.ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], fr
             # `content` draws the tooltip (see `line_chart_tooltip.js`), formatting x-values -- the
             # hovered one, and any a series' nearest-filled value really came from -- with
             # labelFormatter. Recharts hands every tooltip prop on to `content`, which is how it
-            # gets the axis name and the series: it lists every run with a value near the hovered
-            # x (see `_nearest_fill_pivot`), not only those Recharts' own payload has a point for.
+            # gets the axis name, the series and the chart's id: it lists every run with a value near the
+            # hovered x, not only those with a point at it (all Recharts' own payload has), so it reads the
+            # chart's rows, by its id.
             tooltipProps={
                 **TOOLTIP_PROPS,
                 "content": {"function": _TOOLTIP_CONTENT},
@@ -584,6 +547,7 @@ class LineChart(models.ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], fr
                 "xAxisName": parameters.x_axis,
                 "chartTitle": parameters.title,
                 "series": series,
+                "chartId": plot_id,
             },
             # syncMethod="value" matches synced charts by x-axis value rather than
             # array index — needed because sampled/unsampled charts (or charts

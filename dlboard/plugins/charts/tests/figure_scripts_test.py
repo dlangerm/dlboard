@@ -338,35 +338,73 @@ def test_a_y_tick_is_short(tooltip: ScriptPage, value: object, tick: str) -> Non
     assert tooltip.page.evaluate("(v) => window.dashMantineFunctions.lineChartValueTick(v)", value) == tick
 
 
-_RENDER_TOOLTIP = """(props) => {
+_RENDER_TOOLTIP = """([rows, hovered, props]) => {
+    window.dash_component_api = { getLayout: (id) => id.instance === "c1" ? { props: { data: rows } } : undefined };
     const host = document.createElement("div");
     document.body.replaceChildren(host);
     const formatter = (x) => `x=${x}`;
-    const tip = window.dashMantineFunctions.lineChartTooltip({ ...props, labelFormatter: formatter });
+    const payload = [{ payload: rows[hovered] }];
+    const tip = window.dashMantineFunctions.lineChartTooltip({ ...props, payload, labelFormatter: formatter });
     ReactDOM.flushSync(() => ReactDOM.createRoot(host).render(tip));
     return [...host.querySelectorAll(".dl-chart-tooltip > div")].map((row) => row.textContent);
 }"""
 
 
+def _tooltip_props(runs: int) -> dict[str, object]:
+    return {
+        "active": True,
+        "series": [{"name": f"{i}", "label": f"run {i}", "color": "#000"} for i in range(runs)],
+        "xAxisName": "step",
+        "chartTitle": "loss",
+        "chartId": {"type": "line-chart", "instance": "c1"},
+    }
+
+
 def test_the_tooltip_lists_every_runs_nearest_value_highest_first_and_says_how_many_more(
     tooltip: ScriptPage,
 ) -> None:
-    series = [{"name": f"r{i}", "label": f"run {i}", "color": "#000"} for i in range(12)]
-    row: dict[str, object] = {"step": 10}
-    for i in range(12):
-        row |= {f"r{i}__y": i / 100, f"r{i}__x": 10 if i % 2 else 8}
-    row |= {"r11__raw__y": 0.5}
-    props = {
-        "active": True,
-        "payload": [{"payload": row}],
-        "series": series,
-        "xAxisName": "step",
-        "chartTitle": "loss",
+    props = _tooltip_props(12)
+    odd, even = ({f"{i}": i / 100 for i in range(first, 12, 2)} for first in (1, 0))
+    rows = [{"step": 8, **even}, {"step": 10, **odd, "11__raw": 0.5}, {"step": 13, **even}]
+
+    shown = tooltip.page.evaluate(_RENDER_TOOLTIP, [rows, 1, props])
+
+    assert shown[:4] == ["loss", "stepx=10", "run 110.11 (0.5)", "run 10@ x=80.1"]
+    assert len(shown) == 2 + 10 + 1
+    assert shown[-1] == "+2 more"
+    assert tooltip.page.evaluate(_RENDER_TOOLTIP, [rows, 1, {**props, "active": False}]) == []
+
+
+def test_a_tooltip_open_over_a_chart_a_live_update_took_away_lists_no_run(tooltip: ScriptPage) -> None:
+    gone = _tooltip_props(1) | {"chartId": {"type": "line-chart", "instance": "gone"}}
+
+    assert tooltip.page.evaluate(_RENDER_TOOLTIP, [[{"step": 1, "0": 1.0}], 0, gone]) == ["loss", "stepx=1"]
+
+
+@_ONE_PAGE
+@given(
+    logged=st.dictionaries(st.integers(0, 3), st.sets(st.integers(0, 20), min_size=1), min_size=1),
+    times=st.booleans(),
+    data=st.data(),
+)
+def test_the_tooltip_names_each_runs_nearest_value_where_it_logged_and_none_past_its_last(
+    tooltip: ScriptPage, logged: dict[int, set[int]], times: bool, data: st.DataObject
+) -> None:
+    """The earlier on a tie, whether x is a number or a time. Each value is `10 * step + run`: it says where it came from."""
+    x = {at: f"2026-01-01T00:{at:02}:00+00:00" if times else at for at in range(21)}
+    steps = sorted({step for own in logged.values() for step in own})
+    rows = [
+        {"step": x[at], **{f"{run}": 10 * at + run for run in logged if at in logged[run]}} for at in steps
+    ]
+    hovered = data.draw(st.sampled_from(steps))
+
+    shown: list[str] = tooltip.page.evaluate(_RENDER_TOOLTIP, [rows, steps.index(hovered), _tooltip_props(4)])
+
+    nearest = {
+        run: min(own, key=lambda at: (abs(at - hovered), at))
+        for run, own in logged.items()
+        if min(own) <= hovered <= max(own)
     }
-
-    rows = tooltip.page.evaluate(_RENDER_TOOLTIP, props)
-
-    assert rows[:4] == ["loss", "stepx=10", "run 110.11 (0.5)", "run 10@ x=80.1"]
-    assert len(rows) == 2 + 10 + 1
-    assert rows[-1] == "+2 more"
-    assert tooltip.page.evaluate(_RENDER_TOOLTIP, {**props, "active": False}) == []
+    assert sorted(shown[2:]) == sorted(
+        f"run {run}{'' if at == hovered else f'@ x={x[at]}'}{10 * at + run}" for run, at in nearest.items()
+    )

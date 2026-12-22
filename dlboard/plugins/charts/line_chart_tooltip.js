@@ -39,14 +39,85 @@ function dlboardFormatValue(value) {
     return value.toLocaleString(undefined, { maximumSignificantDigits: 5 });
 }
 
+/**
+ * A line's logged points, in x order: where each is on the axis, and the chart's row that holds it.
+ * @typedef {{ at: number[], rows: Record<string, unknown>[] }} LinePoints
+ */
+
+/**
+ * The points of each line of the charts hovered so far, by the rows they were drawn from: read once a chart's rows, not at
+ * every move of the cursor, and dropped with them.
+ * @type {WeakMap<object, Map<string, LinePoints>>}
+ */
+var DLBOARD_LINE_POINTS = new WeakMap();
+
+// Where an x is on its axis: a time is sent as text.
+/** @param {unknown} x */
+function dlboardAxisPosition(x) {
+    return typeof x === "number" ? x : Date.parse(String(x));
+}
+
+/**
+ * The points of each line in `rows` (`_rows` in `line_chart.py`), which hold only the lines logged at their x.
+ * @param {Record<string, unknown>[]} rows
+ * @param {string} axisName
+ */
+function dlboardLinePoints(rows, axisName) {
+    var known = DLBOARD_LINE_POINTS.get(rows);
+    if (known) {
+        return known;
+    }
+    /** @type {Map<string, LinePoints>} */
+    var lines = new Map();
+    for (const row of rows) {
+        const at = dlboardAxisPosition(row[axisName]);
+        for (const name of Object.keys(row)) {
+            if (name === axisName) {
+                continue;
+            }
+            const points = lines.get(name) || { at: [], rows: [] };
+            points.at.push(at);
+            points.rows.push(row);
+            lines.set(name, points);
+        }
+    }
+    DLBOARD_LINE_POINTS.set(rows, lines);
+    return lines;
+}
+
+/**
+ * The row of a line's point nearest `x`, the earlier of two as near; none outside the range the line was logged over, or a
+ * run that stopped early would show its final value out to the longest run's last step, as if it had kept logging it.
+ * @param {LinePoints | undefined} points
+ * @param {number} x
+ */
+function dlboardNearestRow(points, x) {
+    if (!points || !(x >= points.at[0] && x <= points.at[points.at.length - 1])) {
+        return null;
+    }
+    // The first point at or past `x`.
+    var low = 0;
+    var high = points.at.length - 1;
+    while (low < high) {
+        const middle = (low + high) >> 1;
+        if (points.at[middle] < x) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return points.rows[low > 0 && x - points.at[low - 1] <= points.at[low] - x ? low - 1 : low];
+}
+
 // The custom `content` of the tooltip: the hovered x-value under its axis name, then one row per
 // run, highest value first, under the chart's own title (the full metric name -- every value below
-// is a value of it). `line_chart.py` passes the chart's `series`, `xAxisName` and `chartTitle`
-// alongside the usual tooltip props. Every run shows its *nearest* logged value ("<run_id>__y", see
-// `_nearest_fill_pivot` in `line_chart.py`), not just runs that logged exactly at the hovered x,
-// and "<run_id>__x" says where that value came from -- shown beside the run's name whenever it
-// differs, so a filled-in value never reads as if it were logged right at the cursor. A run with no
-// value here (the cursor is outside the range it logged over) is left out entirely.
+// is a value of it). `line_chart.py` passes the chart's `series`, `xAxisName`, `chartTitle` and `chartId`
+// alongside the usual tooltip props. Every run shows its *nearest* logged value, not just runs that
+// logged exactly at the hovered x: runs routinely log at different x's, and would pop in and out of the
+// tooltip depending on exactly which is hovered. Recharts hands over the hovered row alone, so the rest
+// are read from the chart itself, by its id. The x a value came from is shown beside the run's name
+// whenever it differs, so it never reads as if it were logged right at the cursor. A run with no value
+// here (the cursor is outside the range it logged over) is left out entirely.
 /**
  * A line of the chart, as `line_chart.py` names it to the tooltip.
  * @typedef {{ name: string, label: string, color: string, strokeDasharray?: string }} LineSeries
@@ -58,6 +129,7 @@ function dlboardFormatValue(value) {
  *     series?: LineSeries[],
  *     xAxisName: string,
  *     chartTitle?: string,
+ *     chartId: Record<string, string>,
  * }} TooltipProps
  */
 /** @param {TooltipProps} props */
@@ -69,16 +141,24 @@ window.dashMantineFunctions.lineChartTooltip = (props) => {
     }
     var axisName = props.xAxisName;
     var hoveredX = row[axisName];
+    var at = dlboardAxisPosition(hoveredX);
+    // A live update can take the chart off the page while the cursor is still over it.
+    var chart = window.dash_component_api.getLayout(props.chartId);
+    var rows = /** @type {Record<string, unknown>[]} */ (chart ? chart.props.data : []);
+    var points = dlboardLinePoints(rows, axisName);
     /** @param {unknown} x */
     var formatX = (x) => (props.labelFormatter ? props.labelFormatter(x, props.payload) : String(x));
     var runs = (props.series || [])
-        .map((s) => ({
-            series: s,
-            value: row[`${s.name}__y`],
-            sourceX: row[`${s.name}__x`],
-            // A smoothed run's logged value, named beside its smoothed one (`_nearest_fill_pivot`).
-            raw: row[`${s.name}__raw__y`],
-        }))
+        .map((s) => {
+            const nearest = dlboardNearestRow(points.get(s.name), at) || {};
+            return {
+                series: s,
+                value: nearest[s.name],
+                sourceX: nearest[axisName],
+                // A smoothed run's logged value, named beside its smoothed one.
+                raw: nearest[`${s.name}__raw`],
+            };
+        })
         .filter((run) => run.value != null)
         .sort((a, b) => Number(b.value) - Number(a.value));
     var shown = runs.slice(0, DLBOARD_TOOLTIP_MAX_ROWS);

@@ -42,7 +42,7 @@ def test_a_smoothed_line_is_tensorboards_and_the_tooltip_names_what_was_logged_b
     rendered = _rendered(values, smoothing=0.6, sample=False)
 
     assert [row["7"] for row in rendered["data"]] == pytest.approx(_tensorboard(values, 0.6))
-    assert [row["7__raw__y"] for row in rendered["data"]] == values
+    assert [row["7__raw"] for row in rendered["data"]] == values
     assert [series["name"] for series in rendered["series"]] == ["7"]
 
 
@@ -50,7 +50,7 @@ def test_smoothing_is_off_by_default() -> None:
     rendered = _rendered([1.0, 2.0, 3.0])
 
     assert [row["7"] for row in rendered["data"]] == [1.0, 2.0, 3.0]
-    assert "7__raw__y" not in rendered["data"][0]
+    assert "7__raw" not in rendered["data"][0]
 
 
 def test_a_log_scale_leaves_out_what_it_cannot_place_and_says_how_much() -> None:

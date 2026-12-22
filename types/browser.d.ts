@@ -189,6 +189,12 @@ interface Window {
         };
     };
 
+    /** Dash's own: what is on the page. */
+    dash_component_api: {
+        /** The component `id` names (a pattern-matched one by its id), with its props as they are now, if it is on the page. */
+        getLayout(id: string | Record<string, unknown>): { props: Record<string, unknown> } | undefined;
+    };
+
     /** dash-ag-grid's: the functions a column def names, by name, each saying what cell it takes. */
     dashAgGridFunctions: Record<string, (params: AgGridValueParams<never, never>) => unknown>;
 

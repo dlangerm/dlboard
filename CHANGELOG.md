@@ -31,6 +31,9 @@ pulls that section's body into the GitHub release notes and publishes both distr
   Noticing that costs each logged batch one more index probe per metric: a few milliseconds for a batch of 200 metrics.
   Charts of artifacts, histograms and series bands are read as before.
   The upgrade adds a column to the runs table (`rewrites`), and a `DataStore` plugin not built on `SQLStoreBase` needs a `metric_series_marks`.
+* **A line chart sends the browser only the points it draws.**
+  Each run used to be filled in at every step any other run was drawn at, for the hover card to name every run's nearest value, so a chart of 20 runs that log at different steps sent some 60 numbers for each point on it.
+  The browser now finds the nearest value itself, so the hover card says what it did, and a panel of 20 long runs sends a fifth to a twenty-fifth of what it used to when it opens or a live update redraws it.
 
 ## [0.29.1] - 2026-12-19
 
