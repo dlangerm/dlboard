@@ -198,7 +198,7 @@ Of a longer run the database reads every value, a few million a second, and send
 A point of such a line is not a value logged at its step, so the hover card gives the range of the slice's values and the steps it spans.
 Only a series longer than `DLBOARD_SLICE_METRICS_UP_TO` (300,000 values) is read as a sample of about 4,000 of its steps instead, which costs the same however long the run trained; a spike between two sampled steps is not drawn.
 A line chart's "read sample size" (or its panel's, or the page's) reads a larger sample, which catches more of them and takes longer, or a smaller one, which is faster.
-The run list, the lists of metrics and artifacts, a bar chart of each run's latest value (its default) and a table with a row per run do not grow with the steps logged; a bar chart that aggregates the steps of each run (`mean`, `sum`, ...) reads every one, as a line chart does.
+The run list, the lists of metrics and artifacts, a bar chart of each run's latest value (its default) and a table with a row per run do not grow with the steps logged; a bar chart that aggregates the steps of each run (`mean`, `sum`, ...) has the database read every one, as a line chart does.
 A table with a row per step sends every one of its rows to the browser, so past `DLBOARD_MAX_TABLE_ROWS` (5,000) it says how many instead of drawing them: a row per epoch, or per run, stays small.
 For a long run, log less often rather than expecting every step to be cheap:
 

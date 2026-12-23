@@ -75,7 +75,7 @@ def test_a_pattern_is_read_as_the_metrics_it_names_and_the_x_axis_as_a_metric_or
     grouped = BarChart.data_request(BarChartSettings(metrics=["acc"], x_axis="lr"))
 
     assert (patterns.metrics, patterns.metric_patterns, patterns.hparams) == ({"acc"}, {"test/f1/*"}, set())
-    assert patterns.reductions.default == MetricReduction.HISTORY
+    assert patterns.reductions.default == MetricReduction.MAX
     assert (grouped.metrics, grouped.metric_patterns, grouped.hparams) == ({"acc", "lr"}, set(), {"lr"})
     assert grouped.reductions.default == MetricReduction.LATEST
 

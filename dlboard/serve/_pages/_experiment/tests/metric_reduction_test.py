@@ -7,13 +7,14 @@ import json
 import math
 from typing import TYPE_CHECKING, Any
 
+import dash_mantine_components as dmc
 import pandas as pd
 import pendulum
 import pytest
 from dash._utils import to_json
 
 from dlboard import models
-from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend
+from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend, props
 from dlboard.models import ChartInstance, DataRequest, MetricReduction, MetricReductions, PanelInstance
 from dlboard.plugins.charts._table_settings import Aggregate, TableRows
 from dlboard.plugins.charts.bar_chart import BarChart
@@ -96,6 +97,15 @@ _CHARTS = [
         ChartInstance(chart_type=BarChart.name, parameters={"column": "loss", "x_axis": "run_id"}),
         id="bar-by-run",
     ),
+    *(
+        pytest.param(
+            ChartInstance(
+                chart_type=BarChart.name, parameters={"column": "loss", "aggregation": aggregation}
+            ),
+            id=f"bar-{aggregation}",
+        )
+        for aggregation in ("mean", "min", "max")
+    ),
 ]
 
 
@@ -113,6 +123,35 @@ def test_a_chart_is_drawn_the_same_from_one_row_per_run_as_from_every_step(
 
     assert len(reduced) < len(whole)
     assert _drawn(chart, reduced) == _drawn(chart, whole)
+
+
+@pytest.mark.parametrize("x_axis", ["", "run_id", "lr", "epoch"])
+@pytest.mark.parametrize(("aggregation", "expected"), [("min", 1.0), ("max", 97.0)])
+def test_a_bar_of_a_sampled_metrics_extreme_is_the_sample_whatever_it_is_grouped_by(
+    store: SQLLiteStore, experiment_id: int, x_axis: str, aggregation: str, expected: float
+) -> None:
+    """Never the highest of the windows' means, which hides the spike the chart is there to show."""
+    run = store.create_run(models.NewRun(experiment_id=experiment_id))
+    store.log_hyperparams(models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.1}))
+    samples = [1.0, 40.0, 97.0]
+    store.log_metrics(
+        models.LoggedMetrics(
+            metrics={"epoch": 3.0, "gpu": sum(said) / len(said)},
+            summaries={"gpu": models.SampleSummary.of(said)},
+            step=7,
+            experiment_id=experiment_id,
+            run_id=run.id,
+            timestamp_utc=_TS.add(minutes=minute),
+        )
+        for minute, said in enumerate((samples, [50.0]))
+    )
+    chart = _chart("bar", column="gpu", x_axis=x_axis, aggregation=aggregation)
+    panel = PanelInstance[pd.DataFrame, object](name="p", charts=[chart])
+
+    frame = panel_data.fetch_panel_data(store, experiment_id, panel, run_ids=None).for_chart(chart)
+
+    drawn = next(node for node in chart.render(frame)._traverse() if isinstance(node, dmc.BarChart))
+    assert [row[str(run.id)] for row in props(drawn)["data"]] == [expected]
 
 
 def _chart(chart_type: str, **parameters: Any) -> ChartInstance[Any, Any]:  # noqa: ANN401

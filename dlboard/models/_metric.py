@@ -31,7 +31,7 @@ class MetricReduction(StrEnum):
     """
     How much of a metric's series a reader needs: what a store has to read to answer, and so what it costs.
 
-    Anything but `HISTORY`, `SAMPLED` and `SLICED` is answered with a row per run and key (at the series' latest step for the
+    Anything but `HISTORY`, `SAMPLED`, `SLICED`, `STEP_MIN` and `STEP_MAX` is answered with a row per run and key (at the series' latest step for the
     ones that have no step of their own), however many steps were logged -- see `DataStore.fetch_metrics`.
     """
 
@@ -55,8 +55,19 @@ class MetricReduction(StrEnum):
     LATEST = "latest"
     FIRST = "first"
     MIN = "min"
+    """The lowest value; of a value that stands for many samples (`LoggedMetrics.summaries`), the lowest of them."""
     MAX = "max"
+    """The highest, as `MIN` is the lowest."""
     MEAN = "mean"
+    STEP_MIN = "step_min"
+    """Every step, as `HISTORY`, but each with the lowest sample taken there: for a chart that has yet to find a minimum of them."""
+    STEP_MAX = "step_max"
+    """As `STEP_MIN`, with the highest."""
+
+    @property
+    def keeps_every_step(self) -> bool:
+        """Whether it is answered with a row for every step a series logged, however many."""
+        return self in (MetricReduction.HISTORY, MetricReduction.STEP_MIN, MetricReduction.STEP_MAX)
 
     @property
     def reads_every_step(self) -> bool:
@@ -164,6 +175,10 @@ class UnderlyingMetricTableEntry(BaseModel, frozen=True, extra="forbid"):
     """Time recorded from the client."""
     summary: SampleSummary | None = None
     """The samples `value` is the mean of, if it stands for more than itself (`LoggedMetrics.summaries`)."""
+    lowest: float | None = None
+    """The lowest of those samples, for the database to find a series' own by: it cannot read a summary."""
+    highest: float | None = None
+    """The highest of them."""
 
 
 SYSTEM_METRIC_PREFIX: Final = "system/"
@@ -221,6 +236,7 @@ class LoggedMetrics(BaseModel, frozen=True, extra="ignore"):
     def to_underlying(self) -> Iterator[UnderlyingMetricTableEntry]:
         """Convert a bulk metrics set into a table entry."""
         for key, value in self.metrics.items():
+            summary = self.summaries.get(key)
             yield UnderlyingMetricTableEntry.model_construct(
                 key=key,
                 value=value,
@@ -228,7 +244,9 @@ class LoggedMetrics(BaseModel, frozen=True, extra="ignore"):
                 run_id=self.run_id,
                 step=self.step,
                 timestamp_utc=self.timestamp_utc,
-                summary=self.summaries.get(key),
+                summary=summary,
+                lowest=summary and summary.values[0],
+                highest=summary and summary.values[-1],
             )
 
     def to_underlying_histograms(self) -> Iterator[UnderlyingHistogramTableEntry]:

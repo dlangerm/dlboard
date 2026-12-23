@@ -208,6 +208,27 @@ def _coerce_x_axis(dataframe: pd.DataFrame, x_col: str, x_axis_type: str) -> Non
                     dataframe[x_col] = pd.to_datetime(dataframe[x_col], utc=True, format="ISO8601")
 
 
+def _reduction(parameters: BarChartSettings) -> models.MetricReduction:
+    """
+    The least of each metric's series that its bars can be made of.
+
+    A bar per run is the run's own aggregate, which the database finds. One by the x axis is of the steps the run logged at
+    each of its values, which the chart has yet to group, unless it is of the latest.
+    """
+    one_per_run = parameters.x_axis in ("", models.MetricColumn.RUN_ID)
+    match parameters.aggregation:
+        case "latest":
+            return models.MetricReduction.LATEST
+        case "min":
+            return models.MetricReduction.MIN if one_per_run else models.MetricReduction.STEP_MIN
+        case "max":
+            return models.MetricReduction.MAX if one_per_run else models.MetricReduction.STEP_MAX
+        case "mean":
+            return models.MetricReduction.MEAN if one_per_run else models.MetricReduction.HISTORY
+        case "median" | "sum" | "count":
+            return models.MetricReduction.HISTORY
+
+
 class BarChart(models.ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
     """A bar chart comparing an aggregated metric across groups of a metric or hyperparameter."""
 
@@ -345,21 +366,14 @@ class BarChart(models.ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], froz
     @classmethod
     @typing.override
     def data_request(cls, parameters: BarChartSettings) -> models.DataRequest:
-        # A bar of a run's latest value is taken from the run's series itself, so it needs no more; any other
-        # aggregation is of the steps a run logged in a group, so the chart reads them all, as a line chart does.
         # x_axis may be a metric or a hyperparameter -- which, the data says when it comes back, so it is asked for as
         # both; asking for a key that isn't a real hyperparameter reads nothing. A pattern is read as every metric it names.
-        reduction = (
-            models.MetricReduction.LATEST
-            if parameters.aggregation == "latest"
-            else models.MetricReduction.HISTORY
-        )
         metrics = models.KeyPatterns(tuple(parameters.metrics))
         x_axis = frozenset({parameters.x_axis} if parameters.x_axis else ())
         return models.DataRequest(
             metrics=metrics.exact | x_axis,
             metric_patterns=metrics.wildcards,
-            reductions=models.MetricReductions(default=reduction),
+            reductions=models.MetricReductions(default=_reduction(parameters)),
             hparams=x_axis,
         )
 

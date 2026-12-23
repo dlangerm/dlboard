@@ -63,10 +63,12 @@ _REDUCTIONS = st.sampled_from(
             models.MetricReduction.HISTORY,
             models.MetricReduction.SAMPLED,
             models.MetricReduction.SLICED,
+            models.MetricReduction.STEP_MIN,
+            models.MetricReduction.STEP_MAX,
         }
     )
 )
-"""The reductions to a row per run and key: a sample is `metric_sample_test.py`'s, and slices `metric_slices_test.py`'s."""
+"""The reductions to a row per run and key: a sample is `metric_sample_test.py`'s, slices `metric_slices_test.py`'s, and a step's extremes are below."""
 
 
 def _reduced(
@@ -101,9 +103,66 @@ def _reduced(
                 models.MetricReduction.HISTORY
                 | models.MetricReduction.SAMPLED
                 | models.MetricReduction.SLICED
+                | models.MetricReduction.STEP_MIN
+                | models.MetricReduction.STEP_MAX
             ):
                 raise NotImplementedError
     return reduced
+
+
+_WINDOWS = st.lists(
+    st.tuples(
+        st.integers(0, 2),
+        st.none() | st.floats(-10, 10) | st.lists(st.floats(-10, 10, width=32), min_size=1, max_size=4),
+    ),
+    max_size=8,
+)
+"""What a run logged under one key, in turn: the step, and a value or the samples of a window of time."""
+
+
+@given(logged=_WINDOWS, again=st.booleans())
+@settings(max_examples=40, suppress_health_check=[HealthCheck.function_scoped_fixture], deadline=None)
+def test_a_series_of_windows_is_reduced_to_the_extremes_of_its_samples_not_of_their_means(
+    store: SQLLiteStore, experiment_id: int, logged: list[tuple[int, float | list[float] | None]], again: bool
+) -> None:
+    """Each step's and the run's: every window taken at a step counts, once however often it was sent, and a value as before."""
+    (run,) = _runs(store, experiment_id, 1)
+    batch = [
+        models.LoggedMetrics(
+            metrics={"gpu": sum(said) / len(said) if isinstance(said, list) else said},
+            summaries={"gpu": models.SampleSummary.of(said)} if isinstance(said, list) else {},
+            step=step,
+            experiment_id=experiment_id,
+            run_id=run.id,
+            timestamp_utc=_TS.add(minutes=minute),
+        )
+        for minute, (step, said) in enumerate(logged)
+    ]
+    for _ in range(1 + again):
+        store.log_metrics(batch)
+
+    def read(reduction: models.MetricReduction) -> dict[int, float]:
+        frame = store.fetch_metrics(
+            experiment_id, run_ids=frozenset({run.id}), reduction=reduction
+        ).to_frame()
+        return dict(zip(frame["step"], frame["gpu"], strict=True)) if "gpu" in frame else {}
+
+    values = {step: said for step, said in logged if not isinstance(said, list)}
+    windows = [(step, said) for step, said in logged if isinstance(said, list)]
+    windows += [(step, [value]) for step, value in values.items() if value is not None]
+    samples = {
+        at: [s for step, said in windows if step == at for s in said] for at in {w[0] for w in windows}
+    }
+    everything = [s for said in samples.values() for s in said]
+
+    assert read(models.MetricReduction.STEP_MIN) == {step: min(said) for step, said in samples.items()}
+    assert read(models.MetricReduction.STEP_MAX) == {step: max(said) for step, said in samples.items()}
+    assert read(models.MetricReduction.MIN) == ({max(samples): min(everything)} if everything else {})
+    assert read(models.MetricReduction.MAX) == ({max(samples): max(everything)} if everything else {})
+    means = [sum(said) / len(said) for _, said in windows]
+    assert read(models.MetricReduction.MEAN) == pytest.approx(
+        {max(samples): sum(means) / len(means)} if means else {}
+    )
 
 
 @given(writes=_WRITES, reduction=_REDUCTIONS)

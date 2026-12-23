@@ -68,6 +68,9 @@ _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     "fetch_metrics, latest": lambda s, e: s.fetch_metrics(e, reduction=MetricReduction.LATEST, run_ids=None),
     "fetch_metrics, first": lambda s, e: s.fetch_metrics(e, reduction=MetricReduction.FIRST, run_ids=None),
     "fetch_metrics, mean": lambda s, e: s.fetch_metrics(e, reduction=MetricReduction.MEAN, run_ids=None),
+    "fetch_metrics, each step's lowest": lambda s, e: s.fetch_metrics(
+        e, reduction=MetricReduction.STEP_MIN, run_ids=None
+    ),
     "fetch_metrics": lambda s, e: s.fetch_metrics(e, run_ids=None),
     "fetch_metrics, some keys": lambda s, e: s.fetch_metrics(e, keys=frozenset({"loss"}), run_ids=None),
     "fetch_histograms": lambda s, e: s.fetch_histograms(

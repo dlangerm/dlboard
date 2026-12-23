@@ -217,6 +217,8 @@ Subclass `ChartType` and implement its abstract methods:
     A chart that draws the series itself keeps the default, or, if it thins a long series to what it can draw anyway, says `SAMPLED`: a series of more than `DLBOARD_SAMPLE_METRICS_OVER` values is then read at about `DLBOARD_METRIC_SAMPLE_SIZE` of its steps (or the `sample_size` the reductions ask for), the newest value in each span of them, and a shorter one whole.
     `SLICED`, which the line chart asks for, reads a long series as two rows for each slice of its steps instead: its lowest value (`models.slice_low_column(metric)`) at the slice's first step, and its highest, in the metric's own column, at its last.
     `slices` says how many at most, and `slice_average` asks for each slice's mean (0) or the smoothed series there (its weight) in `models.slice_average_column(metric, slice_average)`.
+    `MIN` and `MAX` of a metric logged as windows of samples (a system metric) are of the samples, not of the windows' means.
+    `STEP_MIN` and `STEP_MAX` are a row per step as `HISTORY` is, but of each step's lowest or highest sample, for a chart that finds the extreme itself (a bar chart grouped by an x axis).
     Two charts of one panel that read a metric differently each get it as they asked: a mean beside a line chart of the same metric is the database's to compute, not a history to fetch.
     A chart of every metric takes its `default` for all of them, except the ones `by_column` names.
   - `hparams` and `hparam_patterns` — the hyperparameters drawn, by name and by pattern (`EVERY_KEY` for every one).

@@ -90,7 +90,7 @@ def _history_width(request: models.DataRequest, known_keys: Collection[str]) -> 
     """How many metrics' every step `request` reads: none for one of every metric, which says so on its own."""
     columns = _metric_columns(request, known_keys) or set()
     return sum(
-        column not in models.MetricColumn and request.reductions.of(column) is models.MetricReduction.HISTORY
+        column not in models.MetricColumn and request.reductions.of(column).keeps_every_step
         for column in columns
     )
 

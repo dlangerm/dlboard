@@ -25,7 +25,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
   The window is fixed, however long the run is: `DLBOARD_SYSTEM_METRICS_WINDOW_S` sets it, and `DLBOARD_SYSTEM_METRICS_INTERVAL_S` (now 1, and as low as 0.1) how often to sample.
   A live run's system charts move every five minutes, and a run shorter than that has one point; lower the window to watch a short run.
   Upgrade the server first: an older one keeps the means and drops the summaries.
-  The upgrade adds a column to the metrics table (`summary`), which rewrites no rows, and a `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_sample_spread`.
+  A table's and a bar chart's `min` and `max` of such a metric are the lowest and the highest sample, not the lowest and highest of the means.
+  The upgrade adds three columns to the metrics table (`summary`, `lowest`, `highest`), which rewrites no rows and makes a new one 8 bytes longer on Postgres, and a `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_sample_spread`.
 * **An experiment's page opens at once, and reads each chart as you come to it.**
   The page used to arrive only when every chart in its open panels had been read and drawn, which took from one second to ten and more.
   Now it arrives in about half a second whatever it draws, with a loader in each chart's place, and a chart is read when it is in view: one that takes long keeps none of the others waiting, and one you never scroll to costs nothing.
@@ -50,6 +51,7 @@ pulls that section's body into the GitHub release notes and publishes both distr
   A histogram chart reads only the newest runs it draws, rather than every run on the page: 1.5 s became 0.3 s for 100 runs of 1,000 steps.
   A table with a row per run reads each run's latest file alone, rather than all it ever logged under the key: 3.6 s became 0.1 s for the same runs.
   A file list of more than 500 files sends the browser the page it is on, not every file (14 MB for 100,000 of them); it is still sorted and filtered over all of them, by the server, with fewer kinds of filter than a short list has.
+  A bar chart of each run's `mean`, `min` or `max` with no x axis has the database find it, as a table does, rather than reading every step.
   A chart of files by the start of their key (`checkpoints/`) no longer reads every artifact of the experiment to find them, and a console opens without listing every chunk its runs printed.
   A `DataStore` plugin not built on `SQLStoreBase` needs an `artifact_ends` and a `list_artifacts`, and a chart plugin that asks for `DataRequest.histograms` is handed the newest `RenderContext.page_size` runs of them, with the rest marked in `models.histogram_logged_column(key)`.
 * **A line chart sends the browser only the points it draws.**

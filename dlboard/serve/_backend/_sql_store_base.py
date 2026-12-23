@@ -86,14 +86,14 @@ _STRIDE_DOUBLINGS: Final = 32
 """How many powers of two `fetch_histograms` can thin by: far more steps than any run will ever log."""
 
 
-_SUMMARIES: Final[
-    Mapping[models.MetricReduction, Callable[[sa.ColumnElement[Any]], sa.ColumnElement[Any]]]
-] = {
-    models.MetricReduction.MIN: sa.func.min,
-    models.MetricReduction.MAX: sa.func.max,
-    models.MetricReduction.MEAN: sa.func.avg,
-}
-"""What each `MetricReduction` that summarizes a whole series is, in SQL."""
+type _Summary = Literal[
+    models.MetricReduction.MIN,
+    models.MetricReduction.MAX,
+    models.MetricReduction.MEAN,
+    models.MetricReduction.STEP_MIN,
+    models.MetricReduction.STEP_MAX,
+]
+"""The reductions the database groups a series' rows to answer (`_metric_summaries`)."""
 
 _UNCACHED: Final[Mapping[str, Any]] = {"compiled_cache": None}
 """How a statement built on `_named` is executed: see `_execute`."""
@@ -1902,8 +1902,14 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 rows = self._metric_ends(experiment_id, keys, run_ids, latest=True)
             case models.MetricReduction.FIRST:
                 rows = self._metric_ends(experiment_id, keys, run_ids, latest=False)
-            case models.MetricReduction.MIN | models.MetricReduction.MAX | models.MetricReduction.MEAN:
-                rows = self._metric_summaries(experiment_id, keys, run_ids, _SUMMARIES[reduction])
+            case (
+                models.MetricReduction.MIN
+                | models.MetricReduction.MAX
+                | models.MetricReduction.MEAN
+                | models.MetricReduction.STEP_MIN
+                | models.MetricReduction.STEP_MAX
+            ):
+                rows = self._metric_summaries(experiment_id, keys, run_ids, reduction)
         return MetricFrame.from_rows(rows)
 
     def _metric_history(
@@ -2394,25 +2400,28 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         experiment_id: int,
         keys: frozenset[str] | None,
         run_ids: frozenset[int] | None,
-        summarize: Callable[[sa.ColumnElement[Any]], sa.ColumnElement[Any]],
+        reduction: _Summary,
     ) -> list[MetricRow]:
         """
-        One row per live run and key: `summarize` of its values, at its last step.
+        One row per live run and key, at its last step (or one per step, for a `reduction` of each): its values reduced.
 
-        The database reads every step of the keys asked for and sends back a row per run and key.
-        A step logged twice (a re-sent batch) counts as its newest write, as in `MetricFrame.from_rows`.
+        The database reads every step of the keys asked for and sends back only those rows. A step logged twice (a re-sent
+        batch) counts as its newest write, as in `MetricFrame.from_rows`; but every window of samples taken at a step counts.
         """
         m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
-        key_filter = _among_keys(m.c.key, keys)
+        # When a window was logged tells it from another at its step, and from itself sent again.
+        window = sa.case((m.c.lowest.is_not(None), m.c.timestamp_utc))
         written = (
             sa.select(
                 m.c.run_id,
                 m.c.key,
                 m.c.step,
                 m.c.value,
+                sa.func.coalesce(m.c.lowest, m.c.value).label("lowest"),
+                sa.func.coalesce(m.c.highest, m.c.value).label("highest"),
                 m.c.timestamp_utc,
                 sa.func.row_number()
-                .over(partition_by=(m.c.run_id, m.c.key, m.c.step), order_by=m.c.id.desc())
+                .over(partition_by=(m.c.run_id, m.c.key, m.c.step, window), order_by=m.c.id.desc())
                 .label("newest"),
             )
             .join(r, m.c.run_id == r.c.id)
@@ -2420,20 +2429,32 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 m.c.experiment_id == experiment_id,
                 r.c.deleted_at.is_(None),
                 *_runs_among(m.c.run_id, run_ids),
-                *key_filter,
+                *_among_keys(m.c.key, keys),
             )
             .subquery("written")
         )
+        series = [written.c.run_id, written.c.key]
+        match reduction:
+            case models.MetricReduction.MIN:
+                value, groups = sa.func.min(written.c.lowest), series
+            case models.MetricReduction.MAX:
+                value, groups = sa.func.max(written.c.highest), series
+            case models.MetricReduction.MEAN:
+                value, groups = sa.func.avg(written.c.value), series
+            case models.MetricReduction.STEP_MIN:
+                value, groups = sa.func.min(written.c.lowest), [*series, written.c.step]
+            case models.MetricReduction.STEP_MAX:
+                value, groups = sa.func.max(written.c.highest), [*series, written.c.step]
         rows = self._execute(
             sa.select(
                 written.c.run_id,
                 sa.func.max(written.c.step).label("step"),
                 written.c.key,
-                summarize(written.c.value).label("value"),
+                value.label("value"),
                 sa.func.max(written.c.timestamp_utc).label("timestamp_utc"),
             )
             .where(written.c.newest == 1, _is_number(written.c.value))
-            .group_by(written.c.run_id, written.c.key)
+            .group_by(*groups)
         )
         return [MetricRow._make(row) for row in rows]
 
