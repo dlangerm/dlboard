@@ -412,7 +412,7 @@ class DataStore(typing.Protocol[_P]):
 
     def summarize_metric_steps(self, experiment_id: int, keys: frozenset[str]) -> list[MetricKeySummary]:
         """
-        How many steps each of `keys` logged in a run, at most (see `MetricKeySummary`), judged on the newest runs.
+        How each of `keys` was logged (`MetricKeySummary`: its steps in a run, at most), judged on the newest runs.
 
         A key no live run logged comes back with 0. Probes only `keys`, so it costs what asking for them costs.
         """

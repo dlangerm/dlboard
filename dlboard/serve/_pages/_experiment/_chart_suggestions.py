@@ -29,7 +29,7 @@ from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _panel_data as panel_data
 from dlboard.serve._pages._experiment import _panel_view as panel_view
-from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog, single_value_metrics
+from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog, metric_shapes
 from dlboard.serve._pages._experiment._panel_actions import PANEL_COMMAND, PanelCommand, PanelCommandRequest
 from dlboard.serve._pages._experiment._shown_runs import page_experiments
 
@@ -505,7 +505,7 @@ def _suggestions_to_add(
     suggestions = _chart_autogen.build_suggestions(
         uncharted,
         catalog,
-        single_value=single_value_metrics(store, experiments, judged),
+        shapes=metric_shapes(store, experiments, judged),
         delimiter=delimiter,
         mode=split_mode,
         lightning=panel_data.any_lightning(store, experiments),
@@ -716,7 +716,7 @@ def _register_auto_populate(app: Dash) -> None:
             mode=split_mode,
             lightning=lightning,
             keep=_chart_autogen.KeyFilter.of(auto_populate_ctx.filter_text, auto_populate_ctx.exclude),
-            single_value=lambda keys: single_value_metrics(store, experiments, keys),
+            shapes=lambda keys: metric_shapes(store, experiments, keys),
         )
         page, container = edits.commit(
             auto_populate_ctx.page_json,

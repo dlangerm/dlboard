@@ -1,8 +1,10 @@
-"""A run's system metrics, sampled often and logged a window at a time: what a window says, and what a killed run keeps."""
+"""A run's samples, its system metrics' and its script's, taken often and logged a window at a time: what a window says, and what a killed run keeps."""
 
 from __future__ import annotations
 
+import itertools
 import json
+import math
 import os
 import queue
 import subprocess
@@ -18,10 +20,13 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import TypeAdapter
 
-from dlboard.client import _sample_windows
+from dlboard._telemetry.system import SystemMetricsSettings
+from dlboard.client import _sample_windows, run
 from dlboard.client._sample_windows import (
-    Sample,
+    SampleBuffer,
     SampleChannel,
+    SampledBy,
+    Samples,
     SampleWindow,
     UntilParentGone,
     WithSamples,
@@ -38,8 +43,8 @@ def _window(window_s: float = 60.0) -> SampleWindow:
     return SampleWindow(window_s, experiment_id=2, run_id=99)
 
 
-def _sample(at: float, value: float = 1.0, step: int = 0) -> Sample:
-    return Sample(step, at, {_KEY: value})
+def _sample(at: float, value: float = 1.0, step: int = 0) -> Samples:
+    return Samples(step, at, {_KEY: [value]})
 
 
 @given(st.lists(st.floats(0.1, 200.0), min_size=1, max_size=60), st.floats(1.0, 300.0))
@@ -56,7 +61,7 @@ def test_every_sample_is_in_one_window_and_none_spans_more_than_its_length(
     # Each is at the step of its last sample, so the steps say which samples each held.
     lasts = [metrics.step for metrics in logged]
     firsts = [0, *(last + 1 for last in lasts[:-1])]
-    held = [sum(m.summaries[_KEY].counts) if m.summaries else 1 for m in logged]
+    held = [sum(m.summaries[_KEY].counts) for m in logged]
     assert held == [last - first + 1 for first, last in zip(firsts, lasts, strict=True)]
     assert lasts[-1] == len(gaps) - 1
     assert all(at[last] - at[first] < window_s for first, last in zip(firsts, lasts, strict=True))
@@ -65,13 +70,15 @@ def test_every_sample_is_in_one_window_and_none_spans_more_than_its_length(
 
 def test_a_window_is_logged_as_the_mean_of_its_samples_with_their_summary_beside_it() -> None:
     window = _window()
-    window.add(Sample(3, 1_000.0, {_KEY: 0.0, "system/gone": 5.0, "system/unread": float("nan")}))
-    window.add(_sample(1_010.0, 0.5, step=4))
-    window.add(_sample(1_020.0, 1.0, step=7))
+    window.add(Samples(3, 1_000.0, {_KEY: [0.0], "system/gone": [5.0], "system/unread": [math.nan]}))
+    window.add(Samples(7, 1_020.0, {_KEY: [0.5, math.inf, 1.0]}))
 
     assert window.close() == LoggedMetrics(
         metrics={_KEY: 0.5, "system/gone": 5.0},
-        summaries={_KEY: SampleSummary(values=[0.0, 0.5, 1.0], counts=[1, 1, 1])},  # one sample says itself
+        summaries={
+            _KEY: SampleSummary(values=[0.0, 0.5, 1.0], counts=[1, 1, 1]),
+            "system/gone": SampleSummary(values=[5.0], counts=[1]),
+        },
         step=7,
         experiment_id=2,
         run_id=99,
@@ -96,7 +103,7 @@ def _channel() -> SampleChannel:
 
 def _receiver(items: queue.Queue[LoggedMetrics | None], channel: SampleChannel) -> WithSamples:
     flushed: Any = threading.Event()
-    return WithSamples(UntilParentGone(items, flushed), channel, _window())
+    return WithSamples(UntilParentGone(items, flushed), channel, {by: _window() for by in SampledBy})
 
 
 def _logged(step: int) -> LoggedMetrics:
@@ -111,7 +118,7 @@ def test_a_flush_ships_the_windows_closed_and_leaves_the_open_one_until_the_samp
     channel = _channel()
     receiver = _receiver(items, channel)
     for at in (0.0, 30.0, 61.0, 62.0):
-        channel.send(_sample(at))
+        channel.send(SampledBy.SYSTEM, _sample(at))
     items.put(_logged(5))
     items.put(None)
 
@@ -121,7 +128,7 @@ def test_a_flush_ships_the_windows_closed_and_leaves_the_open_one_until_the_samp
     with pytest.raises(queue.Empty):
         receiver.get(timeout=0)
 
-    channel.end()
+    channel.end(frozenset({SampledBy.SYSTEM}))
     items.put(None)
 
     last = receiver.get(timeout=0)
@@ -133,6 +140,51 @@ def test_a_flush_ships_the_windows_closed_and_leaves_the_open_one_until_the_samp
     assert receiver.get(timeout=0) is None
 
 
+def test_the_scripts_window_is_closed_apart_from_the_systems() -> None:
+    items: queue.Queue[LoggedMetrics | None] = queue.Queue()
+    channel = _channel()
+    receiver = _receiver(items, channel)
+    channel.send(SampledBy.SYSTEM, _sample(0.0))
+    channel.send(SampledBy.SCRIPT, Samples(3, 1.0, {"loss": [4.0, 2.0]}))
+    channel.end(frozenset({SampledBy.SCRIPT}))
+    items.put(None)
+
+    window = receiver.get(timeout=0)
+
+    assert window is not None
+    assert (window.step, window.metrics) == (3, {"loss": 3.0})
+    assert receiver.get(timeout=0) is None
+    with pytest.raises(queue.Empty):
+        receiver.get(timeout=0)
+
+
+@given(
+    st.lists(
+        st.tuples(st.floats(0.0, 0.7), st.dictionaries(st.sampled_from("ab"), st.integers(0, 9).map(float))),
+        max_size=30,
+    )
+)
+def test_a_buffer_sends_every_sample_once_in_order_about_once_a_second(
+    taken: list[tuple[float, dict[str, float]]],
+) -> None:
+    buffer = SampleBuffer()
+    at, sent, moments = 100.0, list[Samples](), list[float]()
+    for step, (gap, values) in enumerate(taken):
+        at += gap
+        moments.append(at)
+        if (due := buffer.add(step, at, values)) is not None:
+            sent.append(due)
+
+    assert all(later.at - earlier.at > 1.0 for earlier, later in itertools.pairwise(sent))
+    assert all(due.at == moments[due.step] for due in sent)
+    everything = [*sent, *([last] if (last := buffer.take()) is not None else [])]
+    for key in "ab":
+        assert [value for due in everything for value in due.values.get(key, [])] == [
+            values[key] for _, values in taken if key in values
+        ]
+    assert buffer.take() is None
+
+
 def test_samples_nothing_takes_in_are_dropped_not_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
     """A shipping process waiting out a server that is down must not hold up the sampler, nor the run's end."""
     monkeypatch.setattr(_sample_windows, "_LAST_SAMPLES_SEC", 0.01)
@@ -142,8 +194,8 @@ def test_samples_nothing_takes_in_are_dropped_not_waited_for(monkeypatch: pytest
     items: queue.Queue[LoggedMetrics | None] = queue.Queue()
 
     for at in range(5):
-        channel.send(_sample(float(at)))
-    channel.end()
+        channel.send(SampledBy.SYSTEM, _sample(float(at)))
+    channel.end(frozenset({SampledBy.SYSTEM}))
     items.put(None)
 
     receiver = _receiver(items, channel)
@@ -221,3 +273,26 @@ def test_a_run_keeps_its_open_window_however_its_training_process_ended(tmp_path
     (window,) = [metrics for metrics in _values(folder) if metrics.summaries]
     assert window.step == 7
     assert sum(window.summaries["system/dlboard.metrics.queue_depth"].counts) >= 5
+
+
+@pytest.mark.filterwarnings("ignore:dlboard's logging worker processes took")  # on a busy machine
+def test_a_script_logs_each_window_of_its_samples_as_one_value_without_any_system_metrics(
+    tmp_path: Path,
+) -> None:
+    """Through its own shipping process: every sample is in a window, and a flush ships the one that is open."""
+    settings = run.RunSettings(system_metrics=SystemMetricsSettings(enabled=False))
+    logging = run.init("p", server_url=f"file://{tmp_path}", settings=settings)
+    for step in range(500):
+        logging.log_samples({"loss": float(step)}, step)
+    assert logging.unflushed
+    assert logging.flush()
+    logging.log_samples({"loss": 7.0}, 500)
+    with pytest.raises(ValueError, match="reserved"):
+        logging.log_samples({"step": 1.0}, 501)
+    logging.finish()
+
+    first, last = _values(tmp_path)
+    assert (first.step, first.metrics) == (499, {"loss": 249.5})
+    held = first.summaries["loss"]
+    assert (held.values[0], held.values[-1], sum(held.counts)) == (0.0, 499.0, 500)
+    assert (last.step, last.summaries) == (500, {"loss": SampleSummary(values=[7.0], counts=[1])})

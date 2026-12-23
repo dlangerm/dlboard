@@ -12,13 +12,13 @@ from dlboard import models
 from dlboard._telemetry import system
 from dlboard._wire import Identity
 from dlboard.client import _context, _logger_core, run
+from dlboard.client._sample_windows import SampledBy, Samples
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from dlboard._telemetry.system import SystemMetricsSettings
     from dlboard.client._context import ContextSettings, Diff
-    from dlboard.client._sample_windows import Sample
 
 
 class FakeAPI:
@@ -132,19 +132,22 @@ class FakeShipper:
         self.flushed = False
         self.unflushed = False
         self.items: list[Any] = []
-        self.samples: list[Sample | None] = []
-        """The system metrics samples sent, and a `None` where the run ended them."""
+        self.samples: list[tuple[SampledBy, Samples] | frozenset[SampledBy]] = []
+        """The samples sent, by who took them, and whose windows the run ended where it did."""
 
     def put(self, item: Any) -> None:  # noqa: ANN401
         """Record what the run queued, instead of shipping it."""
         self.items.append(item)
         self.unflushed = True
 
-    def put_sample(self, sample: Sample) -> None:
-        self.samples.append(sample)
+    def put_samples(self, by: SampledBy, samples: Samples) -> None:
+        self.samples.append((by, samples))
 
-    def end_samples(self) -> None:
-        self.samples.append(None)
+    def hold_samples(self, step: int, at: float, values: Mapping[str, float]) -> None:
+        self.put_samples(SampledBy.SCRIPT, Samples(step, at, {key: [value] for key, value in values.items()}))
+
+    def end_windows(self, of: frozenset[SampledBy]) -> None:
+        self.samples.append(of)
 
     def flush(self, deadline: float) -> bool:
         """So `flush()` (called explicitly, or by an exit hook) has something to call."""

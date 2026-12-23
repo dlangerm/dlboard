@@ -13,6 +13,7 @@ import re
 import typing
 from collections import Counter
 from enum import StrEnum
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal
 
 from dlboard import models
@@ -30,7 +31,7 @@ from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.serve._pages._experiment._page_model import UNGROUPED_TAB
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from pydantic import BaseModel
 
@@ -56,6 +57,17 @@ class AutoTab(StrEnum):
     """The metrics a run samples of the machine it runs on (`models.SYSTEM_METRIC_PREFIX`)."""
     RUN = "Run"
     """What produced each run, what it printed, and how far through its epochs it is."""
+
+
+class MetricShape(StrEnum):
+    """How a metric was logged, which says what chart draws it."""
+
+    SERIES = "series"
+    """A value at each of many steps: a line."""
+    SINGLE = "single"
+    """One value a run (a test-set score): a bar for each."""
+    SAMPLED = "sampled"
+    """Values that each stand for a window of samples (`Run.log_samples`, a system metric): their spread, of one window too."""
 
 
 class PanelTarget(typing.NamedTuple):
@@ -201,29 +213,30 @@ def histogram_panel(key: str, delimiter: str, mode: SplitMode) -> PanelTarget:
 
 
 def _sample_spread(metrics: str) -> models.ChartInstance[typing.Any, typing.Any]:
-    """The chart of the samples of `metrics`, a system metric's key or a family's template."""
+    """The chart of the samples of `metrics`, a sampled metric's key or a family's template."""
     return models.ChartInstance(chart_type=SampleSpreadChart.name, parameters={"metrics": [metrics]})
 
 
 def default_chart_for_metric(
-    column: str, *, single_value: bool = False
+    column: str, shape: MetricShape = MetricShape.SERIES
 ) -> models.ChartInstance[typing.Any, typing.Any]:
     """
-    The sensible default chart for a metric column: a line chart against `step`.
+    The sensible default chart for a metric column, by its `shape`.
 
-    `single_value` (every run logs this metric at most once, per
-    `single_value_metrics`) switches that to a bar chart comparing the
-    value across runs instead -- a line chart of a single point per run isn't a chart at all.
-
-    A system metric is a chart of its samples, each of its values standing for a window of them, single or not.
+    A line chart against `step`; a bar chart comparing the runs if each logged one value, as a line of a single point per
+    run isn't a chart at all; and for a metric that is sampled a chart of its samples, from its first window.
     """
-    if column.startswith(models.SYSTEM_METRIC_PREFIX):
-        return _sample_spread(column)
-    if single_value:
-        return models.ChartInstance(
-            chart_type=BarChart.name, parameters={"metrics": [column], "x_axis": "run_id"}
-        )
-    return models.ChartInstance(chart_type=LineChart.name, parameters={"metrics": [column], "x_axis": "step"})
+    match shape:
+        case MetricShape.SERIES:
+            return models.ChartInstance(
+                chart_type=LineChart.name, parameters={"metrics": [column], "x_axis": "step"}
+            )
+        case MetricShape.SINGLE:
+            return models.ChartInstance(
+                chart_type=BarChart.name, parameters={"metrics": [column], "x_axis": "run_id"}
+            )
+        case MetricShape.SAMPLED:
+            return _sample_spread(column)
 
 
 def default_chart_for_histogram(key: str) -> models.ChartInstance[typing.Any, typing.Any]:
@@ -449,7 +462,7 @@ family of that many series.
 
 
 def family_charts(
-    template: str, members: typing.Sequence[str], *, single_value: bool
+    template: str, members: typing.Sequence[str], shape: MetricShape
 ) -> list[models.ChartInstance[typing.Any, typing.Any]]:
     """
     The charts of the family of `members` that `template` names, in place of a chart of each, by the family's shape.
@@ -457,14 +470,14 @@ def family_charts(
     A bar chart of each run's value of each if they are single values. As series, the classes of a metric (a template of
     a key's last segment, `test/f1/*`) are a line chart each, up to `CLASS_CHARTS_MAX`; other families (`layer_#/grad_norm`)
     are one line chart of all of them, and past what a line chart draws (`DEFAULT_MAX_METRICS`) a band of their spread.
-    A system metric's, a GPU each, are one chart of their samples.
+    Sampled ones (a system metric's, a GPU each) are one chart of their samples, as many as it draws.
     """
-    if template.startswith(models.SYSTEM_METRIC_PREFIX) and len(members) <= DEFAULT_MAX_METRICS:
+    if shape is MetricShape.SAMPLED and len(members) <= DEFAULT_MAX_METRICS:
         return [_sample_spread(template)]
-    if single_value:
+    if shape is MetricShape.SINGLE:
         return [models.ChartInstance(chart_type=BarChart.name, parameters={"metrics": [template]})]
     if template.endswith("*") and len(members) <= CLASS_CHARTS_MAX:
-        return [default_chart_for_metric(member) for member in members]
+        return [default_chart_for_metric(member, shape) for member in members]
     if len(members) <= DEFAULT_MAX_METRICS:
         return [
             models.ChartInstance(
@@ -610,14 +623,14 @@ def build_auto_panels(  # noqa: PLR0913
     mode: SplitMode,
     lightning: bool = False,
     keep: KeyFilter = KeyFilter(),  # noqa: B008 -- immutable
-    single_value: Callable[[list[str]], frozenset[str]] = lambda _keys: frozenset(),
+    shapes: Callable[[list[str]], Mapping[str, MetricShape]] = lambda _keys: {},
 ) -> list[models.PanelInstance[typing.Any, typing.Any]]:
     """
     A full set of panels for a brand-new (empty) view: one default chart per key `keep` keeps, grouped by panel.
 
     The panels are those of `group_keys_into_panels`.
 
-    `single_value` says which of the metrics given to it are single-valued (a bar chart). It is asked about the metrics
+    `shapes` says how the metrics given to it were logged (a series, where it does not). It is asked about the metrics
     that are charted, after `AUTO_MAX_CHARTS` has left the rest out, so judging a key's shape costs what the page shows.
     """
     claims = claimed_charts(catalog.metrics, list(catalog.artifact_chart_types))
@@ -633,7 +646,7 @@ def build_auto_panels(  # noqa: PLR0913
     families = metric_families(catalog.metrics, delimiter)
     charted = [(key, kind) for _tab, entries in groups.values() for key, kind in entries]
     # A family is judged by one of its metrics: they share a name, and so how they were logged.
-    single = single_value(
+    shape_of = shapes(
         [
             *(key for key, kind in charted if kind is models.ColumnKind.METRIC),
             *(families[key][0] for key, kind in charted if kind is models.ColumnKind.FAMILY),
@@ -644,13 +657,13 @@ def build_auto_panels(  # noqa: PLR0913
     def charts_for(key: str, kind: models.ColumnKind) -> list[models.ChartInstance[typing.Any, typing.Any]]:
         match kind:
             case models.ColumnKind.METRIC:
-                return [default_chart_for_metric(key, single_value=key in single)]
+                return [default_chart_for_metric(key, shape_of.get(key, MetricShape.SERIES))]
             case models.ColumnKind.ARTIFACT:
                 return [artifact_charts[key]]
             case models.ColumnKind.HISTOGRAM:
                 return [default_chart_for_histogram(key)]
             case models.ColumnKind.FAMILY:
-                return family_charts(key, families[key], single_value=families[key][0] in single)
+                return family_charts(key, families[key], shape_of.get(families[key][0], MetricShape.SERIES))
             case models.ColumnKind.CLAIMED:
                 return [claimed[key]]
             case models.ColumnKind.RUN_CONTEXT if run_context is not None:
@@ -807,7 +820,7 @@ def family_suggestion(
     template: str,
     members: typing.Sequence[str],
     *,
-    single_value: frozenset[str],
+    shapes: Mapping[str, MetricShape],
     delimiter: str,
     mode: SplitMode,
 ) -> Suggestion:
@@ -816,7 +829,7 @@ def family_suggestion(
         template,
         models.ColumnKind.FAMILY,
         family_panel(template, delimiter, mode),
-        family_charts(template, members, single_value=members[0] in single_value),
+        family_charts(template, members, shapes.get(members[0], MetricShape.SERIES)),
     )
 
 
@@ -827,12 +840,12 @@ def build_suggestions(  # noqa: PLR0913
     delimiter: str,
     mode: SplitMode,
     lightning: bool = False,
-    single_value: frozenset[str] = frozenset(),
+    shapes: Mapping[str, MetricShape] = MappingProxyType({}),
 ) -> list[Suggestion]:
     """
     Turn uncharted keys into ready-to-add `Suggestion`s, grouped the same way as auto-populate.
 
-    `single_value` says which metrics are single-valued (a bar chart), and `catalog` which chart type displays each
+    `shapes` says how metrics were logged (a series, where it does not), and `catalog` which chart type displays each
     artifact key, exactly as they do for `build_auto_panels`. A family of the catalog's metrics (`metric_families`) none of
     which is charted yet is one chart suggested for all of them (the key of a `FAMILY` suggestion is its template), not a
     chart each.
@@ -851,13 +864,13 @@ def build_suggestions(  # noqa: PLR0913
             column,
             models.ColumnKind.METRIC,
             metric_panel(column, delimiter, mode, lightning=lightning),
-            [default_chart_for_metric(column, single_value=column in single_value)],
+            [default_chart_for_metric(column, shapes.get(column, MetricShape.SERIES))],
         )
         for column in uncharted.metrics
         if column not in folded
     ]
     suggestions.extend(
-        family_suggestion(template, members, single_value=single_value, delimiter=delimiter, mode=mode)
+        family_suggestion(template, members, shapes=shapes, delimiter=delimiter, mode=mode)
         for template, members in families.items()
     )
     suggestions.extend(

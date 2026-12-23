@@ -2487,7 +2487,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         """
         How many steps each of `keys` logged in a run, at most: the longest span of steps, judged on the newest runs.
 
-        Only `keys` are probed, so the reads are bounded by how many keys are asked for and by `SUMMARY_RUNS`. A key
+        And whether they are sampled: whether a run's latest value has samples behind it. Only `keys` are probed, so the reads are bounded by how many keys are asked for and by `SUMMARY_RUNS`. A key
         no live run logged comes back with 0.
         """
         if not keys:
@@ -2515,10 +2515,21 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             .correlate(named)
             .scalar_subquery()
         )
-        rows = self._execute(
-            sa.select(named.c.key, sa.func.coalesce(longest, 0)).order_by(named.c.key), uncached=True
+        latest_lowest = (
+            sa.select(m.c.lowest)
+            .where(*_series(m, experiment_id, named.c.key, newest.c.run_id))
+            .order_by(m.c.step.desc())
+            .limit(1)
+            .correlate(named, newest)
+            .scalar_subquery()
         )
-        return [MetricKeySummary(key, max_steps_per_run) for key, max_steps_per_run in rows]
+        sampled = (
+            sa.select(sa.func.count(latest_lowest)).select_from(newest).correlate(named).scalar_subquery()
+        )
+        rows = self._execute(
+            sa.select(named.c.key, sa.func.coalesce(longest, 0), sampled).order_by(named.c.key), uncached=True
+        )
+        return [MetricKeySummary(key, steps, sampled=bool(runs)) for key, steps, runs in rows]
 
     def _of_kind(self, kind: SeriesKind) -> sa.Table:
         """The per-step table a `kind` of series is in."""

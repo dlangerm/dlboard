@@ -11,7 +11,7 @@ from flask import has_app_context
 
 from dlboard import models
 from dlboard.serve._backend._app_slot import AppSlot, current_dash_app
-from dlboard.serve._pages._experiment._chart_autogen import default_artifact_chart
+from dlboard.serve._pages._experiment._chart_autogen import MetricShape, default_artifact_chart
 from dlboard.serve._pages._experiment._shown_runs import page_scope
 
 if typing.TYPE_CHECKING:
@@ -231,18 +231,21 @@ class ColumnCatalog:
                 )
 
 
-def single_value_metrics(
+def metric_shapes(
     store: models.DataStore[...], experiment_ids: Iterable[int], keys: Iterable[str]
-) -> frozenset[str]:
+) -> dict[str, MetricShape]:
     """
-    The `keys` every run logged at most once, in every one of `experiment_ids`: a natural fit for a bar chart, not a line chart.
+    How each of `keys` was logged across `experiment_ids`, which says what chart draws it (`default_chart_for_metric`).
 
     Judged by a probe per key and experiment, so a caller passes the keys it is about to chart and no others. A key one
-    experiment logs over many steps is not single-valued, whatever the others do.
+    experiment logged as samples, or else over many steps, is that whatever the others do.
     """
     wanted = frozenset(keys)
-    once, repeated = set[str](), set[str]()
-    for experiment_id in experiment_ids:
-        for summary in store.summarize_metric_steps(experiment_id, wanted):
-            (once if summary.max_steps_per_run == 1 else repeated).add(summary.key)
-    return frozenset(once - repeated)
+    logged = [
+        summary
+        for experiment_id in experiment_ids
+        for summary in store.summarize_metric_steps(experiment_id, wanted)
+    ]
+    series = {summary.key: MetricShape.SERIES for summary in logged if summary.max_steps_per_run != 1}
+    sampled = {summary.key: MetricShape.SAMPLED for summary in logged if summary.sampled}
+    return dict.fromkeys((summary.key for summary in logged), MetricShape.SINGLE) | series | sampled

@@ -73,6 +73,32 @@ def test_summarize_metric_steps_is_the_longest_span_a_run_logged_a_key_over(
     ]
 
 
+def test_a_key_is_sampled_if_a_runs_latest_value_of_it_stands_for_samples(
+    store: SQLLiteStore, experiment_id: int
+) -> None:
+    """Of any run: the ones before it was, or by an older client, logged it as plain values."""
+    before, since = (store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(2))
+    _log(store, before, 0, gpu=1.0, loss=1.0)
+    _log(store, since, 0, gpu=1.0, loss=1.0)
+    store.log_metrics(
+        [
+            models.LoggedMetrics(
+                metrics={"gpu": 2.0},
+                summaries={"gpu": models.SampleSummary.of([2.0])},
+                step=1,
+                experiment_id=experiment_id,
+                run_id=since.id,
+                timestamp_utc=_TS,
+            )
+        ]
+    )
+
+    assert store.summarize_metric_steps(experiment_id, frozenset({"gpu", "loss"})) == [
+        MetricKeySummary("gpu", max_steps_per_run=2, sampled=True),
+        MetricKeySummary("loss", max_steps_per_run=1, sampled=False),
+    ]
+
+
 def test_summarize_metric_steps_judges_a_key_on_the_newest_runs_only(
     store: SQLLiteStore, experiment_id: int
 ) -> None:

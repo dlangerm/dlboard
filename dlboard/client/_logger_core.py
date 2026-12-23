@@ -295,6 +295,11 @@ class DLBoardLoggerCore(_LightningLogger):
         self._run.log_metrics(metrics, step)
 
     @rank_zero_only
+    def log_samples(self, metrics: Mapping[str, float], step: int) -> None:
+        """Take `metrics` as samples, logged as a summary of each window of minutes -- see `Run.log_samples`."""
+        self._run.log_samples(metrics, step)
+
+    @rank_zero_only
     def log_histograms(
         self,
         histograms: Mapping[str, ArrayLike | Histogram],

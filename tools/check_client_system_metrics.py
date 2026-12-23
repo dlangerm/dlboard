@@ -3,7 +3,7 @@ Prove a run's system metrics sample with whichever OpenTelemetry SDK, psutil and
 
 `client/pyproject.toml`'s `system` and `gpu` extras promise floors (and no ceilings), as `otel` does: CI installs exactly
 them, then the newest, and samples once through the installed client wheel, as `tools/check_client_tracing.py` does for
-traces.
+traces, then logs a run's windows of samples to a folder, on the oldest Python the client supports.
 
     uv pip install --python venv/bin/python --resolution lowest-direct -r client/pyproject.toml --extra system
     uv pip install --python venv/bin/python --no-deps dlboard_client-X.whl
@@ -19,10 +19,15 @@ from __future__ import annotations
 import inspect
 import re
 import sys
+import tempfile
+import time
+from pathlib import Path
 
 from dlboard._compat import StrEnum
 from dlboard._telemetry import _system_sdk
 from dlboard._telemetry._system_sdk import SystemSampler
+from dlboard._telemetry.system import SystemMetricsSettings
+from dlboard.client.run import RunSettings, init
 
 
 class Extra(StrEnum):
@@ -58,7 +63,23 @@ def _check_system() -> None:
         sys.exit(f"not sampled: {sorted(missing)}")
     if not 0 <= sampled["system/cpu.utilization"] <= 1 or sampled["system/process.memory.usage"] <= 0:
         sys.exit(f"out of range: {sampled}")
-    sys.stdout.write("system metrics sampled\n")
+    _check_windows()
+    sys.stdout.write("system metrics sampled, and logged a window at a time\n")
+
+
+def _check_windows() -> None:
+    """Log a run's samples through its shipping process: what it samples itself, and what a script gives it."""
+    with tempfile.TemporaryDirectory() as folder:
+        settings = RunSettings(system_metrics=SystemMetricsSettings(interval_s=0.1))
+        run = init("check", server_url=f"file://{folder}", settings=settings)
+        for step in range(3):
+            run.log_samples({"loss": float(step)}, step)
+        time.sleep(1.0)
+        run.finish()
+        written = "".join(path.read_text() for path in Path(folder).rglob("*.jsonl"))
+    for summary in ('"summaries":{"loss":{"values":[0.0,1.0,2.0]', '"system/cpu.utilization":{"values":['):
+        if summary not in written.replace(" ", ""):
+            sys.exit(f"no {summary} in what the run logged: {written[:2000]}")
 
 
 def _check_gpu() -> None:

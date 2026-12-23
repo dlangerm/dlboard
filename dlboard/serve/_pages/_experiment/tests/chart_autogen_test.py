@@ -31,6 +31,7 @@ from dlboard.plugins.charts.run_context import RunContextChart
 from dlboard.plugins.charts.sample_spread import SampleSpreadChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.serve._pages._experiment import _chart_autogen as autogen
+from dlboard.serve._pages._experiment._chart_autogen import MetricShape
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog
 
 HistogramChart.register(allow_override=True)
@@ -461,7 +462,7 @@ def test_auto_generate_puts_each_kind_of_key_on_a_tab_of_its_own(mode: autogen.S
         ("", group, ["line"]),
         ("Artifacts", f"{group} (artifacts)", ["image"]),
         ("Histograms", f"{group} (histograms)", ["histogram"]),
-        ("System", "System", ["sample_spread", "sample_spread"]),
+        ("System", "System", ["line", "line"]),
         ("Run", "Run context", ["run_context", "git_diff"]),
         ("Run", "Console", ["console"]),
         ("Run", "Progress", ["line"]),
@@ -523,7 +524,7 @@ def test_build_suggestions_single_value_metric_gets_a_bar_chart_across_runs() ->
         ColumnCatalog(),
         delimiter="/",
         mode="prefix",
-        single_value=frozenset({"final_accuracy"}),
+        shapes={"final_accuracy": MetricShape.SINGLE},
     )
 
     assert suggestions == [
@@ -543,7 +544,7 @@ def test_build_suggestions_single_value_metric_gets_a_bar_chart_across_runs() ->
 def test_build_auto_panels_single_value_metric_gets_a_bar_chart() -> None:
     catalog = ColumnCatalog(metrics=("final_accuracy",))
     panels = autogen.build_auto_panels(
-        catalog, delimiter="/", mode="prefix", single_value=lambda _keys: frozenset({"final_accuracy"})
+        catalog, delimiter="/", mode="prefix", shapes=lambda keys: dict.fromkeys(keys, MetricShape.SINGLE)
     )
     assert panels[0].charts[0].chart_type == "bar"
 
@@ -745,26 +746,36 @@ def _charts(panels: list[PanelInstance[typing.Any, typing.Any]]) -> list[tuple[s
 
 
 @pytest.mark.parametrize(
-    ("members", "single_value", "drawn"),
+    ("members", "shape", "drawn"),
     [
-        (autogen.FAMILY_MIN_KEYS, True, "bar"),
-        (autogen.FAMILY_MIN_KEYS, False, "line"),
-        (DEFAULT_MAX_METRICS, False, "line"),
-        (_BAND, False, "series_band"),
-        (11_000, False, "series_band"),
+        (autogen.FAMILY_MIN_KEYS, MetricShape.SINGLE, "bar"),
+        (autogen.FAMILY_MIN_KEYS, MetricShape.SERIES, "line"),
+        (DEFAULT_MAX_METRICS, MetricShape.SERIES, "line"),
+        (DEFAULT_MAX_METRICS, MetricShape.SAMPLED, "sample_spread"),
+        (_BAND, MetricShape.SERIES, "series_band"),
+        (_BAND, MetricShape.SAMPLED, "series_band"),
+        (11_000, MetricShape.SERIES, "series_band"),
     ],
-    ids=["single-values", "fewest-series", "most-lines", "band", "eleven-thousand"],
+    ids=[
+        "single-values",
+        "fewest-series",
+        "most-lines",
+        "sampled",
+        "band",
+        "band-of-sampled",
+        "eleven-thousand",
+    ],
 )
-def test_a_family_is_one_chart_of_its_shape(members: int, single_value: bool, drawn: str) -> None:
+def test_a_family_is_one_chart_of_its_shape(members: int, shape: MetricShape, drawn: str) -> None:
     """A test-set value of each layer is a bar of each; a dozen series are lines, past that their band."""
     catalog = ColumnCatalog(metrics=tuple(f"layer_{i}/grad_norm" for i in range(members)))
     judged: list[list[str]] = []
 
-    def judge(keys: list[str]) -> frozenset[str]:
+    def judge(keys: list[str]) -> dict[str, MetricShape]:
         judged.append(keys)
-        return frozenset(keys) if single_value else frozenset()
+        return dict.fromkeys(keys, shape)
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix", single_value=judge)
+    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix", shapes=judge)
 
     assert _charts(panels) == [(drawn, "layer_#/grad_norm")]
     assert judged == [["layer_0/grad_norm"]]  # one metric judges the family's shape, however many it has
@@ -801,17 +812,30 @@ def _classes(size: int) -> tuple[str, ...]:
 
 
 @pytest.mark.parametrize(
-    ("classes", "single_value", "charts"),
+    ("classes", "shape", "charts"),
     [
-        (3, True, [("bar", "test/f1/*")]),
-        (3, False, [("line", key) for key in _classes(3)]),
-        (autogen.CLASS_CHARTS_MAX, False, [("line", key) for key in _classes(autogen.CLASS_CHARTS_MAX)]),
-        (autogen.CLASS_CHARTS_MAX + 1, False, [("series_band", "test/f1/*")]),
+        (3, MetricShape.SINGLE, [("bar", "test/f1/*")]),
+        (3, MetricShape.SERIES, [("line", key) for key in _classes(3)]),
+        (3, MetricShape.SAMPLED, [("sample_spread", "test/f1/*")]),
+        (20, MetricShape.SAMPLED, [("sample_spread", key) for key in _classes(20)]),
+        (
+            autogen.CLASS_CHARTS_MAX,
+            MetricShape.SERIES,
+            [("line", key) for key in _classes(autogen.CLASS_CHARTS_MAX)],
+        ),
+        (autogen.CLASS_CHARTS_MAX + 1, MetricShape.SERIES, [("series_band", "test/f1/*")]),
     ],
-    ids=["single-values", "series", "most-series", "too-many-series"],
+    ids=[
+        "single-values",
+        "series",
+        "sampled",
+        "more-sampled-than-a-chart-draws",
+        "most-series",
+        "too-many-series",
+    ],
 )
 def test_the_classes_of_a_metric_are_a_bar_chart_of_all_of_them_or_as_series_a_chart_each(
-    classes: int, single_value: bool, charts: list[tuple[str, str]]
+    classes: int, shape: MetricShape, charts: list[tuple[str, str]]
 ) -> None:
     """
     A test-set score of each class is one bar chart; a class's series is compared across runs one class at a time, where
@@ -823,7 +847,7 @@ def test_the_classes_of_a_metric_are_a_bar_chart_of_all_of_them_or_as_series_a_c
         catalog,
         delimiter="/",
         mode="prefix",
-        single_value=lambda keys: frozenset(keys) if single_value else frozenset(),
+        shapes=lambda keys: dict.fromkeys(keys, shape),
     )
 
     assert _charts(panels) == sorted(charts)
@@ -837,9 +861,7 @@ def test_the_classes_of_a_metric_are_suggested_as_one_and_added_as_a_chart_each(
     (listed,) = autogen.build_suggestions(
         autogen.find_uncharted_keys([], catalog), catalog, delimiter="/", mode="prefix"
     )
-    added = autogen.family_suggestion(
-        listed.key, _classes(3), single_value=frozenset(), delimiter="/", mode="prefix"
-    )
+    added = autogen.family_suggestion(listed.key, _classes(3), shapes={}, delimiter="/", mode="prefix")
 
     assert (listed.kind, listed.key) == (ColumnKind.FAMILY, "test/f1/*")
     assert [_drawn(chart) for chart in added.charts] == list(_classes(3))
@@ -946,11 +968,11 @@ def test_a_metrics_shape_is_judged_only_if_the_limit_leaves_its_chart() -> None:
     catalog = ColumnCatalog(metrics=tuple(f"m{_letters(i)}" for i in range(11_000)))
     judged: list[list[str]] = []
 
-    def single_value(keys: list[str]) -> frozenset[str]:
+    def judge(keys: list[str]) -> dict[str, MetricShape]:
         judged.append(keys)
-        return frozenset()
+        return {}
 
-    autogen.build_auto_panels(catalog, delimiter="/", mode="prefix", single_value=single_value)
+    autogen.build_auto_panels(catalog, delimiter="/", mode="prefix", shapes=judge)
 
     assert [len(keys) for keys in judged] == [autogen.AUTO_MAX_CHARTS]
 
@@ -962,23 +984,23 @@ def test_a_metric_is_charted_against_its_training_step() -> None:
     assert chart.parameters.get("x_axis_type", "number") == "number"
 
 
-@pytest.mark.parametrize("single_value", [False, True])
 @pytest.mark.parametrize(
     ("keys", "metrics"),
     [
         (["system/cpu.utilization"], "system/cpu.utilization"),
+        (["train/step_time"], "train/step_time"),
         ([f"system/hw.gpu.utilization/gpu{i}" for i in range(4)], "system/hw.gpu.utilization/*"),
     ],
-    ids=["one", "a-gpu-each"],
+    ids=["one", "a-scripts-own", "a-gpu-each"],
 )
-def test_a_system_metric_is_a_chart_of_its_samples_from_its_first_window(
-    keys: list[str], metrics: str, *, single_value: bool
+def test_a_sampled_metric_is_a_chart_of_its_samples_from_its_first_window(
+    keys: list[str], metrics: str
 ) -> None:
     """A run of a few minutes logs one window, whose mean is not all it says: not a bar chart, as another single value is."""
     catalog = ColumnCatalog(metrics=tuple(keys))
 
     panels = autogen.build_auto_panels(
-        catalog, delimiter="/", mode="prefix", single_value=lambda _: frozenset(keys if single_value else [])
+        catalog, delimiter="/", mode="prefix", shapes=lambda keys: dict.fromkeys(keys, MetricShape.SAMPLED)
     )
 
     assert [(chart.chart_type, chart.parameters) for panel in panels for chart in panel.charts] == [

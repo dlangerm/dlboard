@@ -15,7 +15,11 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 * **Each run has a ⋯ at the end of its row**, shown as you hover it, to act on that run alone without selecting it: add a tag or remove one of its tags, **Keep** or **Release** it, take it out of a comparison, or delete it.
 * **A chart of how a metric's samples were spread** (`sample_spread`): the mean as a line between the quartiles, inside the lowest and highest, for each run.
-  Auto-generate and Suggest charts use it for system metrics; charts already on a saved page stay the line charts they are, and draw the mean.
+  Auto-generate and Suggest charts use it for every metric logged as samples: system metrics, and those of `log_samples`; charts already on a saved page stay the line charts they are, and draw the mean.
+* **`log_samples` logs what is measured too often to keep, as a summary of every five minutes.**
+  `run.log_samples({"train/step_time": seconds}, step)` can be called on every batch of a run that lasts for days: each metric is stored once per window, as its mean with its exact lowest and highest and how the rest were spread, which is what system metrics are logged as.
+  `DLBOARD_SAMPLES_WINDOW_S` (300) sets the window, apart from the system metrics', and it works with those off.
+  `log_metrics` still keeps every value it is given.
 
 ### Changed
 
@@ -71,6 +75,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 * **A run's shipping processes end when its training process is killed.**
   After a `kill -9` or an out-of-memory kill they used to stay behind for good, each holding its memory; now they send what they were given and exit.
+* **The client asks for structlog 23.2 or later.**
+  It said 23.1 was enough, with which `dlboard.client.run` could not be imported.
 
 ## [0.29.1] - 2026-12-19
 

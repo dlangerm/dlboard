@@ -31,6 +31,8 @@ class MetricKeySummary(NamedTuple):
     one), or 0 if none of them logged it. An upper bound on the most steps a run logged, but exactly 1 when no such run
     logged more than one step -- one value per run, a natural fit for a bar chart.
     """
+    sampled: bool = False
+    """Whether the latest value one of those runs logged stands for a window of samples (`LoggedMetrics.summaries`)."""
 
 
 class MetricRow(NamedTuple):

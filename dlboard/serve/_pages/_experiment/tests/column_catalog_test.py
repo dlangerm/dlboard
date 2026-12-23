@@ -20,11 +20,13 @@ from dlboard.models import (
     NewPage,
     NewRun,
     Principal,
+    SampleSummary,
     ValidJsonTypes,
     overlay_key,
 )
 from dlboard.models._view import ColumnKind
-from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog, single_value_metrics
+from dlboard.serve._pages._experiment._chart_autogen import MetricShape
+from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog, metric_shapes
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 
 if TYPE_CHECKING:
@@ -225,15 +227,33 @@ def test_an_experiment_pages_catalog_is_its_experiments_as_before(
     assert ColumnCatalog.of_page(store, shared) == ColumnCatalog.load(store, experiment_id)
 
 
-def test_a_metric_is_single_valued_only_if_no_experiment_logged_it_over_several_steps(
+def test_a_metric_is_sampled_or_else_a_series_if_any_experiment_logged_it_as_one(
     store: SQLLiteStore, experiment_id: int
 ) -> None:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
     other = store.create_experiment(NewExperiment(project_id=experiment.project_id)).id
-    _logged(store, experiment_id, {"final_acc": [0.9], "loss": [1.0]})
+    _logged(store, experiment_id, {"final_acc": [0.9], "loss": [1.0], "grad": [0.1]})
     _logged(store, other, {"final_acc": [0.8], "loss": [1.0, 0.5]})
+    run = store.create_run(NewRun(experiment_id=other))
+    store.log_metrics(
+        [
+            LoggedMetrics(
+                metrics={"grad": 2.0},
+                summaries={"grad": SampleSummary.of([1.0, 3.0])},
+                step=0,
+                experiment_id=other,
+                run_id=run.id,
+                timestamp_utc=run.created_at,
+            )
+        ]
+    )
+    keys = ["final_acc", "loss", "grad"]
 
-    assert single_value_metrics(store, [experiment_id], ["final_acc", "loss"]) == {"final_acc", "loss"}
-    assert single_value_metrics(store, [experiment_id, other], ["final_acc", "loss"]) == {"final_acc"}
-    assert single_value_metrics(store, [], ["loss"]) == frozenset()
+    assert metric_shapes(store, [experiment_id], keys) == dict.fromkeys(keys, MetricShape.SINGLE)
+    assert metric_shapes(store, [experiment_id, other], keys) == {
+        "final_acc": MetricShape.SINGLE,
+        "loss": MetricShape.SERIES,
+        "grad": MetricShape.SAMPLED,
+    }
+    assert metric_shapes(store, [], ["loss"]) == {}
