@@ -174,7 +174,9 @@ def test_editing_a_setting_its_panel_sets_locks_the_chart_with_the_edit_and_any_
     assert edited.locked  # else its panel's 520 would be drawn over the 640 asked for
     assert edited.parameters["height"] == 640
     expect(cards.first.get_by_role("button", name=re.compile("^Locked"))).to_be_visible()
-    expect(cards.locator(".recharts-surface")).to_have_count(2)  # drawn again, not the loaders holding their places
+    expect(cards.locator(".recharts-surface")).to_have_count(
+        2
+    )  # drawn again, not the loaders holding their places
     assert _height(cards.first) > _height(cards.nth(1)) + 80
     assert console_errors == []
 
