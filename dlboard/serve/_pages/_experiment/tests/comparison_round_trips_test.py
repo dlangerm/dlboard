@@ -19,12 +19,12 @@ from dlboard.conftest import recorded_statements
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.serve._backend._app_slot import DASH_APP_EXTENSION
+from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _page_model as page_model
-from dlboard.serve._pages._experiment import _panel_data as panel_data
-from dlboard.serve._pages._experiment import _panel_view as panel_view
 from dlboard.serve._pages._experiment._column_catalog import COMPARISON_CATALOGS, ColumnCatalog
 from dlboard.serve._pages._experiment._kept_reads import KeptReads
-from dlboard.serve._pages._experiment._paging import Paging, visible_open_panels
+from dlboard.serve._pages._experiment._page_edits import fetch_open_panel_dataframes
+from dlboard.serve._pages._experiment._paging import Paging
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -81,6 +81,10 @@ def comparison(store: SQLLiteStore) -> page_model.BasicExperimentPage:
     return cast("page_model.BasicExperimentPage", created)
 
 
+def _charts(panels: list[PanelInstance[Any, Any]]) -> list[chart_view.ChartID]:
+    return [chart_view.ChartID.model_validate(chart_view.CHART_BODY.of(p.name, 0)) for p in panels]
+
+
 def _round_trips(store: SQLLiteStore, read: Callable[[], object]) -> int:
     with recorded_statements(store._engine) as statements:
         read()
@@ -108,15 +112,7 @@ def test_the_experiments_names_are_read_once_for_a_page_and_not_for_each_of_its_
         return get_experiment(experiment_id)
 
     monkeypatch.setattr(store, "get_experiment", counting)
-    paging = panel_view.resolved_paging(
-        comparison,
-        Paging().viewing(tab="", open_panels=[p.name for p in comparison.panels]),
-        focus_chart=None,
-    )
-
-    frames = panel_data.panel_frames(
-        store, comparison, paging, visible_open_panels(comparison.panels, "", paging)
-    )
+    frames, _ = fetch_open_panel_dataframes(store, comparison, _charts(comparison.panels), Paging(), {})
 
     assert len(frames) == _PANELS
     assert len(asked) == _EXPERIMENTS
@@ -143,15 +139,12 @@ def test_another_panel_costs_a_read_of_its_own_data_per_experiment_and_nothing_i
     store: SQLLiteStore, comparison: page_model.BasicExperimentPage
 ) -> None:
     """Each experiment's run names and metric names are read once for a page, whichever panel asks first (#505)."""
-    paging = panel_view.resolved_paging(
-        comparison,
-        Paging().viewing(tab="", open_panels=[p.name for p in comparison.panels]),
-        focus_chart=None,
-    )
-    names = visible_open_panels(comparison.panels, "", paging)
 
-    one = _round_trips(store, lambda: panel_data.panel_frames(store, comparison, paging, names[:1]))
-    every = _round_trips(store, lambda: panel_data.panel_frames(store, comparison, paging, names))
+    def draw(panels: list[PanelInstance[Any, Any]]) -> int:
+        ids = _charts(panels)
+        return _round_trips(store, lambda: fetch_open_panel_dataframes(store, comparison, ids, Paging(), {}))
+
+    one, every = draw(comparison.panels[:1]), draw(comparison.panels)
 
     # Each panel's own metrics, from each experiment: which of a line's series are too long to read whole, then the read.
     assert every - one == 2 * (_PANELS - 1) * _EXPERIMENTS

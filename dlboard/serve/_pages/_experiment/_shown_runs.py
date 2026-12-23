@@ -81,6 +81,11 @@ def page_scope(
     return {experiment_id: frozenset(run_ids) for experiment_id, run_ids in drawn.items()}
 
 
+def runs_in(scope: RunScope) -> frozenset[int]:
+    """Every run of `scope`, whichever experiment it is of."""
+    return frozenset(run_id for run_ids in scope.values() for run_id in run_ids)
+
+
 def page_experiments(store: DataStore[...], page: BasicExperimentPage) -> list[int]:
     """The experiments `page` draws runs of, for what is asked of an experiment rather than of its runs: its own, always."""
     if page.experiment_id is not None:

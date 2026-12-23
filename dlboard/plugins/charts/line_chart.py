@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, model_validator
 from dlboard import models
 from dlboard.plugins.charts._axis_label import (
     DEFAULT_MAX_AXIS_LABEL_CHARS,
-    VALUE_AXIS_WIDTH,
+    VALUE_AXIS,
     MaxAxisLabelChars,
     fit_axis_label,
 )
@@ -196,9 +196,9 @@ def _placeable(
 
 
 def _y_axis_props(y_scale: YScale) -> dict[str, typing.Any]:
-    """The value axis: its width and tick format, and for a log scale the scale and a domain of the data's own range."""
+    """The value axis: its size and tick format, and for a log scale the scale and a domain of the data's own range."""
     props: dict[str, typing.Any] = {
-        "width": VALUE_AXIS_WIDTH,
+        **VALUE_AXIS,
         "tickFormatter": {"function": "lineChartValueTick"},
     }
     match y_scale:

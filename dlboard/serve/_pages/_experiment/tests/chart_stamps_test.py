@@ -52,6 +52,9 @@ _CHARTS = [
 ]
 
 
+_IDS = [chart_view.ChartID.model_validate(chart_view.CHART_BODY.of("p", i)) for i in range(len(_CHARTS))]
+
+
 @dataclass(slots=True)
 class _Screen:
     """
@@ -71,8 +74,8 @@ class _Screen:
 
     def drawn(self) -> dict[tuple[str, int | None], panel_data.DrawnFrom]:
         """What a page load draws each chart from."""
-        paging = Paging().viewing(tab="", open_panels=["p"])
-        data = panel_data.panel_frames(self.store, self.page, paging, ["p"])["p"]
+        read, _ = fetch_open_panel_dataframes(self.store, self.page, _IDS, Paging(), {})
+        data = read["p"]
         return {
             ("p", i): panel_data.DrawnFrom(
                 panel_data.chart_data_fingerprint(data.for_chart(chart)), data.stamp(chart)
@@ -84,12 +87,9 @@ class _Screen:
         self, shown: dict[tuple[str, int | None], panel_data.DrawnFrom]
     ) -> tuple[dict[str, panel_data.PanelData], Redrawn]:
         """What a poll of the charts `shown` reads, and what it changes."""
-        ids = [
-            chart_view.ChartID.model_validate(chart_view.CHART_BODY.of("p", i)) for i in range(len(_CHARTS))
-        ]
-        read, ok = fetch_open_panel_dataframes(self.store, self.page, ids, Paging(), shown)
+        read, ok = fetch_open_panel_dataframes(self.store, self.page, _IDS, Paging(), shown)
         assert ok
-        return read, refresh_chart_bodies(ids, {"p": self.page.panels[0]}, read, shown, page_size=12)
+        return read, refresh_chart_bodies(_IDS, {"p": self.page.panels[0]}, read, shown, page_size=12)
 
 
 @dataclass(frozen=True, slots=True)

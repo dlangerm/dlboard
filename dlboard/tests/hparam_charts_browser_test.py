@@ -9,6 +9,7 @@ import pytest
 from playwright.sync_api import expect
 
 from dlboard import models
+from dlboard.conftest import draw_every_chart
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 
@@ -80,6 +81,9 @@ def test_a_sweep_draws_a_point_per_run_and_a_line_per_run_across_its_hyperparame
     )
 
     page.goto(f"{live_server_url}/experiment/{experiment.id}?view={view.id}")
+    charts = page.locator(".dl-chart-item")
+    expect(charts).to_have_count(3)
+    draw_every_chart(charts)
 
     expect(page.locator(".scatterlayer .point")).to_have_count(len(_LEARNING_RATES), timeout=15_000)
     expect(page.locator(".parcoords .axis-title")).to_have_text(["lr", "optimizer", "loss"])

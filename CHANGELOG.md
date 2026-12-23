@@ -17,6 +17,16 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Changed
 
+* **An experiment's page opens at once, and reads each chart as you come to it.**
+  The page used to arrive only when every chart in its open panels had been read and drawn.
+  Now it arrives at once whatever it draws, and a chart is read when it is in view, with a loader in its place if it takes long: a panel that takes long does not keep the next one waiting, and a chart you never scroll to costs nothing.
+  A page asks for two panels at a time (`DLBOARD_PANELS_LOADED_AT_ONCE`), those in view first, each for all of its charts in view at once, so what several of them draw is still read from the database once.
+  It drops the ones you scroll past before their turn, so scrolling fast through heavy charts, or many people doing so, does not flood the server.
+  A chart that could not be read says so in its own place, with a **Try again**, rather than failing the page.
+  A chart drawn once is kept in the browser, the latest 60 of them: going back to a tab, or to a page of a panel, shows its charts at once with no loader, and then reads again only those whose data has changed since.
+  A Plotly chart no longer flashes white on a dark page as it is drawn, nor takes less room until it is.
+  A line or bar chart has a gridline at every label of its value axis: which it had used to depend on the chart drawn before it.
+  A comparison's page does the same, and so do opening a panel, turning its pages and editing the page.
 * **A run list starts right under its header, which becomes the bar of actions once a run is selected.**
   The bar takes the header row's place, as a mail client's does, rather than a box of its own over the list: with nothing selected the row is the list's name, its **Pins** menu and its columns, and the list never moves as a selection comes and goes.
   The bar's actions are menus: **Compare** (with **Diff side by side**, which was its own button), **Pin** (pinning and unpinning in one), **Tags** (a tag box with **Add** and **Remove**) and **⋯** (**Keep**, **Release**, **Remove from comparison** and, last and in red, **Delete**).

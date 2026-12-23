@@ -140,10 +140,12 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     a comparison that is not the viewer's.
     """
 
-    runs_drawn: int = pydantic.Field(default=1, ge=1, exclude=True)
+    runs_drawn: frozenset[int] = pydantic.Field(default=frozenset(), exclude=True)
     """
-    How many runs the page draws, which a chart drawing a plot per run (a histogram's heatmaps) counts against the
-    panel's charts per page. Never in a link nor sent to the browser: each request sets it afresh (`drawing`).
+    The runs the page draws: how many there are, a chart drawing a plot per run (a histogram's heatmaps)
+    counts against the panel's charts per page, and which they are says whether a chart drawn before is still
+    what the page shows (`drawn_as`). Never in a link nor sent to the browser: each request sets it afresh
+    (`drawing`).
     """
 
     @classmethod
@@ -210,9 +212,9 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
             }
         )
 
-    def drawing(self, runs: int) -> Paging:
-        """A copy for a page that draws `runs` runs (at least one counts), which decides how many of a panel's charts fit a page."""
-        return self.model_copy(update={"runs_drawn": max(runs, 1)})
+    def drawing(self, runs: frozenset[int]) -> Paging:
+        """A copy for a page that draws `runs`, which decides how many of a panel's charts fit a page."""
+        return self.model_copy(update={"runs_drawn": runs})
 
     def with_focus(self, run_id: int | None) -> Paging:
         """A copy drawing just the run `run_id`, or the view's own runs for `None`."""
@@ -382,7 +384,8 @@ def visible_chart_indexes(panel: models.PanelInstance[Any, Any], paging: Paging)
     matching = [i for i, chart in enumerate(panel.charts) if chart_matches(chart, chart_paging.q)]
     # A chart drawing a plot per run (a histogram's heatmaps) counts each against the page, so no page draws more plots.
     context = RenderContext(columns=panel.grid_columns, page_size=paging.sizes.charts)
-    weights = [panel.charts[i].plots(paging.runs_drawn, context) for i in matching]
+    runs = max(len(paging.runs_drawn), 1)
+    weights = [panel.charts[i].plots(runs, context) for i in matching]
     return weighted_page_slice(matching, weights, chart_paging.page, paging.sizes.charts)
 
 

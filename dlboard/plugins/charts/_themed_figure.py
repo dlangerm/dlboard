@@ -87,6 +87,18 @@ colors are CSS variables, which Plotly cannot read: the browser resolves them (`
 """
 
 
+EMPTY_FIGURE: typing.Final[Figure] = {
+    "data": [],
+    "layout": {
+        "paper_bgcolor": _CLEAR,
+        "plot_bgcolor": _CLEAR,
+        "xaxis": {"visible": False},
+        "yaxis": {"visible": False},
+    },
+}
+"""What a graph shows until its figure comes: nothing. Plotly's own empty graph is a white one with axes, a flash on a dark page."""
+
+
 def chart_height(height: int) -> str:
     """
     A chart's `height` setting as the CSS length it is drawn at: shorter on a compact page.
@@ -113,13 +125,15 @@ def themed_graph(kind: str, chart: tuple[str, BaseModel], figure: Figure, height
             dcc.Store(id={"type": f"{kind}-figure", "instance": instance}, data=figure),
             dcc.Graph(
                 id={"type": f"{kind}-graph", "instance": instance},
-                figure={"data": [], "layout": {}},
+                figure=EMPTY_FIGURE,
                 # A WebGL trace (parallel coordinates') picks the line under the cursor on a canvas of 1 pixel a pixel:
                 # at Plotly's 2 it reads the wrong pixel, and no line is ever under the cursor.
                 config={"displayModeBar": False, "responsive": True, "plotGlPixelRatio": 1},
                 style={"height": height, "width": "100%"},
             ),
-        ]
+        ],
+        # Held from the start: a graph takes no room at all until Plotly itself has loaded.
+        style={"height": height},
     )
 
 

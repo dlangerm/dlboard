@@ -5,10 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import pandas as pd
 import pytest
 
-from dlboard.conftest import OneFrame, props
+from dlboard.conftest import props
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.serve._pages._experiment import _panel_view as panel_view
@@ -34,7 +33,7 @@ def test_a_wide_chart_spans_the_columns_it_draws_across_that_the_panel_has(
 ) -> None:
     """A chart three columns wide spans as many as fit, and the charts after it keep a column each, none squeezed."""
     panel = PanelInstance[Any, Any](name="p", layout="fill", charts=[_line(width=1200), _line(), _line()])
-    grid = props(panel_view.render_panel_grid(panel, OneFrame(pd.DataFrame())))
+    grid = props(panel_view.render_panel_grid(panel))
     script_page.page.set_viewport_size({"width": 2000, "height": 600})
     script_page.page.add_style_tag(path=_PAGE_CSS)
 

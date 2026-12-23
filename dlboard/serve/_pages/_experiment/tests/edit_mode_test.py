@@ -43,7 +43,7 @@ def test_accordion_view_offers_auto_populate_only_for_an_empty_view(
     store.update_page(page.model_copy(update={"panels": panels}))
 
     loaded = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
-    container = panel_view.accordion_view({}, loaded, Paging())
+    container = panel_view.accordion_view(loaded, Paging())
 
     children = cast("list[Any]", container.children)
     assert (_find_props(children, panel_view.AUTO_POPULATE_OPEN_ID) is not None) is auto_populate_offered
@@ -60,7 +60,7 @@ def test_accordion_view_delete_panel_reachable_without_opening_a_panel(
     store.update_page(page.model_copy(update={"panels": [PanelInstance[Any, Any](name="p")]}))
 
     loaded = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
-    container = panel_view.accordion_view({}, loaded, Paging())
+    container = panel_view.accordion_view(loaded, Paging())
 
     actions = _find_props(
         # pyrefly: ignore [unknown-argument-type]

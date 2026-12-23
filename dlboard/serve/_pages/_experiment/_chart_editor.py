@@ -17,7 +17,7 @@ import functools
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 
 import dash_mantine_components as dmc
 from dash import Dash, Input, NoUpdate, Output, State, html, no_update
@@ -29,7 +29,12 @@ from structlog.stdlib import get_logger
 from dlboard import models
 from dlboard.serve import ClientsideScript, get_data_store
 from dlboard.serve._component_ids import ButtonId, DivId, PaneId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import TriggeredId, busy_while_running, require_triggered_id
+from dlboard.serve._pages._dash_helpers import (
+    TriggeredId,
+    attributes,
+    busy_while_running,
+    require_triggered_id,
+)
 from dlboard.serve._pages._experiment import _chart_settings_form
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as ids
@@ -131,8 +136,7 @@ class _DraftStates(_FormStates):
 def chart_editor_dock() -> html.Aside:
     """The chart editor's pane, for the experiment page to render once, beside the panel area. Hidden until opened."""
     chart_types = sorted(models.ChartTypeRegistry.get_registered_chart_types().keys())
-    aside = cast("Any", html.Aside)
-    return aside(
+    return html.Aside(
         [
             Store(id=CHART_EDITOR_TARGET_ID),
             Store(id=CHART_EDITOR_FORM_FOR_ID),
@@ -159,7 +163,7 @@ def chart_editor_dock() -> html.Aside:
         id=CHART_EDITOR_DOCK_ID,
         hidden=True,
         className="dl-chart-editor",
-        **{"aria-label": "Chart settings"},
+        **attributes({"aria-label": "Chart settings"}),
     )
 
 

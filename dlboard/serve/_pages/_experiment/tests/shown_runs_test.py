@@ -9,12 +9,13 @@ import pendulum
 from dlboard import models
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.line_chart import LineChart
+from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _page_repository as repo
-from dlboard.serve._pages._experiment import _panel_data as panel_data
 from dlboard.serve._pages._experiment import _panel_view as panel_view
+from dlboard.serve._pages._experiment._page_edits import fetch_open_panel_dataframes
 from dlboard.serve._pages._experiment._page_model import DocumentSettings
-from dlboard.serve._pages._experiment._paging import Paging, visible_open_panels
+from dlboard.serve._pages._experiment._paging import Paging
 from dlboard.serve._pages._experiment._shown_runs import page_experiments, page_scope, shown_run_ids
 
 if TYPE_CHECKING:
@@ -108,9 +109,10 @@ def test_the_charts_of_an_experiment_of_many_runs_are_drawn_from_only_the_newest
     loaded = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
     paging = panel_view.resolved_paging(loaded, Paging().viewing(tab="", open_panels=["p"]), focus_chart=None)
 
-    frames = panel_data.panel_frames(store, loaded, paging, visible_open_panels(loaded.panels, "", paging))
+    ids = [chart_view.ChartID.model_validate(chart_view.CHART_BODY.of("p", 0))]
+    drawn, _ = fetch_open_panel_dataframes(store, loaded, ids, paging, {})
 
-    assert set(frames["p"].for_chart(panel.charts[0]).run_id) == {run.id for run in runs[-20:]}
+    assert set(drawn["p"].for_chart(panel.charts[0]).run_id) == {run.id for run in runs[-20:]}
 
 
 def _comparison(store: SQLLiteStore, project_id: int, run_ids: set[int]) -> page_model.BasicExperimentPage:

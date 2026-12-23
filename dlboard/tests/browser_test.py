@@ -42,7 +42,7 @@ from dlboard.client.artifacts.image import Image
 from dlboard.client.artifacts.overlay import DEFAULT_CLASS_COLORS, Box, Overlay, Point, Polygon, Shape
 from dlboard.client.artifacts.plotly import PlotlyData, PlotlyFigure, metric
 from dlboard.client.histograms import ExponentialBinning
-from dlboard.conftest import run_task
+from dlboard.conftest import draw_every_chart, run_task
 from dlboard.models import OVERLAY_KEY_SUFFIX, RUN_NAME_COLUMN, PanelInstance, overlay_key
 from dlboard.plugins.backend.artifact_purge_worker import PurgeTask
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET
@@ -56,6 +56,7 @@ from dlboard.serve._custodian import NewWorkItem, get_system_task_store
 from dlboard.serve._jump import JUMP_LIMIT, JUMP_SELECT_ID
 from dlboard.serve._pages._experiment._chart_autogen import AUTO_OPEN_MAX_CHARTS
 from dlboard.serve._pages._experiment._chart_editor import CHART_EDITOR_SAVE_ID
+from dlboard.serve._pages._experiment._chart_lanes import CHART_LANE
 from dlboard.serve._pages._experiment._ids import METRIC_CONTENT_ID, PAGE_EXPERIMENT_ID
 from dlboard.serve._pages._experiment._live_updates import (
     LIVE_PAUSED_BADGE_ID,
@@ -104,7 +105,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from dash import Dash
-    from playwright.sync_api import Locator, Page, Route
+    from playwright.sync_api import Locator, Page, Request, Route
 
     from dlboard.serve._backend._sql_store_base import SQLStoreBase
 
@@ -1060,6 +1061,68 @@ def test_switching_tabs_does_not_remount_the_navbar_run_table(
     images_tab.click()
 
     assert grid_root.get_attribute("data-marker") == "untouched"
+    assert console_errors == []
+
+
+def test_a_tab_gone_back_to_shows_its_charts_with_no_loader_and_what_was_logged_meanwhile(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """
+    A chart drawn before is put back from the browser: only one whose data has changed since is read again.
+    """
+    _create_project_and_experiment(page, live_server_url, "Kept Charts Experiment")
+    page.locator(".experiment-card").click()
+    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    api = BasicDlboardAPI(live_server_url)
+    run = api.create_run(models.NewRun(experiment_id=experiment_id))
+
+    def log(step: int, *metrics: str) -> None:
+        logged = models.LoggedMetrics(
+            experiment_id=experiment_id,
+            run_id=run.id,
+            step=step,
+            metrics=dict.fromkeys(metrics, float(step)),
+            timestamp_utc=pendulum.now("UTC"),
+        )
+        api.log_metric_batch([logged])
+
+    for step in range(3):
+        log(step, "first/a", "first/b", "second/c")
+    page.reload()
+    _auto_generate_charts(page)
+    page.locator(f"#{NEW_TAB_BUTTON_ID}").click()
+    page.get_by_role("dialog").get_by_role("textbox").first.fill("Other")
+    page.locator(f"#{NEW_TAB_PANELS_SELECT_ID}").click()
+    page.get_by_role("option", name="second").click()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Create", exact=True).click()
+    other, general = (page.get_by_role("tab", name=name) for name in ("Other", "General"))
+    expect(other).to_have_attribute("aria-selected", "true")
+    general.click()
+
+    charts = page.locator(".dl-chart-item")
+    lines = charts.locator(".recharts-line-curve")
+    expect(charts).to_have_count(2)
+    expect(lines).to_have_count(2)
+    drawn = [lines.nth(i).get_attribute("d") for i in range(2)]
+    page.locator(f"#{LIVE_UPDATES_ENABLED_ID}").click(
+        force=True
+    )  # so only going back can bring what is logged next
+    other.click()
+    expect(charts).to_have_count(0)  # its panel is not one of those open
+    log(9, "first/b")
+
+    asked: list[str] = []
+
+    def note(sent: Request) -> None:
+        asked.append(sent.post_data or "")
+
+    page.on("request", note)
+    general.click()
+    expect(lines).to_have_count(2)
+    expect(lines.nth(1)).not_to_have_attribute("d", drawn[1] or "")
+    assert lines.nth(0).get_attribute("d") == drawn[0]
+    assert [body for body in asked if CHART_LANE.type in body] == []
     assert console_errors == []
 
 
@@ -2860,6 +2923,8 @@ def test_a_panels_charts_are_paged_and_filtered_by_metric_name(
     page.locator(".dl-panel-item-header", has_text="g").first.click()
     expect(charts).to_have_count(12)
     expect(page).not_to_have_url(re.compile(r"charts="))
+    expect(charts.last.locator(".dl-chart-waiting")).to_have_count(1)  # not in view: not read
+    draw_every_chart(charts)
     # Measured once every chart is drawn: a card not yet drawn is shorter, and the page then too short to scroll its
     # header away, which it stays when the cards grow later.
     expect(charts.locator(".recharts-surface")).to_have_count(12)

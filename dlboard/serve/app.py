@@ -55,12 +55,14 @@ if TYPE_CHECKING:
 
 _log = get_logger(__name__)
 
+_SHARED_SCRIPTS = [
+    # How every other script writes the page's address (`window.dlUrl`, `serve/_url.py`).
+    URL_JS,
+    # What every other script asks of the page's elements (`window.dlDom`, `serve/dom.js`).
+    DOM_JS,
+]
 _ASSETS = [
     (AssetKind.STYLESHEET, Path(__file__).with_name("_shell.css")),
-    # How every other script writes the page's address (`window.dlUrl`, `serve/_url.py`): first, so it is there for them.
-    (AssetKind.SCRIPT, URL_JS),
-    # What every other script asks of the page's elements (`window.dlDom`, `serve/dom.js`): first, for the same reason.
-    (AssetKind.SCRIPT, DOM_JS),
     # The one floating hint every `tooltip` on a page shows its label in (`serve/_tooltip.py`).
     (AssetKind.SCRIPT, HINT_JS),
     # The value formatters every ag-grid column def names (`serve/_grid.py`).
@@ -167,6 +169,9 @@ def app(plugins: list[models.PluginProtocol], *, url_prefix: str = "") -> Dash:
     # So a plain Flask route on this server (every REST route) resolves *this* app, not Dash's
     # process-wide "last app built" -- see `current_dash_app`.
     _app.server.extensions[DASH_APP_EXTENSION] = _app
+    # Ahead of the pages' own scripts, one of which asks of the page's elements as soon as it runs.
+    for script in _SHARED_SCRIPTS:
+        serve_asset(_app, AssetKind.SCRIPT, script.name, script.read_bytes())
     # The tab+accordion page layouts (home, project, admin, experiment, account) are opinionated,
     # non-optional dlboard behavior -- always wired into every app(), never part of a deployment's
     # own `plugins` list, and deliberately excluded from the `installed` snapshot above (which

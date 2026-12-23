@@ -57,6 +57,13 @@ def _line_charts(page: Page, live_server_url: str, metrics: tuple[str, ...] = ("
     return cards
 
 
+def _all_drawn(cards: Locator) -> None:
+    """
+    Wait until each of `cards`, all in view, shows its chart: the loader before it has a height of its own.
+    """
+    expect(cards.locator(".recharts-surface")).to_have_count(cards.count())
+
+
 def _chart_settings(page: Page) -> Locator:
     page.get_by_role("button", name="Panel actions").first.click()
     page.get_by_role("menuitem", name="Chart settings…").click()
@@ -103,6 +110,7 @@ def test_a_panels_chart_settings_draw_its_charts_but_a_locked_one_keeps_its_own(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     cards = _line_charts(page, live_server_url)
+    _all_drawn(cards)
     default = _height(cards.first)
 
     dialog = _chart_settings(page)
@@ -125,6 +133,7 @@ def test_a_panels_chart_settings_draw_its_charts_but_a_locked_one_keeps_its_own(
     cards.first.hover()
     cards.first.get_by_role("button", name=re.compile("^Lock")).click()
     expect(cards.first.get_by_role("button", name=re.compile("^Locked"))).to_be_visible()  # without a hover
+    _all_drawn(cards)
     assert not _drawn_taller(page, cards.first, default + 50)  # its own height again
     assert _height(cards.nth(1)) > default + 100  # the other one still follows its panel
     locked = _saved_view(page).panels[0].charts[0]
@@ -161,6 +170,7 @@ def test_editing_a_setting_its_panel_sets_locks_the_chart_with_the_edit_and_any_
     assert "height" not in other.parameters
     assert other.parameters["smoothing"] == pytest.approx(0.05)
 
+    _all_drawn(cards)
     drawn = _height(cards.first)
     editor = _edit_chart(page, cards.first)
     editor.get_by_role("textbox", name="Height").fill("640")
@@ -171,6 +181,7 @@ def test_editing_a_setting_its_panel_sets_locks_the_chart_with_the_edit_and_any_
     assert edited.locked  # else its panel's 520 would be drawn over the 640 asked for
     assert edited.parameters["height"] == 640
     expect(cards.first.get_by_role("button", name=re.compile("^Locked"))).to_be_visible()
+    _all_drawn(cards)
     assert _height(cards.first) > _height(cards.nth(1)) + 80
     assert console_errors == []
 

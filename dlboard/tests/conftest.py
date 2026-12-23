@@ -114,9 +114,13 @@ def fork_modal(request: pytest.FixtureRequest) -> Locator | None:
 
 @pytest.fixture
 def console_errors(page: Page) -> list[str]:
-    """Collect any browser console errors raised while the test runs (e.g. a failed callback)."""
+    """
+    Collect any browser console errors raised while the test runs (e.g. a failed callback), and any a script
+    threw.
+    """
     errors: list[str] = []
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    page.on("pageerror", lambda error: errors.append(error.message))
     return errors
 
 

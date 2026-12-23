@@ -32,9 +32,8 @@ def _panel_with_chart() -> PanelInstance[Any, Any]:
 
 def test_render_panel_charts_controls_are_always_enabled_and_hover_revealed() -> None:
     panel = _panel_with_chart()
-    df = pd.DataFrame({"run_id": [1], "step": [0], "loss": [0.5]})
 
-    [stack] = chart_view.render_panel_charts(panel, OneFrame(df))
+    [stack] = chart_view.render_panel_charts(panel)
     assert _to_props(stack)["className"] == "dl-chart-item"
 
     controls = _find_props(stack, chart_view.CHART_CONTROLS_GROUP.of("p", 0))
@@ -67,20 +66,22 @@ def test_panel_header_controls_add_button_is_always_enabled_and_hover_revealed()
 # ---- unscoped-fetch badge: visible (not hover-gated) when a chart can't hint its columns ----
 
 
-def _chart_item_parts(stack: Any) -> list[Any]:  # noqa: ANN401
-    """A chart item's children: the unscoped-fetch badge row (if any), the hover controls, the chart, then its draft slot."""
-    return _to_props(stack)["children"]
-
-
 def test_render_panel_charts_no_badge_when_chart_hints_its_columns() -> None:
     panel = _panel_with_chart()  # a line chart, always hints {column, x_axis}
     df = pd.DataFrame({"run_id": [1], "step": [0], "loss": [0.5]})
 
-    [stack] = chart_view.render_panel_charts(panel, OneFrame(df))
-    hover_controls, _chart, _draft = _chart_item_parts(stack)  # no badge row above the controls
+    body = chart_view.chart_body(panel, 0, OneFrame(df), page_size=6)
+
+    assert "fetches all metrics" not in str(body)
+
+
+def test_a_charts_controls_are_laid_over_it_and_not_a_row_of_their_own() -> None:
+    [stack] = chart_view.render_panel_charts(_panel_with_chart())
+
+    hover_controls, _chart, _draft = _to_props(stack)["children"]
 
     assert _to_props(hover_controls)["className"] == "dl-chart-controls"
-    assert _to_props(hover_controls)["pos"] == "absolute"  # laid over the chart, not a row of its own
+    assert _to_props(hover_controls)["pos"] == "absolute"
 
 
 @pytest.mark.parametrize(
@@ -105,12 +106,9 @@ def test_render_panel_charts_badge_only_when_an_unscoped_chart_reads_every_step(
     )
     df = pd.DataFrame({"run_id": [1], "step": [0], "loss": [0.5]})
 
-    [stack] = chart_view.render_panel_charts(panel, OneFrame(df))
-    parts = _chart_item_parts(stack)
+    body = chart_view.chart_body(panel, 0, OneFrame(df), page_size=6)
 
-    assert len(parts) == (4 if badged else 3)
-    if badged:
-        assert "fetches all metrics" in str(_to_props(parts[0]))
+    assert ("fetches all metrics" in str(body[0])) is badged
 
 
 # ---- chart width: packed uses the chart's natural width, grid stretches to its cell ----
@@ -120,8 +118,7 @@ def test_render_panel_charts_badge_only_when_an_unscoped_chart_reads_every_step(
 def test_render_panel_charts_width_follows_the_layout(layout: Literal["packed", "grid"]) -> None:
     """Packed uses the chart's natural width; grid stretches to its cell."""
     panel = _panel_with_chart().model_copy(update={"layout": layout})
-    df = pd.DataFrame({"run_id": [1], "step": [0], "loss": [0.5]})
 
-    [stack] = chart_view.render_panel_charts(panel, OneFrame(df))
+    [stack] = chart_view.render_panel_charts(panel)
 
     assert _to_props(stack)["w"] == (panel.charts[0].natural_width() if layout == "packed" else "100%")

@@ -179,6 +179,13 @@ Call `init` on every rank too: it reads the rank the launcher set (`RANK`, else 
 To log into a run that already exists instead of creating one — resuming it, or sharing it between processes you launch separately — pass `run_id=` or set `DLBOARD_RUN_ID`; the logger checks it exists up front and uses its experiment.
 `logger.run_id` is how you read the id of a run the logger created, to hand on to such a process.
 
+**What a page reads.**
+A page opens before any of its charts is read, and reads a chart once it is scrolled into view, with a loader in its place if it takes long.
+It asks for two panels at a time (`DLBOARD_PANELS_LOADED_AT_ONCE`), each for all of its charts in view at once, however many are in view and however fast it is scrolled.
+So a metric several charts of a panel draw is read once, and what a server is asked for at once grows with the pages open on it and not with their charts.
+A chart that could not be read says so, and is read again when you ask.
+The browser keeps the latest 60 charts it has drawn, so going back to a tab or to a page of a panel shows them at once, and reads again only those logged to since.
+
 **How much to log.**
 How often you log decides how fast a chart of it draws.
 A line chart of a run with up to `max_points` values of a metric (500 by default; a value per epoch, say) is drawn through every one.

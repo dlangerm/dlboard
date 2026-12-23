@@ -8,6 +8,11 @@ interface DashNoUpdate {
     readonly __brand: "DashNoUpdate";
 }
 
+/** A component as Dash holds it. */
+interface DashComponent {
+    props: Record<string, unknown>;
+}
+
 /** A query param's value as a script writes it: `null`, `undefined` or `""` means none (its default). */
 type UrlParamValue = string | number | null | undefined;
 
@@ -192,7 +197,9 @@ interface Window {
     /** Dash's own: what is on the page. */
     dash_component_api: {
         /** The component `id` names (a pattern-matched one by its id), with its props as they are now, if it is on the page. */
-        getLayout(id: string | Record<string, unknown>): { props: Record<string, unknown> } | undefined;
+        getLayout(id: string | Record<string, unknown>): DashComponent | undefined;
+        /** An id as the page's elements have it: a pattern-matched one as JSON, its keys in order. */
+        stringifyId(id: string | Record<string, unknown>): string;
     };
 
     /** dash-ag-grid's: the functions a column def names, by name, each saying what cell it takes. */
@@ -203,6 +210,12 @@ interface Window {
 
     /** dash-mantine-components': the functions a prop names (`{"function": "<name>"}`), by name. */
     dashMantineFunctions: Record<string, unknown>;
+
+    /** The charts a page has drawn, kept to be put back (`_experiment/charts_in_view.js`). */
+    dlKeptCharts: {
+        /** What goes in `place` (the id of a chart's loader's place), if one kept was asked to: once for each asking. */
+        take(place: string): unknown;
+    };
 
     /** What a page's scripts ask of its elements (`serve/dom.js`). */
     dlDom: {

@@ -129,6 +129,11 @@ def entity_card(
     )
 
 
+def attributes(named: Mapping[str, str]) -> dict[str, Any]:
+    """`named` as an `html` element's keyword arguments, whose signature has no `data-*` or `aria-*` to match them to."""
+    return dict(named)
+
+
 def section_label(text: str) -> dmc.Text:
     """A small, quiet uppercase heading that groups a list (the navbar's Experiments, Runs, ...)."""
     return dmc.Text(text, size="xs", fw=600, c="dimmed", tt="uppercase", className="dl-section-label")
