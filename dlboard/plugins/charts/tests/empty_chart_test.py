@@ -13,6 +13,7 @@ from dlboard.plugins.charts.file_list import FileListChart
 from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.image_series import ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
+from dlboard.plugins.charts.sample_spread import SampleSpreadChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.plugins.charts.table_chart import TableChart
 
@@ -23,6 +24,7 @@ for _chart_type in (
     FileListChart,
     ImageChart,
     TableChart,
+    SampleSpreadChart,
     SeriesBandChart,
 ):
     _chart_type.register(allow_override=True)
@@ -37,6 +39,7 @@ for _chart_type in (
         pytest.param(FileListChart.name, {"key": "files"}, id="file_list"),
         pytest.param(ImageChart.name, {"key": "img"}, id="image"),
         pytest.param(TableChart.name, {}, id="table"),
+        pytest.param(SampleSpreadChart.name, {"metrics": ["val/loss"]}, id="sample_spread"),
         pytest.param(SeriesBandChart.name, {"metrics": ["val/loss"]}, id="series_band"),
     ],
 )

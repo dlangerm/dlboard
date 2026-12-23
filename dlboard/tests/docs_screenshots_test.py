@@ -192,6 +192,7 @@ _CHARTS_SHOWN: dict[DocScreenshot, frozenset[str]] = {
     DocScreenshot.CONSOLE_CHART: frozenset({"console"}),
     DocScreenshot.FILE_LIST: frozenset({"files"}),
     DocScreenshot.SERIES_BAND: frozenset({"series_band"}),
+    DocScreenshot.SYSTEM_METRICS: frozenset({"sample_spread"}),
     DocScreenshot.GIT_DIFF_CHART: frozenset({"git_diff"}),
 }
 """The chart types each shot shows, which it is checked to draw (`data-chart-type`): every type has at least one."""
@@ -325,29 +326,35 @@ def _per_class_accuracy(
 
 def _system_samples(index: int, experiment_id: int, run_id: int) -> list[models.LoggedMetrics]:
     """
-    A sweep run's system metrics, sampled every two minutes as it trained: its GPU's utilization and its process's memory.
+    A sweep run's system metrics, a window every two minutes as it trained: its GPU's utilization and its process's memory.
 
     Keyed and stepped as a run's sampler logs them (`system/...`, at the training step of the sample), from a generator of the
     run's own, so they leave every other number in the demo as it was.
     """
     rng = np.random.default_rng(100 + index)
+
+    def window(minute: int) -> dict[str, list[float]]:
+        # Busy but for a wait on data now and then, and longer for an evaluation every so often.
+        waits = rng.random(120) < (0.5 if minute % 40 == 20 else 0.12)
+        busy = np.clip(rng.normal(0.88 + 0.03 * index, 0.03, 120), 0, 1)
+        held = 2.1e9 + 0.4e9 * index + minute * 4e6 + rng.normal(0, 2e7, 120)
+        held[:3] += 6e8 * (minute % 60 == 30)  # a spike of three seconds, while a checkpoint is written
+        return {
+            "system/hw.gpu.utilization/gpu0": np.where(waits, 0.3, busy).tolist(),
+            "system/process.memory.usage": held.tolist(),
+        }
+
     return [
         models.LoggedMetrics(
             experiment_id=experiment_id,
             run_id=run_id,
             step=minute,
-            metrics={
-                "system/hw.gpu.utilization/gpu0": float(
-                    np.clip(0.82 + 0.04 * index + rng.normal(0, 0.03), 0, 1)
-                ),
-                "system/process.memory.usage": float(
-                    2.1e9 + 0.4e9 * index + minute * 4e6 + rng.normal(0, 2e7)
-                ),
-            },
-            timestamp_utc=when,
+            metrics={key: sum(samples) / len(samples) for key, samples in sampled.items()},
+            summaries={key: models.SampleSummary.of(samples) for key, samples in sampled.items()},
+            timestamp_utc=_T0.add(hours=index, minutes=minute),
         )
         for minute in range(0, _N_STEPS, 2)
-        for when in [_T0.add(hours=index, minutes=minute)]
+        for sampled in [window(minute)]
     ]
 
 
@@ -869,19 +876,14 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             )
             charts = [
                 models.ChartInstance[Any, Any](
-                    chart_type="line",
-                    parameters={
-                        "column": column,
-                        "x_axis": "step",
-                        "height": 240,
-                        "width": 560,
-                    },
+                    chart_type="sample_spread",
+                    parameters={"metrics": [metric], "runs": 2, "height": 240, "width": 560},
                 )
-                for column in ("system/hw.gpu.utilization/gpu0", "system/process.memory.usage")
+                for metric in ("system/hw.gpu.utilization/gpu0", "system/process.memory.usage")
             ]
             _open_view(page, demo, dlboard_app, "System", charts)
             panel = page.locator(".dl-panel-body")
-            expect(panel.locator("svg .recharts-line")).to_have_count(2 * len(_SWEEP))
+            expect(panel.locator(".scatterlayer .trace")).to_have_count(2 * 2 * 5)
             page.mouse.move(0, _VIEWPORT["height"] - 1)
             return panel
         case DocScreenshot.RUN_TAGS:

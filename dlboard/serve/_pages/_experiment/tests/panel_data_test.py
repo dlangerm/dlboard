@@ -31,6 +31,7 @@ from dlboard.models._view import ChartInstance, ChartType, ChartTypeRegistry, Co
 from dlboard.plugins.charts.file_list import FileListChart
 from dlboard.plugins.charts.image_series import IMAGE_WINDOW_STEPS, ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
+from dlboard.plugins.charts.sample_spread import SampleSpreadChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.plugins.charts.table_chart import TableChart
 from dlboard.serve._backend._artifact_download import artifact_url
@@ -46,6 +47,7 @@ LineChart.register(allow_override=True)
 FileListChart.register(allow_override=True)
 ImageChart.register(allow_override=True)
 TableChart.register(allow_override=True)
+SampleSpreadChart.register(allow_override=True)
 SeriesBandChart.register(allow_override=True)
 
 
@@ -632,3 +634,52 @@ def test_one_experiments_runs_are_fetched_exactly_as_before_and_no_runs_are_no_r
         "fluffy"
     }  # named for its experiment only when there is more than one
     assert panel_data.scope_panel_data(store, {}, panel).for_chart(chart).empty
+
+
+def test_a_sample_spread_panel_reads_each_matched_metrics_samples_and_is_marked_by_the_next_window(
+    store: SQLLiteStore, experiment_id: int
+) -> None:
+    """The metrics themselves are not read, and the live poll reads the panel again only once a window was logged."""
+    run = store.create_run(models.NewRun(experiment_id=experiment_id))
+
+    def log(step: int, metrics: dict[str, list[float]]) -> None:
+        store.log_metrics(
+            [
+                models.LoggedMetrics(
+                    metrics={key: sum(samples) / len(samples) for key, samples in metrics.items()},
+                    summaries={key: models.SampleSummary.of(samples) for key, samples in metrics.items()},
+                    step=step,
+                    experiment_id=experiment_id,
+                    run_id=run.id,
+                    timestamp_utc=_TS,
+                )
+            ]
+        )
+
+    log(0, {"system/gpu0": [0.0, 1.0, 5.0], "system/gpu1": [3.0, 3.0], "system/cpu": [1.0, 2.0]})
+    chart = ChartInstance[pd.DataFrame, object](
+        chart_type=SampleSpreadChart.name,
+        parameters={"metrics": ["system/gpu#"], "runs": 1, "max_metrics": 2},
+    )
+    panel = PanelInstance[pd.DataFrame, object](name="p", charts=[chart])
+    scope = {experiment_id: frozenset({run.id})}
+
+    def stamps() -> object:
+        return panel_data.chart_stamps(store, scope, [chart], {}, panel_data.ExperimentReads(store))
+
+    df = _frame(store, experiment_id, panel)
+    before = stamps()
+    log(1, {"system/cpu": [1.0, 2.0]})
+    after_another = stamps()
+    log(1, {"system/gpu1": [4.0, 6.0]})
+
+    column = models.SampleSpreadRequest(frozenset({"system/gpu#"}), grid=200, runs=1, max_metrics=2).column
+    bands = [band for cell in df[column].dropna() for band in cell]
+    assert bands == [
+        models.SeriesBand(run.id, "system/gpu0", 0, 3, 0.0, 0.0, 1.0, 5.0, 5.0, 2.0, "", ""),
+        models.SeriesBand(run.id, "system/gpu1", 0, 2, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, "", ""),
+    ]
+    assert not {"system/gpu0", "system/gpu1"} & set(df.columns)
+    assert isinstance(chart.render(df), dmc.Stack)
+    assert before == after_another
+    assert stamps() != before

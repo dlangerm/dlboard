@@ -26,6 +26,7 @@ from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, 
 from dlboard.serve._backend._metric_sample_settings import MetricSampleSettings
 from dlboard.serve._backend._metric_slices import Slices, reach, sliced_rows
 from dlboard.serve._backend._purge_work import blob_deletion
+from dlboard.serve._backend._sample_spread import SampledRow, spreads
 from dlboard.serve._backend._schema_upgrade import run_migrations
 from dlboard.serve._custodian._models import RunEnded, WorkItem
 from dlboard.serve._custodian._sql import TASK_TABLES, TASK_UNIQUE_COLUMNS, SQLTaskStore
@@ -2590,6 +2591,53 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             uncached=True,
         )
         return [models.SeriesBand._make((run_id, labels[grp], *rest)) for run_id, grp, *rest in rows]
+
+    def fetch_sample_spread(
+        self,
+        experiment_id: int,
+        *,
+        keys: frozenset[str],
+        run_ids: frozenset[int] | None,
+        grid: int,
+    ) -> list[models.SeriesBand]:
+        """
+        Per live run and key of `keys`, the spread of its samples over the cells of a grid of at most `grid` steps.
+
+        Reads every value of the series asked for, with the clusters logged beside it: a value a window (minutes), so a run of
+        weeks has some thousands. A batch the client sent again after a failure is counted once.
+        """
+        if not keys:
+            return []
+        m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
+        logged = _named_keys(keys, self._engine.dialect)
+        runs = (
+            sa.select(r.c.id.label("run_id"))
+            .where(*_live_runs(r, experiment_id), *_runs_among(r.c.id, run_ids))
+            .subquery("runs")
+        )
+        # The timestamp as stored: it only tells two windows logged at one step from one window sent twice.
+        written = self._execute(
+            sa.select(
+                m.c.key,
+                m.c.run_id,
+                m.c.step,
+                m.c.value,
+                sa.type_coerce(m.c.summary, sa.LargeBinary),
+                sa.type_coerce(m.c.timestamp_utc, sa.types.NullType()),
+            )
+            .select_from(
+                logged.join(runs, sa.true()).join(
+                    m, sa.and_(*_series(m, experiment_id, logged.c.key, runs.c.run_id))
+                )
+            )
+            .where(_is_number(m.c.value)),
+            uncached=True,
+        )
+        rows = list({(row[0], row[1], row[2], row[5]): SampledRow(*row[:5]) for row in written}.values())
+        if not rows:
+            return []
+        steps = [row.step for row in rows]
+        return spreads(rows, _grid_cells(min(steps), max(steps), grid))
 
     def fetch_histograms(
         self,

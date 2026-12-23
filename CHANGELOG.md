@@ -14,9 +14,18 @@ pulls that section's body into the GitHub release notes and publishes both distr
 ### Added
 
 * **Each run has a ⋯ at the end of its row**, shown as you hover it, to act on that run alone without selecting it: add a tag or remove one of its tags, **Keep** or **Release** it, take it out of a comparison, or delete it.
+* **A chart of how a metric's samples were spread** (`sample_spread`): the mean as a line between the quartiles, inside the lowest and highest, for each run.
+  Auto-generate and Suggest charts use it for system metrics; charts already on a saved page stay the line charts they are, and draw the mean.
 
 ### Changed
 
+* **System metrics are sampled every second and logged every five minutes, as a summary of the samples between.**
+  They used to be sampled every 30 seconds, a row each time, which missed most short spikes and still made them most of what a run of several days stored.
+  Now each logged value is the mean of five minutes of samples, with their exact lowest and highest and up to 16 clusters of the rest beside it, so a run logs a tenth of the rows and shows more.
+  The window is fixed, however long the run is: `DLBOARD_SYSTEM_METRICS_WINDOW_S` sets it, and `DLBOARD_SYSTEM_METRICS_INTERVAL_S` (now 1, and as low as 0.1) how often to sample.
+  A live run's system charts move every five minutes, and a run shorter than that has one point; lower the window to watch a short run.
+  Upgrade the server first: an older one keeps the means and drops the summaries.
+  The upgrade adds a column to the metrics table (`summary`), which rewrites no rows, and a `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_sample_spread`.
 * **An experiment's page opens at once, and reads each chart as you come to it.**
   The page used to arrive only when every chart in its open panels had been read and drawn, which took from one second to ten and more.
   Now it arrives in about half a second whatever it draws, with a loader in each chart's place, and a chart is read when it is in view: one that takes long keeps none of the others waiting, and one you never scroll to costs nothing.
@@ -49,6 +58,11 @@ pulls that section's body into the GitHub release notes and publishes both distr
   A series is now sampled only past 300,000 values (`DLBOARD_SLICE_METRICS_UP_TO`), where a spike between two samples is still not drawn; `DLBOARD_SAMPLE_METRICS_OVER` is left for a plugin's chart that asks for a sample.
   On a log axis, a smoothed line is now smoothed over every value, the ones at or below 0 included, so it is the curve a linear axis shows.
   A `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_metric_slices`, and no metric may be logged under a name that starts with `slice__`.
+
+### Fixed
+
+* **A run's shipping processes end when its training process is killed.**
+  After a `kill -9` or an out-of-memory kill they used to stay behind for good, each holding its memory; now they send what they were given and exit.
 
 ## [0.29.1] - 2026-12-19
 

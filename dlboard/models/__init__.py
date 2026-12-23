@@ -105,9 +105,11 @@ from dlboard.models._metric import (
 from dlboard.models._panel_frame import (
     EXPERIMENT_COLUMN,
     IDENTITY_COLUMNS,
+    MAX_SPREAD_LINES,
     NO_DATA_COLUMNS,
     RUN_CONTEXT_COLUMN,
     RUN_NAME_COLUMN,
+    SampleSpreadRequest,
     SeriesBandRequest,
     artifact_column,
     artifact_fname_column,
@@ -127,6 +129,7 @@ from dlboard.models._project import NewProject, Project, RunPlace
 from dlboard.models._run import NewRun, Run, RunStatus
 from dlboard.models._run_context import RUN_CONTEXT_DIFF_KEY, ContextSection, NewRunContext, RunContext
 from dlboard.models._run_tag import MAX_TAG_LENGTH, NewRunTag, NewTag, RunTag, Tag, TagName, normalize_tag
+from dlboard.models._sample_summary import SampleSummary
 from dlboard.models._scoped_setting import (
     NewScopedSetting,
     Overwrite,
@@ -208,6 +211,7 @@ __all__ = [
     "LAYERED",
     "LAYER_KIND_TAG",
     "MAX_GRID_COLUMNS",
+    "MAX_SPREAD_LINES",
     "MAX_TAG_LENGTH",
     "MIN_GRID_COLUMNS",
     "MIN_SAMPLE_SIZE",
@@ -334,6 +338,8 @@ __all__ = [
     "RunPlace",
     "RunStatus",
     "RunTag",
+    "SampleSpreadRequest",
+    "SampleSummary",
     "SchemeColors",
     "Scope",
     "ScopedSetting",

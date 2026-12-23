@@ -25,6 +25,7 @@ from dlboard.plugins.charts.image_series import ImageChart
 from dlboard.plugins.charts.line_chart import DEFAULT_MAX_METRICS, LineChart
 from dlboard.plugins.charts.plotly_chart import PlotlyChart
 from dlboard.plugins.charts.run_context import RunContextChart
+from dlboard.plugins.charts.sample_spread import SampleSpreadChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.serve._pages._experiment._page_model import UNGROUPED_TAB
 
@@ -199,6 +200,11 @@ def histogram_panel(key: str, delimiter: str, mode: SplitMode) -> PanelTarget:
     return PanelTarget(panel_name_for_group(group, models.ColumnKind.HISTOGRAM), AutoTab.HISTOGRAMS)
 
 
+def _sample_spread(metrics: str) -> models.ChartInstance[typing.Any, typing.Any]:
+    """The chart of the samples of `metrics`, a system metric's key or a family's template."""
+    return models.ChartInstance(chart_type=SampleSpreadChart.name, parameters={"metrics": [metrics]})
+
+
 def default_chart_for_metric(
     column: str, *, single_value: bool = False
 ) -> models.ChartInstance[typing.Any, typing.Any]:
@@ -208,7 +214,11 @@ def default_chart_for_metric(
     `single_value` (every run logs this metric at most once, per
     `single_value_metrics`) switches that to a bar chart comparing the
     value across runs instead -- a line chart of a single point per run isn't a chart at all.
+
+    A system metric is a chart of its samples, each of its values standing for a window of them, single or not.
     """
+    if column.startswith(models.SYSTEM_METRIC_PREFIX):
+        return _sample_spread(column)
     if single_value:
         return models.ChartInstance(
             chart_type=BarChart.name, parameters={"metrics": [column], "x_axis": "run_id"}
@@ -447,7 +457,10 @@ def family_charts(
     A bar chart of each run's value of each if they are single values. As series, the classes of a metric (a template of
     a key's last segment, `test/f1/*`) are a line chart each, up to `CLASS_CHARTS_MAX`; other families (`layer_#/grad_norm`)
     are one line chart of all of them, and past what a line chart draws (`DEFAULT_MAX_METRICS`) a band of their spread.
+    A system metric's, a GPU each, are one chart of their samples.
     """
+    if template.startswith(models.SYSTEM_METRIC_PREFIX) and len(members) <= DEFAULT_MAX_METRICS:
+        return [_sample_spread(template)]
     if single_value:
         return [models.ChartInstance(chart_type=BarChart.name, parameters={"metrics": [template]})]
     if template.endswith("*") and len(members) <= CLASS_CHARTS_MAX:
@@ -683,7 +696,9 @@ def find_uncharted_keys(
     charted_context = False
     for request in (chart.data_request() for panel in panels for chart in panel.charts):
         charted_metrics |= request.metrics
-        charted_patterns |= {pattern for series in request.series for pattern in series.patterns}
+        charted_patterns |= {
+            pattern for spread in (*request.series, *request.spreads) for pattern in spread.patterns
+        }
         # A chart of a pattern (`test/f1/*`) charts the metrics it names; a chart of every metric (a table of `*`) charts
         # none of them in particular, so they are still auto-generated and suggested.
         charted_patterns |= set() if request.every_metric else request.metric_patterns

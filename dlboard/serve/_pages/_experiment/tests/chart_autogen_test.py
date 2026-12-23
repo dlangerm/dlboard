@@ -28,6 +28,7 @@ from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.image_series import ImageChart
 from dlboard.plugins.charts.line_chart import DEFAULT_MAX_METRICS, LineChart
 from dlboard.plugins.charts.run_context import RunContextChart
+from dlboard.plugins.charts.sample_spread import SampleSpreadChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.serve._pages._experiment import _chart_autogen as autogen
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog
@@ -35,6 +36,7 @@ from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog
 HistogramChart.register(allow_override=True)
 LineChart.register(allow_override=True)
 SeriesBandChart.register(allow_override=True)
+SampleSpreadChart.register(allow_override=True)
 ImageChart.register(allow_override=True)
 BarChart.register(allow_override=True)
 FileListChart.register(allow_override=True)
@@ -459,7 +461,7 @@ def test_auto_generate_puts_each_kind_of_key_on_a_tab_of_its_own(mode: autogen.S
         ("", group, ["line"]),
         ("Artifacts", f"{group} (artifacts)", ["image"]),
         ("Histograms", f"{group} (histograms)", ["histogram"]),
-        ("System", "System", ["line", "line"]),
+        ("System", "System", ["sample_spread", "sample_spread"]),
         ("Run", "Run context", ["run_context", "git_diff"]),
         ("Run", "Console", ["console"]),
         ("Run", "Progress", ["line"]),
@@ -953,13 +955,36 @@ def test_a_metrics_shape_is_judged_only_if_the_limit_leaves_its_chart() -> None:
     assert [len(keys) for keys in judged] == [autogen.AUTO_MAX_CHARTS]
 
 
-@pytest.mark.parametrize("key", ["train/loss", "system/hw.gpu.utilization/gpu0"], ids=["training", "system"])
-def test_a_metric_is_charted_against_its_training_step(key: str) -> None:
-    """A system metric too: its step is the run's training step when it was sampled."""
-    chart = autogen.default_chart_for_metric(key)
+def test_a_metric_is_charted_against_its_training_step() -> None:
+    chart = autogen.default_chart_for_metric("train/loss")
 
     assert (chart.chart_type, chart.parameters["x_axis"]) == (LineChart.name, "step")
     assert chart.parameters.get("x_axis_type", "number") == "number"
+
+
+@pytest.mark.parametrize("single_value", [False, True])
+@pytest.mark.parametrize(
+    ("keys", "metrics"),
+    [
+        (["system/cpu.utilization"], "system/cpu.utilization"),
+        ([f"system/hw.gpu.utilization/gpu{i}" for i in range(4)], "system/hw.gpu.utilization/*"),
+    ],
+    ids=["one", "a-gpu-each"],
+)
+def test_a_system_metric_is_a_chart_of_its_samples_from_its_first_window(
+    keys: list[str], metrics: str, *, single_value: bool
+) -> None:
+    """A run of a few minutes logs one window, whose mean is not all it says: not a bar chart, as another single value is."""
+    catalog = ColumnCatalog(metrics=tuple(keys))
+
+    panels = autogen.build_auto_panels(
+        catalog, delimiter="/", mode="prefix", single_value=lambda _: frozenset(keys if single_value else [])
+    )
+
+    assert [(chart.chart_type, chart.parameters) for panel in panels for chart in panel.charts] == [
+        ("sample_spread", {"metrics": [metrics]})
+    ]
+    assert autogen.find_uncharted_keys(panels, catalog).metrics == []
 
 
 def test_a_runs_console_is_charted_as_a_console_not_a_file() -> None:

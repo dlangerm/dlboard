@@ -2,7 +2,8 @@
 A run's system metrics: the host's CPU and memory, the training process's own, and each GPU the run can see.
 
 Sampled in the training process (process metrics have to describe it) every `interval_s`, on a timer thread of their
-own, and logged into the run as ordinary metrics under `models.SYSTEM_METRIC_PREFIX`. They are read through
+own, and logged into the run a window of `window_s` at a time, under `models.SYSTEM_METRIC_PREFIX`: the mean of its samples
+as an ordinary metric, and beside it how they were distributed (`models.SampleSummary`). They are read through
 OpenTelemetry instruments on a meter provider of dlboard's own (`_system_sdk.py`), never the global one -- the training
 process is the user's -- so there is one way of collecting telemetry, and nothing leaves the process except to the
 dlboard server.
@@ -31,8 +32,14 @@ class SystemMetricsSettings(BaseSettings):
 
     enabled: bool = True
     """Sample whatever the installed extras can read: `[system]` for CPU and memory, `[gpu]` for NVIDIA GPUs."""
-    interval_s: float = Field(default=30.0, ge=1.0)
-    """Seconds between samples. Each is a handful of values per GPU: lower costs rows, not training time."""
+    interval_s: float = Field(default=1.0, ge=0.1)
+    """Seconds between samples. More of them measure a window better, for a little memory: they are kept while it is open."""
+    window_s: float = Field(default=300.0, ge=1.0)
+    """
+    Seconds of samples each logged value sums up: their mean, their lowest and highest, and how they were spread between.
+
+    What a run logs, and a page reads, is a row per metric and window, however often it samples.
+    """
     gpu: bool = True
     """Sample NVIDIA GPUs through NVML, when the `[gpu]` extra is installed."""
 

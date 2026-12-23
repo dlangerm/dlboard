@@ -14,7 +14,7 @@ from dlboard.models._metric import MetricReductions
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from dlboard.models._panel_frame import SeriesBandRequest
+    from dlboard.models._panel_frame import SampleSpreadRequest, SeriesBandRequest
 
 EVERY_KEY: typing.Final = frozenset({"*"})
 """As a request's patterns: every key of that kind, however many were logged (see `KeyPatterns.everything`)."""
@@ -156,6 +156,9 @@ class DataRequest:
 
     series: frozenset[SeriesBandRequest] = frozenset()
     """The spreads of many metrics' values the chart draws (`SeriesBandRequest`), read in place of the metrics."""
+
+    spreads: frozenset[SampleSpreadRequest] = frozenset()
+    """The spreads of a few metrics' own samples the chart draws (`SampleSpreadRequest`), read in place of the metrics."""
 
     artifact_windows: frozenset[ArtifactWindow] = frozenset()
     """

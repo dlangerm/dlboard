@@ -448,6 +448,24 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
+    def fetch_sample_spread(
+        self,
+        experiment_id: int,
+        *,
+        keys: frozenset[str],
+        run_ids: frozenset[int] | None,
+        grid: int,
+    ) -> list[SeriesBand]:
+        """
+        Per live run and key of `keys`, the spread of its samples over the cells of a grid of at most `grid` steps.
+
+        A value logged with the samples it is the mean of (`LoggedMetrics.summaries`) counts as all of them, and one logged
+        alone as itself, so a cell's spread is of what was measured in it. A `SeriesBand` here is
+        one key's, which is its group: its `count` is of samples, its step the last its run logged in the cell, and no key is
+        named at its extremes.
+        """
+        ...
+
     def fetch_histograms(
         self,
         experiment_id: int,

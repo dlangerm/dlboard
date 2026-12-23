@@ -1,7 +1,7 @@
-// A series band's tooltip, its cursor's line and the line it brings out (`series_band.py`), in place of Plotly's hover.
+// A series band's tooltip, its cursor's line and the line it brings out (`_band_figure.py`), in place of Plotly's hover.
 // Plotly's would label every trace at its own height, far from the cursor, and say everything about every line; this
-// card follows the cursor and is the line chart's (`_chart_tooltip.css`): the step under the cursor, each line's median
-// there, and for the line nearest the cursor how many metrics it spreads, its quartiles and which metrics are at its
+// card follows the cursor and is the line chart's (`_chart_tooltip.css`): the step under the cursor, each line's value
+// there, and for the line nearest the cursor how many metrics (or samples) it spreads, its quartiles and which metrics are at its
 // extremes. That line is brought out: its bands filled, the other lines faded.
 // What it reads is the figure's `layout.meta` (`SeriesBandHover`), and where the cursor is in the data is read off the
 // plot's area (Plotly's `.nsewdrag`) and its axes' ranges, which Plotly writes back to the layout as it draws.
@@ -21,10 +21,10 @@
  *     count: number,
  *     minimum: number,
  *     p25: number,
- *     median: number,
+ *     center: number,
  *     p75: number,
  *     maximum: number,
- *     mean: number | null,
+ *     beside: number | null,
  *     minimumKey: string,
  *     maximumKey: string,
  * }} BandRow
@@ -56,7 +56,7 @@ window.dlSeriesBand = (() => {
      *
      * The step is the nearest any line was read at, and each line is read at its own nearest step to it, if it is
      * within the line's steps: a run that ended earlier says nothing past its end. The line nearest the cursor is the
-     * one whose quartiles it is nearest, then whose median: inside the band of one, it is that one.
+     * one whose quartiles it is nearest, then whose line: inside the band of one, it is that one.
      * @param {SeriesBandHover} hover
      * @param {number} x
      * @param {number} y
@@ -80,10 +80,10 @@ window.dlSeriesBand = (() => {
                           count: line.count[at],
                           minimum: line.minimum[at],
                           p25: line.p25[at],
-                          median: line.median[at],
+                          center: line.center[at],
                           p75: line.p75[at],
                           maximum: line.maximum[at],
-                          mean: line.mean ? line.mean[at] : null,
+                          beside: line.beside ? line.beside[at] : null,
                           minimumKey: line.minimum_key[at],
                           maximumKey: line.maximum_key[at],
                       },
@@ -95,21 +95,21 @@ window.dlSeriesBand = (() => {
             (/** @type {BandRow | null} */ best, row) =>
                 best === null ||
                 outside(row) < outside(best) ||
-                (outside(row) === outside(best) && Math.abs(row.median - y) < Math.abs(best.median - y))
+                (outside(row) === outside(best) && Math.abs(row.center - y) < Math.abs(best.center - y))
                     ? row
                     : best,
             null,
         );
-        const rows = [...here].sort((a, b) => b.median - a.median);
+        const rows = [...here].sort((a, b) => b.center - a.center);
         return { step, rows: rows.slice(0, MAX_ROWS), more: Math.max(rows.length - MAX_ROWS, 0), focus };
     };
 
     /**
      * The tooltip's card for what `said` says.
-     * @param {string} title
+     * @param {SeriesBandHover} hover
      * @param {BandReadout} said
      */
-    const card = (title, said) => {
+    const card = ({ title, spread_of }, said) => {
         const { focus } = said;
         const detail = focus
             ? [
@@ -120,13 +120,15 @@ window.dlSeriesBand = (() => {
                       element(
                           "span",
                           "dl-series-band-detail-count",
-                          `${focus.count.toLocaleString()} metrics`,
+                          `${focus.count.toLocaleString()} ${spread_of}`,
                       ),
                       ...[
                           ["max", format(focus.maximum), focus.maximumKey],
                           ["25–75%", `${format(focus.p25)}–${format(focus.p75)}`, ""],
                           ["min", format(focus.minimum), focus.minimumKey],
-                          ...(focus.mean === null ? [] : [["mean", format(focus.mean), ""]]),
+                          ...(focus.beside === null
+                              ? []
+                              : [[spread_of === "samples" ? "median" : "mean", format(focus.beside), ""]]),
                       ].flatMap(([term, value, key]) => [
                           element("span", "dl-chart-tooltip-axis", term),
                           element("span", "dl-chart-tooltip-value", value),
@@ -158,7 +160,7 @@ window.dlSeriesBand = (() => {
                             ? []
                             : [element("span", "dl-chart-tooltip-source", `@ ${row.step.toLocaleString()}`)]),
                     ),
-                    element("span", "dl-chart-tooltip-value", format(row.median)),
+                    element("span", "dl-chart-tooltip-value", format(row.center)),
                 ),
             ),
             ...(said.more > 0 ? [element("div", "dl-chart-tooltip-more", `+${said.more} more`)] : []),
@@ -186,9 +188,13 @@ window.dlSeriesBand = (() => {
         const opacity = graph.data.map(() => 1);
         hover.lines.forEach((line, index) => {
             const brought = index === focus;
-            const quartiles = brought ? 2 : focus === null && hover.quartiles_at_rest ? 1 : 0;
-            fillcolor[line.outer] = tint(line.color, brought ? hover.fill_opacity : 0);
-            fillcolor[line.inner] = tint(line.color, quartiles * hover.fill_opacity);
+            const [outer, inner] = brought
+                ? [hover.fill_opacity, 2 * hover.fill_opacity]
+                : focus === null
+                  ? [hover.outer_at_rest, hover.inner_at_rest]
+                  : [0, 0];
+            fillcolor[line.outer] = tint(line.color, outer);
+            fillcolor[line.inner] = tint(line.color, inner);
             for (const trace of line.strokes) {
                 opacity[trace] = focus === null || brought ? 1 : FADED;
             }
@@ -272,7 +278,7 @@ window.dlSeriesBand = (() => {
         );
         bringOut(graph, hover, said.focus?.index ?? null);
 
-        const shown = card(hover.title, said);
+        const shown = card(hover, said);
         if (tip) {
             tip.replaceWith(shown);
         } else {
@@ -294,5 +300,5 @@ window.dlSeriesBand = (() => {
     document.documentElement.addEventListener("pointerleave", hide);
     // A scroll moves the chart from under a tooltip fixed in the window.
     document.addEventListener("scroll", hide, { capture: true, passive: true });
-    return { readout };
+    return { card, readout };
 })();

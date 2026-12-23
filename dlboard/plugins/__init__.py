@@ -63,6 +63,7 @@ BUILTIN_CHARTS: list[PluginProtocol] = [
     charts.table_chart,
     charts.histogram,
     charts.series_band,
+    charts.sample_spread,
     charts.plotly_chart,
     charts.console,
     charts.scatter,

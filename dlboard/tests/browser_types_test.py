@@ -17,12 +17,12 @@ from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue, models_jso
 from pydantic_core import core_schema
 
 from dlboard.client.artifacts.overlay import Box, ImageMask, OverlayFile, Polygon, Polyline
+from dlboard.plugins.charts._band_figure import SeriesBandHover
 from dlboard.plugins.charts._layers import DrawnLayer
 from dlboard.plugins.charts.console import Shown
 from dlboard.plugins.charts.image_series import _GridLayout, _ImageSeriesData
 from dlboard.plugins.charts.parallel_coordinates import ParallelCoordinatesHover
 from dlboard.plugins.charts.plotly_chart import _Figures, _RunFigures
-from dlboard.plugins.charts.series_band import SeriesBandHover
 from dlboard.plugins.charts.table_chart import _ShownPicture
 from dlboard.serve._pages._card_grid import CardQuery
 from dlboard.serve._pages._experiment._paging import Paging

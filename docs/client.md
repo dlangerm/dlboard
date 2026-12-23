@@ -135,17 +135,24 @@ What a run sends is compressed on its way to the server, as zstd: a flush of met
 The client compresses only for a server that said it takes compressed bodies, so an older server still gets plain JSON; artifacts, mostly already compressed, are sent as they are.
 
 **System metrics.**
-Install `dlboard-client[system]` and a run samples the host's CPU and memory and the training process's own, every 30 seconds; add `dlboard-client[gpu]` (NVML, NVIDIA's management library) and it samples each GPU the run can use too (`CUDA_VISIBLE_DEVICES`, as CUDA numbers them: `gpu0` is `cuda:0`): utilization, memory, temperature and power.
+Install `dlboard-client[system]` and a run samples the host's CPU and memory and the training process's own, every second; add `dlboard-client[gpu]` (NVML, NVIDIA's management library) and it samples each GPU the run can use too (`CUDA_VISIBLE_DEVICES`, as CUDA numbers them: `gpu0` is `cuda:0`): utilization, memory, temperature and power.
 They are two extras because NVML is missing or unusable on plenty of machines that still have a CPU worth watching: either works without the other, and NVML that can't start only turns the GPU part off.
-Each sample is ordinary metrics under `system/` (`system/cpu.utilization`, `system/hw.gpu.memory.usage/gpu0`, ...
-named after OpenTelemetry's semantic conventions), at the run's training step when it was taken (the last step it logged metrics or histograms at, 0 before the first), so they line up with the run's other charts; auto-generate charts them in a *System* panel on a *System* tab of their own, however the rest are grouped.
+They are ordinary metrics under `system/` (`system/cpu.utilization`, `system/hw.gpu.memory.usage/gpu0`, ...
+named after OpenTelemetry's semantic conventions), each logged once every five minutes: the mean of the samples since the last, and beside it a summary of how they were distributed.
+The summary keeps the lowest and highest sample exactly and at most 16 clusters of what was between, so a GPU that stalled for a minute, or memory that peaked for three seconds, is still there to see, in about 100 bytes however often it was sampled.
+A value is at the run's training step when its last sample was taken (the last step it logged metrics or histograms at, 0 before the first), so they line up with the run's other charts; auto-generate charts them as [sample spreads](plugins/charts.md) in a *System* panel on a *System* tab of their own, however the rest are grouped.
 They are read through OpenTelemetry instruments on a meter provider of the run's own: it is never made the global one, and nothing is exported anywhere but to the dlboard server.
-Sampling runs on a thread of its own in the training process (process metrics have to describe it), from the moment the run starts until it is finished, and costs a handful of rows per sample: 8 GPUs and the host are about 70 rows a minute.
-With or without the extras, each sample also has the run's own shipping queues: `system/dlboard.metrics.queue_depth` and `system/dlboard.artifacts.queue_depth`, how many items wait to be shipped, and `system/dlboard.metrics.dropped` and `system/dlboard.artifacts.dropped`, how many it has dropped since it started (see "If the server (or your network) is down", below).
-Set `DLBOARD_SYSTEM_METRICS_INTERVAL_S` to sample less often, or `DLBOARD_SYSTEM_METRICS_ENABLED=false` (or `RunSettings(system_metrics=...)`) to turn it off.
+Sampling runs on a thread of its own in the training process (process metrics have to describe it), from the moment the run starts until it is finished, and what it logs is a row per metric every five minutes: 8 GPUs and the host are about 40 rows.
+The samples of the open window are held in the shipping process, not the training process: if training is killed (out of memory, say) the shipping process still sends them, then exits.
+They are lost only if it is killed too, as when the whole container or job is.
+With or without the extras, a run also samples its own shipping queues: `system/dlboard.metrics.queue_depth` and `system/dlboard.artifacts.queue_depth`, how many items wait to be shipped, and `system/dlboard.metrics.dropped` and `system/dlboard.artifacts.dropped`, how many it has dropped since it started (see "If the server (or your network) is down", below).
+Two settings say how closely they are watched (`RunSettings(system_metrics=...)` sets them in code):
+`DLBOARD_SYSTEM_METRICS_WINDOW_S` (300) is how much time each logged value sums up, so it is what a run costs to store and draw, and how often a live chart moves: lower it to watch a short run.
+`DLBOARD_SYSTEM_METRICS_INTERVAL_S` (1) is how often to sample, which costs only a little of the shipping process's memory: more samples describe a window better.
+`DLBOARD_SYSTEM_METRICS_ENABLED=false` turns it off.
 Only rank 0 samples, so a multi-node job covers rank 0's node.
 
-![Line charts of each run's GPU utilization and process memory against the training step they were sampled at](images/system-metrics.png)
+![Each run's GPU utilization and process memory against its training step: the mean, between the quartiles of its samples, inside their lowest and highest](images/system-metrics.png)
 
 **Console output.**
 A run captures what the script prints -- everything written to `sys.stdout` and `sys.stderr`, tracebacks included -- from its start until it is finished, and auto-generate gives it a `console` chart, in a *Console* panel on the *Run* tab: each run's newest stretch of output with its latest line at the top (or, set to *oldest first*, its first stretch as printed), a pager through the rest (**Oldest**, **Older**, **Newer**, **Newest**, and which chunk is on show), and a filter over the lines on show.

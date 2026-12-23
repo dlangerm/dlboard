@@ -166,6 +166,10 @@ _OPERATIONS: dict[str, tuple[ProjectRole, Callable[[AuthorizingDataStore, _Chain
         ProjectRole.VIEWER,
         lambda s, c: s.fetch_series_band(c[1].id, groups={"loss": ""}, run_ids=None, grid=4),
     ),
+    "read sample spread": (
+        ProjectRole.VIEWER,
+        lambda s, c: s.fetch_sample_spread(c[1].id, keys=frozenset({"loss"}), run_ids=None, grid=4),
+    ),
     "read how far series were written": (
         ProjectRole.VIEWER,
         lambda s, c: s.metric_series_marks(c[1].id, frozenset({"loss"}), run_ids=None),

@@ -52,6 +52,13 @@ from dlboard.client._context import ContextSettings
 from dlboard.client._heartbeat import Heartbeat
 from dlboard.client._offline import connect
 from dlboard.client._rest_api import DEFAULT_SERVER_URL, BasicDlboardAPI, classify_failure
+from dlboard.client._sample_windows import (
+    Sample,
+    SampleChannel,
+    SampleWindow,
+    UntilParentGone,
+    WithSamples,
+)
 from dlboard.client._warnings import warn
 from dlboard.client.artifacts.figure import Figure
 from dlboard.client.histograms import DEFAULT_BINNING
@@ -67,6 +74,7 @@ if TYPE_CHECKING:
 
     from typing_extensions import Self
 
+    from dlboard._batching import Receiver
     from dlboard._wire import RunToken
     from dlboard.client._arrays import ArrayLike
     from dlboard.client._rest_api import RunAPI
@@ -147,6 +155,8 @@ class _Worker(Generic[T]):
     flushed: MPEvent
     refused: Synchronized[int]
     """How many items the server has refused for good (see `classify_failure`), counted by the process itself."""
+    samples: SampleChannel | None = None
+    """What the metrics' takes the run's system metrics samples from, with those on."""
 
     def stop(self) -> None:
         """End the process, and let go of the queue without waiting on what it still held."""
@@ -154,6 +164,8 @@ class _Worker(Generic[T]):
         self.process.join(timeout=1)
         self.queue.cancel_join_thread()
         self.queue.close()
+        if self.samples is not None:
+            self.samples.let_go()
 
 
 @dataclass
@@ -206,6 +218,20 @@ class _Shipper(Generic[T]):
                     "its queue is full -- the shipping process can't keep up, or the server/network is down; see "
                     "`RunSettings` to size the queue, or check the server"
                 )
+
+    def put_sample(self, sample: Sample) -> None:
+        """Send `sample` to be summarized with the others of its window; a process found dead is started again, as in `put`."""
+        with self._lock:
+            alive = self.worker.process.is_alive() or self._restart()
+            channel = self.worker.samples
+        if alive and channel is not None:
+            channel.send(sample)
+
+    def end_samples(self) -> None:
+        """Have the next flush ship the open window of samples too: no more are coming, or none for now."""
+        if (channel := self.worker.samples) is not None:
+            channel.end()
+            self.unflushed = True
 
     def _restart(self) -> bool:
         """Start the dead process again, unless it was started too recently; whether it was."""
@@ -295,12 +321,13 @@ class _Shipper(Generic[T]):
 
     def close(self) -> None:
         """Ship what is still queued (as `flush` would), then stop the process: this run is done with it."""
+        self.end_samples()
         self.flush(time.monotonic() + _FLUSH_TIMEOUT_SEC)
         self.worker.stop()
 
 
 def _ship_until_parent_says_stop(
-    q: Queue[T | None],
+    q: Receiver[T | None],
     ship: Callable[[list[T]], None],
     params: BatchParams,
     refused: Synchronized[int],
@@ -311,7 +338,7 @@ def _ship_until_parent_says_stop(
     A terminal's Ctrl+C goes to the whole foreground process group, shipping processes included. Without
     this, they'd die mid-batch with a KeyboardInterrupt, and the training process's final flush would have
     nothing left to ship to. Ignoring SIGINT here lets the parent flush what's queued, then exit, which also
-    takes these daemons down. What the server refuses for good is counted in `refused`, for the training process to
+    takes these daemons down; `q` ends if it is killed instead (`UntilParentGone`). What the server refuses for good is counted in `refused`, for the training process to
     say so where it is seen.
     """
     signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -359,14 +386,17 @@ def _start_worker(  # noqa: PLR0913 -- one shipper, fully described
     run_id: int,
     q_size: int,
     flush_size: int,
+    samples: SampleChannel | None = None,
+    receive: Callable[[UntilParentGone[T]], Receiver[T | None]] = lambda queue: queue,
 ) -> _Worker[T]:
+    """Start the process that ships `kind`, from its queue as `receive` reads it: with those `samples`, if any come."""
     queue: Queue[T | None] = SPAWN_CONTEXT.Queue(maxsize=q_size)
     ready, flushed = SPAWN_CONTEXT.Event(), SPAWN_CONTEXT.Event()
     refused: Synchronized[int] = SPAWN_CONTEXT.Value("q", 0)
     process = SPAWN_CONTEXT.Process(
         target=_ship_until_parent_says_stop,
         args=(
-            queue,
+            receive(UntilParentGone(queue, flushed)),
             functools.partial(_ship_in_span, kind, experiment_id, run_id, ship),
             BatchParams(flush_size, _SHIP_INTERVAL_SEC, ready, flushed),
             refused,
@@ -375,7 +405,33 @@ def _start_worker(  # noqa: PLR0913 -- one shipper, fully described
         daemon=True,
     )
     process.start()
-    return _Worker(queue, process, ready, flushed, refused)
+    return _Worker(queue, process, ready, flushed, refused, samples)
+
+
+def _start_metrics_worker(  # noqa: PLR0913 -- as `_start_worker`
+    ship: Callable[[list[models.LoggedMetrics]], None],
+    system_metrics: SystemMetricsSettings,
+    *,
+    experiment_id: int,
+    run_id: int,
+    q_size: int,
+    flush_size: int,
+) -> _Worker[models.LoggedMetrics]:
+    """Start the process that ships metrics, and summarizes the run's system metrics: a window that died with one is new."""
+    start = functools.partial(
+        _start_worker,
+        _ShipKind.METRICS,
+        ship,
+        experiment_id=experiment_id,
+        run_id=run_id,
+        q_size=q_size,
+        flush_size=flush_size,
+    )
+    if not system_metrics.enabled:
+        return start()
+    channel = SampleChannel()
+    window = SampleWindow(system_metrics.window_s, experiment_id, run_id)
+    return start(samples=channel, receive=functools.partial(WithSamples, channel=channel, window=window))
 
 
 class RunSettings(BaseModel, frozen=True, extra="forbid"):
@@ -384,7 +440,7 @@ class RunSettings(BaseModel, frozen=True, extra="forbid"):
     context: ContextSettings = Field(default_factory=ContextSettings)
     """What a new run records about its code, command and environment (`DLBOARD_CONTEXT_*` by default)."""
     system_metrics: SystemMetricsSettings = Field(default_factory=SystemMetricsSettings)
-    """Whether, and how often, the run samples CPU, memory and GPUs (`DLBOARD_SYSTEM_METRICS_*` by default)."""
+    """Whether, and how often, the run samples CPU, memory and GPUs, and what it summarizes (`DLBOARD_SYSTEM_METRICS_*` by default)."""
     console: ConsoleSettings = Field(default_factory=ConsoleSettings)
     """Whether, and how, the run captures what the script prints (`DLBOARD_CONSOLE_*` by default)."""
 
@@ -535,18 +591,14 @@ class _Stops(Protocol):
 
 
 def _log_system(run: Callable[[], Run | None], values: Mapping[str, float]) -> None:
-    """
-    Log a system metrics sample into `run` (a weak reference: the sampler must not keep it alive), at its step now.
-
-    A step is only ever a training step: the sample is at the one the run last logged at (`Run.step`).
-    """
+    """Take a system metrics sample into `run` (a weak reference: the sampler must not keep it alive)."""
     if (alive := run()) is not None:
-        alive.log_metrics(values, step=alive.step)
+        alive.log_sample(values)
 
 
 class _QueueSampler:
     """
-    The shipping queues' levels (`_Shipper.levels`), logged into the run every `interval_s` beside its system metrics.
+    The shipping queues' levels (`_Shipper.levels`), sampled every `interval_s` as the run's other system metrics are.
 
     Read here, where the queues are, and needing no extra: a queue is counted, not read through OpenTelemetry. On with
     the run's system metrics (`DLBOARD_SYSTEM_METRICS_*`), at their interval.
@@ -676,9 +728,9 @@ class Run:
         metrics: _Shipper[models.LoggedMetrics] = _Shipper(
             _ShipKind.METRICS,
             functools.partial(
-                _start_worker,
-                _ShipKind.METRICS,
+                _start_metrics_worker,
                 api.log_metric_batch,
+                settings.system_metrics,
                 experiment_id=experiment_id,
                 run_id=run_id,
                 q_size=settings.metrics_q_size,
@@ -815,6 +867,16 @@ class Run:
                 )
             )
 
+    def log_sample(self, values: Mapping[str, float]) -> None:
+        """
+        Take in what the run's system metrics are now, to be logged as a summary of each window of samples.
+
+        A step is only ever a training step: the sample is at the one the run last logged at (`step`). See
+        `SystemMetricsSettings` for how often it is sampled, and how long a window is.
+        """
+        if (shipping := self._shipping) is not None:
+            shipping.metrics.put_sample(Sample(self.step, time.time(), dict(values)))
+
     def log_histograms(
         self,
         histograms: Mapping[str, ArrayLike | Histogram],
@@ -922,6 +984,7 @@ class Run:
         for helper in self._helpers:  # a console capture cuts its last chunk as it stops, so before the flush
             helper.stop()
         self._helpers.clear()
+        shipping.metrics.end_samples()
         self.flush()
         try:
             shipping.api.finish_run(shipping.run_id, status)

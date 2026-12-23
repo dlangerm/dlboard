@@ -32,6 +32,7 @@ from dlboard.conftest import Clock, StoreBackend, seed_runs
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.bar_chart import BarChart
 from dlboard.plugins.charts.line_chart import LineChart
+from dlboard.plugins.charts.sample_spread import SampleSpreadChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.plugins.charts.table_chart import TableChart
 from dlboard.plugins.retention._candidates import Candidates, Rules
@@ -56,6 +57,7 @@ pytestmark = pytest.mark.postgres
 BarChart.register(allow_override=True)
 LineChart.register(allow_override=True)
 SeriesBandChart.register(allow_override=True)
+SampleSpreadChart.register(allow_override=True)
 TableChart.register(allow_override=True)
 
 _SHORT, _LONG, _NEIGHBOUR = 10, 200, 1000
@@ -97,6 +99,10 @@ _BAND = PanelInstance[pd.DataFrame, object](
         ChartInstance(chart_type=SeriesBandChart.name, parameters={"metrics": ["*"], "grid": 4, "runs": 1})
     ],
 )
+_SAMPLES = PanelInstance[pd.DataFrame, object](
+    name="samples",
+    charts=[ChartInstance(chart_type=SampleSpreadChart.name, parameters={"metrics": ["loss"]})],
+)
 _LOADS: dict[str, Callable[[PostgresStore, int], object]] = {
     "the band of every metric": lambda s, e: fetch_panel_data(s, e, _BAND, run_ids=None),
     "the latest of a metric pattern": lambda s, e: fetch_panel_data(s, e, _PATTERN_TABLE, run_ids=None),
@@ -130,6 +136,7 @@ _SHOWN_LOADS: dict[str, Callable[[PostgresStore, int, frozenset[int]], object]] 
     "a panel of bars of the latest": lambda s, e, shown: fetch_panel_data(s, e, _RUN_SUMMARIES[0], shown),
     "a table of every metric's mean": lambda s, e, shown: fetch_panel_data(s, e, _RUN_SUMMARIES[1], shown),
     "a panel of lines": lambda s, e, shown: fetch_panel_data(s, e, _LINES, shown),
+    "a panel of samples": lambda s, e, shown: fetch_panel_data(s, e, _SAMPLES, shown),
 }
 
 
@@ -425,8 +432,9 @@ def test_a_line_of_a_series_too_long_to_slice_reads_no_more_for_an_experiment_th
     )
 
 
+@pytest.mark.parametrize("panel", [_LINES, _SAMPLES], ids=lambda panel: panel.name)
 def test_a_poll_that_finds_nothing_changed_reads_no_more_for_an_experiment_that_trained_longer(
-    store: PostgresStore,
+    store: PostgresStore, panel: PanelInstance[pd.DataFrame, object]
 ) -> None:
     """
     A live page asks this every few seconds of every chart on screen, for each of its viewers, so it reads no series to answer.
@@ -438,7 +446,7 @@ def test_a_poll_that_finds_nothing_changed_reads_no_more_for_an_experiment_that_
 
     def stamped(experiment_id: int) -> _Work:
         scope = {experiment_id: frozenset(run.id for run in store.get_runs(experiment_id, run_ids=None))}
-        return _work(store, lambda: chart_stamps(store, scope, _LINES.charts, {}, ExperimentReads(store)))
+        return _work(store, lambda: chart_stamps(store, scope, panel.charts, {}, ExperimentReads(store)))
 
     read_short, read_long = stamped(short), stamped(long)
 

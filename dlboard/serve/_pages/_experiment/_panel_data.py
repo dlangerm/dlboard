@@ -104,6 +104,7 @@ class PanelRead(StrEnum):
     HYPERPARAMS = "hyperparams"
     HISTOGRAMS = "histograms"
     SERIES_BANDS = "series_bands"
+    SAMPLE_SPREADS = "sample_spreads"
     RUN_CONTEXTS = "run_contexts"
     RUN_NAMES = "run_names"
 
@@ -208,7 +209,7 @@ class PanelData:
     hparams: pd.DataFrame
     histograms: pd.DataFrame
     series: Mapping[str, pd.DataFrame]
-    """By `SeriesBandRequest.column`."""
+    """By `SeriesBandRequest.column`, and `SampleSpreadRequest.column`."""
     run_names: pd.DataFrame
     wide: Mapping[models.DataRequest, WideHistory] = field(default_factory=dict)
     """The charts that draw every step of many metrics, by what they ask for; a refused one's were not read."""
@@ -312,7 +313,11 @@ class PanelData:
                     )
                 ),
                 _with_data_in(self.histograms, histograms.__contains__),
-                *(self.series[series.column] for series in request.series if series.column in self.series),
+                *(
+                    self.series[series.column]
+                    for series in (*request.series, *request.spreads)
+                    if series.column in self.series
+                ),
             ),
             _with_data_in(
                 self.hparams,
@@ -493,7 +498,13 @@ def fetch_panel_data(
         frozenset[models.SeriesBandRequest]().union(*(r.series for r in requests)),
         key=lambda request: request.column,
     )
-    needs_names = any(r.metric_patterns and not r.every_metric for r in requests) or bool(series_requests)
+    spread_requests = sorted(
+        frozenset[models.SampleSpreadRequest]().union(*(r.spreads for r in requests)),
+        key=lambda request: request.column,
+    )
+    needs_names = any(r.metric_patterns and not r.every_metric for r in requests) or bool(
+        series_requests or spread_requests
+    )
     known_keys = reads.metric_keys(experiment_id) if needs_names else list[str]()
     # A chart over too many metrics' every step is said so of, or past the limit not read for at all (#417).
     limits = HistoryLimitSettings()
@@ -581,6 +592,12 @@ def fetch_panel_data(
             functools.partial(_series_band_frame, store, experiment_id, request, known_keys, run_ids),
         )
         for request in series_requests
+    } | {
+        request.column: _read(
+            _Read(PanelRead.SAMPLE_SPREADS),
+            functools.partial(_sample_spread_frame, store, experiment_id, request, known_keys, run_ids),
+        )
+        for request in spread_requests
     }
     windows = {
         window: _artifact_window_frame(store, experiment_id, window, run_ids)
@@ -681,7 +698,7 @@ def _artifact_window_frame(
 
 
 def build_series_band_dataframe(
-    request: models.SeriesBandRequest, bands: typing.Iterable[models.SeriesBand]
+    request: models.SeriesBandRequest | models.SampleSpreadRequest, bands: typing.Iterable[models.SeriesBand]
 ) -> pd.DataFrame:
     """One row per (run_id, step), with `request.column` holding that step's `SeriesBand`s, one per group."""
     by_row: dict[tuple[int, int], list[models.SeriesBand]] = {}
@@ -707,6 +724,26 @@ def _series_band_frame(
         return pd.DataFrame()
     grid = request.cells_for(len(groups), len(newest))
     bands = store.fetch_series_band(experiment_id, groups=groups, run_ids=newest, grid=grid)
+    return build_series_band_dataframe(request, bands)
+
+
+def _sample_spread_frame(
+    store: DataStore[...],
+    experiment_id: int,
+    request: models.SampleSpreadRequest,
+    known_keys: typing.Sequence[str],
+    run_ids: frozenset[int] | None,
+) -> pd.DataFrame:
+    """The spread of the samples of each metric `request` asks for, in a group of its own, over the newest runs it reads."""
+    metrics = request.metrics(known_keys)
+    newest = frozenset(
+        run.id for run in store.get_runs(experiment_id, limit=request.runs_for(len(metrics)), run_ids=run_ids)
+    )
+    if not metrics or not newest:
+        return pd.DataFrame()
+    bands = store.fetch_sample_spread(
+        experiment_id, keys=frozenset(metrics), run_ids=newest, grid=request.grid
+    )
     return build_series_band_dataframe(request, bands)
 
 
@@ -762,6 +799,12 @@ def _stamped_request(chart: models.ChartInstance[Any, Any]) -> models.DataReques
     return request if any(r.reads_every_step for r in reductions) and not any(unmarked) else None
 
 
+def _marked_columns(request: models.DataRequest, known_keys: Collection[str]) -> set[str]:
+    """The metrics whose marks say whether what `request` reads has changed: those it draws, and those whose samples it does."""
+    drawn = _metric_columns(request, known_keys) or set[str]()
+    return drawn.union(*(spread.metrics(known_keys) for spread in request.spreads))
+
+
 def chart_stamps(
     store: DataStore[...],
     scope: RunScope,
@@ -788,11 +831,15 @@ def chart_stamps(
         request: [request.reductions.model_dump(mode="json")] for request in requests.values()
     }
     for experiment_id, run_ids in sorted(scope.items()):
-        known = reads.metric_keys(experiment_id) if any(r.metric_patterns for r in made_of) else list[str]()
+        known = (
+            reads.metric_keys(experiment_id)
+            if any(r.metric_patterns or r.spreads for r in made_of)
+            else list[str]()
+        )
         # One over too many metrics' history is refused, not read (`fetch_panel_data`): there is nothing to save it.
         made_of = {r: parts for r, parts in made_of.items() if _history_width(r, known) <= limit}
         columns = {
-            request: set(known) if request.every_metric else _metric_columns(request, known) or set[str]()
+            request: set(known) if request.every_metric else _marked_columns(request, known)
             for request in made_of
         }
         marks = _read(

@@ -170,6 +170,35 @@ class PackedCountArray(sa.TypeDecorator[list[int]]):
         return np.frombuffer(packed[1:], dtype=f"<u{packed[0]}").tolist()
 
 
+CLUSTER: typing.Final = np.dtype([("value", "<f4"), ("count", "<u4")])
+"""A cluster of a stored `SampleSummary`: 8 bytes, so that many summaries joined are read as one array of clusters."""
+
+
+class PackedSummary(sa.TypeDecorator[models.SampleSummary]):
+    """A `SampleSummary` stored as the packed array of its clusters, some 130 bytes: the same bytes on every database."""
+
+    impl = sa.LargeBinary
+    cache_ok = True
+
+    @typing.override
+    def process_bind_param(
+        self, value: models.SampleSummary | dict[str, typing.Any] | None, dialect: Dialect
+    ) -> bytes | None:
+        if value is None:
+            return None
+        summary = models.SampleSummary.model_validate(value)
+        return np.array(list(zip(summary.values, summary.counts, strict=True)), dtype=CLUSTER).tobytes()
+
+    @typing.override
+    def process_result_value(self, value: bytes | None, dialect: Dialect) -> models.SampleSummary | None:
+        if value is None:
+            return None
+        clusters = np.frombuffer(value, dtype=CLUSTER)
+        return models.SampleSummary.model_construct(
+            values=clusters["value"].tolist(), counts=clusters["count"].tolist()
+        )
+
+
 _PACKED_COLUMNS: typing.Final[Mapping[type[object], type[sa.types.TypeEngine[typing.Any]]]] = {
     models.PackedFloats: PackedFloatArray,
     models.PackedCounts: PackedCountArray,
@@ -186,8 +215,12 @@ def _unwrap_optional(annotation: type[typing.Any] | None) -> tuple[type[typing.A
     return annotation, False
 
 
-def _marked_type(metadata: Sequence[object]) -> sa.types.TypeEngine[typing.Any] | None:
-    """The column the first `_PACKED_COLUMNS` marker among `metadata` asks for, if there is one."""
+def _packed_type(
+    annotation: type[typing.Any] | None, metadata: Sequence[object]
+) -> sa.types.TypeEngine[typing.Any] | None:
+    """The packed column a `SampleSummary` is stored in, or the first `_PACKED_COLUMNS` marker among `metadata` asks for."""
+    if annotation is models.SampleSummary:
+        return PackedSummary()
     return next((_PACKED_COLUMNS[type(m)]() for m in metadata if type(m) in _PACKED_COLUMNS), None)
 
 
@@ -195,8 +228,8 @@ def column_type(  # noqa: PLR0911 -- one return per SQL type is the clearest sha
     annotation: type[typing.Any] | None, metadata: Sequence[object] = ()
 ) -> sa.types.TypeEngine[typing.Any]:
     """The SQL column type a model field (its already un-`Optional`ed annotation, and any `Annotated` markers) is stored as."""
-    if (marked := _marked_type(metadata)) is not None:
-        return marked
+    if (packed := _packed_type(annotation, metadata)) is not None:
+        return packed
     if typing.get_origin(annotation) in (dict, list):
         return DecodedJSON(annotation)
     if not isinstance(annotation, type):
