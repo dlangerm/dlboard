@@ -46,7 +46,8 @@ if typing.TYPE_CHECKING:
     from werkzeug.datastructures import FileStorage
 
     from dlboard import models
-    from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, SeriesMark
+    from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary
+    from dlboard.serve._backend._series_marks import FamilyMark, SeriesKind, SeriesMark
 
 
 Pace: typing.TypeAlias = Callable[[], AbstractContextManager[None]]
@@ -417,8 +418,8 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def metric_series_marks(
-        self, experiment_id: int, keys: frozenset[str], *, run_ids: frozenset[int] | None
+    def series_marks(
+        self, experiment_id: int, kind: SeriesKind, keys: frozenset[str], *, run_ids: frozenset[int] | None
     ) -> list[SeriesMark]:
         """
         How far each live run's series of each of `keys` has been written; none for a series nothing was logged to.
@@ -859,6 +860,42 @@ class DataStore(typing.Protocol[_P]):
 
         What a chart that shows one step at a time (an image chart's slider) can go to, read without the artifacts.
         """
+        ...
+
+    def artifact_ends(
+        self,
+        experiment_id: int,
+        *,
+        keys: frozenset[str] = frozenset(),
+        key_prefixes: frozenset[str] = frozenset(),
+        run_ids: frozenset[int] | None,
+    ) -> dict[tuple[int, str], StepRange]:
+        """
+        The first and last step each run logged a (non-deleted) artifact at, by run and key.
+
+        Under each of `keys`, and each key that starts with a prefix: two probes for each, however many steps there are.
+        """
+        ...
+
+    def list_artifacts(
+        self,
+        experiment_id: int,
+        *,
+        keys: frozenset[str] = frozenset(),
+        key_prefixes: frozenset[str] = frozenset(),
+        run_ids: frozenset[int] | None,
+    ) -> list[models.ListedArtifact]:
+        """
+        Every (non-deleted) artifact under `keys` and under any key starting with a prefix, by run, step and key.
+
+        For a list that shows a page of them: it reads them all, but only what orders, filters and links them.
+        """
+        ...
+
+    def artifact_family_marks(
+        self, experiment_id: int, key_prefix: str, *, run_ids: frozenset[int] | None
+    ) -> list[FamilyMark]:
+        """As `series_marks`, for all a run logged under the keys that start with `key_prefix`; none for a run that logged none."""
         ...
 
     def summarize_artifact_keys(self, experiment_id: int) -> list[models.Artifact]:

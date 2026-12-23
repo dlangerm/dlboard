@@ -25,7 +25,7 @@ from dlboard.serve._url import relative_path
 if TYPE_CHECKING:
     from dash import Dash
 
-    from dlboard.models import Artifact
+    from dlboard.models import Artifact, ListedArtifact
 
 _log = get_logger(__name__)
 
@@ -39,7 +39,7 @@ _UNTIL_THUMBNAILED_CACHE_CONTROL = "private, max-age=600"
 browser asks again once the backfill has made one (`thumbnail_backfill`), which a year's cache would never do."""
 
 
-def artifact_version(artifact: Artifact) -> str:
+def artifact_version(artifact: Artifact | ListedArtifact) -> str:
     """
     A token that differs between two artifacts that share an id: where the blob lives, and when it was logged.
 
@@ -51,7 +51,7 @@ def artifact_version(artifact: Artifact) -> str:
     return hashlib.sha256(f"{artifact.ref}|{artifact.created_at.isoformat()}".encode()).hexdigest()[:12]
 
 
-def artifact_url(artifact: Artifact) -> str:
+def artifact_url(artifact: Artifact | ListedArtifact) -> str:
     """
     The URL a browser (or a chart's own `<img>`/`<a>`) fetches `artifact` from.
 

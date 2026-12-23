@@ -20,8 +20,14 @@ ARTIFACT_COLUMN_PREFIX: typing.Final = "artifact__"
 HISTOGRAM_COLUMN_PREFIX: typing.Final = "histogram__"
 """Histogram columns are prefixed for the same reason; each cell holds a `Histogram`, or NaN where the key was not logged."""
 
+HISTOGRAM_LOGGED_COLUMN_PREFIX: typing.Final = "histogram_logged__"
+"""What says of a run that it logged a histogram which was not read (`histogram_logged_column`)."""
+
 SERIES_BAND_COLUMN_PREFIX: typing.Final = "series_band__"
 """Series-band columns are prefixed for the same reason; each cell holds a `SeriesBand`, or NaN where the grid has no step."""
+
+ARTIFACT_LIST_COLUMN_PREFIX: typing.Final = "artifact_list__"
+"""Columns of listed artifacts are prefixed for the same reason; each cell holds a tuple of `ListedArtifact`, or NaN where none is."""
 
 SLICE_COLUMN_PREFIX: typing.Final = "slice__"
 """What a slice of a metric's steps holds beside its highest value (`slice_low_column`, `slice_average_column`)."""
@@ -30,7 +36,9 @@ COLUMN_PREFIXES: typing.Final = (
     HPARAM_COLUMN_PREFIX,
     ARTIFACT_COLUMN_PREFIX,
     HISTOGRAM_COLUMN_PREFIX,
+    HISTOGRAM_LOGGED_COLUMN_PREFIX,
     SERIES_BAND_COLUMN_PREFIX,
+    ARTIFACT_LIST_COLUMN_PREFIX,
     SLICE_COLUMN_PREFIX,
 )
 """What starts a column that is not a metric's: no metric key may start with one."""

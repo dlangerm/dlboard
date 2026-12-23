@@ -6,6 +6,7 @@ from dlboard.serve._assets import AssetKind, serve_asset
 from dlboard.serve._backend import _sql as sql
 from dlboard.serve._backend._api_tokens import mint_api_token, mint_run_token
 from dlboard.serve._backend._app_slot import AppSlot
+from dlboard.serve._backend._artifact_download import artifact_url
 from dlboard.serve._backend._auth import (
     AuthSettings,
     add_public_route,
@@ -103,6 +104,7 @@ __all__ = [
     "allow_resources_from_anywhere",
     "allow_run_tokens",
     "app",
+    "artifact_url",
     "build_artifacts_dataframe",
     "comma_items",
     "disable_by_provider",

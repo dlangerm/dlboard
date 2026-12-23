@@ -29,6 +29,7 @@ from dlboard.serve import telemetry
 from dlboard.serve._artifact_frame import build_artifacts_dataframe
 from dlboard.serve._backend._metric_frame import MetricFrame
 from dlboard.serve._backend._metric_sample_settings import MetricSampleSettings
+from dlboard.serve._backend._series_marks import SeriesKind
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name, run_display_name
 from dlboard.serve._pages._experiment._shown_runs import page_scope
 
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
     from dlboard.models import DataStore
+    from dlboard.serve._backend._series_marks import FamilyMark, SeriesMark
     from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
     from dlboard.serve._pages._experiment._paging import Paging
     from dlboard.serve._pages._experiment._shown_runs import RunScope
@@ -101,6 +103,7 @@ class PanelRead(StrEnum):
     METRICS = "metrics"
     ARTIFACTS = "artifacts"
     ARTIFACT_STEPS = "artifact_steps"
+    ARTIFACT_LISTS = "artifact_lists"
     HYPERPARAMS = "hyperparams"
     HISTOGRAMS = "histograms"
     SERIES_BANDS = "series_bands"
@@ -147,6 +150,8 @@ class ExperimentReads:
     """
 
     store: DataStore[...]
+    page_size: int = models.DEFAULT_RENDER_CONTEXT.page_size
+    """How many runs a chart with a plot for each draws at once (`RenderContext.page_size`): the newest that many are read."""
     _keys: dict[int, list[str]] = field(default_factory=dict)
     _names: dict[tuple[int, frozenset[int] | None], pd.DataFrame] = field(default_factory=dict)
 
@@ -209,8 +214,10 @@ class PanelData:
     hparams: pd.DataFrame
     histograms: pd.DataFrame
     series: Mapping[str, pd.DataFrame]
-    """By `SeriesBandRequest.column`, and `SampleSpreadRequest.column`."""
+    """By `SeriesBandRequest.column`, `SampleSpreadRequest.column` and `artifact_list_column`."""
     run_names: pd.DataFrame
+    latest_artifacts: pd.DataFrame = field(default_factory=pd.DataFrame)
+    """The artifacts of the charts that show a run's latest alone (`ArtifactReading.LATEST`)."""
     wide: Mapping[models.DataRequest, WideHistory] = field(default_factory=dict)
     """The charts that draw every step of many metrics, by what they ask for; a refused one's were not read."""
     windows: Mapping[models.ArtifactWindow, pd.DataFrame] = field(default_factory=dict)
@@ -248,6 +255,7 @@ class PanelData:
                 for reduction in {reduction for part in parts for reduction in part.metrics}
             },
             artifacts=stack(part.artifacts for part in parts),
+            latest_artifacts=stack(part.latest_artifacts for part in parts),
             hparams=stack(part.hparams for part in parts),
             histograms=stack(part.histograms for part in parts),
             series={
@@ -297,8 +305,21 @@ class PanelData:
         artifacts = tuple(
             models.artifact_column(name) for name in (*request.artifacts, *request.artifact_prefixes)
         )
-        histograms = {models.histogram_column(key) for key in request.histograms}
+        histograms = {
+            column
+            for key in request.histograms
+            for column in (models.histogram_column(key), models.histogram_logged_column(key))
+        }
         hparams = {models.hparam_column(key) for key in request.hparams}
+        listed = ""
+        match request.artifact_reading:
+            case models.ArtifactReading.EVERY:
+                read_whole = self.artifacts
+            case models.ArtifactReading.LATEST:
+                read_whole = self.latest_artifacts
+            case models.ArtifactReading.LISTED:
+                read_whole = pd.DataFrame()
+                listed = models.artifact_list_column(request.artifacts, request.artifact_prefixes)
         # A window's every row is a step its key logged, whether or not the step's artifacts were read.
         windowed = bool(request.artifact_windows)
         merged = merge_hyperparams(
@@ -309,14 +330,14 @@ class PanelData:
                     for frame in (
                         [self.windows.get(window, pd.DataFrame()) for window in request.artifact_windows]
                         if windowed
-                        else [self.artifacts]
+                        else [read_whole]
                     )
                 ),
                 _with_data_in(self.histograms, histograms.__contains__),
                 *(
-                    self.series[series.column]
-                    for series in (*request.series, *request.spreads)
-                    if series.column in self.series
+                    self.series[column]
+                    for column in (*(series.column for series in (*request.series, *request.spreads)), listed)
+                    if column in self.series
                 ),
             ),
             _with_data_in(
@@ -477,10 +498,10 @@ def fetch_panel_data(
     reads = ExperimentReads(store) if reads is None else reads
     requests = [chart.data_request() for chart in panel.charts]
     # A chart that reads windows of its artifacts has them read apart, at the windows' steps alone.
-    shared = [r for r in requests if not r.artifact_windows]
-    artifact_keys = frozenset[str]().union(*(r.artifacts for r in shared))
-    artifact_key_prefixes = frozenset[str]().union(*(r.artifact_prefixes for r in shared))
-    has_artifacts = bool(artifact_keys or artifact_key_prefixes)
+    by_reading = {
+        reading: [r for r in requests if r.artifact_reading is reading and not r.artifact_windows]
+        for reading in models.ArtifactReading
+    }
 
     if _splits_metric_and_artifact_charts(requests):
         _log.warning(
@@ -544,20 +565,9 @@ def fetch_panel_data(
         )
         for reduction, columns in metrics_by_reduction(read, known_keys).items()
     }
-    artifacts_df = (
-        _read(
-            _Read(PanelRead.ARTIFACTS),
-            lambda: build_artifacts_dataframe(
-                store.fetch_artifacts(
-                    experiment_id,
-                    keys=artifact_keys,
-                    key_prefixes=artifact_key_prefixes,
-                    run_ids=run_ids,
-                )
-            ),
-        )
-        if has_artifacts
-        else pd.DataFrame()
+    artifacts_df = _artifacts_frame(store, experiment_id, by_reading[models.ArtifactReading.EVERY], run_ids)
+    latest_artifacts_df = _artifacts_frame(
+        store, experiment_id, by_reading[models.ArtifactReading.LATEST], run_ids, latest=True
     )
     # fetch_hyperparams has no server-side key filter -- it's one small row per run either way.
     hparams_df = (
@@ -570,21 +580,12 @@ def fetch_panel_data(
         if hparam_keys is None or hparam_keys
         else pd.DataFrame()
     )
-    histogram_keys = frozenset[str]().union(*(r.histograms for r in requests))
-    histograms_df = (
-        _read(
-            _Read(PanelRead.HISTOGRAMS),
-            lambda: build_histograms_dataframe(
-                store.fetch_histograms(
-                    experiment_id,
-                    keys=histogram_keys,
-                    max_steps=HistogramFetchSettings().max_histogram_steps,
-                    run_ids=run_ids,
-                )
-            ),
-        )
-        if histogram_keys
-        else pd.DataFrame()
+    histograms_df = _histograms_frame(
+        store,
+        experiment_id,
+        frozenset[str]().union(*(r.histograms for r in requests)),
+        run_ids,
+        reads.page_size,
     )
     series = {
         request.column: _read(
@@ -598,6 +599,15 @@ def fetch_panel_data(
             functools.partial(_sample_spread_frame, store, experiment_id, request, known_keys, run_ids),
         )
         for request in spread_requests
+    }
+    lists = {
+        models.artifact_list_column(keys, prefixes): _read(
+            _Read(PanelRead.ARTIFACT_LISTS),
+            functools.partial(_artifact_list_frame, store, experiment_id, keys, prefixes, run_ids),
+        )
+        for keys, prefixes in {
+            (r.artifacts, r.artifact_prefixes) for r in by_reading[models.ArtifactReading.LISTED]
+        }
     }
     windows = {
         window: _artifact_window_frame(store, experiment_id, window, run_ids)
@@ -615,15 +625,26 @@ def fetch_panel_data(
     )
     read_anything = (
         any(not frame.run_id.empty for frame in metrics.values())
-        or not (artifacts_df.empty and hparams_df.empty and histograms_df.empty and contexts.empty)
-        or any(not frame.empty for frame in (*series.values(), *windows.values()))
+        or not all(
+            frame.empty for frame in (artifacts_df, latest_artifacts_df, hparams_df, histograms_df, contexts)
+        )
+        or any(not frame.empty for frame in (*series.values(), *lists.values(), *windows.values()))
     )
     # Read once, not by each chart that wants it, so `LineChart`/`ImageChart` can label a run by its name instead of
     # its bare id -- `table_chart.py`'s default "runs" mode explicitly excludes this column, since it isn't a real
     # metric/hparam. Only the runs read need a name.
     run_names = reads.run_names(experiment_id, run_ids) if read_anything else pd.DataFrame()
     return PanelData(
-        metrics, artifacts_df, hparams_df, histograms_df, series, run_names, wide, windows, contexts
+        metrics=metrics,
+        artifacts=artifacts_df,
+        latest_artifacts=latest_artifacts_df,
+        hparams=hparams_df,
+        histograms=histograms_df,
+        series=series | lists,
+        run_names=run_names,
+        wide=wide,
+        windows=windows,
+        contexts=contexts,
     )
 
 
@@ -648,6 +669,121 @@ def build_run_contexts_dataframe(contexts: Iterable[models.RunContext]) -> pd.Da
     )
 
 
+def _artifacts_frame(
+    store: DataStore[...],
+    experiment_id: int,
+    requests: Sequence[models.DataRequest],
+    run_ids: frozenset[int] | None,
+    *,
+    latest: bool = False,
+) -> pd.DataFrame:
+    """
+    The artifacts `requests` name, by key and prefix: every one, or those at the steps a run logged its `latest` of a key at.
+
+    Those of every key at such a step, not of its own latest alone, as a picture is drawn with the overlays of its step.
+    """
+    keys = frozenset[str]().union(*(r.artifacts for r in requests))
+    prefixes = frozenset[str]().union(*(r.artifact_prefixes for r in requests))
+    if not keys and not prefixes:
+        return pd.DataFrame()
+
+    def fetch() -> pd.DataFrame:
+        steps: dict[int, set[int]] = {}
+        if latest:
+            ends = store.artifact_ends(experiment_id, keys=keys, key_prefixes=prefixes, run_ids=run_ids)
+            for (run_id, _), logged in ends.items():
+                steps.setdefault(run_id, set()).add(logged.last)
+        found = build_artifacts_dataframe(
+            store.fetch_artifacts(
+                experiment_id,
+                keys=keys,
+                key_prefixes=prefixes,
+                run_ids=run_ids,
+                steps=frozenset[int]().union(*steps.values()) if latest else None,
+            )
+        )
+        return _at_own_steps(found, steps) if latest else found
+
+    return _read(_Read(PanelRead.ARTIFACTS), fetch)
+
+
+def _at_own_steps(artifacts: pd.DataFrame, steps: Mapping[int, Collection[int]]) -> pd.DataFrame:
+    """The rows of `artifacts` at the steps wanted of their own run: a read of several runs' steps reads each at them all."""
+    if artifacts.empty:
+        return artifacts
+    own = [
+        step in steps.get(run, ()) for run, step in zip(artifacts["run_id"], artifacts["step"], strict=True)
+    ]
+    return artifacts[own]
+
+
+def _artifact_list_frame(
+    store: DataStore[...],
+    experiment_id: int,
+    keys: frozenset[str],
+    key_prefixes: frozenset[str],
+    run_ids: frozenset[int] | None,
+) -> pd.DataFrame:
+    """One row per (run_id, step), with `artifact_list_column` holding the artifacts logged there."""
+    by_row: dict[tuple[int, int], list[models.ListedArtifact]] = {}
+    column = models.artifact_list_column(keys, key_prefixes)
+    for listed in store.list_artifacts(experiment_id, keys=keys, key_prefixes=key_prefixes, run_ids=run_ids):
+        by_row.setdefault((listed.run_id, listed.step), []).append(listed)
+    return pd.DataFrame.from_records(
+        {models.MetricColumn.RUN_ID: run_id, models.MetricColumn.STEP: step, column: tuple(listed)}
+        for (run_id, step), listed in by_row.items()
+    )
+
+
+def _histograms_frame(
+    store: DataStore[...],
+    experiment_id: int,
+    keys: frozenset[str],
+    run_ids: frozenset[int] | None,
+    most_runs: int,
+) -> pd.DataFrame:
+    """
+    The histograms of the newest `most_runs` runs that logged each of `keys`, and a row for each of the rest that did.
+
+    A histogram is the most expensive thing a panel reads, so which runs logged one is found first, without reading any.
+    """
+    if not keys:
+        return pd.DataFrame()
+
+    def fetch() -> pd.DataFrame:
+        logged: dict[str, list[int]] = {}
+        for mark in sorted(
+            store.series_marks(experiment_id, SeriesKind.HISTOGRAMS, keys, run_ids=run_ids), reverse=True
+        ):
+            logged.setdefault(mark.key, []).append(mark.run_id)
+        # The keys of one set of runs are read together, which is every key a run logs alongside the others.
+        alike: dict[frozenset[int], set[str]] = {}
+        for key, runs in logged.items():
+            alike.setdefault(frozenset(runs[:most_runs]), set()).add(key)
+        drawn = build_histograms_dataframe(
+            histogram
+            for runs, of_them in alike.items()
+            for histogram in store.fetch_histograms(
+                experiment_id,
+                keys=frozenset(of_them),
+                max_steps=HistogramFetchSettings().max_histogram_steps,
+                run_ids=runs,
+            )
+        )
+        rest = pd.DataFrame.from_records(
+            {
+                models.MetricColumn.RUN_ID: run_id,
+                models.MetricColumn.STEP: 0,
+                models.histogram_logged_column(key): True,
+            }
+            for key, runs in logged.items()
+            for run_id in runs[most_runs:]
+        )
+        return merge_by_step(drawn, rest)
+
+    return _read(_Read(PanelRead.HISTOGRAMS), fetch)
+
+
 def _artifact_window_frame(
     store: DataStore[...],
     experiment_id: int,
@@ -657,12 +793,17 @@ def _artifact_window_frame(
     """
     A row for each step `window.key` logged, by run, and the window's artifacts at the steps it selects alone.
 
-    What the steps cost to list grows with the steps logged, but a step is two numbers, not an artifact.
+    What the steps cost to list grows with the steps logged, but a step is two numbers, not an artifact. A window at an end
+    of each run finds the two ends alone.
     """
-    logged = _read(
-        _Read(PanelRead.ARTIFACT_STEPS),
-        lambda: store.artifact_steps(experiment_id, key=window.key, run_ids=run_ids),
-    )
+
+    def steps_logged() -> dict[int, list[int]]:
+        if not window.at_an_end:
+            return store.artifact_steps(experiment_id, key=window.key, run_ids=run_ids)
+        ends = store.artifact_ends(experiment_id, keys=frozenset({window.key}), run_ids=run_ids)
+        return {run_id: sorted({span.first, span.last}) for (run_id, _), span in ends.items()}
+
+    logged = _read(_Read(PanelRead.ARTIFACT_STEPS), steps_logged)
     steps = pd.DataFrame.from_records(
         [
             {"run_id": run_id, "step": step, models.artifact_logged_column(window.key): True}
@@ -690,11 +831,7 @@ def _artifact_window_frame(
     )
     if artifacts.empty:
         return steps
-    own = [
-        step in selected.get(run, ())
-        for run, step in zip(artifacts["run_id"], artifacts["step"], strict=True)
-    ]
-    return steps.merge(artifacts[own], on=["run_id", "step"], how="outer")
+    return steps.merge(_at_own_steps(artifacts, selected), on=["run_id", "step"], how="outer")
 
 
 def build_series_band_dataframe(
@@ -778,31 +915,64 @@ class DrawnFrom(typing.NamedTuple):
 
 def _stamped_request(chart: models.ChartInstance[Any, Any]) -> models.DataRequest | None:
     """
-    What `chart` asks for, if it can be told unchanged by its metrics' marks, its hyperparameters and its runs.
+    What `chart` asks for, if it can be told unchanged by its series' marks, its hyperparameters and its runs.
 
-    Not one that reads only a value per run, which costs what its marks would. Nor one of artifacts, histograms, series
-    bands or run contexts, which have no marks. Nor one whose settings no longer validate: it fails as its panel is read.
+    Not one that reads only a value per run, which costs what its marks would. Nor one of series bands or run contexts,
+    which have no marks. Nor one whose settings no longer validate: it fails as its panel is read.
     """
     try:
         request = chart.data_request()
     except (ValidationError, models.UnknownChartTypeError):
         return None
     reductions = (request.reductions.default, *request.reductions.by_column.values())
-    unmarked = (
-        request.artifacts,
-        request.artifact_prefixes,
-        request.artifact_windows,
-        request.histograms,
-        request.series,
-        request.run_context,
-    )
-    return request if any(r.reads_every_step for r in reductions) and not any(unmarked) else None
+    marked = any(r.reads_every_step for r in reductions) and not request.series and not request.run_context
+    return request if marked else None
 
 
 def _marked_columns(request: models.DataRequest, known_keys: Collection[str]) -> set[str]:
     """The metrics whose marks say whether what `request` reads has changed: those it draws, and those whose samples it does."""
     drawn = _metric_columns(request, known_keys) or set[str]()
     return drawn.union(*(spread.metrics(known_keys) for spread in request.spreads))
+
+
+@dataclass(frozen=True)
+class _Marked:
+    """The series whose marks say whether what a request reads has changed."""
+
+    series: Mapping[SeriesKind, frozenset[str]]
+    """Each kind's, by key."""
+    families: frozenset[str]
+    """The artifacts it reads by the start of their key."""
+
+    @classmethod
+    def of(cls, request: models.DataRequest, known_keys: Collection[str]) -> _Marked:
+        """What `request` reads, the experiment having logged the metrics `known_keys`."""
+        windows = request.artifact_windows
+        metrics = set(known_keys) if request.every_metric else _marked_columns(request, known_keys)
+        return cls(
+            series={
+                SeriesKind.METRICS: frozenset(metrics) - frozenset(models.MetricColumn),
+                SeriesKind.HISTOGRAMS: request.histograms,
+                SeriesKind.ARTIFACTS: request.artifacts.union(*({w.key, *w.with_keys} for w in windows)),
+            },
+            families=request.artifact_prefixes.union(*(w.with_prefixes for w in windows)),
+        )
+
+
+def _marks_of(
+    store: DataStore[...], experiment_id: int, marked: Collection[_Marked], run_ids: frozenset[int] | None
+) -> tuple[dict[SeriesKind, list[SeriesMark]], dict[str, list[FamilyMark]]]:
+    """The marks of all that is `marked`, in order: each kind of series', and each family of artifacts' by its prefix."""
+    series = {
+        kind: sorted(store.series_marks(experiment_id, kind, keys, run_ids=run_ids))
+        for kind in SeriesKind
+        if (keys := frozenset[str]().union(*(m.series[kind] for m in marked)))
+    }
+    families = {
+        prefix: sorted(store.artifact_family_marks(experiment_id, prefix, run_ids=run_ids))
+        for prefix in frozenset[str]().union(*(m.families for m in marked))
+    }
+    return series, families
 
 
 def chart_stamps(
@@ -817,7 +987,7 @@ def chart_stamps(
 
     A live update asks this of every chart on screen before it reads any, as reading a chart of long series only to find
     it unchanged costs as much as drawing it. It covers all a frame is made of: how far each of its series has been
-    written (`DataStore.metric_series_marks`), and the names and hyperparameters of its runs. It must be taken *before*
+    written (`DataStore.series_marks`, `artifact_family_marks`), and the names and hyperparameters of its runs. It must be taken *before*
     the data is read, so what is logged between the two makes it differ next time. It can differ where nothing drawn has
     (a batch sent twice), which `chart_data_fingerprint` settles once the data is read.
 
@@ -838,33 +1008,33 @@ def chart_stamps(
         )
         # One over too many metrics' history is refused, not read (`fetch_panel_data`): there is nothing to save it.
         made_of = {r: parts for r, parts in made_of.items() if _history_width(r, known) <= limit}
-        columns = {
-            request: set(known) if request.every_metric else _marked_columns(request, known)
-            for request in made_of
-        }
-        marks = _read(
+        marked = {request: _Marked.of(request, known) for request in made_of}
+        series, families = _read(
             _Read(PanelRead.SERIES_MARKS),
-            functools.partial(
-                store.metric_series_marks,
-                experiment_id,
-                frozenset[str]().union(*columns.values()) - frozenset(models.MetricColumn),
-                run_ids=run_ids,
-            ),
+            functools.partial(_marks_of, store, experiment_id, marked.values(), run_ids),
         )
         hparams = (
             sorted((h.run_id, h.raw_hparams) for h in store.fetch_hyperparams(experiment_id, run_ids=run_ids))
             if any(r.hparams or r.hparam_patterns for r in made_of)
             else list[tuple[int, str]]()
         )
-        runs = reads.run_names(experiment_id, run_ids) if marks or hparams else pd.DataFrame()
+        runs = (
+            reads.run_names(experiment_id, run_ids)
+            if hparams or any((*series.values(), *families.values()))
+            else pd.DataFrame()
+        )
         called = (
             dict[int, str]() if runs.empty else runs.set_index("run_id")[models.RUN_NAME_COLUMN].to_dict()
         )
         for request, parts in made_of.items():
-            own = sorted(mark for mark in marks if mark.key in columns[request])
+            own = [
+                [mark for mark in marks if mark.key in marked[request].series[kind]]
+                for kind in SeriesKind
+                for marks in [series.get(kind, [])]
+            ] + [marks for prefix, marks in sorted(families.items()) if prefix in marked[request].families]
             parts += [
                 (experiment_id, names.get(experiment_id)),
-                [(*mark, called.get(mark.run_id)) for mark in own],
+                [[(*mark, called.get(mark.run_id)) for mark in marks] for marks in own],
                 [(*own_hparams, called.get(own_hparams[0])) for own_hparams in hparams]
                 if request.hparams or request.hparam_patterns
                 else None,

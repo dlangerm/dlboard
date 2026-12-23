@@ -41,11 +41,17 @@ pulls that section's body into the GitHub release notes and publishes both distr
   Show and Hide left the bar for the eye in the list's header, which draws or hides every run the list's filters let through, as the checkbox beside it selects them; it is faint while only some are drawn.
 * **A live update no longer reads the charts that nothing was logged to.**
   It used to read every open panel whole to find which of its charts had changed, so a page of long runs cost the server as much every 30 seconds as it did to open, for each viewer, whenever anything at all was logged to the experiment.
-  Now it asks the database how far each series on screen has been written, which costs the same however long the runs are, and reads only the charts whose series were logged to.
+  Now it asks the database how far each metric, histogram and artifact series on screen has been written, which costs the same however long the runs are, and reads only the charts whose series were logged to.
   A run resumed from a checkpoint, which logs behind where it had got to, is still drawn as it goes.
   Noticing that costs each logged batch one more index probe per metric: a few milliseconds for a batch of 200 metrics.
-  Charts of artifacts, histograms and series bands are read as before.
-  The upgrade adds a column to the runs table (`rewrites`), and a `DataStore` plugin not built on `SQLStoreBase` needs a `metric_series_marks`.
+  A series band is read as before.
+  The upgrade adds a column to the runs table (`rewrites`), and a `DataStore` plugin not built on `SQLStoreBase` needs a `series_marks` and an `artifact_family_marks`.
+* **Charts of histograms and files no longer read what they do not show.**
+  A histogram chart reads only the newest runs it draws, rather than every run on the page: 1.5 s became 0.3 s for 100 runs of 1,000 steps.
+  A table with a row per run reads each run's latest file alone, rather than all it ever logged under the key: 3.6 s became 0.1 s for the same runs.
+  A file list of more than 500 files sends the browser the page it is on, not every file (14 MB for 100,000 of them); it is still sorted and filtered over all of them, by the server, with fewer kinds of filter than a short list has.
+  A chart of files by the start of their key (`checkpoints/`) no longer reads every artifact of the experiment to find them, and a console opens without listing every chunk its runs printed.
+  A `DataStore` plugin not built on `SQLStoreBase` needs an `artifact_ends` and a `list_artifacts`, and a chart plugin that asks for `DataRequest.histograms` is handed the newest `RenderContext.page_size` runs of them, with the rest marked in `models.histogram_logged_column(key)`.
 * **A line chart sends the browser only the points it draws.**
   Each run used to be filled in at every step any other run was drawn at, for the hover card to name every run's nearest value, so a chart of 20 runs that log at different steps sent some 60 numbers for each point on it.
   The browser now finds the nearest value itself, so the hover card says what it did, and a panel of 20 long runs sends a fifth to a twenty-fifth of what it used to when it opens or a live update redraws it.

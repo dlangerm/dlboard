@@ -31,6 +31,10 @@ from dlboard import models
 from dlboard.conftest import Clock, StoreBackend, seed_runs
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.bar_chart import BarChart
+from dlboard.plugins.charts.console import ConsoleChart
+from dlboard.plugins.charts.file_list import FileListChart
+from dlboard.plugins.charts.histogram import HistogramChart
+from dlboard.plugins.charts.image_series import ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.plugins.charts.sample_spread import SampleSpreadChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
@@ -52,9 +56,13 @@ if TYPE_CHECKING:
 
     from dlboard.plugins.data_stores.postgres import PostgresStore
 
-pytestmark = pytest.mark.postgres
+pytestmark = [pytest.mark.postgres, pytest.mark.usefixtures("_plain_artifact_urls")]
 
 BarChart.register(allow_override=True)
+ConsoleChart.register(allow_override=True)
+FileListChart.register(allow_override=True)
+HistogramChart.register(allow_override=True)
+ImageChart.register(allow_override=True)
 LineChart.register(allow_override=True)
 SeriesBandChart.register(allow_override=True)
 SampleSpreadChart.register(allow_override=True)
@@ -103,9 +111,29 @@ _SAMPLES = PanelInstance[pd.DataFrame, object](
     name="samples",
     charts=[ChartInstance(chart_type=SampleSpreadChart.name, parameters={"metrics": ["loss"]})],
 )
+_FILES = PanelInstance[pd.DataFrame, object](
+    name="files",
+    charts=[
+        ChartInstance(
+            chart_type=TableChart.name,
+            parameters={"show_metrics": [], "show_hparams": [], "show_artifacts": ["im*"]},
+        ),
+        ChartInstance(chart_type=ConsoleChart.name, parameters={"key": "img"}),
+    ],
+)
+"""What shows one artifact of each run: a table of its latest, and a console on its newest chunk."""
+_HISTORIES = PanelInstance[pd.DataFrame, object](
+    name="histories",
+    charts=[
+        ChartInstance(chart_type=HistogramChart.name, parameters={"key": "grad"}),
+        ChartInstance(chart_type=ImageChart.name, parameters={"key": "img"}),
+        ChartInstance(chart_type=FileListChart.name, parameters={"key": "img"}),
+    ],
+)
 _LOADS: dict[str, Callable[[PostgresStore, int], object]] = {
     "the band of every metric": lambda s, e: fetch_panel_data(s, e, _BAND, run_ids=None),
     "the latest of a metric pattern": lambda s, e: fetch_panel_data(s, e, _PATTERN_TABLE, run_ids=None),
+    "the latest artifact of each run": lambda s, e: fetch_panel_data(s, e, _FILES, run_ids=None),
     "the column catalog": lambda s, e: ColumnCatalog.load(s, e),
     "metric keys": lambda s, e: s.summarize_metric_keys(e),
     "histogram keys": lambda s, e: s.summarize_histogram_keys(e),
@@ -136,6 +164,8 @@ _SHOWN_LOADS: dict[str, Callable[[PostgresStore, int, frozenset[int]], object]] 
     "a panel of bars of the latest": lambda s, e, shown: fetch_panel_data(s, e, _RUN_SUMMARIES[0], shown),
     "a table of every metric's mean": lambda s, e, shown: fetch_panel_data(s, e, _RUN_SUMMARIES[1], shown),
     "a panel of lines": lambda s, e, shown: fetch_panel_data(s, e, _LINES, shown),
+    "the latest artifact of each run": lambda s, e, shown: fetch_panel_data(s, e, _FILES, shown),
+    "a panel of histories": lambda s, e, shown: fetch_panel_data(s, e, _HISTORIES, shown),
     "a panel of samples": lambda s, e, shown: fetch_panel_data(s, e, _SAMPLES, shown),
 }
 
@@ -432,7 +462,7 @@ def test_a_line_of_a_series_too_long_to_slice_reads_no_more_for_an_experiment_th
     )
 
 
-@pytest.mark.parametrize("panel", [_LINES, _SAMPLES], ids=lambda panel: panel.name)
+@pytest.mark.parametrize("panel", [_LINES, _SAMPLES, _HISTORIES], ids=lambda panel: panel.name)
 def test_a_poll_that_finds_nothing_changed_reads_no_more_for_an_experiment_that_trained_longer(
     store: PostgresStore, panel: PanelInstance[pd.DataFrame, object]
 ) -> None:

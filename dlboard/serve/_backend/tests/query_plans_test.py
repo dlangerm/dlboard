@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from dlboard import models
 from dlboard.conftest import Statement, StoreBackend, recorded_statements
 from dlboard.models import MetricReduction, StepRange
+from dlboard.serve._backend._series_marks import SeriesKind
 from dlboard.serve._custodian import NewWorkItem
 
 if TYPE_CHECKING:
@@ -48,7 +49,16 @@ _COUNTED_BY_PAGE = "(page_id, run_id)"
 _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     "summarize_metric_keys": lambda s, e: s.summarize_metric_keys(e),
     "summarize_metric_steps": lambda s, e: s.summarize_metric_steps(e, frozenset({"loss"})),
-    "metric_series_marks": lambda s, e: s.metric_series_marks(e, frozenset({"loss"}), run_ids=None),
+    "series_marks, of metrics": lambda s, e: s.series_marks(
+        e, SeriesKind.METRICS, frozenset({"loss"}), run_ids=None
+    ),
+    "series_marks, of histograms": lambda s, e: s.series_marks(
+        e, SeriesKind.HISTOGRAMS, frozenset({"grad"}), run_ids=None
+    ),
+    "series_marks, of artifacts": lambda s, e: s.series_marks(
+        e, SeriesKind.ARTIFACTS, frozenset({"img"}), run_ids=None
+    ),
+    "artifact_family_marks": lambda s, e: s.artifact_family_marks(e, "im", run_ids=None),
     "fetch_series_band": lambda s, e: s.fetch_series_band(e, groups={"loss": ""}, run_ids=None, grid=4),
     "fetch_sample_spread": lambda s, e: s.fetch_sample_spread(
         e, keys=frozenset({"loss"}), run_ids=None, grid=4
@@ -69,6 +79,14 @@ _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     ),
     "fetch_artifacts, a set of steps": lambda s, e: list(
         s.fetch_artifacts(e, keys=frozenset({"img"}), run_ids=None, steps=frozenset({0, 8, 16, 49}))
+    ),
+    "fetch_artifacts, a family of keys": lambda s, e: list(
+        s.fetch_artifacts(e, key_prefixes=frozenset({"im"}), run_ids=None)
+    ),
+    "list_artifacts": lambda s, e: s.list_artifacts(e, key_prefixes=frozenset({"im"}), run_ids=None),
+    "artifact_ends": lambda s, e: s.artifact_ends(e, keys=frozenset({"img"}), run_ids=None),
+    "artifact_ends, of a family of keys": lambda s, e: s.artifact_ends(
+        e, key_prefixes=frozenset({"im"}), run_ids=None
     ),
     "artifact_steps": lambda s, e: s.artifact_steps(e, key="img", run_ids=None),
     "get_runs, the newest": lambda s, e: list(s.get_runs(e, limit=20, run_ids=None)),

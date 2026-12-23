@@ -22,13 +22,13 @@ from dlboard.models import (
     ValidJsonTypes,
     artifact_column,
     artifact_fname_column,
-    artifact_keys_in,
     artifact_logged_column,
     artifact_tags_column,
     histogram_column,
 )
 from dlboard.models._view import ChartInstance, ChartType, ChartTypeRegistry, ColumnKind, PanelInstance
 from dlboard.plugins.charts.file_list import FileListChart
+from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.image_series import IMAGE_WINDOW_STEPS, ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.plugins.charts.sample_spread import SampleSpreadChart
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 LineChart.register(allow_override=True)
 FileListChart.register(allow_override=True)
 ImageChart.register(allow_override=True)
+HistogramChart.register(allow_override=True)
 TableChart.register(allow_override=True)
 SampleSpreadChart.register(allow_override=True)
 SeriesBandChart.register(allow_override=True)
@@ -351,7 +352,81 @@ def test_an_image_chart_is_handed_every_step_but_a_window_of_pictures_and_a_char
 
     assert imaged[artifact_logged_column("img")].notna().sum() == steps
     assert imaged[artifact_column("img")].notna().sum() == IMAGE_WINDOW_STEPS
-    assert listed[artifact_column("img")].notna().sum() == steps
+    assert listed[models.artifact_list_column({"img"}, ())].map(len).sum() == steps
+
+
+@pytest.mark.usefixtures("_plain_artifact_urls")
+def test_a_table_of_runs_reads_each_runs_latest_file_with_the_overlays_of_its_step(
+    store: SQLLiteStore, experiment_id: int
+) -> None:
+    """Not the history of a file it shows one of, and the overlay the picture is drawn with though a later one was logged."""
+    early, late = (store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(2))
+    overlay = models.overlay_key("eval/img", "boxes")
+    logged = [(early, "eval/img", range(3)), (late, "eval/img", range(6)), (late, overlay, range(5, 8))]
+    store.log_artifact_refs(
+        models.Artifact(
+            key=key,
+            fname="a",
+            run_id=run,
+            experiment_id=experiment_id,
+            step=step,
+            ref=f"r://{run}/{key}/{step}",
+        )
+        for run, key, steps in logged
+        for step in steps
+    )
+    for pattern in ("eval/img", "eval/*"):
+        table = ChartInstance[pd.DataFrame, object](
+            chart_type="table",
+            parameters={"show_metrics": [], "show_hparams": [], "show_artifacts": [pattern]},
+        )
+
+        df = _frame(store, experiment_id, PanelInstance[pd.DataFrame, object](name="p", charts=[table]))
+
+        pictures = df[df[artifact_column("eval/img")].notna()]
+        assert list(zip(pictures["run_id"], pictures["step"], strict=True)) == [(early, 2), (late, 5)]
+        assert pictures[artifact_column(overlay)].notna().tolist() == [False, True]
+
+
+def test_a_histogram_chart_reads_only_the_newest_runs_it_draws_and_knows_of_how_many(
+    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = [store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(5)]
+    for run in runs[:4]:  # the newest logged none
+        store.log_metrics(
+            [
+                models.LoggedMetrics(
+                    metrics={},
+                    histograms={"grad": models.Histogram(edges=[0.0, 1.0], counts=[1])},
+                    step=0,
+                    experiment_id=experiment_id,
+                    run_id=run,
+                    timestamp_utc=_TS,
+                )
+            ]
+        )
+    chart = ChartInstance[pd.DataFrame, object](chart_type="histogram", parameters={"key": "grad"})
+    read = list[frozenset[int] | None]()
+    fetch = store.fetch_histograms
+
+    def spy(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+        read.append(kwargs["run_ids"])
+        return fetch(*args, **kwargs)
+
+    monkeypatch.setattr(store, "fetch_histograms", spy)
+
+    df = panel_data.fetch_panel_data(
+        store,
+        experiment_id,
+        PanelInstance[pd.DataFrame, object](name="p", charts=[chart]),
+        run_ids=None,
+        reads=panel_data.ExperimentReads(store, page_size=2),
+    ).for_chart(chart)
+
+    assert read == [frozenset(runs[2:4])]
+    assert df.loc[df[histogram_column("grad")].notna(), "run_id"].tolist() == runs[2:4]
+    drawn = str(chart.render(df, models.RenderContext(page_size=2)))
+    assert "Showing the 2 most recent of 4 runs" in drawn
 
 
 @pytest.mark.usefixtures("_plain_artifact_urls")
@@ -387,7 +462,8 @@ def test_a_file_list_of_a_key_prefix_fetches_every_key_under_it_including_later_
     later = _frame(store, experiment_id, panel)
 
     def files(df: pd.DataFrame) -> set[str]:
-        return set(artifact_keys_in(df.columns, "", prefix=True))
+        column = models.artifact_list_column((), {"ckpt/"})
+        return {file.key for listed in df[column] for file in listed}
 
     assert files(first) == {"ckpt/a"}
     assert files(later) == {"ckpt/a", "ckpt/c"}

@@ -195,7 +195,8 @@ def fetch_open_panel_dataframes(
         and at.index is not None
         and at.index < len(panel.charts)
     }
-    reads = panel_data.ExperimentReads(store)  # its metric names and run names, read once for every panel
+    # Its metric names and run names, read once for every panel.
+    reads = panel_data.ExperimentReads(store, paging.sizes.charts)
     ok = True
     try:
         stamps = panel_data.chart_stamps(store, scope, on_screen.values(), names, reads)

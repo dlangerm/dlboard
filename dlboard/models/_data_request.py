@@ -79,7 +79,8 @@ class ArtifactWindow:
 
     For a chart whose read would otherwise grow with the steps logged (an image chart's slider, a Plotly template's
     data): its panel lists every step `key` logged, by run, without their artifacts, and reads the artifacts of the
-    window's steps alone. A step is two numbers, not an artifact.
+    window's steps alone. A step is two numbers, not an artifact. A window at each run's first or latest step (`at_an_end`)
+    needs only those two found.
     """
 
     key: str
@@ -89,6 +90,11 @@ class ArtifactWindow:
     """Other keys read at the window's steps (an image's layers)."""
     with_prefixes: frozenset[str] = frozenset()
     """Keys starting with these, read at the window's steps (the overlays logged over an image)."""
+
+    @property
+    def at_an_end(self) -> bool:
+        """Whether a run's first and last step are all the window needs of the steps logged."""
+        return self.at in {WindowAt.LATEST, WindowAt.EARLIEST}
 
     def selected(self, logged: dict[int, list[int]]) -> dict[int, set[int]]:
         """The steps of each run the window reads, of the ones each `logged` (in order, by run)."""
@@ -102,6 +108,23 @@ class ArtifactWindow:
                 return {run: {steps[0]} for run, steps in logged.items() if steps}
             case WindowAt.THINNED:
                 return {run: set(thinned(steps, self.steps)) for run, steps in logged.items() if steps}
+
+
+class ArtifactReading(StrEnum):
+    """How much of the artifacts a chart asks for it is handed."""
+
+    EVERY = "every"
+    """Every one, at the step it was logged at."""
+    LATEST = "latest"
+    """
+    Each run's latest under each key, with what else asked for was logged at its step (its overlays): for a chart that shows
+    a run's file, not its history.
+    """
+    LISTED = "listed"
+    """
+    Every one, as a `ListedArtifact` in one column (`artifact_list_column`): only what orders, filters and links it, for a
+    chart of every file a run logged that shows a page of them.
+    """
 
 
 @dataclasses.dataclass(frozen=True)
@@ -148,10 +171,15 @@ class DataRequest:
     (`checkpoints/`) rather than named keys. A prefix is literal: a `*` or `#` in it is part of the key.
     """
 
+    artifact_reading: ArtifactReading = ArtifactReading.EVERY
+    """How much of the artifacts asked for the chart is handed. A chart with `artifact_windows` reads through them instead."""
+
     histograms: frozenset[str] = frozenset()
     """
     The logged histogram keys drawn. There is no "every histogram": a histogram is the most expensive thing a panel
     reads, so a chart names the ones it draws.
+    The newest runs that logged one are read, as many as the viewer's page of charts holds (`RenderContext.page_size`);
+    `histogram_logged_column` marks the rest.
     """
 
     series: frozenset[SeriesBandRequest] = frozenset()

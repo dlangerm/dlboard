@@ -223,10 +223,14 @@ Subclass `ChartType` and implement its abstract methods:
     A pattern is read whole, one small row per run, and the chart narrows it itself.
   - `artifacts` and `artifact_prefixes` — the artifact keys drawn, by name, and every artifact whose key starts with one of the prefixes, for a chart that lists a whole family (every `checkpoints/...` key) including keys logged later.
     A prefix is literal: a `*` or `#` in it is part of the key.
+  - `artifact_reading` — how much of those artifacts the chart is handed: `EVERY` one (the default), each run's `LATEST` under each key with what else of them was logged at its step (a picture's overlays), for a chart that shows a run's file rather than its history (a table with a row per run), or all of them `LISTED`.
+    A `LISTED` frame has one column, `artifact_list_column(keys, key_prefixes)`, whose cell for a step is a tuple of `ListedArtifact`s: only what orders, filters and links a file (`dlboard.serve.artifact_url`), for a chart that lists every file and shows a page of them.
+    Send the browser a page of a long list, not the list: `plugins/charts/file_list.py` answers ag-grid's infinite row model from `DataStore.list_artifacts`.
   - `artifact_window` — an `ArtifactWindow(key, steps)`, for a chart that shows one step of its artifacts at a time (the image chart's slider): its artifacts are read at only the first `steps` of the steps `key` logged, and its frame has a row for every step `key` logged, marked `True` in `artifact_logged_column(key)`, whether or not the step's artifacts were read.
     The chart reads further windows itself as the viewer moves (`DataStore.artifact_steps`, and `fetch_artifacts(..., steps=StepRange(first, last))`), so what it reads does not grow with the steps logged.
   - `histograms` — the logged histogram keys the chart shows.
     A chart always names them: there is no "every histogram", because a histogram is the most expensive thing a panel reads.
+    Only the newest runs that logged one are read, as many as the viewer's page of charts holds (`context.page_size`), and each of the rest has a row marked `True` in `histogram_logged_column(key)`, for a chart to say how many there are.
     A field naming one is a `ColumnKind.HISTOGRAM` in `field_column_kinds()`.
   - `series` — the spread of many metrics' values, as a set of `SeriesBandRequest`s: the patterns they match, a grid of at most `grid` cells of steps, the newest `runs` runs, and optionally `group_by`, which wildcards of the pattern name a metric's group.
     The panel reads each spread for the chart instead of each metric, as a `SeriesBand` per run, group and step in the column `request.column`, whose cell for a step is a tuple with a band for each group.

@@ -158,6 +158,20 @@ def histogram_column(key: str) -> str:
     return f"{_column_affixes.HISTOGRAM_COLUMN_PREFIX}{key}"
 
 
+def histogram_logged_column(key: str) -> str:
+    """
+    The panel-dataframe column marking, `True`, a row of each run that logged histogram `key` but is not drawn, so not read.
+
+    A chart draws the newest runs, and says of how many.
+    """
+    return f"{_column_affixes.HISTOGRAM_LOGGED_COLUMN_PREFIX}{key}"
+
+
+def artifact_list_column(keys: Iterable[str], key_prefixes: Iterable[str]) -> str:
+    """The panel-dataframe column holding, at each step of a run, a tuple of the `ListedArtifact`s logged there under these."""
+    return f"{_column_affixes.ARTIFACT_LIST_COLUMN_PREFIX}{json.dumps([sorted(keys), sorted(key_prefixes)])}"
+
+
 def slice_low_column(metric: str) -> str:
     """
     The panel-dataframe column of the lowest value in each slice of `metric`'s steps (`MetricReduction.SLICED`).
@@ -197,6 +211,7 @@ def artifact_logged_column(key: str) -> str:
     The panel-dataframe column marking each step `key` logged an artifact at, `True`, for a chart reading a window of them.
 
     Its URL, tags and file name are read only for the steps of the window (`ArtifactWindow`): this says where the rest are.
+    Of a window at each run's first or latest step alone, only those two are marked, however many are between.
     """
     return f"{artifact_column(key)}{_column_affixes.ARTIFACT_LOGGED_SUFFIX}"
 
@@ -231,9 +246,13 @@ def column_kind(column: str) -> ColumnKind:
     """
     if column.startswith(_column_affixes.HPARAM_COLUMN_PREFIX):
         return ColumnKind.HPARAM
-    if column.startswith(_column_affixes.ARTIFACT_COLUMN_PREFIX):
+    if column.startswith(
+        (_column_affixes.ARTIFACT_COLUMN_PREFIX, _column_affixes.ARTIFACT_LIST_COLUMN_PREFIX)
+    ):
         return ColumnKind.ARTIFACT
-    if column.startswith(_column_affixes.HISTOGRAM_COLUMN_PREFIX):
+    if column.startswith(
+        (_column_affixes.HISTOGRAM_COLUMN_PREFIX, _column_affixes.HISTOGRAM_LOGGED_COLUMN_PREFIX)
+    ):
         return ColumnKind.HISTOGRAM
     if column.startswith(_column_affixes.SERIES_BAND_COLUMN_PREFIX):
         return ColumnKind.SERIES_BAND

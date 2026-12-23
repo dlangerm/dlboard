@@ -16,6 +16,7 @@ from dlboard.models._tag import TagValue
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping
+    from datetime import datetime
     from pathlib import Path
 
 _log = get_logger(__name__)
@@ -301,3 +302,19 @@ class ArtifactStoreUnavailableError(RuntimeError):
 
 class UnservableArtifactRefError(ValueError):
     """Raised when a linked artifact's `ref` isn't one this server's `ArtifactStore` can serve."""
+
+
+class ListedArtifact(typing.NamedTuple):
+    """
+    One artifact of a long list (`DataStore.list_artifacts`): what tells it from the others, and what its URL is made of.
+
+    Not an `Artifact`: building the model for each of a hundred thousand takes seconds, and a list shows ten.
+    """
+
+    id: int
+    run_id: int
+    step: int
+    key: str
+    ref: str
+    created_at: datetime
+    tags: Mapping[str, TagValue]
