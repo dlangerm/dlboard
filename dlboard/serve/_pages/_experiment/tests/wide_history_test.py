@@ -8,7 +8,6 @@ import pendulum
 import pytest
 
 from dlboard import models
-from dlboard.conftest import props
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts._table_settings import TableRows
 from dlboard.plugins.charts.table_chart import TableChart
@@ -65,9 +64,9 @@ def test_a_chart_of_many_metrics_whole_says_so_and_too_many_are_not_read(  # noq
     panel = PanelInstance[Any, Any](name="p", charts=[table])
 
     data = panel_data.fetch_panel_data(store, experiment_id, panel, run_ids=None)
-    [item] = chart_view.render_panel_charts(panel, data)
+    body = chart_view.chart_body(panel, 0, data, page_size=6)
 
     assert bool(data.metrics) is read
-    shown = str(props(item)["children"])
+    shown = str(body)
     notices = ("reads 3 metrics' history", "Too many metrics to draw whole")
     assert [notice for notice in notices if notice in shown] == [said] * (said is not None)

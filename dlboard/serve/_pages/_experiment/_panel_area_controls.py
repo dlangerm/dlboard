@@ -31,7 +31,7 @@ from dlboard.serve._pages._experiment._page_repository import (
     load_page,
     ref_of,
 )
-from dlboard.serve._pages._experiment._panel_data import drawn_paging, panel_frames
+from dlboard.serve._pages._experiment._panel_data import drawn_paging
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
@@ -140,13 +140,10 @@ def _register_paging(app: Dash) -> None:
                 max_age=_SIZES_COOKIE_MAX_AGE,
                 samesite="Lax",
             )
-        open_panels = _paging.visible_open_panels(page.panels, tab, new_paging)
         return (
-            _panel_view.panel_area_children(
-                panel_frames(store, page, new_paging, open_panels), page, tab, new_paging
-            ),
+            _panel_view.panel_area_children(page, tab, new_paging),
             new_paging.model_dump_json(),
-            open_panels,
+            _paging.visible_open_panels(page.panels, tab, new_paging),
         )
 
     @app.callback(
@@ -191,7 +188,6 @@ def _register_paging(app: Dash) -> None:
             requested = requested.with_charts(name, chart_paging.model_copy(update={"page": number}))
 
         redrawn = changed & set(chart_ctx.loaded or [])
-        frames = panel_frames(store, page, requested, redrawn)
         return (
             [
                 _panel_view.chart_pager(
@@ -203,7 +199,7 @@ def _register_paging(app: Dash) -> None:
                 for pid in slot_ids
             ],
             [
-                _panel_view.render_panel_content(frames, panel_by_name[pid["panel"]], requested)
+                _panel_view.render_panel_content(panel_by_name[pid["panel"]], requested)
                 if pid["panel"] in redrawn
                 else no_update
                 for pid in content_ids
@@ -283,9 +279,8 @@ def register_panel_area_callbacks(app: Dash) -> None:
         paging = drawn_paging(store, page, paging)
         panel_by_name = {p.name: p for p in page.panels}
         rendered = newly_opened & panel_by_name.keys()
-        frames = panel_frames(store, page, paging, rendered)
         outputs = [
-            _panel_view.render_panel_content(frames, panel_by_name[pid["panel"]], paging)
+            _panel_view.render_panel_content(panel_by_name[pid["panel"]], paging)
             if pid["panel"] in rendered
             else no_update
             for pid in opened.panel_ids

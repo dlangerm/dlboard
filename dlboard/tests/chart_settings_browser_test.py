@@ -125,6 +125,9 @@ def test_a_panels_chart_settings_draw_its_charts_but_a_locked_one_keeps_its_own(
     cards.first.hover()
     cards.first.get_by_role("button", name=re.compile("^Lock")).click()
     expect(cards.first.get_by_role("button", name=re.compile("^Locked"))).to_be_visible()  # without a hover
+    expect(cards.locator(".recharts-surface")).to_have_count(
+        2
+    )  # drawn again, not the loaders holding their places
     assert not _drawn_taller(page, cards.first, default + 50)  # its own height again
     assert _height(cards.nth(1)) > default + 100  # the other one still follows its panel
     locked = _saved_view(page).panels[0].charts[0]

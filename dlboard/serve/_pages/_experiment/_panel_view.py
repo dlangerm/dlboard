@@ -1,7 +1,7 @@
 """
 The panel area: the tab bar and toolbar, the active tab's page of panels, and every id they render.
 
-Pure -- handed the page, the paging, and the `PanelFrames` already fetched for its open panels, never a store.
+Pure -- handed the page and the paging, never a store or a chart's data.
 The modals and drawers its buttons open belong to the feature modules, which the experiment page renders once
 beside it.
 """
@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 
     from dash.development.base_component import Component
 
-    from dlboard.serve._pages._experiment._panel_data import ChartFrames, PanelFrames
 
 from dlboard.serve._pages._experiment._chart_view import (
     drag_handle,
@@ -137,12 +136,11 @@ CHART_PAGER_SLOT: Final = PanelPattern("chart-pager-slot")
 
 def render_panel_grid(
     panel: models.PanelInstance[Any, Any],
-    frames: ChartFrames,
     indexes: Sequence[int] | None = None,
     page_size: int = models.DEFAULT_RENDER_CONTEXT.page_size,
 ) -> Component:
-    """Render a panel's charts at `indexes` from data already fetched -- see `render_panel_content`."""
-    items = render_panel_charts(panel, frames, indexes, page_size)
+    """Render the places of a panel's charts at `indexes` -- see `render_panel_content`."""
+    items = render_panel_charts(panel, indexes, page_size)
     # Read by the image series' slider lock (`image_series_lock.js`): which charts move together.
     sync_marker = cast("dict[str, Any]", {"data-dl-panel-sync": "1"} if panel.sync else {})
     match panel.layout:
@@ -168,13 +166,11 @@ def render_panel_grid(
             return dmc.Flex(items, justify="flex-start", gap="lg", wrap="wrap", **sync_marker)
 
 
-def render_panel_content(
-    frames: PanelFrames, panel: models.PanelInstance[Any, Any], paging: _paging.Paging
-) -> Component:
+def render_panel_content(panel: models.PanelInstance[Any, Any], paging: _paging.Paging) -> Component:
     """
-    Render the page of one panel's charts `paging` shows, from `frames`. Only called for panels that are open.
+    Render the page of one panel's charts `paging` shows, each a loader until it is in view (`waiting_body`).
 
-    `frames` must hold the panel's data whenever `paging` shows a chart of it (see `panel_frames`).
+    Only called for panels that are open.
     A page with no chart (paging clamps the page, so only a panel with none, or a filter matching none) says which.
     """
     indexes = _paging.visible_chart_indexes(panel, paging).items
@@ -188,7 +184,7 @@ def render_panel_content(
             ta="center",
             py="md",
         )
-    return render_panel_grid(panel, frames[panel.name], indexes, paging.sizes.charts)
+    return render_panel_grid(panel, indexes, paging.sizes.charts)
 
 
 def _panel_placeholder() -> dmc.Skeleton:
@@ -289,7 +285,7 @@ def panel_header(panel: models.PanelInstance[Any, Any], chart_query: str = "") -
     )
 
 
-def _page_view(frames: PanelFrames, page: BasicExperimentPage, paging: _paging.Paging) -> Component:
+def _page_view(page: BasicExperimentPage, paging: _paging.Paging) -> Component:
     """
     Render the toolbar and the active tab's page of panels. Only open panels get real content.
 
@@ -317,7 +313,7 @@ def _page_view(frames: PanelFrames, page: BasicExperimentPage, paging: _paging.P
 
     tabs = list(group_panels_by_tab(page.panels))
     active_tab = paging.shown_tab(page.panels)
-    area = panel_area(frames, page, active_tab, paging)
+    area = panel_area(page, active_tab, paging)
     panel_actions: list[Component] = [
         _panel_filter(paging),
         _new_panel_popover(),
@@ -440,12 +436,10 @@ def _panel_filter(paging: _paging.Paging) -> dmc.TextInput:
     )
 
 
-def panel_area_children(
-    frames: PanelFrames, page: BasicExperimentPage, tab: str, paging: _paging.Paging
-) -> list[Component]:
+def panel_area_children(page: BasicExperimentPage, tab: str, paging: _paging.Paging) -> list[Component]:
     """The accordion and footer for the page of `tab`'s panels `paging` shows -- all that a page flip re-renders."""
     shown = _paging.visible_panels(page.panels, tab, paging)
-    accordion = _panel_accordion(frames, tab, shown.items, set(paging.opened(page.panels)), paging)
+    accordion = _panel_accordion(tab, shown.items, set(paging.opened(page.panels)), paging)
     no_match = (
         dmc.Text(f"No panels match {paging.panel_q!r}", c="dimmed", size="sm", ta="center", py="xl")
         if paging.panel_q and not shown.items
@@ -454,8 +448,8 @@ def panel_area_children(
     return [no_match, accordion, _panel_footer(shown, _page_size_controls(page, paging))]
 
 
-def panel_area(frames: PanelFrames, page: BasicExperimentPage, tab: str, paging: _paging.Paging) -> html.Div:
-    return html.Div(panel_area_children(frames, page, tab, paging), id=PANEL_AREA_ID)
+def panel_area(page: BasicExperimentPage, tab: str, paging: _paging.Paging) -> html.Div:
+    return html.Div(panel_area_children(page, tab, paging), id=PANEL_AREA_ID)
 
 
 def clamped_paging(page: BasicExperimentPage, tab: str, paging: _paging.Paging) -> _paging.Paging:
@@ -524,7 +518,6 @@ def chart_pager_slot(panel: models.PanelInstance[Any, Any], paging: _paging.Pagi
 
 
 def _panel_accordion(
-    frames: PanelFrames,
     tab: str,
     panels: list[models.PanelInstance[Any, Any]],
     open_set: set[str],
@@ -561,7 +554,7 @@ def _panel_accordion(
                                 className="dl-panel-body",
                                 **{"data-panel-name": p.name},
                                 children=(
-                                    render_panel_content(frames, p, paging)
+                                    render_panel_content(p, paging)
                                     if p.name in open_set
                                     else _panel_placeholder()
                                 ),
@@ -687,7 +680,7 @@ def resolved_paging(
     page: BasicExperimentPage, paging: _paging.Paging, *, focus_chart: str | None = None
 ) -> _paging.Paging:
     """
-    The `paging` `accordion_view` renders `page` with, which is also what its `PanelFrames` must be fetched for.
+    The `paging` `accordion_view` renders `page` with, which is also what the charts on it are read for.
 
     `focus_chart` (a `ChartInstance.id`, from a `?chart=` deep link) opens that chart's panel and
     tab -- see `_focus_on_chart`. Any page that no longer exists is moved onto the last one that does, and the
@@ -699,7 +692,7 @@ def resolved_paging(
 
 
 def accordion_view(
-    frames: PanelFrames, page: BasicExperimentPage, paging: _paging.Paging, banner: Component | None = None
+    page: BasicExperimentPage, paging: _paging.Paging, banner: Component | None = None
 ) -> html.Div:
     """
     The full accordion/tabs view of `page` (the modals it opens belong to their features, rendered once).
@@ -707,9 +700,8 @@ def accordion_view(
     Takes the page itself rather than re-reading it: every caller already has the version it just
     loaded or saved, which is also the only way to be sure a view is rendered, not the shared page.
 
-    `paging` is which tab, open panels and page of panels to show, as `resolved_paging` left it, and `frames`
-    the data of the open panels on it (`panel_frames`). The store this emits (`PANEL_PAGING_ID`) holds that
-    paging. A `banner` (what a focused run says) is shown above the panels.
+    `paging` is which tab, open panels and page of panels to show, as `resolved_paging` left it. The store this
+    emits (`PANEL_PAGING_ID`) holds that paging. No chart is read here: each is once it is in view (`waiting_body`). A `banner` (what a focused run says) is shown above the panels.
     """
     _log.debug("rendering chart for experiment %s", page.experiment_id)
     tab = paging.shown_tab(page.panels)
@@ -717,7 +709,7 @@ def accordion_view(
     return html.Div(
         [
             banner,
-            _page_view(frames, page, paging),
+            _page_view(page, paging),
             Store(id=LOADED_PANELS_STORE_ID, data=_paging.visible_open_panels(page.panels, tab, paging)),
             Store(id=PANEL_PAGING_ID, data=paging.model_dump_json()),
         ],

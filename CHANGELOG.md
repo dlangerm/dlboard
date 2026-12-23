@@ -17,6 +17,12 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Changed
 
+* **An experiment's page opens at once, and reads each chart as you come to it.**
+  The page used to arrive only when every chart in its open panels had been read and drawn, which took from one second to ten and more.
+  Now it arrives in about half a second whatever it draws, with a loader in each chart's place, and a chart is read when it is in view: one that takes long keeps none of the others waiting, and one you never scroll to costs nothing.
+  A page asks for two charts at a time, those in view first, and drops the ones you scroll past before their turn, so scrolling fast through heavy charts, or many people doing so, does not flood the server.
+  A chart that could not be read says so in its own place, with a **Try again**, rather than failing the page.
+  A comparison's page does the same, and so do opening a panel, turning its pages and editing the page.
 * **A run list starts right under its header, which becomes the bar of actions once a run is selected.**
   The bar takes the header row's place, as a mail client's does, rather than a box of its own over the list: with nothing selected the row is the list's name, its **Pins** menu and its columns, and the list never moves as a selection comes and goes.
   The bar's actions are menus: **Compare** (with **Diff side by side**, which was its own button), **Pin** (pinning and unpinning in one), **Tags** (a tag box with **Add** and **Remove**) and **⋯** (**Keep**, **Release**, **Remove from comparison** and, last and in red, **Delete**).
@@ -36,10 +42,10 @@ pulls that section's body into the GitHub release notes and publishes both distr
   The browser now finds the nearest value itself, so the hover card says what it did, and a panel of 20 long runs sends a fifth to a twenty-fifth of what it used to when it opens or a live update redraws it.
 * **A line chart of a long run opens several times faster, and shows every spike.**
   The server used to read every value of up to 40,000 a run and thin them itself: a panel of 12 metrics over 20 runs of 8,640 values took 10 seconds to read and now takes about 3.
-  The database now finds the lowest and the highest value in each slice of the steps (at most `max_points` of them, 500 by default), for every run with more than twice that many values, and the chart is drawn through those.
+  The database now finds the lowest and the highest value in each slice of the steps (250 of them, half of `max_points`, by default), for every run with more than `max_points` values, and the chart is drawn through those.
   A smoothed line is the same curve as before, over every value logged, and a grouped chart draws its runs' true mean in each slice.
   On such a line a point stands for a slice, so the hover card gives the range of its values and the steps it spans rather than one value at one step.
-  A run of 1,000 values or fewer is drawn as before.
+  A run of 500 values or fewer is drawn as before.
   A series is now sampled only past 300,000 values (`DLBOARD_SLICE_METRICS_UP_TO`), where a spike between two samples is still not drawn; `DLBOARD_SAMPLE_METRICS_OVER` is left for a plugin's chart that asks for a sample.
   On a log axis, a smoothed line is now smoothed over every value, the ones at or below 0 included, so it is the curve a linear axis shows.
   A `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_metric_slices`, and no metric may be logged under a name that starts with `slice__`.

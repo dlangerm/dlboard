@@ -12,14 +12,12 @@ import json
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import dash_mantine_components as dmc
-import pandas as pd
 import pytest
 from dash._utils import to_json
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from dlboard.conftest import OneFrame
 from dlboard.conftest import find_props as _find_props
 from dlboard.models._view import ChartInstance, PanelInstance
 from dlboard.plugins.charts._chart_title import titled
@@ -123,7 +121,7 @@ def test_a_grid_column_count_outside_the_supported_range_is_rejected(columns: in
 def test_a_grid_panel_renders_with_its_own_column_count() -> None:
     panel = PanelInstance[Any, Any](name="a", layout="grid", grid_columns=2)
 
-    rendered = panel_view.render_panel_grid(panel, OneFrame(pd.DataFrame()))
+    rendered = panel_view.render_panel_grid(panel)
 
     assert isinstance(rendered, dmc.SimpleGrid)
     assert rendered.cols == 2  # pyrefly: ignore [missing-attribute]
@@ -220,7 +218,7 @@ def test_render_with_no_tabbed_panels_shows_no_tabs_chrome(store: SQLLiteStore, 
     page = store.update_page(page.model_copy(update={"panels": [PanelInstance[Any, Any](name="a")]}))
 
     typed = cast("page_model.BasicExperimentPage", page)
-    rendered = panel_view._page_view({}, typed, panel_view.FIRST_PAGE)
+    rendered = panel_view._page_view(typed, panel_view.FIRST_PAGE)
     assert not isinstance(rendered, dmc.Tabs)
     assert _find_props(rendered, panel_view.PANEL_ACCORDION.of("")) is not None
 
@@ -240,7 +238,7 @@ def test_render_groups_panels_into_tabs_by_the_tab_field(store: SQLLiteStore, ex
     )
 
     typed = cast("page_model.BasicExperimentPage", page)
-    rendered = panel_view._page_view({}, typed, panel_view.FIRST_PAGE)
+    rendered = panel_view._page_view(typed, panel_view.FIRST_PAGE)
     assert isinstance(rendered, dmc.Tabs)
     tabs_row = rendered.children[0]  # pyrefly: ignore [unsupported-operation]
     tabs_and_buttons = tabs_row.children[0]

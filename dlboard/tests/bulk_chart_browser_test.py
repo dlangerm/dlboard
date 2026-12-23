@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
+from dlboard.conftest import draw_every_chart
 from dlboard.tests.browser_test import _auto_generate_charts, _create_project_and_experiment
 
 if TYPE_CHECKING:
@@ -83,6 +84,7 @@ def test_the_charts_a_filter_matches_are_deleted_together_after_saying_how_many(
     expect(charts).to_have_count(0)
     chart_filter.fill("")
     expect(charts).to_have_count(_FAMILY_SIZE)
+    draw_every_chart(charts)
     for chart in charts.all():
         expect(chart).to_contain_text("acc")
     assert console_errors == []
@@ -106,6 +108,8 @@ def test_the_x_axis_of_the_charts_a_filter_matches_is_set_together(
     expect(dialog).to_be_hidden()
     # Saved in a view of the viewer's own, as any edit of a page that is not theirs is.
     expect(page).to_have_url(re.compile(r"view="))
+    expect(page.locator(".dl-chart-item .recharts-surface").first).to_be_visible()
+    draw_every_chart(charts)
     expect(x_axes).to_have_count(_FAMILY_SIZE)
 
     # A chart the filter did not match is on the step it was. (Filtered by a key none of the edited charts shows: they now

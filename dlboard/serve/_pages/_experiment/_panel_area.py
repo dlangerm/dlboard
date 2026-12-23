@@ -19,6 +19,7 @@ from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _panel_controls as panel_controls
 from dlboard.serve._pages._experiment import _tab_controls as tab_controls
 from dlboard.serve._pages._experiment._chart_editor import chart_editor_dock, register_chart_editor_callbacks
+from dlboard.serve._pages._experiment._chart_lanes import chart_lanes, register_chart_lanes
 from dlboard.serve._pages._experiment._chart_suggestions import (
     chart_suggestion_shells,
     register_chart_suggestions_callbacks,
@@ -44,6 +45,7 @@ _ASSETS = [
     (AssetKind.SCRIPT, Path(__file__).with_name("_experiment_page_dragdrop.js")),
     (AssetKind.SCRIPT, Path(__file__).with_name("chart_deep_link.js")),
     (AssetKind.SCRIPT, Path(__file__).with_name("chart_view_state.js")),
+    (AssetKind.SCRIPT, Path(__file__).with_name("charts_in_view.js")),
     *PANEL_ACTIONS_ASSETS,
 ]
 
@@ -66,7 +68,7 @@ def panel_area(container: Component) -> list[Component]:
         # (`_experiment_page_hover.css`). The dock is rendered here once, outside `METRIC_CONTENT_ID`: every
         # structural edit rebuilds that.
         #
-        # `container` is real content from the very first response, not a `dmc.Loader()` placeholder.
+        # `container` is there from the very first response, with a loader in each chart's place (`_chart_lanes.py`).
         # `dcc.Loading` wraps it for every *later* full-panel rebuild (add/delete/rename a panel or chart,
         # apply suggestions, ...), and `custom_spinner` matches those rebuilds' spinner to the app's own
         # `dmc.Loader()` rather than `dcc.Loading`'s unstyled default. `target_components` is required now that
@@ -106,12 +108,13 @@ def panel_area_stores() -> list[Component]:
 
     One per drag-drop gesture a completed drag can report (`_experiment_page_dragdrop.js`, via `set_props`), so the
     drop target always exists whatever is rendered underneath it; what each panel's actions menu holds, and the stores
-    its choices are sent to (`panel_actions.js`); and what a chart's viewer state is saved with.
+    its choices are sent to (`panel_actions.js`); the lanes its charts are asked for by (`_chart_lanes.py`); and what a chart's viewer state is saved with.
     """
     return [
         *(Store(id=store_id) for store_id in _DRAG_DROP_STORE_IDS),
         *panel_menu(),
         Store(id=VIEW_SYNC_REQUEST_ID),
+        *chart_lanes(),
         *chart_view_state_stores(),
     ]
 
@@ -123,6 +126,7 @@ def register_panel_area(app: Dash) -> None:
     COMPARISON_CATALOGS.set(
         app, KeptReads(kept=KEPT_CATALOGS)
     )  # this app's own, like the chart editor's reads
+    register_chart_lanes(app)
     register_panel_area_callbacks(app)
     panel_controls.register_panel_controls_callbacks(app)
     tab_controls.register_tab_controls_callbacks(app)

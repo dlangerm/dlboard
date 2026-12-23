@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from secrets import token_hex
 from typing import TYPE_CHECKING, Any, ClassVar, Final, cast
 
 import dash_mantine_components as dmc
@@ -39,6 +40,12 @@ class ChartID(ChartTargetData):
     type: str
 
 
+class WaitingID(ChartID):
+    """The id of the place a chart's loader keeps (`waiting_body`): `wait` is a new one each time the chart waits."""
+
+    wait: str
+
+
 class ChartPattern(PatternId[ExperimentPage]):
     """A family of components with one per chart, by its panel's name and its index in that panel."""
 
@@ -62,6 +69,19 @@ CHART_FINGERPRINT: Final = ChartPattern("chart-fingerprint")
 """The hidden node inside a `CHART_BODY` that carries the `chart_data_fingerprint` of the data it was drawn from."""
 CHART_STAMP: Final = ChartPattern("chart-stamp")
 """The hidden node beside it that carries the `chart_stamps` stamp taken just before that data was read."""
+
+
+class _WaitingPattern(PatternId[ExperimentPage]):
+    """The places of the charts not drawn yet: a new one each time a chart waits (`wait`)."""
+
+    KEYS: ClassVar[tuple[str, ...]] = ("panel", "index", "wait")
+
+    def of(self, at: ChartTargetData, wait: str) -> dict[str, str | int | None]:
+        return {"type": self.type, "panel": at.panel, "index": at.index, "wait": wait}
+
+
+CHART_WAITING: Final = _WaitingPattern("chart-waiting")
+"""The place in a `CHART_BODY` that holds a loader until the chart is drawn in it (`waiting_body`)."""
 CHART_DRAFT: Final = ChartPattern("chart-draft")
 """
 Where the chart editor draws the chart being edited, in its own card: while it holds something, the card shows it in
@@ -163,6 +183,31 @@ def _refused(wide: WideHistory) -> Component:
     )
 
 
+def waiting_body(at: ChartTargetData) -> Component:
+    """
+    What a chart item shows until its chart is drawn: a loader, in the place the chart then takes (`_chart_lanes.py`).
+
+    With no fingerprint, so nothing that redraws the charts on screen reads one that nobody has seen. Each wait has a
+    place of its own, so a chart read for a page that has changed since finds its place gone, not another chart's.
+    """
+    return html.Div(
+        html.Div(
+            [
+                dmc.Loader(size="sm"),
+                html.Div(
+                    [
+                        dmc.Text("This chart did not load.", size="sm", c="dimmed"),
+                        dmc.Button("Try again", variant="light", size="xs"),
+                    ],
+                    className="dl-chart-retry",
+                ),
+            ],
+            className="dl-chart-waiting",
+        ),
+        id=CHART_WAITING.of(at, wait=token_hex(4)),
+    )
+
+
 def chart_body(
     panel: models.PanelInstance[Any, Any],
     index: int,
@@ -170,7 +215,9 @@ def chart_body(
     page_size: int,
 ) -> list[Component]:
     """
-    What a chart item shows below its controls: the chart, and hidden nodes holding the fingerprint and stamp of its data.
+    What a chart item shows below its controls once drawn: the chart, and what its data was.
+
+    Hidden nodes hold the fingerprint and the stamp of the data. A `_read_badge` is shown above the chart.
 
     They travel with the DOM they describe (not in a store the page keeps beside it), so a
     chart mounted any way at all -- first load, a panel opening, a page of charts, an edit -- says what
@@ -179,6 +226,7 @@ def chart_body(
     """
     chart = panel.charts[index]
     dataframe, wide = frames.for_chart(chart), frames.wide_history(chart)
+    badge = _read_badge(chart, wide)
     drawn_from = [
         html.Div(chart_data_fingerprint(dataframe), id=CHART_FINGERPRINT.of(panel.name, index), hidden=True),
         html.Div(frames.stamp(chart), id=CHART_STAMP.of(panel.name, index), hidden=True),
@@ -188,7 +236,7 @@ def chart_body(
         if wide is not None and wide.refused
         else _draw_chart(panel, chart, chart.id, dataframe, page_size)
     )
-    return [drawn, *drawn_from]
+    return [*([badge] if badge else []), drawn, *drawn_from]
 
 
 def draft_view(
@@ -258,11 +306,12 @@ def _view_bar() -> Component:
 def render_chart_item(
     panel: models.PanelInstance[Any, Any],
     index: int,
-    frames: ChartFrames,
     page_size: int = models.DEFAULT_RENDER_CONTEXT.page_size,
 ) -> Component:
     """
-    Render one chart in a panel (edit/delete controls above it, revealed on hover) as its own node.
+    Render one chart's place in a panel (edit/delete controls above it, revealed on hover) as its own node.
+
+    The chart itself is not drawn here, so a page costs no read: its body waits (`waiting_body`) until it is in view.
 
     Individually addressable via `CHART_CONTENT.of(panel.name, index)`, and its chart (the body, below the
     controls) via `CHART_BODY`: a live-update poll (`poll_for_updates` in `__init__.py`) replaces
@@ -328,13 +377,8 @@ def render_chart_item(
         # Above a table's header, which the grid stacks over anything at 1 -- or Edit can't be clicked.
         style={"zIndex": 10, "transform": "translateY(-50%)"},
     )
-    # The badge (when present) must be a *sibling* of `hover_controls`, not nested inside it --
-    # `dl-chart-controls`'s opacity:0-until-hover applies to its whole subtree, and this badge
-    # is the one thing here that's supposed to stay visible without hovering.
-    badge = _read_badge(chart, frames.wide_history(chart))
     keeps_view = models.ChartTypeRegistry.keeps_viewer_state(chart)
-    # A locked chart says so without a hover, as the badge does: it is drawn unlike its neighbours, and this is why.
-    shown = [*([badge] if badge else []), *([lock] if chart.locked else [])]
+    # A locked chart says so without a hover: it is drawn unlike its neighbours, and this is why.
     natural = chart.natural_width(context)
     # A fill panel's chart spans as many of its columns as it draws itself across, so a grid of pictures is not squeezed
     # into the one column a line chart takes; but no more than the panel has (`_experiment_page_hover.css`), or the grid
@@ -342,11 +386,11 @@ def render_chart_item(
     spans = range(2, min(round(natural / models.FILL_MIN_CHART_WIDTH), FILL_MAX_SPAN) + 1)
     return dmc.Stack(
         [
-            *([dmc.Group(shown, gap="xs")] if shown else []),
+            *([dmc.Group(lock, gap="xs")] if chart.locked else []),
             hover_controls,
             *([_view_bar()] if keeps_view else []),
             html.Div(
-                chart_body(panel, index, frames, page_size),
+                waiting_body(ChartTargetData(panel=panel.name, index=index)),
                 id=CHART_BODY.of(panel.name, index),
                 className="dl-chart-body",
             ),
@@ -373,13 +417,12 @@ def render_chart_item(
 
 def render_panel_charts(
     panel: models.PanelInstance[Any, Any],
-    frames: ChartFrames,
     indexes: Sequence[int] | None = None,
     page_size: int = models.DEFAULT_RENDER_CONTEXT.page_size,
 ) -> list[Component]:
-    """Render the charts of a panel at `indexes` (every chart, if not given), each from its own frame -- see `render_chart_item`."""
+    """The place of each chart of a panel at `indexes` (every chart, if not given) -- see `render_chart_item`."""
     return [
-        render_chart_item(panel, idx, frames, page_size)
+        render_chart_item(panel, idx, page_size)
         for idx in range(len(panel.charts))
         if indexes is None or idx in indexes
     ]

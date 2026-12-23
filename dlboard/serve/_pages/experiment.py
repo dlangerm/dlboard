@@ -38,8 +38,9 @@ def layout(
     run-compare modal on that state (see `CompareQuery`). `?panels_q=`, `?panels_page=` and
     `?charts=` say which page of panels and charts is showing (see `Paging`). Any other query parameter is ignored.
 
-    Everything is drawn here, in the page's first response, rather than by a callback fired once this
-    shell mounts: that would cost every load a second round trip, not just hide it behind a spinner.
+    Everything but the charts is drawn here, in the page's first response, rather than by a callback fired once this
+    shell mounts, which would cost every load a second round trip. A chart can take seconds to read, so each is drawn
+    once it is in view, in the place this keeps for it (`_chart_lanes.py`).
     """
     store = get_data_store()
     exp = store.get_experiment(int(experiment_id))

@@ -238,3 +238,27 @@
 .dl-chart-view-bar button:hover {
   background: var(--mantine-color-default-hover);
 }
+
+/* What is in a chart's place until it is drawn (`waiting_body`). As tall as most charts, or as it last was
+   (`charts_in_view.js`), so the page keeps its shape as they come. A chart that comes quickly shows no loader. */
+.dl-chart-waiting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 330px;
+}
+.dl-chart-waiting[data-dl-failed] > .mantine-Loader-root,
+.dl-chart-waiting:not([data-dl-failed]) > .dl-chart-retry {
+  display: none;
+}
+.dl-chart-retry {
+  text-align: center;
+}
+.dl-chart-waiting > * {
+  animation: dl-chart-waiting-shown 150ms 200ms both;
+}
+@keyframes dl-chart-waiting-shown {
+  from {
+    opacity: 0;
+  }
+}

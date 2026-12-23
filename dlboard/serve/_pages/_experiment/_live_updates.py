@@ -27,6 +27,7 @@ from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _page_repository as repo
+from dlboard.serve._pages._experiment._chart_lanes import CHART_LANE
 from dlboard.serve._pages._experiment._notes import STATE_NOTES_REVISION
 from dlboard.serve._pages._experiment._paging import Paging
 from dlboard.serve._pages._experiment._shown_runs import page_experiments
@@ -100,6 +101,7 @@ class _PollStates(edits.ChartsOnScreen):
     run_table_revision: Annotated[str | None, State(STATE_RUN_TABLE_REVISION, "data")]
     last_notes_revision: Annotated[int | None, State(STATE_NOTES_REVISION, "data")]
     paging_json: Annotated[str, State(ids.PANEL_PAGING_ID, "data")]
+    lanes: Annotated[list[str], State(CHART_LANE.all(), "data-busy")]
 
 
 def live_status_badge(*, ok: bool) -> Component:
@@ -214,10 +216,12 @@ def register_live_update_callbacks(app: Dash) -> None:
         redrawn = polled.redraw(store, page, Paging.model_validate_json(polled.paging_json))
         # The revision moves on only once every chart is drawn from it: kept back, the next tick tries a chart that
         # failed again (and the badge says so meanwhile), where moved on it would find "nothing changed" and say Live.
+        # Kept back too while a chart is being read, which may have been before what this tick found was logged: once
+        # drawn, it is on screen for the next tick to compare.
         return (
             redrawn.bodies,
             polled.restamped(redrawn.stamps),
-            revision if redrawn.ok else no_update,
+            revision if redrawn.ok and not any(polled.lanes) else no_update,
             fetched_at,
             live_status_badge(ok=redrawn.ok),
             notes_revision,

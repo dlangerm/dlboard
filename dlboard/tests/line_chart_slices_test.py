@@ -44,7 +44,7 @@ def _drawn(
         )
     chart = ChartInstance[Any, Any](
         chart_type=LineChart.name,
-        parameters={"metrics": ["loss"], "x_axis": "step", "max_points": 16} | settings,
+        parameters={"metrics": ["loss"], "x_axis": "step", "max_points": 32} | settings,
     )
     data = fetch_panel_data(store, experiment_id, PanelInstance(name="p", charts=[chart]), run_ids=None)
     return run_ids, chart.render(data.for_chart(chart), models.DEFAULT_RENDER_CONTEXT)

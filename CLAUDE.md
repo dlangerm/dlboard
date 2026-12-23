@@ -200,6 +200,8 @@ Most have a `New*` variant (e.g. `NewExperiment`, `NewRun`) for creation payload
 
 Charts are plugins under `dlboard/plugins/charts/`.
 Chart rendering plugins register how a `Page`/`ChartType` gets turned into a Dash component; `_chart_autogen.py` under `serve/_pages/_experiment/` auto-generates default charts for an experiment's logged metrics.
+An experiment's (or a comparison's) page never reads a chart's data as it is rendered: each chart's place holds a loader (`_chart_view.waiting_body`), and `charts_in_view.js` asks for the charts in view by the page's lanes (`_chart_lanes.py`), two at a time however it is scrolled.
+Never draw a chart by a request of its own outside a lane: that bound is what keeps many viewers of heavy charts from flooding the server.
 
 ### Code Style
 

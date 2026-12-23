@@ -28,6 +28,7 @@ from flask import Flask
 from hypothesis import settings
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from playwright.sync_api import expect
 from prometheus_client.parser import text_string_to_metric_families
 from pydantic import AnyHttpUrl, BaseModel, SecretStr, TypeAdapter
 from sqlalchemy import event
@@ -63,7 +64,7 @@ if TYPE_CHECKING:
 
     from dash import Dash
     from opentelemetry.proto.trace.v1.trace_pb2 import Span as WireSpan
-    from playwright.sync_api import Page, Route
+    from playwright.sync_api import Locator, Page, Route
 
     from dlboard.models import PluginProtocol
     from dlboard.plugins.data_stores._blob_store import BlobBackend
@@ -1484,3 +1485,11 @@ def script_page(page: Page) -> ScriptPage:
     script_page = ScriptPage(page)
     script_page.reload()
     return script_page
+
+
+def draw_every_chart(charts: Locator) -> None:
+    """Scroll to each of `charts` in turn, since a chart is drawn once it is in view, then back to the top."""
+    for chart in charts.all():
+        chart.scroll_into_view_if_needed()
+        expect(chart.locator(".dl-chart-waiting")).to_have_count(0)
+    charts.page.evaluate("scrollTo(0, 0)")

@@ -268,7 +268,7 @@ class LineChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_do
     max_points: typing.Annotated[int, models.ADVANCED_SECTION] = Field(
         default=DEFAULT_MAX_POINTS, ge=MIN_MAX_POINTS
     )
-    """Target point count per run when sample is enabled. A run of more than twice as many values is drawn through the lowest and the highest in each of at most this many slices of its steps, so its every spike shows. A panel cuts its runs once, as finely as the finest of its charts asks."""
+    """Target point count per run when sample is enabled. A run of more values is drawn through the lowest and the highest in each of half as many slices of its steps, so its every spike shows. A panel cuts its runs once, as finely as the finest of its charts asks."""
     read_sample_size: typing.Annotated[int | None, models.ADVANCED_SECTION] = Field(
         default=None, ge=models.MIN_SAMPLE_SIZE
     )
@@ -694,7 +694,7 @@ class LineChart(models.ChartType[LineChartSettings, pd.DataFrame, dmc.Stack], fr
                 models.MetricReductions(
                     default=models.MetricReduction.SLICED,
                     sample_size=parameters.read_sample_size,
-                    slices=parameters.max_points,
+                    slices=parameters.max_points // 2,  # each drawn through two points
                     slice_average=parameters.slice_average,
                 )
                 if sampled

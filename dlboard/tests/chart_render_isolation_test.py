@@ -1,7 +1,7 @@
 """A chart that fails to render must not take the rest of its panel down with it.
 
 Regression: a suggested/auto-generated chart referencing a column that isn't actually present
-(e.g. `experiment_id`, or any bad manual edit) used to raise out of `_render_panel_charts` and
+(e.g. `experiment_id`, or any bad manual edit) used to raise out of `chart_body` and
 blow up the whole panel render — including any other, perfectly fine charts sharing the panel.
 """
 
@@ -18,18 +18,12 @@ from dlboard.conftest import props as _props
 from dlboard.models._view import ChartInstance, PanelInstance
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.serve._pages._experiment._chart_view import (
-    render_panel_charts as _render_panel_charts,
+    chart_body,
 )
 
 pytestmark = pytest.mark.expects_chart_render_failure
 
 LineChart.register(allow_override=True)
-
-
-def _chart_in(item: Any) -> Any:  # noqa: ANN401
-    """The chart a rendered chart item shows: the first thing in its body (`dl-chart-body`)."""
-    body: Any = next(c for c in _props(item)["children"] if _props(c).get("className") == "dl-chart-body")
-    return _props(body)["children"][0]
 
 
 @pytest.mark.parametrize(
@@ -59,9 +53,7 @@ def test_broken_chart_renders_as_error_alert_without_raising(
     df = pd.DataFrame({"run_id": [1], "step": [0], "loss": [0.5]})
     panel = PanelInstance[Any, Any](name="p", charts=[broken])
 
-    [stack] = _render_panel_charts(panel, OneFrame(df))
-
-    rendered = _chart_in(stack)
+    rendered = chart_body(panel, 0, OneFrame(df), page_size=6)[0]
     assert isinstance(rendered, dmc.Alert)
     assert _props(rendered)["color"] == "red"
     assert named_in_alert in str(_props(rendered)["children"])
@@ -75,10 +67,6 @@ def test_broken_chart_does_not_prevent_sibling_charts_from_rendering() -> None:
     working = ChartInstance[Any, Any](chart_type="line", parameters={"metrics": ["loss"], "x_axis": "step"})
     panel = PanelInstance[Any, Any](name="p", charts=[broken, working])
 
-    stacks = _render_panel_charts(panel, OneFrame(df))
-
-    assert len(stacks) == 2
-    broken_rendered = _chart_in(stacks[0])
-    working_rendered = _chart_in(stacks[1])
+    broken_rendered, working_rendered = (chart_body(panel, i, OneFrame(df), page_size=6)[0] for i in range(2))
     assert isinstance(broken_rendered, dmc.Alert)
     assert isinstance(working_rendered, dmc.Stack)

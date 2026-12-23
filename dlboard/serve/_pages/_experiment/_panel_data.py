@@ -1,7 +1,7 @@
 """
 A panel's data: what the page fetches for the charts on screen, and the fingerprint that says when it changed.
 
-No Dash. The callbacks fetch the `PanelFrames` of the panels on screen here and hand them to the views, which
+No Dash. The callbacks fetch the `PanelData` of the charts on screen here and hand it to the views, which
 never see a store. The live poll compares `chart_stamps` to decide which charts to read again, and of those the
 `chart_data_fingerprint`s to decide which to redraw.
 """
@@ -30,7 +30,6 @@ from dlboard.serve._artifact_frame import build_artifacts_dataframe
 from dlboard.serve._backend._metric_frame import MetricFrame
 from dlboard.serve._backend._metric_sample_settings import MetricSampleSettings
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name, run_display_name
-from dlboard.serve._pages._experiment._paging import visible_chart_indexes
 from dlboard.serve._pages._experiment._shown_runs import page_scope
 
 if TYPE_CHECKING:
@@ -345,10 +344,6 @@ def _with_data_in(
     return rows[[column for column in frame.columns if column in models.NO_DATA_COLUMNS or column in columns]]
 
 
-type PanelFrames = Mapping[str, ChartFrames]
-"""The data of the charts `Paging` shows in each open panel, by panel name; a panel with no chart showing has none."""
-
-
 def drawn_paging(store: DataStore[...], page: BasicExperimentPage, paging: Paging) -> Paging:
     """
     `paging` with how many runs `page` draws now (`Paging.drawing`).
@@ -358,30 +353,6 @@ def drawn_paging(store: DataStore[...], page: BasicExperimentPage, paging: Pagin
     """
     scope = page_scope(store, page, paging.hidden, paging.focus)
     return paging.drawing(sum(len(runs) for runs in scope.values()))
-
-
-def panel_frames(
-    store: DataStore[...], page: BasicExperimentPage, paging: Paging, names: Iterable[str]
-) -> PanelFrames:
-    """
-    Fetch the charts `paging` shows in the panels called `names`, of the runs `page` draws, but those `paging` hides (`page_scope`).
-
-    Only the page of charts shown is fetched for -- a panel of a thousand charts costs what one page of them does.
-    """
-    scope = page_scope(store, page, paging.hidden, paging.focus)
-    experiments = experiment_names(store, scope)
-    reads = ExperimentReads(store)  # each experiment's metric names and run names, read once for every panel
-    wanted = frozenset(names)
-    shown = [
-        panel.model_copy(update={"charts": [panel.charts[i] for i in indexes]})
-        for panel in page.panels
-        if panel.name in wanted and (indexes := visible_chart_indexes(panel, paging).items)
-    ]
-    stamps = chart_stamps(store, scope, (c for panel in shown for c in panel.charts), experiments, reads)
-    return {
-        panel.name: replace(scope_panel_data(store, scope, panel, experiments, reads), stamps=stamps)
-        for panel in shown
-    }
 
 
 def experiment_names(store: DataStore[...], scope: RunScope) -> Mapping[int, str]:

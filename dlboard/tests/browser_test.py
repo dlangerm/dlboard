@@ -42,7 +42,7 @@ from dlboard.client.artifacts.image import Image
 from dlboard.client.artifacts.overlay import DEFAULT_CLASS_COLORS, Box, Overlay, Point, Polygon, Shape
 from dlboard.client.artifacts.plotly import PlotlyData, PlotlyFigure, metric
 from dlboard.client.histograms import ExponentialBinning
-from dlboard.conftest import run_task
+from dlboard.conftest import draw_every_chart, run_task
 from dlboard.models import OVERLAY_KEY_SUFFIX, RUN_NAME_COLUMN, PanelInstance, overlay_key
 from dlboard.plugins.backend.artifact_purge_worker import PurgeTask
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET
@@ -2859,6 +2859,8 @@ def test_a_panels_charts_are_paged_and_filtered_by_metric_name(
     page.locator(".dl-panel-item-header", has_text="g").first.click()
     expect(charts).to_have_count(12)
     expect(page).not_to_have_url(re.compile(r"charts="))
+    expect(charts.last.locator(".dl-chart-waiting")).to_have_count(1)  # not in view: not read
+    draw_every_chart(charts)
     # Measured once every chart is drawn: a card not yet drawn is shorter, and the page then too short to scroll its
     # header away, which it stays when the cards grow later.
     expect(charts.locator(".recharts-surface")).to_have_count(12)

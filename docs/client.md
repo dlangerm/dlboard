@@ -179,10 +179,15 @@ Call `init` on every rank too: it reads the rank the launcher set (`RANK`, else 
 To log into a run that already exists instead of creating one — resuming it, or sharing it between processes you launch separately — pass `run_id=` or set `DLBOARD_RUN_ID`; the logger checks it exists up front and uses its experiment.
 `logger.run_id` is how you read the id of a run the logger created, to hand on to such a process.
 
+**What a page reads.**
+A page opens before any of its charts is read, with a loader in each chart's place, and reads a chart once it is scrolled into view.
+It asks for two charts at a time, however many are in view and however fast it is scrolled, so what a server is asked for at once grows with the pages open on it and not with their charts.
+A chart that could not be read says so, and is read again when you ask.
+
 **How much to log.**
 How often you log decides how fast a chart of it draws.
-A line chart of a run with up to 1,000 values of a metric (a value per epoch, say) reads every one, and thins them to `max_points` (500 by default) to draw.
-Of a longer run the database reads every value, a few million a second, and sends back the lowest and the highest in each of at most `max_points` slices of the steps: so a chart costs the browser no more however long the run trained, and still shows every spike.
+A line chart of a run with up to `max_points` values of a metric (500 by default; a value per epoch, say) is drawn through every one.
+Of a longer run the database reads every value, a few million a second, and sends back the lowest and the highest in each of half as many slices of the steps: so a chart costs the browser no more however long the run trained, and still shows every spike.
 A point of such a line is not a value logged at its step, so the hover card gives the range of the slice's values and the steps it spans.
 Only a series longer than `DLBOARD_SLICE_METRICS_UP_TO` (300,000 values) is read as a sample of about 4,000 of its steps instead, which costs the same however long the run trained; a spike between two sampled steps is not drawn.
 A line chart's "read sample size" (or its panel's, or the page's) reads a larger sample, which catches more of them and takes longer, or a smaller one, which is faster.

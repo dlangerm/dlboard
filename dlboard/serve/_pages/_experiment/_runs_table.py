@@ -721,7 +721,7 @@ def _register_newest_runs(app: Dash) -> None:
             edits.PageEdit(document=page_model.DocumentSettings(selected_runs=None, excluded_runs=[])),
         )
         shown_now = shown_run_ids(store, experiment_id, page.document)
-        bodies = newest.redraw(store, page, paging).bodies
+        bodies = newest.redraw(store, page, paging, runs_changed=True).bodies
         return (
             page.model_dump_json(),
             bodies,
@@ -819,7 +819,7 @@ def _draw_or_hide(store: DataStore[...], request: _run_list.RunActionRequest, ac
         # runs. Not the panel area as an `Output`: Dash counts a callback as loading every output it declares for as
         # long as it runs, so the common redraw in place would show the panel area's loader over every chart (#627).
         return _Outputs(page_json=page.model_dump_json(), destination=unfocused_href(act.experiment_id, page))
-    bodies = act.redraw(store, page, paging).bodies
+    bodies = act.redraw(store, page, paging, runs_changed=True).bodies
     return _Outputs(
         page_json=page.model_dump_json(),
         bodies=bodies,

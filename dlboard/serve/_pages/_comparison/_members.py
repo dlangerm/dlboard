@@ -366,7 +366,7 @@ def _hide_or_show(request: _run_list.RunActionRequest, act: _Act) -> _Outputs:
     page = repo.load_page(
         store, repo.ref_of(page_model.BasicExperimentPage.model_validate_json(act.page_json))
     )
-    bodies = act.redraw(store, page, shown).bodies
+    bodies = act.redraw(store, page, shown, runs_changed=True).bodies
     members = frozenset(run.id for run in store.comparison_runs(page.id))
     rows = run_rows.RowUpdates(
         grid=ids.COMPARISON_GRID_ID,

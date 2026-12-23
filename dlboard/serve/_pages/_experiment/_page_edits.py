@@ -26,8 +26,8 @@ from dlboard.serve._pages._experiment import _panel_data as panel_data
 from dlboard.serve._pages._experiment._focus import focus_banner
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.serve._pages._experiment._page_repository import load_page, ref_of, save_page
-from dlboard.serve._pages._experiment._paging import Paging, reveal, visible_open_panels
-from dlboard.serve._pages._experiment._panel_data import drawn_paging, panel_frames
+from dlboard.serve._pages._experiment._paging import Paging, reveal
+from dlboard.serve._pages._experiment._panel_data import drawn_paging
 from dlboard.serve._pages._experiment._panel_view import accordion_view, resolved_paging
 from dlboard.serve._pages._experiment._shown_runs import page_scope
 
@@ -132,13 +132,10 @@ def _revealed(
 def render_panel_area(
     store: DataStore[...], page: BasicExperimentPage, paging: Paging, *, focus_chart: str | None = None
 ) -> html.Div:
-    """The panel area of `page`: the tabs and the page of panels `paging` shows, with the data of the charts open in them."""
+    """The panel area of `page`: the tabs and the page of panels `paging` shows, a loader in each chart's place (`_chart_lanes.py`)."""
     page = page.drawn()
     paging = resolved_paging(page, drawn_paging(store, page, paging), focus_chart=focus_chart)
-    open_panels = visible_open_panels(page.panels, paging.shown_tab(page.panels), paging)
-    return accordion_view(
-        panel_frames(store, page, paging, open_panels), page, paging, focus_banner(store, page, paging)
-    )
+    return accordion_view(page, paging, focus_banner(store, page, paging))
 
 
 def commit(page_json: str, paging_json: str, edit: PageEdit) -> tuple[BasicExperimentPage, html.Div]:
@@ -172,7 +169,7 @@ class EditCtx(CallbackStates):
 def fetch_open_panel_dataframes(
     store: DataStore[...],
     page: BasicExperimentPage,
-    chart_ids: list[chart_view.ChartID],
+    chart_ids: Sequence[chart_view.ChartID],
     paging: Paging,
     shown: Mapping[tuple[str, int | None], panel_data.DrawnFrom],
 ) -> tuple[dict[str, panel_data.PanelData], bool]:
@@ -240,7 +237,7 @@ class Redrawn:
 
 
 def refresh_chart_bodies(
-    chart_ids: list[chart_view.ChartID],
+    chart_ids: Sequence[chart_view.ChartID],
     panels_by_name: dict[str, models.PanelInstance[Any, Any]],
     dataframes: dict[str, panel_data.PanelData],
     shown: Mapping[tuple[str, int | None], panel_data.DrawnFrom],
@@ -284,12 +281,14 @@ def refresh_chart_bodies(
 
 class ChartsOnScreen(CallbackStates):
     """
-    The charts on screen and the data each was drawn from: what is needed to redraw them in place.
+    The charts drawn on screen and the data each was drawn from: what is needed to redraw them in place.
 
     For a change to the data the charts draw that leaves the page's panels as they are -- new points, or a run drawn or
     hidden. The panel area stays mounted, so nothing flashes and no spinner covers it (`commit` and `refresh` draw it
     again whole), and only the charts whose own data changed are drawn again. A callback that redraws in place lists
     these `State`s and `Output(chart_view.CHART_BODY.all(), "children")`.
+
+    A chart still waiting to come into view (`waiting_body`) has no fingerprint, and is not read.
     """
 
     chart_ids: Annotated[list[chart_view.ChartID], State(chart_view.CHART_BODY.all(), "id")]
@@ -306,8 +305,15 @@ class ChartsOnScreen(CallbackStates):
         """The value of `CHART_STAMP.all()`'s `children` that moves on the `stamps` given, and leaves the rest."""
         return [stamps.get((i.panel, i.index), no_update) for i in self.stamp_ids]
 
-    def redraw(self, store: DataStore[...], page: BasicExperimentPage, paging: Paging) -> Redrawn:
-        """A new body for each chart on screen whose data, as `page` and `paging` draw it, changed."""
+    def redraw(
+        self, store: DataStore[...], page: BasicExperimentPage, paging: Paging, *, runs_changed: bool = False
+    ) -> Redrawn:
+        """
+        A new body for each chart on screen whose data, as `page` and `paging` draw it, changed.
+
+        With `runs_changed` (which runs the page draws), a chart still waiting waits anew: one being read by now is read
+        of the runs as they were, and its answer finds its place gone.
+        """
         page = page.drawn()
         stamps = {(i.panel, i.index): s for i, s in zip(self.stamp_ids, self.stamps, strict=True)}
         shown = {
@@ -316,8 +322,17 @@ class ChartsOnScreen(CallbackStates):
             )
             for i, fingerprint in zip(self.fingerprint_ids, self.fingerprints, strict=True)
         }
-        dataframes, fetched = fetch_open_panel_dataframes(store, page, self.chart_ids, paging, shown)
+        drawn = [i for i in self.chart_ids if (i.panel, i.index) in shown]
+        dataframes, fetched = fetch_open_panel_dataframes(store, page, drawn, paging, shown)
         redrawn = refresh_chart_bodies(
-            self.chart_ids, {p.name: p for p in page.panels}, dataframes, shown, paging.sizes.charts
+            drawn, {p.name: p for p in page.panels}, dataframes, shown, paging.sizes.charts
         )
-        return replace(redrawn, ok=fetched and redrawn.ok)
+        bodies = {(i.panel, i.index): body for i, body in zip(drawn, redrawn.bodies, strict=True)}
+        for i in self.chart_ids:
+            if (i.panel, i.index) not in bodies:
+                bodies[i.panel, i.index] = chart_view.waiting_body(i) if runs_changed else no_update
+        return replace(
+            redrawn,
+            bodies=[bodies[i.panel, i.index] for i in self.chart_ids],
+            ok=fetched and redrawn.ok,
+        )
