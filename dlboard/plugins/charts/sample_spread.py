@@ -16,15 +16,7 @@ import pandas as pd
 from pydantic import BaseModel, Field
 
 from dlboard import models
-from dlboard.plugins.charts._band_figure import (
-    BandLines,
-    SpreadOf,
-    bands_in,
-    draw_bands,
-    how_drawn,
-    run_names,
-    serve_bands,
-)
+from dlboard.plugins.charts import _band_figure
 from dlboard.plugins.charts._empty_chart import nothing_logged
 from dlboard.plugins.charts._grouping import metric_labels
 from dlboard.plugins.charts._legend import Legend
@@ -62,19 +54,19 @@ def _request(parameters: SampleSpreadSettings) -> models.SampleSpreadRequest:
     )
 
 
-def _labelled(lines: BandLines, asked: list[str]) -> BandLines:
+def _labelled(lines: _band_figure.BandLines, asked: list[str]) -> _band_figure.BandLines:
     """`lines` with each metric called what a line chart of several calls it, and one metric, the chart's title, nothing."""
     metrics = sorted({metric for _, metric in lines})
     labels = dict(zip(metrics, [""] if len(metrics) == 1 else metric_labels(asked, metrics), strict=True))
     return {(run_id, labels[metric]): bands for (run_id, metric), bands in lines.items()}
 
 
-def _note(lines: BandLines) -> dmc.Text:
+def _note(lines: _band_figure.BandLines) -> dmc.Text:
     """How many samples it draws, and how."""
     values = sum(len(bands) for bands in lines.values())
     samples = sum(band.count for bands in lines.values() for band in bands)
     return dmc.Text(
-        f"{samples:,} samples in {values:,} points, {how_drawn(len(lines), SpreadOf.SAMPLES)}",
+        f"{samples:,} samples in {values:,} points, {_band_figure.how_drawn(len(lines), _band_figure.SpreadOf.SAMPLES)}",
         size="xs",
         c="dimmed",
     )
@@ -103,19 +95,19 @@ class SampleSpreadChart(
         cls, parameters: SampleSpreadSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         title = ", ".join(parameters.metrics)
-        lines = _labelled(bands_in(dataframe, _request(parameters).column), parameters.metrics)
+        lines = _labelled(_band_figure.bands_in(dataframe, _request(parameters).column), parameters.metrics)
         if not lines:
             return nothing_logged(title)
         # The colors are the metrics' when there are several (`_band_figure`), which the run table does not key.
         several = len({metric for _, metric in lines}) > 1
-        return draw_bands(
+        return _band_figure.draw_bands(
             lines,
-            run_names(dataframe),
+            _band_figure.run_names(dataframe),
             title=title,
             identity=(context.chart_id, parameters),
             height=parameters.height,
             legend=parameters.legend.drawn(needed=several),
-            spread_of=SpreadOf.SAMPLES,
+            spread_of=_band_figure.SpreadOf.SAMPLES,
             notes=[_note(lines)],
         )
 
@@ -139,4 +131,4 @@ class SampleSpreadChart(
 def plug(app: Dash) -> None:
     """Plugin: registers this chart type, and what its bands and their tooltip need of the page."""
     SampleSpreadChart.register(allow_override=True)
-    serve_bands(app)
+    _band_figure.serve_bands(app)

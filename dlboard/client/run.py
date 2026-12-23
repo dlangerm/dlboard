@@ -46,19 +46,12 @@ from dlboard._mp_context import SPAWN_CONTEXT
 from dlboard._telemetry import Attributes, attribute, system
 from dlboard._telemetry.system import SystemMetricsSettings
 from dlboard._telemetry.traces import CLIENT_SERVICE_NAME, SpanKind, TraceKey, flush, name_service, span
-from dlboard.client import _context
+from dlboard.client import _context, _sample_windows
 from dlboard.client._console import ConsoleCapture, ConsoleChunk, ConsoleSettings
 from dlboard.client._context import ContextSettings
 from dlboard.client._heartbeat import Heartbeat
 from dlboard.client._offline import connect
 from dlboard.client._rest_api import DEFAULT_SERVER_URL, BasicDlboardAPI, classify_failure
-from dlboard.client._sample_windows import (
-    Sample,
-    SampleChannel,
-    SampleWindow,
-    UntilParentGone,
-    WithSamples,
-)
 from dlboard.client._warnings import warn
 from dlboard.client.artifacts.figure import Figure
 from dlboard.client.histograms import DEFAULT_BINNING
@@ -155,7 +148,7 @@ class _Worker(Generic[T]):
     flushed: MPEvent
     refused: Synchronized[int]
     """How many items the server has refused for good (see `classify_failure`), counted by the process itself."""
-    samples: SampleChannel | None = None
+    samples: _sample_windows.SampleChannel | None = None
     """What the metrics' takes the run's system metrics samples from, with those on."""
 
     def stop(self) -> None:
@@ -219,7 +212,7 @@ class _Shipper(Generic[T]):
                     "`RunSettings` to size the queue, or check the server"
                 )
 
-    def put_sample(self, sample: Sample) -> None:
+    def put_sample(self, sample: _sample_windows.Sample) -> None:
         """Send `sample` to be summarized with the others of its window; a process found dead is started again, as in `put`."""
         with self._lock:
             alive = self.worker.process.is_alive() or self._restart()
@@ -386,8 +379,8 @@ def _start_worker(  # noqa: PLR0913 -- one shipper, fully described
     run_id: int,
     q_size: int,
     flush_size: int,
-    samples: SampleChannel | None = None,
-    receive: Callable[[UntilParentGone[T]], Receiver[T | None]] = lambda queue: queue,
+    samples: _sample_windows.SampleChannel | None = None,
+    receive: Callable[[_sample_windows.UntilParentGone[T]], Receiver[T | None]] = lambda queue: queue,
 ) -> _Worker[T]:
     """Start the process that ships `kind`, from its queue as `receive` reads it: with those `samples`, if any come."""
     queue: Queue[T | None] = SPAWN_CONTEXT.Queue(maxsize=q_size)
@@ -396,7 +389,7 @@ def _start_worker(  # noqa: PLR0913 -- one shipper, fully described
     process = SPAWN_CONTEXT.Process(
         target=_ship_until_parent_says_stop,
         args=(
-            receive(UntilParentGone(queue, flushed)),
+            receive(_sample_windows.UntilParentGone(queue, flushed)),
             functools.partial(_ship_in_span, kind, experiment_id, run_id, ship),
             BatchParams(flush_size, _SHIP_INTERVAL_SEC, ready, flushed),
             refused,
@@ -429,9 +422,12 @@ def _start_metrics_worker(  # noqa: PLR0913 -- as `_start_worker`
     )
     if not system_metrics.enabled:
         return start()
-    channel = SampleChannel()
-    window = SampleWindow(system_metrics.window_s, experiment_id, run_id)
-    return start(samples=channel, receive=functools.partial(WithSamples, channel=channel, window=window))
+    channel = _sample_windows.SampleChannel()
+    window = _sample_windows.SampleWindow(system_metrics.window_s, experiment_id, run_id)
+    return start(
+        samples=channel,
+        receive=functools.partial(_sample_windows.WithSamples, channel=channel, window=window),
+    )
 
 
 class RunSettings(BaseModel, frozen=True, extra="forbid"):
@@ -875,7 +871,7 @@ class Run:
         `SystemMetricsSettings` for how often it is sampled, and how long a window is.
         """
         if (shipping := self._shipping) is not None:
-            shipping.metrics.put_sample(Sample(self.step, time.time(), dict(values)))
+            shipping.metrics.put_sample(_sample_windows.Sample(self.step, time.time(), dict(values)))
 
     def log_histograms(
         self,

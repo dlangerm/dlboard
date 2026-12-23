@@ -15,15 +15,7 @@ import pandas as pd
 from pydantic import BaseModel, Field
 
 from dlboard import models
-from dlboard.plugins.charts._band_figure import (
-    BandLines,
-    SpreadOf,
-    bands_in,
-    draw_bands,
-    how_drawn,
-    run_names,
-    serve_bands,
-)
+from dlboard.plugins.charts import _band_figure
 from dlboard.plugins.charts._empty_chart import nothing_logged
 from dlboard.plugins.charts._legend import Legend
 
@@ -65,14 +57,14 @@ def _request(parameters: SeriesBandSettings) -> models.SeriesBandRequest:
     )
 
 
-def _note(lines: BandLines) -> dmc.Text:
+def _note(lines: _band_figure.BandLines) -> dmc.Text:
     """What the chart is of: how many metrics (the most a group logged at a step, summed), and how it draws them."""
     most: dict[str, int] = {}
     for (_, group), rows in lines.items():
         most[group] = max(most.get(group, 0), *(band.count for band in rows))
     groups = f" in {len(most)} groups" if len(most) > 1 else ""
     return dmc.Text(
-        f"{sum(most.values()):,} metrics{groups}, {how_drawn(len(lines), SpreadOf.METRICS)}",
+        f"{sum(most.values()):,} metrics{groups}, {_band_figure.how_drawn(len(lines), _band_figure.SpreadOf.METRICS)}",
         size="xs",
         c="dimmed",
     )
@@ -101,19 +93,19 @@ class SeriesBandChart(
         cls, parameters: SeriesBandSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         title = ", ".join(parameters.metrics)
-        lines = bands_in(dataframe, _request(parameters).column)
+        lines = _band_figure.bands_in(dataframe, _request(parameters).column)
         if not lines:
             return nothing_logged(title)
         # The colors are the groups' when there are several (`_band_figure`), which the run table does not key.
         grouped = len({group for _, group in lines}) > 1
-        return draw_bands(
+        return _band_figure.draw_bands(
             lines,
-            run_names(dataframe),
+            _band_figure.run_names(dataframe),
             title=title,
             identity=(context.chart_id, parameters),
             height=parameters.height,
             legend=parameters.legend.drawn(needed=grouped),
-            spread_of=SpreadOf.METRICS,
+            spread_of=_band_figure.SpreadOf.METRICS,
             notes=[_note(lines)],
             show_mean=parameters.show_mean,
         )
@@ -138,4 +130,4 @@ class SeriesBandChart(
 def plug(app: Dash) -> None:
     """Plugin: registers this chart type, the step that gives its figures the theme's colors, and its tooltip."""
     SeriesBandChart.register(allow_override=True)
-    serve_bands(app)
+    _band_figure.serve_bands(app)

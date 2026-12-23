@@ -19,7 +19,9 @@ from dlboard.models import (
     RUN_NAME_COLUMN,
     Histogram,
     RenderContext,
+    SampleSpreadRequest,
     SeriesBand,
+    SeriesBandRequest,
     histogram_column,
     hparam_column,
 )
@@ -27,6 +29,7 @@ from dlboard.plugins.charts._legend import LEGEND_MAX_HEIGHT, Legend
 from dlboard.plugins.charts.bar_chart import BarChart, BarChartSettings
 from dlboard.plugins.charts.histogram import HistogramChart, HistogramChartSettings
 from dlboard.plugins.charts.line_chart import LineChart, LineChartSettings
+from dlboard.plugins.charts.sample_spread import SampleSpreadChart, SampleSpreadSettings
 from dlboard.plugins.charts.scatter import ScatterChart, ScatterSettings
 from dlboard.plugins.charts.series_band import SeriesBandChart, SeriesBandSettings
 from dlboard.serve._pages._experiment._panel_data import build_series_band_dataframe
@@ -35,7 +38,14 @@ if typing.TYPE_CHECKING:
     from dash.development.base_component import Component
 
 type _Chart = typing.Literal[
-    "line", "bar", "scatter", "grouped line", "series band", "grouped series band", "histogram"
+    "line",
+    "bar",
+    "scatter",
+    "grouped line",
+    "series band",
+    "grouped series band",
+    "sample spread",
+    "histogram",
 ]
 
 _RUNS = (1, 2, 3)
@@ -60,9 +70,8 @@ def _sweep() -> pd.DataFrame:
     return frame
 
 
-def _band(settings: SeriesBandSettings, groups: tuple[str, ...]) -> pd.DataFrame:
-    """Each run's band of `settings`' metrics at step 0, in each of `groups`."""
-    (request,) = SeriesBandChart.data_request(settings).series
+def _band(request: SeriesBandRequest | SampleSpreadRequest, groups: tuple[str, ...]) -> pd.DataFrame:
+    """Each run's band of what `request` asks for at step 0, in each of `groups`."""
     bands = [
         SeriesBand(run, group, 0, 2, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0, "a", "b")
         for run in _RUNS
@@ -89,10 +98,16 @@ def _render(chart: _Chart, legend: Legend) -> Component:
             rendered = LineChart.render_in(settings, _sweep(), context)
         case "series band":
             settings = SeriesBandSettings(metrics=["m*"], runs=3, legend=legend)
-            rendered = SeriesBandChart.render_in(settings, _band(settings, ("",)), context)
+            (request,) = SeriesBandChart.data_request(settings).series
+            rendered = SeriesBandChart.render_in(settings, _band(request, ("",)), context)
         case "grouped series band":
             settings = SeriesBandSettings(metrics=["acc/#/*"], group_by=1, runs=3, legend=legend)
-            rendered = SeriesBandChart.render_in(settings, _band(settings, ("cat", "dog")), context)
+            (request,) = SeriesBandChart.data_request(settings).series
+            rendered = SeriesBandChart.render_in(settings, _band(request, ("cat", "dog")), context)
+        case "sample spread":
+            spread = SampleSpreadSettings(metrics=["gpu0"], runs=3, legend=legend)
+            (samples,) = SampleSpreadChart.data_request(spread).spreads
+            rendered = SampleSpreadChart.render_in(spread, _band(samples, ("gpu0",)), context)
         case "histogram":
             rendered = HistogramChart.render_in(
                 HistogramChartSettings(key="grad", legend=legend), _sweep(), context
@@ -123,6 +138,7 @@ def _legend_drawn(chart: Component) -> bool:
         ("bar", False),
         ("scatter", False),
         ("series band", False),
+        ("sample spread", False),
         ("grouped line", True),
         ("grouped series band", True),
         ("histogram", True),
