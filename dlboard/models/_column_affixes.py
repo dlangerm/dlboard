@@ -20,6 +20,9 @@ ARTIFACT_COLUMN_PREFIX: typing.Final = "artifact__"
 HISTOGRAM_COLUMN_PREFIX: typing.Final = "histogram__"
 """Histogram columns are prefixed for the same reason; each cell holds a `Histogram`, or NaN where the key was not logged."""
 
+HISTOGRAM_LOGGED_COLUMN_PREFIX: typing.Final = "histogram_logged__"
+"""What says of a run that it logged a histogram which was not read (`histogram_logged_column`)."""
+
 SERIES_BAND_COLUMN_PREFIX: typing.Final = "series_band__"
 """Series-band columns are prefixed for the same reason; each cell holds a `SeriesBand`, or NaN where the grid has no step."""
 
@@ -32,6 +35,7 @@ COLUMN_PREFIXES: typing.Final = (
     HPARAM_COLUMN_PREFIX,
     ARTIFACT_COLUMN_PREFIX,
     HISTOGRAM_COLUMN_PREFIX,
+    HISTOGRAM_LOGGED_COLUMN_PREFIX,
     SERIES_BAND_COLUMN_PREFIX,
     SLICE_COLUMN_PREFIX,
 )

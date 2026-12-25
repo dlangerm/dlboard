@@ -19,7 +19,6 @@ if TYPE_CHECKING:
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 _TS = pendulum.datetime(2026, 1, 1, tz="UTC")
-_KEY = frozenset({"grad"})
 
 
 @pytest.fixture(params=EVERY_STORE_BACKEND)
@@ -45,9 +44,10 @@ def _log(
     )
 
 
-def _steps(store: SQLLiteStore, experiment_id: int, max_steps: int) -> list[int]:
+def _steps(store: SQLLiteStore, run: models.Run, max_steps: int) -> list[int]:
     return [
-        h.step for h in store.fetch_histograms(experiment_id, keys=_KEY, max_steps=max_steps, run_ids=None)
+        h.step
+        for h in store.fetch_histograms(run.experiment_id, runs={"grad": {run.id}}, max_steps=max_steps)
     ]
 
 
@@ -67,7 +67,7 @@ def test_a_histogram_reads_back_as_it_was_logged(store: SQLLiteStore, experiment
         ]
     )
 
-    (entry,) = store.fetch_histograms(experiment_id, keys=_KEY, max_steps=10, run_ids=None)
+    (entry,) = store.fetch_histograms(experiment_id, runs={"grad": {run.id}}, max_steps=10)
 
     assert (entry.run_id, entry.key, entry.step, entry.timestamp_utc) == (run.id, "grad", 3, _TS)
     assert entry.histogram == histogram
@@ -79,7 +79,7 @@ def test_a_count_beyond_32_bits_is_stored_exactly(store: SQLLiteStore, experimen
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     _log(store, run, [0], count=2**40 + 1)
 
-    (entry,) = store.fetch_histograms(experiment_id, keys=_KEY, max_steps=10, run_ids=None)
+    (entry,) = store.fetch_histograms(experiment_id, runs={"grad": {run.id}}, max_steps=10)
 
     assert entry.counts == [2**40 + 1]
 
@@ -112,7 +112,9 @@ def test_each_run_is_thinned_by_a_power_of_two_of_its_own_steps_keeping_its_firs
     for run, steps in logged:
         _log(store, run, steps)
 
-    histograms = store.fetch_histograms(experiment, keys=_KEY, max_steps=max_steps, run_ids=None)
+    histograms = store.fetch_histograms(
+        experiment, runs={"grad": {run.id for run, _ in logged}}, max_steps=max_steps
+    )
 
     assert [[h.step for h in histograms if h.run_id == run.id] for run, _ in logged] == [
         _thinned(steps, max_steps) for _, steps in logged
@@ -124,10 +126,10 @@ def test_the_steps_kept_stay_put_while_a_run_trains_within_one_stride(
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     _log(store, run, range(100))
-    before = _steps(store, experiment_id, max_steps=10)
+    before = _steps(store, run, max_steps=10)
 
     _log(store, run, range(100, 131))
-    after = _steps(store, experiment_id, max_steps=10)
+    after = _steps(store, run, max_steps=10)
 
     assert after == [0, 16, 32, 48, 64, 80, 96, 112, 128, 130]
     assert before[:-1] == after[: len(before) - 1]
@@ -139,7 +141,7 @@ def test_a_step_logged_twice_reads_back_as_the_latest_write(store: SQLLiteStore,
     _log(store, run, range(10), count=1)
     _log(store, run, range(10), count=2)
 
-    histograms = store.fetch_histograms(experiment_id, keys=_KEY, max_steps=10, run_ids=None)
+    histograms = store.fetch_histograms(experiment_id, runs={"grad": {run.id}}, max_steps=10)
 
     assert [h.step for h in histograms] == list(range(10))
     assert {h.counts[0] for h in histograms} == {2}
@@ -159,7 +161,9 @@ def test_reads_leave_out_other_keys_other_experiments_excluded_and_deleted_runs(
     store.delete_run(deleted.id, store.get_or_create_user(models.Principal.unverified("alice")))
 
     histograms = store.fetch_histograms(
-        experiment_id, keys=_KEY, max_steps=10, run_ids=frozenset({kept.id, deleted.id})
+        experiment_id,
+        runs={"grad": {kept.id, deleted.id}, "weights": {excluded.id}, "none": {kept.id}},
+        max_steps=10,
     )
 
     assert [(h.run_id, h.key) for h in histograms] == [(kept.id, "grad")]

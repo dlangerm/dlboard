@@ -219,6 +219,8 @@ class _ReadKey:
     experiments: tuple[tuple[int, int, frozenset[int]], ...]
     """Each experiment drawn: its id, its revision, and the runs of it that are."""
     request: models.DataRequest
+    page_size: int
+    """How many runs a chart that draws a plot for each draws, which a read of histograms stops at."""
 
 
 EditorReads = KeptReads[_ReadKey, panel_data.PanelData]
@@ -234,6 +236,7 @@ def _draw_form(  # noqa: PLR0913
     values: _FormValues,
     panel_name: str,
     chart_id: str | None,
+    page_size: int,
     draw: Callable[[models.ChartInstance[Any, Any], pd.DataFrame], Component],
     *,
     store: DataStore[...],
@@ -275,7 +278,9 @@ def _draw_form(  # noqa: PLR0913
         panel = models.PanelInstance[Any, Any](name=panel_name, charts=[chart])
 
         def fetch() -> panel_data.PanelData:
-            return panel_data.scope_panel_data(store, scope, panel)
+            return panel_data.scope_panel_data(
+                store, scope, panel, reads=panel_data.ExperimentReads(store, page_size)
+            )
 
         # Read through the caller's own store: `None` for an experiment they may not see, which is never served kept.
         experiments = [store.get_experiment(experiment_id) for experiment_id in scope]
@@ -288,6 +293,7 @@ def _draw_form(  # noqa: PLR0913
                         sorted((e.id, e.revision, scope[e.id]) for e in experiments if e is not None)
                     ),
                     request=chart.data_request(),
+                    page_size=page_size,
                 ),
                 fetch,
             )
@@ -314,7 +320,9 @@ def render_chart_preview(
     def draw(chart: models.ChartInstance[Any, Any], dataframe: pd.DataFrame) -> Component:
         return chart.render(dataframe)
 
-    return _draw_form(values, "preview", None, draw, store=store, reads=reads)
+    return _draw_form(
+        values, "preview", None, models.DEFAULT_RENDER_CONTEXT.page_size, draw, store=store, reads=reads
+    )
 
 
 def render_card_drafts(  # noqa: PLR0913
@@ -340,7 +348,9 @@ def render_card_drafts(  # noqa: PLR0913
     def draw(chart: models.ChartInstance[Any, Any], dataframe: pd.DataFrame) -> Component:
         return chart_view.draft_view(location.panel, chart, dataframe, page_size)
 
-    drawn, error = _draw_form(values, location.panel.name, location.chart.id, draw, store=store, reads=reads)
+    drawn, error = _draw_form(
+        values, location.panel.name, location.chart.id, page_size, draw, store=store, reads=reads
+    )
     if drawn is None:
         return [no_update if error else None] * len(draft_ids), error
     here = (location.panel.name, location.index)

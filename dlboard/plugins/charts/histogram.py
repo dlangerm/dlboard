@@ -186,6 +186,8 @@ def _runs(dataframe: pd.DataFrame, key: str, limit: int) -> tuple[list[_Run], in
         [models.MetricColumn.RUN_ID, models.MetricColumn.STEP]
     )
     run_ids = logged[models.MetricColumn.RUN_ID].unique()
+    unread = models.histogram_logged_column(key)
+    total = len(run_ids) + (dataframe[unread].notna().sum() if unread in dataframe.columns else 0)
     shown = logged[logged[models.MetricColumn.RUN_ID].isin(run_ids[-limit:])]
     runs: list[_Run] = []
     for run_id, group in shown.groupby(models.MetricColumn.RUN_ID):
@@ -198,7 +200,7 @@ def _runs(dataframe: pd.DataFrame, key: str, limit: int) -> tuple[list[_Run], in
                 histograms=group[column].tolist(),
             )
         )
-    return runs, len(run_ids)
+    return runs, total
 
 
 def _evenly_spaced(count: int, wanted: int) -> list[int]:

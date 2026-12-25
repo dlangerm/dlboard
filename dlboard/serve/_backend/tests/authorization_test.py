@@ -159,7 +159,7 @@ _OPERATIONS: dict[str, tuple[ProjectRole, Callable[[AuthorizingDataStore, _Chain
     "read metrics": (ProjectRole.VIEWER, lambda s, c: s.fetch_metrics(c[1].id, run_ids=None)),
     "read histograms": (
         ProjectRole.VIEWER,
-        lambda s, c: s.fetch_histograms(c[1].id, keys=frozenset({"grad"}), max_steps=10, run_ids=None),
+        lambda s, c: s.fetch_histograms(c[1].id, runs={"grad": {1}}, max_steps=10),
     ),
     "list histogram keys": (ProjectRole.VIEWER, lambda s, c: s.summarize_histogram_keys(c[1].id)),
     "list metric keys": (ProjectRole.VIEWER, lambda s, c: s.summarize_metric_keys(c[1].id)),
