@@ -153,6 +153,7 @@ _SHOWN_LOADS: dict[str, Callable[[PostgresStore, int, frozenset[int]], object]] 
     "a table of every metric's mean": lambda s, e, shown: fetch_panel_data(s, e, _RUN_SUMMARIES[1], shown),
     "a panel of lines": lambda s, e, shown: fetch_panel_data(s, e, _LINES, shown),
     "a panel of every value": lambda s, e, shown: fetch_panel_data(s, e, _EVERY_VALUE, shown),
+    "a panel of histories": lambda s, e, shown: fetch_panel_data(s, e, _HISTORIES, shown),
 }
 
 

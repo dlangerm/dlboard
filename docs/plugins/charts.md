@@ -227,6 +227,7 @@ Subclass `ChartType` and implement its abstract methods:
     The chart reads further windows itself as the viewer moves (`DataStore.artifact_steps`, and `fetch_artifacts(..., steps=StepRange(first, last))`), so what it reads does not grow with the steps logged.
   - `histograms` — the logged histogram keys the chart shows.
     A chart always names them: there is no "every histogram", because a histogram is the most expensive thing a panel reads.
+    Only the newest runs that logged one are read, as many as the viewer's page of charts holds (`context.page_size`), and each of the rest has a row marked `True` in `histogram_logged_column(key)`, for a chart to say how many there are.
     A field naming one is a `ColumnKind.HISTOGRAM` in `field_column_kinds()`.
   - `series` — the spread of many metrics' values, as a set of `SeriesBandRequest`s: the patterns they match, a grid of at most `grid` cells of steps, the newest `runs` runs, and optionally `group_by`, which wildcards of the pattern name a metric's group.
     The panel reads each spread for the chart instead of each metric, as a `SeriesBand` per run, group and step in the column `request.column`, whose cell for a step is a tuple with a band for each group.

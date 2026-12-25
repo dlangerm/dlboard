@@ -150,6 +150,11 @@ class ExperimentReads:
     """
 
     store: DataStore[...]
+    page_size: int = models.DEFAULT_RENDER_CONTEXT.page_size
+    """
+    How many runs a chart with a plot for each draws at once (`RenderContext.page_size`): the newest that many
+    are read.
+    """
     _keys: dict[int, list[str]] = field(default_factory=dict)
     _names: dict[tuple[int, frozenset[int] | None], pd.DataFrame] = field(default_factory=dict)
 
@@ -300,7 +305,11 @@ class PanelData:
         artifacts = tuple(
             models.artifact_column(name) for name in (*request.artifacts, *request.artifact_prefixes)
         )
-        histograms = {models.histogram_column(key) for key in request.histograms}
+        histograms = {
+            column
+            for key in request.histograms
+            for column in (models.histogram_column(key), models.histogram_logged_column(key))
+        }
         hparams = {models.hparam_column(key) for key in request.hparams}
         # A window's every row is a step its key logged, whether or not the step's artifacts were read.
         windowed = bool(request.artifact_windows)
@@ -584,21 +593,12 @@ def fetch_panel_data(
         if hparam_keys is None or hparam_keys
         else pd.DataFrame()
     )
-    histogram_keys = frozenset[str]().union(*(r.histograms for r in requests))
-    histograms_df = (
-        _read(
-            _Read(PanelRead.HISTOGRAMS),
-            lambda: build_histograms_dataframe(
-                store.fetch_histograms(
-                    experiment_id,
-                    keys=histogram_keys,
-                    max_steps=HistogramFetchSettings().max_histogram_steps,
-                    run_ids=run_ids,
-                )
-            ),
-        )
-        if histogram_keys
-        else pd.DataFrame()
+    histograms_df = _histograms_frame(
+        store,
+        experiment_id,
+        frozenset[str]().union(*(r.histograms for r in requests)),
+        run_ids,
+        reads.page_size,
     )
     series = (
         _read(
@@ -657,6 +657,49 @@ def build_run_contexts_dataframe(contexts: Iterable[models.RunContext]) -> pd.Da
         }
         for context in contexts
     )
+
+
+def _histograms_frame(
+    store: DataStore[...],
+    experiment_id: int,
+    keys: frozenset[str],
+    run_ids: frozenset[int] | None,
+    most_runs: int,
+) -> pd.DataFrame:
+    """
+    The histograms of the newest `most_runs` runs that logged each of `keys`, and a row for each of the rest that did.
+
+    A histogram is the most expensive thing a panel reads, so which runs logged one is found first, without
+    reading any.
+    """
+    if not keys:
+        return pd.DataFrame()
+
+    def fetch() -> pd.DataFrame:
+        logged: dict[str, list[int]] = {}
+        for mark in sorted(
+            store.series_marks(experiment_id, SeriesKind.HISTOGRAMS, keys, run_ids=run_ids), reverse=True
+        ):
+            logged.setdefault(mark.key, []).append(mark.run_id)
+        drawn = build_histograms_dataframe(
+            store.fetch_histograms(
+                experiment_id,
+                runs={key: frozenset(runs[:most_runs]) for key, runs in logged.items()},
+                max_steps=HistogramFetchSettings().max_histogram_steps,
+            )
+        )
+        rest = pd.DataFrame.from_records(
+            {
+                models.MetricColumn.RUN_ID: run_id,
+                models.MetricColumn.STEP: 0,
+                models.histogram_logged_column(key): True,
+            }
+            for key, runs in logged.items()
+            for run_id in runs[most_runs:]
+        )
+        return merge_by_step(drawn, rest)
+
+    return _read(_Read(PanelRead.HISTOGRAMS), fetch)
 
 
 def _artifact_window_frame(

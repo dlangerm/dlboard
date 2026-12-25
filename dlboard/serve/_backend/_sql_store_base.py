@@ -848,13 +848,18 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             return list(result.all()) if result.returns_rows else []
 
     def _fetch[RowT: BaseModel](
-        self, model: type[RowT], statement: sa.Executable, *, no_validate: bool = False
+        self,
+        model: type[RowT],
+        statement: sa.Executable,
+        *,
+        no_validate: bool = False,
+        uncached: bool = False,
     ) -> list[RowT]:
         """Run one statement in its own transaction, building a `model` from each row by column name."""
         with self._begin(autocommit=True) as conn:
             return [
                 sql.construct(model, row, no_validate=no_validate)
-                for row in conn.execute(statement).mappings()
+                for row in conn.execute(statement, execution_options=_UNCACHED if uncached else {}).mappings()
             ]
 
     def _transaction(self, statements: Iterable[sa.Executable]) -> list[list[AnyRow]]:
@@ -2767,12 +2772,11 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         self,
         experiment_id: int,
         *,
-        keys: frozenset[str],
+        runs: Mapping[str, Set[int]],
         max_steps: int,
-        run_ids: frozenset[int] | None,
     ) -> list[models.UnderlyingHistogramTableEntry]:
         """
-        An experiment's (non-deleted runs') histograms under `keys`, thinned to about `max_steps` steps per run and key.
+        The histograms the (non-deleted) runs of each key in `runs` logged under it, thinned to about `max_steps` a run.
 
         What bounds a render's cost however long a run has trained: the thinning is done here, in the database,
         and only the histograms that survive it are read back -- the payloads of the rest never leave the table.
@@ -2781,18 +2785,19 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         a power of two, so the steps kept stay put while a run trains, until the stride doubles, instead of every
         poll picking a different set.
         """
+        wanted = [(key, run_id) for key, of_key in runs.items() for run_id in of_key]
+        if not wanted:
+            return []
         h, r = self._tables[models.UnderlyingHistogramTableEntry], self._tables[models.Run]
+        # Each key of its own runs, all in one statement: a chart shows the newest runs that logged its own.
+        named = _named(wanted, [("key", sa.String), ("run_id", sa.Integer)], "wanted", self._engine.dialect)
         # A batch the client re-sent after a failure holds a step twice: the newest write wins, as it does for metrics.
         latest = (
             sa.select(sa.func.max(h.c.id).label("id"))
-            .select_from(h)
+            .select_from(named)
+            .join(h, sa.and_(*_series(h, experiment_id, named.c.key, named.c.run_id)))
             .join(r, h.c.run_id == r.c.id)
-            .where(
-                h.c.experiment_id == experiment_id,
-                r.c.deleted_at.is_(None),
-                *_runs_among(h.c.run_id, run_ids),
-                h.c.key.in_(keys),
-            )
+            .where(r.c.deleted_at.is_(None))
             .group_by(h.c.run_id, h.c.key, h.c.step)
             .subquery("latest")
         )
@@ -2825,6 +2830,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             models.UnderlyingHistogramTableEntry,
             sa.select(h).where(h.c.id.in_(kept)).order_by(h.c.run_id, h.c.key, h.c.step),
             no_validate=True,
+            uncached=True,
         )
 
     def summarize_histogram_keys(self, experiment_id: int) -> list[str]:

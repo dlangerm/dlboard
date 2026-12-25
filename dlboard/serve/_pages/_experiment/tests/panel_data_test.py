@@ -29,6 +29,7 @@ from dlboard.models import (
 )
 from dlboard.models._view import ChartInstance, ChartType, ChartTypeRegistry, ColumnKind, PanelInstance
 from dlboard.plugins.charts.file_list import FileListChart
+from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.image_series import IMAGE_WINDOW_STEPS, ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
 
 
 LineChart.register(allow_override=True)
+HistogramChart.register(allow_override=True)
 FileListChart.register(allow_override=True)
 ImageChart.register(allow_override=True)
 TableChart.register(allow_override=True)
@@ -352,6 +354,47 @@ def test_an_image_chart_is_handed_every_step_but_a_window_of_pictures_and_a_char
     assert listed[artifact_column("img")].notna().sum() == steps
 
 
+def test_a_histogram_chart_reads_only_the_newest_runs_it_draws_and_knows_of_how_many(
+    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = [store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(5)]
+    for run in runs[:4]:  # the newest logged none
+        store.log_metrics(
+            [
+                models.LoggedMetrics(
+                    metrics={},
+                    histograms={"grad": models.Histogram(edges=[0.0, 1.0], counts=[1])},
+                    step=0,
+                    experiment_id=experiment_id,
+                    run_id=run,
+                    timestamp_utc=_TS,
+                )
+            ]
+        )
+    chart = ChartInstance[pd.DataFrame, object](chart_type="histogram", parameters={"key": "grad"})
+    read = list[dict[str, frozenset[int]]]()
+    fetch = store.fetch_histograms
+
+    def spy(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+        read.append(kwargs["runs"])
+        return fetch(*args, **kwargs)
+
+    monkeypatch.setattr(store, "fetch_histograms", spy)
+
+    df = panel_data.fetch_panel_data(
+        store,
+        experiment_id,
+        PanelInstance[pd.DataFrame, object](name="p", charts=[chart]),
+        run_ids=None,
+        reads=panel_data.ExperimentReads(store, page_size=2),
+    ).for_chart(chart)
+
+    assert read == [{"grad": frozenset(runs[2:4])}]
+    assert df.loc[df[histogram_column("grad")].notna(), "run_id"].tolist() == runs[2:4]
+    drawn = str(chart.render(df, models.RenderContext(page_size=2)))
+    assert "Showing the 2 most recent of 4 runs" in drawn
+
+
 @pytest.mark.usefixtures("_plain_artifact_urls")
 def test_a_file_list_of_a_key_prefix_fetches_every_key_under_it_including_later_ones(
     store: SQLLiteStore, experiment_id: int
@@ -639,6 +682,7 @@ _ONE_OF_MANY: dict[str, Callable[[int], dict[str, Any]]] = {
     TableChart.name: lambda i: {"show_metrics": [f"m{i}"], "show_hparams": []},
     SeriesBandChart.name: lambda i: {"metrics": [f"m{i}", "m0"], "runs": 1 + i % 3, "grid": 2 + i},
     FileListChart.name: lambda i: {"key": f"file{i}"} if i % 2 else {"key_prefix": f"dir{i}/"},
+    HistogramChart.name: lambda i: {"key": f"h{i}"},
 }
 """The settings of each of a panel's charts of a type, by the number of the chart."""
 
@@ -654,6 +698,10 @@ def test_a_panel_of_many_charts_asks_the_database_as_often_as_a_panel_of_one(
         store.log_metrics(
             models.LoggedMetrics(
                 metrics={f"m{i}": float(step * i) for i in range(4) if step <= 3 + 2 * i},
+                # Each by runs of its own, and one by all.
+                histograms={
+                    f"h{i}": models.Histogram(edges=[0.0, 1.0], counts=[step]) for i in range(4) if i != first
+                },
                 step=step,
                 experiment_id=experiment_id,
                 run_id=run.id,

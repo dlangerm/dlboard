@@ -37,7 +37,7 @@ _Dataframe = typing.TypeVar("_Dataframe")
 _Chart = typing.TypeVar("_Chart")
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence, Set
     from datetime import datetime
 
     from flask import Response
@@ -450,12 +450,14 @@ class DataStore(typing.Protocol[_P]):
         self,
         experiment_id: int,
         *,
-        keys: frozenset[str],
+        runs: Mapping[str, Set[int]],
         max_steps: int,
-        run_ids: frozenset[int] | None,
     ) -> list[models.UnderlyingHistogramTableEntry]:
         """
-        An experiment's (non-deleted runs') histograms under `keys`, thinned to about `max_steps` steps per run and key.
+        The histograms the (non-deleted) runs of each key in `runs` logged under it, thinned to about `max_steps` a run.
+
+        All keys at once, each of its own runs, as each of a panel's charts shows the newest that logged what
+        it shows.
 
         Histograms are logged through `log_metrics`. Thinning happens in the store, before anything is read
         back, so what a chart costs does not grow with how long a run has trained.
