@@ -159,3 +159,14 @@ def test_what_the_list_needs_fetched_follows_whether_it_names_a_key_or_a_prefix(
 
     assert FileListChart.data_request(by_key) == DataRequest(artifacts=frozenset({"a"}))
     assert FileListChart.data_request(by_prefix) == DataRequest(artifact_prefixes=frozenset({"b/"}))
+
+
+def test_a_list_of_too_many_files_shows_those_of_the_newest_runs_that_fit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DLBOARD_MAX_TABLE_ROWS", "2")
+
+    nodes = _render(_checkpoints_df(), FileListSettings(key_prefix="ckpt/"))
+
+    assert [row["run"] for grid in _grids(nodes) for row in grid["rowData"]] == ["beta"]
+    assert "1 of 4 files shown" in [n["props"]["children"] for n in nodes if n["type"] == "Text"]

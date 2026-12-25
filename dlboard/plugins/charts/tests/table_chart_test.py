@@ -18,6 +18,7 @@ from dlboard.models import (
     artifact_column,
     artifact_fname_column,
     artifact_tags_column,
+    left_out_column,
     overlay_key,
 )
 from dlboard.plugins.charts._table_settings import Aggregate, TableChartSettings, TableRows
@@ -45,6 +46,13 @@ def _render(settings: TableChartSettings, dataframe: pd.DataFrame) -> dict[str, 
 
 def _rows_by_run(component: object) -> dict[int, dict[str, Any]]:
     return {row["run_id"]: row for row in _props(component)["rowData"]}
+
+
+def _notes(component: object) -> list[str]:
+    """What a table says under its rows."""
+    return [
+        found["children"] for found in find_all_props(component, lambda found: found.get("c") == "orange")
+    ]
 
 
 def _leaf_columns(component: object) -> list[dict[str, Any]]:
@@ -270,28 +278,57 @@ def test_rows_of_a_field_have_a_row_per_run_and_value() -> None:
     ]
 
 
+_A_STEP_OF_EACH = {"rows": TableRows.FIELD, "row_field": "step"}
+
+
 @pytest.mark.parametrize(
-    ("spread_by_run", "max_rows", "drawn"),
+    ("settings", "max_rows", "shown", "note"),
     [
-        pytest.param(False, 4, True, id="a-row-per-run-and-value-up-to-the-limit"),
-        pytest.param(False, 3, False, id="past-it-says-how-many-instead"),
-        pytest.param(True, 3, True, id="runs-side-by-side-are-a-row-per-value"),
+        pytest.param(_A_STEP_OF_EACH, 4, ["1/0", "1/1", "2/0", "2/1"], None, id="all-that-fit"),
+        pytest.param(_A_STEP_OF_EACH, 3, ["2/0", "2/1"], "2 of 4 rows shown", id="the-newest-runs-whole"),
+        pytest.param(_A_STEP_OF_EACH, 1, ["2/1"], "1 of 4 rows shown", id="the-last-of-the-newest-alone"),
+        pytest.param(
+            {**_A_STEP_OF_EACH, "spread_by_run": True}, 1, ["1"], "1 of 2 rows shown", id="the-last-side-by-side"
+        ),
+        pytest.param(
+            {"rows": TableRows.ARTIFACT, "show_artifacts": ["*"]}, 2, ["2/0/ckpt", "2/1/ckpt"], "2 of 4 rows shown",
+            id="the-files-of-the-newest-runs",
+        ),
     ],
-)
-def test_a_table_of_a_fields_values_past_the_row_limit_says_so_instead_of_sending_them(
-    monkeypatch: pytest.MonkeyPatch, max_rows: int, *, spread_by_run: bool, drawn: bool
+)  # fmt: skip
+def test_a_table_shows_the_newest_runs_rows_up_to_its_limit_and_says_how_many(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict[str, Any],
+    max_rows: int,
+    shown: list[str],
+    note: str | None,
 ) -> None:
     """A row per step of a long run went to the browser whole: megabytes of rows for one table (#364)."""
     monkeypatch.setenv("DLBOARD_MAX_TABLE_ROWS", str(max_rows))
-    settings = TableChartSettings(
-        **_EVERYTHING, rows=TableRows.FIELD, row_field="step", spread_by_run=spread_by_run
-    )
+    logged = _wide_df().assign(**{artifact_column("ckpt"): "/a/1", artifact_fname_column("ckpt"): "a.pt"})
 
-    rows = _render(settings, _wide_df())["rowData"]
+    table = TableChart.render(TableChartSettings.model_validate({**_EVERYTHING, **settings}), logged)
 
-    assert ("message" not in rows[0]) is drawn
-    if not drawn:
-        assert rows[0]["message"].startswith("A row for each step would be 4 rows, more than the 3")
+    assert [row["_row_id"] for row in _props(table)["rowData"]] == shown
+    assert _notes(table) == ([note] if note else [])
+
+
+def test_a_table_leaves_out_a_run_with_a_metric_that_was_not_read_and_says_so() -> None:
+    """An empty cell would say that the run did not log it."""
+    logged = _wide_df().assign(acc=0.5, **{left_out_column("loss"): [1.0, GAP, GAP, GAP]})
+    logged.loc[logged["run_id"] == 1, "loss"] = GAP
+
+    table = TableChart.render(TableChartSettings.model_validate({**_EVERYTHING, **_A_STEP_OF_EACH}), logged)
+
+    assert [row["_row_id"] for row in _props(table)["rowData"]] == ["2/0", "2/1"]
+    assert _notes(table) == ["1 of 2 runs not drawn: too many values to read at once"]
+    assert [column["field"] for column in _leaf_columns(table)] == [
+        RUN_NAME_COLUMN,
+        "step",
+        LR,
+        "loss",
+        "acc",
+    ]
 
 
 def test_runs_spread_side_by_side_are_a_column_each_headed_by_the_runs_name_and_color() -> None:
