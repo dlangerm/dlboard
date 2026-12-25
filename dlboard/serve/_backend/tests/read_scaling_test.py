@@ -31,6 +31,7 @@ from dlboard import models
 from dlboard.conftest import Clock, StoreBackend, seed_runs
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.bar_chart import BarChart
+from dlboard.plugins.charts.console import ConsoleChart
 from dlboard.plugins.charts.file_list import FileListChart
 from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.image_series import ImageChart
@@ -57,6 +58,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.postgres, pytest.mark.usefixtures("_plain_artifact_urls")]
 
 BarChart.register(allow_override=True)
+ConsoleChart.register(allow_override=True)
 FileListChart.register(allow_override=True)
 HistogramChart.register(allow_override=True)
 ImageChart.register(allow_override=True)
@@ -118,9 +120,10 @@ _FILES = PanelInstance[pd.DataFrame, object](
             chart_type=TableChart.name,
             parameters={"show_metrics": [], "show_hparams": [], "show_artifacts": ["im*"]},
         ),
+        ChartInstance(chart_type=ConsoleChart.name, parameters={"key": "img"}),
     ],
 )
-"""What shows one artifact of each run: a table of its latest."""
+"""What shows one artifact of each run: a table of its latest, and a console on its newest chunk."""
 _HISTORIES = PanelInstance[pd.DataFrame, object](
     name="histories",
     charts=[

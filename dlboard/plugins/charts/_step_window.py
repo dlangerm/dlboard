@@ -16,7 +16,7 @@ import pandas as pd
 from dash.exceptions import PreventUpdate
 from pydantic import BaseModel
 
-from dlboard.models import EXPERIMENT_COLUMN, StepRange, steps_around
+from dlboard.models import EXPERIMENT_COLUMN, ArtifactRead, StepRange, steps_around
 from dlboard.serve import ClientsideScript, build_artifacts_dataframe, get_data_store
 
 if typing.TYPE_CHECKING:
@@ -89,7 +89,9 @@ def read_around(
     as a read of it alone: which experiment a run is of is already known. `None` if no run logged any.
     """
     by_experiment = {
-        experiment_id: store.artifact_steps(experiment_id, key=window.key, run_ids=frozenset(run_ids))
+        experiment_id: store.artifact_steps(
+            experiment_id, keys=frozenset({window.key}), run_ids=frozenset(run_ids)
+        )[window.key]
         for experiment_id, run_ids in runs.items()
     }
     logged = sorted({at for by_run in by_experiment.values() for steps in by_run.values() for at in steps})
@@ -100,19 +102,15 @@ def read_around(
     shown = StepRange(logged[start], logged[min(start + size, len(logged)) - 1])
     frames: list[pd.DataFrame] = []
     for experiment_id, by_run in by_experiment.items():
-        around = steps_around(by_run, shown)
-        artifacts = build_artifacts_dataframe(
-            store.fetch_artifacts(
-                experiment_id,
-                keys=frozenset({window.key, *window.with_keys}),
-                key_prefixes=window.with_prefixes,
-                run_ids=frozenset(by_run),
-                steps=frozenset[int]().union(*around.values()),
-            )
+        [around] = store.fetch_artifacts_at(
+            experiment_id,
+            [
+                ArtifactRead(
+                    frozenset({window.key, *window.with_keys}),
+                    window.with_prefixes,
+                    steps_around(by_run, shown),
+                )
+            ],
         )
-        if not artifacts.empty:
-            own = [
-                step in around[run] for run, step in zip(artifacts["run_id"], artifacts["step"], strict=True)
-            ]
-            frames.append(artifacts[own])
-    return (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()), shown
+        frames.append(build_artifacts_dataframe(around))
+    return pd.concat(frames, ignore_index=True), shown

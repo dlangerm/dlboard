@@ -708,10 +708,10 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return self._inner.fetch_artifacts_at(experiment_id, reads)
 
     def artifact_steps(
-        self, experiment_id: int, *, key: str, run_ids: frozenset[int] | None
-    ) -> dict[int, list[int]]:
+        self, experiment_id: int, *, keys: frozenset[str], run_ids: frozenset[int] | None
+    ) -> dict[str, dict[int, list[int]]]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
-        return self._inner.artifact_steps(experiment_id, key=key, run_ids=run_ids)
+        return self._inner.artifact_steps(experiment_id, keys=keys, run_ids=run_ids)
 
     def artifact_ends(
         self,

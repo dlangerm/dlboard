@@ -90,7 +90,7 @@ _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     "fetch_artifacts_at": lambda s, e: s.fetch_artifacts_at(
         e, [models.ArtifactRead(frozenset({"img"}), frozenset({"im"}), {1: {0, 8, 16, 49}})]
     ),
-    "artifact_steps": lambda s, e: s.artifact_steps(e, key="img", run_ids=None),
+    "artifact_steps": lambda s, e: s.artifact_steps(e, keys=frozenset({"img"}), run_ids=None),
     "get_runs, the newest": lambda s, e: list(s.get_runs(e, limit=20, run_ids=None)),
     "get_runs, every one": lambda s, e: list(s.get_runs(e, limit=None, run_ids=None)),
     "get_runs, the oldest not kept": lambda s, e: list(

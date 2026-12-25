@@ -194,9 +194,8 @@ def paged(store: DataStore[...], shown: Shown, way: _PageWay) -> Shown | None:
         case _PageWay.NEWER:
             span = models.StepRange(shown.step + 1, shown.step + SEEK_STEPS)
         case _PageWay.OLDEST | _PageWay.NEWEST:
-            logged = store.artifact_steps(shown.experiment_id, key=shown.key, run_ids=run).get(
-                shown.run_id, []
-            )
+            steps = store.artifact_steps(shown.experiment_id, keys=frozenset({shown.key}), run_ids=run)
+            logged = steps[shown.key].get(shown.run_id, [])
             if not logged:
                 return None
             shown = shown.model_copy(update={"first_step": logged[0], "last_step": logged[-1]})

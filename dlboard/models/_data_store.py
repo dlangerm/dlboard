@@ -845,10 +845,10 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def artifact_steps(
-        self, experiment_id: int, *, key: str, run_ids: frozenset[int] | None
-    ) -> dict[int, list[int]]:
+        self, experiment_id: int, *, keys: frozenset[str], run_ids: frozenset[int] | None
+    ) -> dict[str, dict[int, list[int]]]:
         """
-        The steps each run logged a (non-deleted) artifact under `key` at, in order, by run: none of their metadata.
+        The steps each run logged a (non-deleted) artifact at under each of `keys`, in order, by key and run.
 
         What a chart that shows one step at a time (an image chart's slider) can go to, read without the artifacts.
         """
