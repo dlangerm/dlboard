@@ -95,6 +95,9 @@ _SUMMARIES: Final[
 }
 """What each `MetricReduction` that summarizes a whole series is, in SQL."""
 
+_STEPS_AT_ONCE: Final = 20_000
+"""How many steps of runs one statement of `fetch_artifacts_at` names: about 400 KB of it (see `_named`)."""
+
 _UNCACHED: Final[Mapping[str, Any]] = {"compiled_cache": None}
 """How a statement built on `_named` is executed: see `_execute`."""
 
@@ -622,6 +625,46 @@ def _distinct_keys(table: sa.Table, experiment_id: int) -> sa.CTE:
         sa.select(sa.func.min(table.c.key)).where(in_experiment, table.c.key > keys.c.key).scalar_subquery()
     )
     return keys.union_all(sa.select(next_key).where(keys.c.key.is_not(None)))
+
+
+def _keys_under(
+    artifacts: sa.Table,
+    experiment_id: int,
+    keys: frozenset[str],
+    key_prefixes: frozenset[str],
+    dialect: sa.Dialect,
+) -> sa.Subquery:
+    """
+    `keys`, and the experiment's artifact keys that start with one of `key_prefixes`, as a `key` column.
+
+    Those that start with a prefix are found among the experiment's keys (`_distinct_keys`), so that the index
+    seeks each: a `LIKE` on the rows themselves reads every artifact of the experiment to find a few
+    checkpoints among them.
+    """
+    if not key_prefixes:
+        return _named_keys(keys, dialect)
+    logged = _distinct_keys(artifacts, experiment_id)
+    return (
+        sa.select(logged.c.key)
+        .where(
+            logged.c.key.is_not(None),
+            sa.or_(logged.c.key.in_(keys), *(_starts_with(logged.c.key, prefix) for prefix in key_prefixes)),
+        )
+        .subquery("logged")
+    )
+
+
+def _under(
+    artifacts: sa.Table,
+    experiment_id: int,
+    keys: frozenset[str],
+    key_prefixes: frozenset[str],
+    dialect: sa.Dialect,
+) -> sa.ColumnElement[bool]:
+    """Whether an artifact is under one of `keys`, or a key that starts with one of `key_prefixes` (`_keys_under`)."""
+    if not key_prefixes:
+        return artifacts.c.key.in_(keys)
+    return artifacts.c.key.in_(sa.select(_keys_under(artifacts, experiment_id, keys, key_prefixes, dialect)))
 
 
 def _starts_with(
@@ -3903,16 +3946,6 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 step_filter = [a.c.step.between(first, last)]
             case frozenset():
                 step_filter = [a.c.step.in_(sorted(steps))]
-        key_filter: list[sa.ColumnElement[bool]] = (
-            [
-                sa.or_(
-                    a.c.key.in_(keys or ()),
-                    *(a.c.key.startswith(prefix, autoescape=True) for prefix in key_prefixes),
-                )
-            ]
-            if keys is not None or key_prefixes
-            else []
-        )
         return iter(
             self._fetch(
                 models.Artifact,
@@ -3921,7 +3954,11 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                     a.c.experiment_id == experiment_id,
                     a.c.deleted_at.is_(None),
                     *_runs_among(a.c.run_id, run_ids),
-                    *key_filter,
+                    *(
+                        [_under(a, experiment_id, keys or frozenset(), key_prefixes, self._engine.dialect)]
+                        if keys is not None or key_prefixes
+                        else []
+                    ),
                     *step_filter,
                 )
                 .order_by(a.c.run_id, a.c.step),
@@ -3968,6 +4005,84 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             models.Artifact, stepped.order_by(table.c.step, table.c.id).limit(limit), no_validate=True
         )
 
+    def fetch_artifacts_at(
+        self, experiment_id: int, reads: Sequence[models.ArtifactRead]
+    ) -> list[list[models.Artifact]]:
+        """
+        For each of `reads`, the (non-deleted) artifacts under its keys and prefixes at the steps it names of each run.
+
+        One statement for all of them (or one for each `_STEPS_AT_ONCE`), that seeks each key of a read at
+        each run's own steps.
+        """
+        found: list[list[models.Artifact]] = [[] for _ in reads]
+        named = [(at, key) for at, read in enumerate(reads) for key in read.keys]
+        families = [(at, prefix) for at, read in enumerate(reads) for prefix in read.key_prefixes]
+        if not named and not families:
+            return found
+        a, dialect = self._tables[models.Artifact], self._engine.dialect
+        in_read = ("read", sa.Integer)
+        keyed: list[sa.Select[Any, Any]] = []
+        if named:
+            listed = _named(named, [in_read, ("key", sa.String)], "named", dialect)
+            keyed.append(sa.select(listed.c.read, listed.c.key))
+        if families:
+            family = _named(families, [in_read, ("prefix", sa.String)], "family", dialect)
+            logged = _distinct_keys(a, experiment_id)
+            under = _starts_with(logged.c.key, family.c.prefix)
+            keyed.append(sa.select(family.c.read, logged.c.key).join(logged, under))
+        keys = sa.union(*keyed).subquery("keys")
+
+        def at_steps(wanted: Collection[tuple[int, int, int]]) -> sa.Select[*tuple[Any, ...]]:
+            """What reads those at the steps `wanted`: each a read's, a run's and the step."""
+            columns = [in_read, ("run_id", sa.Integer), ("step", sa.Integer)]
+            steps = _named(wanted, columns, "steps", dialect)
+            runs = sa.select(steps.c.read, steps.c.run_id).distinct().subquery("runs")
+            first, last = (
+                sa.select(a.c.step)
+                .where(*_series(a, experiment_id, keys.c.key, runs.c.run_id), *_at_a_step(a))
+                .order_by(order)
+                .limit(1)
+                .correlate(keys, runs)
+                .scalar_subquery()
+                for order in (a.c.step.asc(), a.c.step.desc())
+            )
+            # A key is sought only between its ends in a run, as files named after their step are a key each.
+            # `OFFSET 0` keeps the ends from being folded into the join, which would find them again for each
+            # step.
+            series = (
+                sa.select(keys.c.read, keys.c.key, runs.c.run_id, first.label("first"), last.label("last"))
+                .join(runs, runs.c.read == keys.c.read)
+                .offset(0)
+                .subquery("series")
+            )
+            within = sa.and_(
+                steps.c.read == series.c.read,
+                steps.c.run_id == series.c.run_id,
+                steps.c.step.between(series.c.first, series.c.last),
+            )
+            logged_at = sa.and_(
+                *_series(a, experiment_id, series.c.key, series.c.run_id), a.c.step == steps.c.step
+            )
+            return (
+                sa.select(series.c.read, *a.c)
+                .select_from(series.join(steps, within).join(a, logged_at))
+                .where(a.c.deleted_at.is_(None))
+                .order_by(a.c.run_id, a.c.step, a.c.id)
+            )
+
+        # In order, for what several statements find to be in it too.
+        wanted = (
+            (at, run_id, step)
+            for at, read in enumerate(reads)
+            for run_id, steps in sorted(read.steps.items())
+            for step in sorted(steps)
+        )
+        with self._begin(autocommit=True) as conn:
+            for some in itertools.batched(wanted, _STEPS_AT_ONCE):
+                for row in conn.execute(at_steps(some), execution_options=_UNCACHED).mappings():
+                    found[row["read"]].append(sql.construct(models.Artifact, row, no_validate=True))
+        return found
+
     def artifact_steps(
         self, experiment_id: int, *, key: str, run_ids: frozenset[int] | None
     ) -> dict[int, list[int]]:
@@ -3988,6 +4103,40 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         for run_id, step in rows:
             steps.setdefault(run_id, []).append(step)
         return steps
+
+    def artifact_ends(
+        self,
+        experiment_id: int,
+        *,
+        keys: frozenset[str] = frozenset(),
+        key_prefixes: frozenset[str] = frozenset(),
+        run_ids: frozenset[int] | None,
+    ) -> dict[tuple[int, str], models.StepRange]:
+        """The first and last step each live run logged a (non-deleted) artifact at, by run and key, by a probe for each."""
+        if not keys and not key_prefixes:
+            return {}
+        a, r = self._tables[models.Artifact], self._tables[models.Run]
+        named = _keys_under(a, experiment_id, keys, key_prefixes, self._engine.dialect)
+        first, last = (
+            sa.select(a.c.step)
+            .where(*_series(a, experiment_id, named.c.key, r.c.id), a.c.deleted_at.is_(None), *_at_a_step(a))
+            .order_by(order)
+            .limit(1)
+            .correlate(named, r)
+            .scalar_subquery()
+            for order in (a.c.step.asc(), a.c.step.desc())
+        )
+        rows = self._execute(
+            sa.select(r.c.id, named.c.key, first, last)
+            .select_from(named.join(r, sa.true()))
+            .where(*_live_runs(r, experiment_id), *_runs_among(r.c.id, run_ids)),
+            uncached=True,
+        )
+        return {
+            (run_id, key): models.StepRange(first, last)
+            for run_id, key, first, last in rows
+            if first is not None
+        }
 
     def artifact_family_marks(
         self, experiment_id: int, key_prefixes: frozenset[str], *, run_ids: frozenset[int] | None

@@ -80,6 +80,16 @@ _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     "fetch_artifacts, a set of steps": lambda s, e: list(
         s.fetch_artifacts(e, keys=frozenset({"img"}), run_ids=None, steps=frozenset({0, 8, 16, 49}))
     ),
+    "fetch_artifacts, a family of keys": lambda s, e: list(
+        s.fetch_artifacts(e, key_prefixes=frozenset({"im"}), run_ids=None)
+    ),
+    "artifact_ends": lambda s, e: s.artifact_ends(e, keys=frozenset({"img"}), run_ids=None),
+    "artifact_ends, of a family of keys": lambda s, e: s.artifact_ends(
+        e, key_prefixes=frozenset({"im"}), run_ids=None
+    ),
+    "fetch_artifacts_at": lambda s, e: s.fetch_artifacts_at(
+        e, [models.ArtifactRead(frozenset({"img"}), frozenset({"im"}), {1: {0, 8, 16, 49}})]
+    ),
     "artifact_steps": lambda s, e: s.artifact_steps(e, key="img", run_ids=None),
     "get_runs, the newest": lambda s, e: list(s.get_runs(e, limit=20, run_ids=None)),
     "get_runs, every one": lambda s, e: list(s.get_runs(e, limit=None, run_ids=None)),

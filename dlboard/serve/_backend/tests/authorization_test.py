@@ -180,6 +180,16 @@ _OPERATIONS: dict[str, tuple[ProjectRole, Callable[[AuthorizingDataStore, _Chain
         ProjectRole.VIEWER,
         lambda s, c: s.artifact_family_marks(c[1].id, frozenset({"im"}), run_ids=None),
     ),
+    "find the ends of an artifact key's steps": (
+        ProjectRole.VIEWER,
+        lambda s, c: s.artifact_ends(c[1].id, keys=frozenset({"img"}), run_ids=None),
+    ),
+    "read artifacts at some steps": (
+        ProjectRole.VIEWER,
+        lambda s, c: s.fetch_artifacts_at(
+            c[1].id, [models.ArtifactRead(frozenset({"img"}), frozenset(), {1: {0}})]
+        ),
+    ),
     "list an artifact key's steps": (
         ProjectRole.VIEWER,
         lambda s, c: s.artifact_steps(c[1].id, key="img", run_ids=None),

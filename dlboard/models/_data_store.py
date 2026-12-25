@@ -833,6 +833,17 @@ class DataStore(typing.Protocol[_P]):
         """A page of a run's (non-deleted) artifacts under `key`, by step, as `metric_series` pages its values."""
         ...
 
+    def fetch_artifacts_at(
+        self, experiment_id: int, reads: Sequence[models.ArtifactRead]
+    ) -> list[list[models.Artifact]]:
+        """
+        For each of `reads`, the (non-deleted) artifacts under its keys and prefixes at the steps it names of each run.
+
+        All of them at once, as a panel of a dozen image charts asks for a dozen, each at steps of its own: a
+        store reads them together.
+        """
+        ...
+
     def artifact_steps(
         self, experiment_id: int, *, key: str, run_ids: frozenset[int] | None
     ) -> dict[int, list[int]]:
@@ -840,6 +851,22 @@ class DataStore(typing.Protocol[_P]):
         The steps each run logged a (non-deleted) artifact under `key` at, in order, by run: none of their metadata.
 
         What a chart that shows one step at a time (an image chart's slider) can go to, read without the artifacts.
+        """
+        ...
+
+    def artifact_ends(
+        self,
+        experiment_id: int,
+        *,
+        keys: frozenset[str] = frozenset(),
+        key_prefixes: frozenset[str] = frozenset(),
+        run_ids: frozenset[int] | None,
+    ) -> dict[tuple[int, str], StepRange]:
+        """
+        The first and last step each run logged a (non-deleted) artifact at, by run and key.
+
+        Under each of `keys`, and each key that starts with a prefix: two probes for each, however many steps
+        there are.
         """
         ...
 

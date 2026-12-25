@@ -781,6 +781,7 @@ class TableChart(models.ChartType[TableChartSettings, pd.DataFrame, html.Div], f
                 {models.literal_prefix(pattern) for pattern in artifacts.wildcards}
                 | {models.overlay_key(key) for key in artifacts.exact}
             ),
+            latest_artifacts=parameters.rows is TableRows.RUN,
         )
 
     @classmethod

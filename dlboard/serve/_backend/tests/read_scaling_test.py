@@ -111,6 +111,16 @@ _EVERY_VALUE = PanelInstance[pd.DataFrame, object](
         )
     ],
 )
+_FILES = PanelInstance[pd.DataFrame, object](
+    name="files",
+    charts=[
+        ChartInstance(
+            chart_type=TableChart.name,
+            parameters={"show_metrics": [], "show_hparams": [], "show_artifacts": ["im*"]},
+        ),
+    ],
+)
+"""What shows one artifact of each run: a table of its latest."""
 _HISTORIES = PanelInstance[pd.DataFrame, object](
     name="histories",
     charts=[
@@ -122,6 +132,7 @@ _HISTORIES = PanelInstance[pd.DataFrame, object](
 _LOADS: dict[str, Callable[[PostgresStore, int], object]] = {
     "the band of every metric": lambda s, e: fetch_panel_data(s, e, _BAND, run_ids=None),
     "the latest of a metric pattern": lambda s, e: fetch_panel_data(s, e, _PATTERN_TABLE, run_ids=None),
+    "the latest artifact of each run": lambda s, e: fetch_panel_data(s, e, _FILES, run_ids=None),
     "the column catalog": lambda s, e: ColumnCatalog.load(s, e),
     "metric keys": lambda s, e: s.summarize_metric_keys(e),
     "histogram keys": lambda s, e: s.summarize_histogram_keys(e),
@@ -153,6 +164,7 @@ _SHOWN_LOADS: dict[str, Callable[[PostgresStore, int, frozenset[int]], object]] 
     "a table of every metric's mean": lambda s, e, shown: fetch_panel_data(s, e, _RUN_SUMMARIES[1], shown),
     "a panel of lines": lambda s, e, shown: fetch_panel_data(s, e, _LINES, shown),
     "a panel of every value": lambda s, e, shown: fetch_panel_data(s, e, _EVERY_VALUE, shown),
+    "the latest artifact of each run": lambda s, e, shown: fetch_panel_data(s, e, _FILES, shown),
     "a panel of histories": lambda s, e, shown: fetch_panel_data(s, e, _HISTORIES, shown),
 }
 
@@ -728,3 +740,36 @@ def test_a_page_deep_into_a_long_series_reads_no_more_than_its_first(store: Post
 
     assert deep.rows == first.rows
     assert deep.pages <= 2 * first.pages + 10, f"{deep.pages} pages near the end, {first.pages} for the first"
+
+
+def test_artifacts_at_each_runs_own_steps_are_read_for_what_those_at_shared_steps_are(
+    store: PostgresStore,
+) -> None:
+    """
+    Of a file a step, named after it, a run is asked for the steps it logged one at, not for those the others
+    did.
+    """
+    project_id = store.create_project(models.NewProject(name="p", description="d")).id
+    files = 20
+
+    def read(apart: int) -> _Work:
+        experiment = store.create_experiment(models.NewExperiment(project_id=project_id)).id
+        runs = seed_runs(store, [models.NewRun(experiment_id=experiment)] * 10)
+        steps = {run: {file * len(runs) + at * apart for file in range(files)} for at, run in enumerate(runs)}
+        store.log_artifact_refs(
+            models.Artifact(
+                key=f"ckpt/{i}", fname="a", ref="r://", run_id=run, experiment_id=experiment, step=step
+            )
+            for run, logged in steps.items()
+            for i, step in enumerate(sorted(logged))
+        )
+        _analyzed(store)
+        asked = models.ArtifactRead(frozenset(), frozenset({"ckpt/"}), steps)
+        return _work(store, lambda: store.fetch_artifacts_at(experiment, [asked]), scans=False)
+
+    shared, own = read(apart=0), read(apart=1)
+
+    assert shared.rows == own.rows == 10 * files
+    assert own.pages <= 2 * shared.pages, (
+        f"{own.pages} pages at each run's own steps, {shared.pages} at shared"
+    )
