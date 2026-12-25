@@ -79,7 +79,8 @@ class ArtifactWindow:
 
     For a chart whose read would otherwise grow with the steps logged (an image chart's slider, a Plotly template's
     data): its panel lists every step `key` logged, by run, without their artifacts, and reads the artifacts of the
-    window's steps alone. A step is two numbers, not an artifact.
+    window's steps alone. A step is two numbers, not an artifact. A window at each run's first or latest step
+    (`at_an_end`) needs only those two found.
     """
 
     key: str
@@ -89,6 +90,11 @@ class ArtifactWindow:
     """Other keys read at the window's steps (an image's layers)."""
     with_prefixes: frozenset[str] = frozenset()
     """Keys starting with these, read at the window's steps (the overlays logged over an image)."""
+
+    @property
+    def at_an_end(self) -> bool:
+        """Whether a run's first and last step are all the window needs of the steps logged."""
+        return self.at in {WindowAt.LATEST, WindowAt.EARLIEST}
 
     def selected(self, logged: dict[int, list[int]]) -> dict[int, set[int]]:
         """The steps of each run the window reads, of the ones each `logged` (in order, by run)."""

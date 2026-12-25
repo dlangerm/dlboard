@@ -27,10 +27,12 @@ from dlboard.models import (
     histogram_column,
 )
 from dlboard.models._view import ChartInstance, ChartType, ChartTypeRegistry, ColumnKind, PanelInstance
+from dlboard.plugins.charts.console import ConsoleChart
 from dlboard.plugins.charts.file_list import FileListChart
 from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.image_series import IMAGE_WINDOW_STEPS, ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
+from dlboard.plugins.charts.plotly_chart import PlotlyChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.plugins.charts.table_chart import TableChart
 from dlboard.serve._backend._artifact_download import artifact_url
@@ -45,6 +47,8 @@ if TYPE_CHECKING:
 LineChart.register(allow_override=True)
 FileListChart.register(allow_override=True)
 ImageChart.register(allow_override=True)
+PlotlyChart.register(allow_override=True)
+ConsoleChart.register(allow_override=True)
 HistogramChart.register(allow_override=True)
 TableChart.register(allow_override=True)
 SeriesBandChart.register(allow_override=True)
@@ -717,6 +721,9 @@ _ONE_OF_MANY: dict[str, Callable[[int], dict[str, Any]]] = {
     TableChart.name: lambda i: {"show_metrics": [f"m{i}"], "show_hparams": []},
     SeriesBandChart.name: lambda i: {"metrics": [f"m{i}", "m0"], "runs": 1 + i % 3, "grid": 2 + i},
     FileListChart.name: lambda i: {"key": f"file{i}"} if i % 2 else {"key_prefix": f"dir{i}/"},
+    ImageChart.name: lambda i: {"key": f"file{i}"},
+    PlotlyChart.name: lambda i: {"key": f"file{i}"},
+    ConsoleChart.name: lambda i: {"key": f"file{i}", "order": "newest_first" if i % 2 else "oldest_first"},
     HistogramChart.name: lambda i: {"key": f"h{i}"},
 }
 """The settings of each of a panel's charts of a type, by the number of the chart."""
@@ -786,7 +793,7 @@ def test_a_panel_of_many_charts_asks_the_database_as_often_as_a_panel_of_one(
         pd.testing.assert_frame_equal(drawn(together, chart), drawn(alone, chart))
 
 
-@pytest.mark.parametrize("chart_type", [LineChart.name, FileListChart.name])
+@pytest.mark.parametrize("chart_type", [LineChart.name, ImageChart.name, FileListChart.name])
 def test_a_live_update_asks_the_database_as_often_of_many_charts_as_of_one(
     store: SQLLiteStore, experiment_id: int, chart_type: str
 ) -> None:
