@@ -26,7 +26,7 @@ from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_too
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
 from dlboard.plugins.charts._grouping import column_as_metrics, metric_columns, metric_labels, names_several
 from dlboard.plugins.charts._instance import chart_instance
-from dlboard.plugins.charts._left_out import left_out_note
+from dlboard.plugins.charts._left_out import left_out_note, unread_runs
 from dlboard.plugins.charts._legend import Legend, runs_legend
 from dlboard.plugins.charts._run_groups import RunValues, grouped_traces, groups_of, nearest_filled
 from dlboard.plugins.charts._sampling import DEFAULT_MAX_POINTS, MIN_MAX_POINTS, shared_sample_grid
@@ -442,20 +442,6 @@ def _points(
     return pd.concat(per_metric, ignore_index=True) if len(per_metric) > 1 else per_metric[0], lines
 
 
-def _left_out(dataframe: pd.DataFrame, metric: str, x_col: str) -> set[int]:
-    """The runs with a line of `metric` to draw, if it had been read, or what it is drawn against had (`left_out_column`)."""
-
-    def runs_with(*columns: str) -> set[int]:
-        present = [column for column in columns if column in dataframe.columns]
-        return set[int](dataframe.loc[dataframe[present].notna().any(axis=1), "run_id"])
-
-    unread = models.left_out_column(metric)
-    if x_col in models.MetricColumn:
-        return runs_with(unread)
-    x_unread = models.left_out_column(x_col)
-    return runs_with(unread, x_unread) & runs_with(metric, unread) & runs_with(x_col, x_unread)
-
-
 def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | dmc.Stack:
     """The runs' points as the axes place them, smoothed and thinned; or what the chart says instead, if there are none."""
     x_col = parameters.x_axis
@@ -481,9 +467,9 @@ def _lines(parameters: LineChartSettings, dataframe: pd.DataFrame) -> _Lines | d
     read = (~_sliced(df)).sum()
     df = _smoothed(df, x_col, parameters.smoothing)
     df, placed = _placeable(df, parameters.y_scale, by_average=average is not None)
-    left_out = [(run_id, metric) for metric in metrics for run_id in _left_out(dataframe, metric, x_col)]
-    several = len(metrics) > 1
-    notes: list[Component] = [*left_out_note(dataframe, left_out, len(known), several=several), *placed]
+    left_out = [(run_id, metric) for metric in metrics for run_id in unread_runs(dataframe, metric, x_col)]
+    unit = "lines" if len(metrics) > 1 else "runs"
+    notes: list[Component] = [*left_out_note(dataframe, left_out, len(known), unit=unit), *placed]
     if len(named) > len(metrics):
         notes.append(
             dmc.Text(

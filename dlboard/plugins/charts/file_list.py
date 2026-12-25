@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import typing
 from pathlib import Path
 from typing import Any, Final
@@ -12,6 +13,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from dlboard import models
 from dlboard.plugins.charts._artifact_tags import parse_tags
+from dlboard.plugins.charts._left_out import cut_note, newest_that_fit
+from dlboard.plugins.charts.table_chart import TableLimitSettings
 from dlboard.serve import AssetKind, serve_asset
 from dlboard.serve._grid import NUMERIC, SCORE_FORMATTER, TEXT, column_def, grid
 
@@ -171,6 +174,12 @@ class FileListChart(models.ChartType[FileListSettings, pd.DataFrame, dmc.Stack],
         if not rows:
             return dmc.Stack([dmc.Text(f"No artifacts logged for '{parameters.label}'", c="dimmed")])
 
+        # Every file goes to the browser, so there are at most as many as a table has rows.
+        run_ids = pd.Series([row["run_id"] for row in rows])
+        shown = newest_that_fit(run_ids, TableLimitSettings().max_table_rows)
+        notes = cut_note(dataframe, run_ids, shown, unit="files", setting="DLBOARD_MAX_TABLE_ROWS")
+        rows = [*itertools.compress(rows, shown)]
+
         by_group: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             by_group.setdefault(row["group"], []).append(row)
@@ -178,22 +187,25 @@ class FileListChart(models.ChartType[FileListSettings, pd.DataFrame, dmc.Stack],
             by_group, key=lambda g: (_GROUP_ORDER.index(g) if g in _GROUP_ORDER else len(_GROUP_ORDER), g)
         )
         if len(groups) == 1:
-            return dmc.Stack([_grid(rows, page_size=parameters.page_size)], gap="xs")
+            return dmc.Stack([_grid(rows, page_size=parameters.page_size), *notes], gap="xs")
         return dmc.Stack(
-            dmc.Tabs(
-                [
-                    dmc.TabsList([_group_tab(group, len(by_group[group])) for group in groups]),
-                    *(
-                        dmc.TabsPanel(
-                            _grid(by_group[group], page_size=parameters.page_size), value=group, pt="xs"
-                        )
-                        for group in groups
-                    ),
-                ],
-                value=groups[0],
-                # Only the tab being looked at is built: each is its own table.
-                keepMounted=False,
-            ),
+            [
+                dmc.Tabs(
+                    [
+                        dmc.TabsList([_group_tab(group, len(by_group[group])) for group in groups]),
+                        *(
+                            dmc.TabsPanel(
+                                _grid(by_group[group], page_size=parameters.page_size), value=group, pt="xs"
+                            )
+                            for group in groups
+                        ),
+                    ],
+                    value=groups[0],
+                    # Only the tab being looked at is built: each is its own table.
+                    keepMounted=False,
+                ),
+                *notes,
+            ],
             gap="xs",
         )
 

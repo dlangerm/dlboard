@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import dash
+import numpy as np
 import pandas as pd
 from dash import MATCH, Input, Output, State, dcc, html
 from pydantic import BaseModel, PositiveInt
@@ -34,12 +35,17 @@ from dlboard.plugins.charts import _picture_viewer
 from dlboard.plugins.charts._artifact_tags import format_tags, parse_tags
 from dlboard.plugins.charts._instance import chart_instance
 from dlboard.plugins.charts._layers import DrawnLayer, drawn_layers, layer_label, overlay_keys_of
+from dlboard.plugins.charts._left_out import cut_note, left_out_note, newest_that_fit, unread_runs
 from dlboard.plugins.charts._table_settings import Aggregate, TableChartSettings, TableRows
 from dlboard.serve import AssetKind, ClientsideScript, _grid, series_swatch_class, serve_asset
 
 _IDENTITY_COLS = frozenset({models.MetricColumn.RUN_ID, models.RUN_NAME_COLUMN, models.EXPERIMENT_COLUMN})
 _BOOKKEEPING_COLS = frozenset({*models.MetricColumn, models.RUN_NAME_COLUMN, models.EXPERIMENT_COLUMN})
-_NOT_METRIC_PREFIXES: typing.Final = (models.HPARAM_COLUMN_PREFIX, models.ARTIFACT_COLUMN_PREFIX)
+_NOT_METRIC_PREFIXES: typing.Final = (
+    models.HPARAM_COLUMN_PREFIX,
+    models.ARTIFACT_COLUMN_PREFIX,
+    models.SLICE_COLUMN_PREFIX,
+)
 
 _GRID_TYPE: typing.Final = "dl-table-chart"
 """The `type` of a table chart's grid id (`{"type": ..., "chart": <chart id>}`), for its page-restoring callback."""
@@ -52,9 +58,9 @@ class TableLimitSettings(BaseSettings):
 
     max_table_rows: PositiveInt = 5000
     """
-    A table with a row per value of a field (a row per step, say) that would have more rows than this is not drawn: it
-    says how many, and to show a row per run or a coarser field instead (#364). Every row goes to the browser, so a
-    row per step of a long run is megabytes.
+    A table shows at most this many rows: those of the newest runs that fit, or the last ones of the newest run if it alone
+    has more. It says how many it leaves out. Every row goes to the browser, so a row per step of a long run is
+    megabytes (#364).
     """
 
 
@@ -650,6 +656,47 @@ def _empty_message(parameters: TableChartSettings, dataframe: pd.DataFrame) -> s
     return None
 
 
+def _within_the_limits(
+    parameters: TableChartSettings, columns: _Columns, ordered: pd.DataFrame
+) -> tuple[pd.DataFrame, list[html.Span]]:
+    """
+    What of `ordered` a table shows: the newest runs that were read and whose rows fit, and the notes that say so.
+
+    A run with a metric that was not read is left out whole, as an empty cell would say that it logged none. Rows are
+    counted before any is built: past the limit, building and sending them is the cost (#364).
+    """
+    if parameters.rows is TableRows.RUN:
+        return ordered, []
+    metrics = [*columns.metrics, *([parameters.row_field] if parameters.rows is TableRows.FIELD else [])]
+    unread = {run_id for metric in metrics for run_id in unread_runs(ordered, metric, None)}
+    read = ordered[~ordered[models.MetricColumn.RUN_ID].isin(unread)]
+    run_ids = read[models.MetricColumn.RUN_ID]
+    pictured = read[[models.artifact_column(key) for key in columns.artifacts]].notna()
+    # The table's row that each of the dataframe's is of, and the run of each of the table's: a row side by side is of
+    # every run, so the last rows are shown whichever runs they are of.
+    if parameters.rows is TableRows.ARTIFACT:
+        row_of = np.arange(len(read))
+        rows = run_ids.set_axis(row_of).iloc[row_of.repeat(np.count_nonzero(pictured, axis=1))]
+    else:
+        by = [*([] if parameters.spread_by_run else [run_ids]), read[parameters.row_field]]
+        shows_something = read[columns.metrics].notna().any(axis=1) | pictured.any(axis=1)
+        has_columns = bool(columns.metrics or columns.artifacts)
+        row_of = read.groupby([key.where(shows_something) if has_columns else key for key in by]).ngroup()
+        rows = run_ids.groupby(row_of.to_numpy()).first().drop(-1, errors="ignore")
+        if parameters.spread_by_run:
+            rows[:] = 0
+    shown = newest_that_fit(rows, TableLimitSettings().max_table_rows)
+    # (Files logged at one step are shown together, or not at all.)
+    kept = rows.index[shown]
+    notes = [
+        *left_out_note(ordered, [(run_id, "") for run_id in unread], run_ids.nunique()),
+        *cut_note(
+            ordered, rows, rows.index.to_series().isin(kept), unit="rows", setting="DLBOARD_MAX_TABLE_ROWS"
+        ),
+    ]
+    return (read if shown.all() else read[np.isin(row_of, kept)]), notes
+
+
 class TableChart(models.ChartType[TableChartSettings, pd.DataFrame, html.Div], frozen=True, extra="forbid"):
     """A data table over metrics, hyperparameters and artifacts."""
 
@@ -689,30 +736,19 @@ class TableChart(models.ChartType[TableChartSettings, pd.DataFrame, html.Div], f
                     ].ffill()
                 }
             )
-            # Counted before a row is built: past the limit, building and sending them is the cost (#364).
-            by = (
-                [parameters.row_field]
-                if parameters.spread_by_run
-                else [models.MetricColumn.RUN_ID, parameters.row_field]
-            )
-            limit = TableLimitSettings().max_table_rows
-            if (rows := ordered.groupby(by).ngroups) > limit:
-                return _message_table(
-                    f"A row for each {parameters.row_field} would be {rows:,} rows, more than the {limit:,} a table "
-                    "shows. Show a row per run, or a coarser field (an epoch) to see its rows.",
-                    parameters,
-                    context,
-                )
-        source = _Source(
-            parameters, context, ordered, _selected_columns(parameters, dataframe), _run_names(dataframe)
-        )
+        columns = _selected_columns(parameters, dataframe)
+        ordered, notes = _within_the_limits(parameters, columns, ordered)
+        source = _Source(parameters, context, ordered, columns, _run_names(dataframe))
         match parameters.rows:
             case TableRows.RUN:
-                return _render_by_group(source)
+                table = _render_by_group(source)
             case TableRows.FIELD:
-                return _render_spread_by_run(source) if parameters.spread_by_run else _render_by_group(source)
+                table = (
+                    _render_spread_by_run(source) if parameters.spread_by_run else _render_by_group(source)
+                )
             case TableRows.ARTIFACT:
-                return _render_artifact_rows(source)
+                table = _render_artifact_rows(source)
+        return html.Div([table, *notes]) if notes else table
 
     @classmethod
     @typing.override
@@ -723,11 +759,12 @@ class TableChart(models.ChartType[TableChartSettings, pd.DataFrame, html.Div], f
         # so it never reads every metric of the experiment.
         named = metrics.exact | field | ({models.MetricColumn.STEP} if metrics.patterns or field else set())
         # A row per run shows one value of each metric, so the series need not be read to the end (or at all).
-        # Rows of a field are the steps themselves. `Aggregate` is named as the `models.MetricReduction` it is (see its test).
+        # Rows of a field are the steps themselves, of as many of the newest runs as a chart reads.
+        # `Aggregate` is named as the `models.MetricReduction` it is (see its test).
         reductions = (
             models.MetricReductions(default=models.MetricReduction(parameters.aggregate))
             if parameters.rows is TableRows.RUN
-            else models.MetricReductions()
+            else models.MetricReductions(default=models.MetricReduction.NEWEST_RUNS)
         )
         artifacts = models.KeyPatterns(tuple(parameters.show_artifacts))
         # A pattern is fetched by the text before its first wildcard, a superset that the chart then narrows to the pattern.

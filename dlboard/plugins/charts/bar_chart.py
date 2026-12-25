@@ -9,7 +9,8 @@ from pathlib import Path
 
 import dash_mantine_components as dmc
 import pandas as pd
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, PositiveInt, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dlboard import models
 from dlboard.plugins.charts import _grouping
@@ -19,9 +20,10 @@ from dlboard.plugins.charts._axis_label import (
     MaxAxisLabelChars,
     fit_axis_label,
 )
-from dlboard.plugins.charts._chart_title import titled
+from dlboard.plugins.charts._chart_title import AXIS_TITLE_OVERHANG, titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_PROPS, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged, nothing_to_place
+from dlboard.plugins.charts._left_out import cut_note, left_out_note, newest_that_fit, unread_runs
 from dlboard.plugins.charts._legend import Legend, runs_legend
 from dlboard.plugins.charts._themed_figure import chart_height
 from dlboard.plugins.charts.line_chart import not_against_itself
@@ -38,6 +40,18 @@ _VALUE: typing.Final = "__value__"
 _METRIC_TICK: typing.Final = "metric"
 """What a group of metrics is keyed by in the chart's rows, where the groups are not the values of an x axis."""
 Aggregation = typing.Literal["latest", "mean", "median", "min", "max", "sum", "count"]
+
+
+class BarLimitSettings(BaseSettings):
+    """`DLBOARD_*` environment variables bounding how many bars one bar chart draws."""
+
+    model_config = SettingsConfigDict(env_prefix="DLBOARD_")
+
+    max_bars: PositiveInt = 1000
+    """
+    A bar chart draws at most this many bars: those of the newest runs that fit, or the last ones of the newest run if
+    it alone has more. It says how many it leaves out. A chart is some 500 pixels wide, so more could not be told apart.
+    """
 
 
 class BarChartSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docstrings=True):
@@ -249,7 +263,20 @@ class BarChart(models.ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], froz
         bars = _bars(dataframe, parameters, metrics, x_col)
         if bars.empty:
             return nothing_logged(drawn)
-        wide = _groups(bars, parameters)
+        unread = {(run_id, metric) for metric in metrics for run_id in unread_runs(dataframe, metric, x_col)}
+        shown = newest_that_fit(bars[models.MetricColumn.RUN_ID], BarLimitSettings().max_bars)
+        notes = [
+            *left_out_note(
+                dataframe,
+                unread,
+                bars[models.MetricColumn.RUN_ID].nunique() if len(metrics) == 1 else len(bars),
+                unit="runs" if len(metrics) == 1 else "bars",
+            ),
+            *cut_note(
+                dataframe, bars[models.MetricColumn.RUN_ID], shown, unit="bars", setting="DLBOARD_MAX_BARS"
+            ),
+        ]
+        wide = _groups(bars[shown], parameters)
         run_ids: list[typing.Any] = [run_id for run_id in wide.columns if run_id != _GROUP]
         by_run_name = x_col is not None and _is_named_run_axis(x_col, dataframe)
         # A group that is a run is told by its name, not its id.
@@ -305,6 +332,7 @@ class BarChart(models.ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], froz
 
         plot = dmc.BarChart(
             h=chart_height(parameters.height),
+            mb=AXIS_TITLE_OVERHANG if notes else None,
             data=data,  # pyrefly: ignore [bad-argument-type]
             dataKey=tick_key,
             series=series,  # pyrefly: ignore [bad-argument-type]
@@ -340,19 +368,19 @@ class BarChart(models.ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], froz
                 "margin": {"left": 10, "right": 20, "top": 10, "bottom": 10},
             },
         )
-        return titled(parameters.title, plot)
+        return titled(parameters.title, plot, *notes)
 
     @classmethod
     @typing.override
     def data_request(cls, parameters: BarChartSettings) -> models.DataRequest:
         # A bar of a run's latest value is taken from the run's series itself, so it needs no more; any other
-        # aggregation is of the steps a run logged in a group, so the chart reads them all, as a line chart does.
+        # aggregation is of every step the run logged in a group, for as many of the newest runs as a chart reads.
         # x_axis may be a metric or a hyperparameter -- which, the data says when it comes back, so it is asked for as
         # both; asking for a key that isn't a real hyperparameter reads nothing. A pattern is read as every metric it names.
         reduction = (
             models.MetricReduction.LATEST
             if parameters.aggregation == "latest"
-            else models.MetricReduction.HISTORY
+            else models.MetricReduction.NEWEST_RUNS
         )
         metrics = models.KeyPatterns(tuple(parameters.metrics))
         x_axis = frozenset({parameters.x_axis} if parameters.x_axis else ())

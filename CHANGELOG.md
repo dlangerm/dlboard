@@ -42,6 +42,10 @@ pulls that section's body into the GitHub release notes and publishes both distr
   Noticing that costs each logged batch one more index probe per metric: a few milliseconds for a batch of 200 metrics.
   Charts of artifacts and histograms are read as before.
   The upgrade adds a column to the runs table (`rewrites`), and a `DataStore` plugin not built on `SQLStoreBase` needs a `metric_series_marks`.
+* **Tables, bar charts and file lists show the newest runs that fit, and say what they leave out.**
+  A table shows up to 5,000 rows (`DLBOARD_MAX_TABLE_ROWS`) rather than none when it has more, and a bar chart up to 1,000 bars (`DLBOARD_MAX_BARS`): those of the newest runs that fit, with a note that says how many there are and names the runs left out.
+  A bar chart that aggregates every step, and a table with a row per step or artifact, read as many of the newest runs as a line chart does (`DLBOARD_MAX_METRIC_VALUES`), rather than every value of every run.
+  A file list shows up to 5,000 files (`DLBOARD_MAX_TABLE_ROWS`), those of the newest runs that fit, with a note that says how many there are.
 * **A line chart sends the browser only the points it draws.**
   Each run used to be filled in at every step any other run was drawn at, for the hover card to name every run's nearest value, so a chart of 20 runs that log at different steps sent some 60 numbers for each point on it.
   The browser now finds the nearest value itself, so the hover card says what it did, and a panel of 20 long runs sends a fifth to a twenty-fifth of what it used to when it opens or a live update redraws it.

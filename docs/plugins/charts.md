@@ -14,6 +14,7 @@ Both read a row per run (`MetricReduction.LATEST`, and the hyperparameters), so 
 `console.py` shows what a run printed (`models.CONSOLE_KEY`, a chunk per step): each run's newest chunk, read as a `WindowAt.LATEST` window, with Older/Newer reading the chunk beside it alone, and a filter over the lines of the one on show.
 `bar_chart.py` draws a group of bars for each value of its `x_axis` (a hyperparameter, a metric, the step, or the run), and in it a bar for each run that has that value, in the run's color: runs that share a hidden size stand side by side, rather than being merged into one bar.
 A bar's height is the run's last-logged value (`latest`, the default, which reads no more than that) or an `aggregation` (`mean`, `median`, `min`, `max`, `sum`, `count`) of every value it logged in that group, which reads every step as a line chart does.
+It draws at most `DLBOARD_MAX_BARS` (1,000) bars: those of the newest runs that fit, with a note that names the others.
 Its `metrics` may name several, or a pattern (`test/f1/*`): with its `x_axis` left blank it draws a group for each metric instead, named by what the pattern's `*` or `#` stood for (`cat`, `dog`), so one chart compares every class's F1 across the runs.
 A chart of several metrics refuses an `x_axis`, and a page or panel drawn by one leaves it grouped by metric.
 A bar chart saved with one `column` loads as `metrics` of that one.
@@ -73,6 +74,9 @@ A new table shows no columns until one is picked, so it says so where its values
   By default each run has its own rows; with `spread_by_run` the runs sit side by side, a column group each, which is how to compare a metric across runs.
   Anything a run logged between two values of the row field belongs to the earlier, so `rows: field`, `row_field: epoch`, `spread_by_run` and `show_artifacts: [samples/*]` is a row per epoch with each run's latest image of that epoch.
 - `rows: artifact` is a row per logged artifact, beside what its run logged at that step, with each tag a column that sorts and filters as the number or text it is: the way to find a sample among hundreds.
+
+A table shows at most `DLBOARD_MAX_TABLE_ROWS` (5,000) rows: those of the newest runs that fit, with a note that names the others, which its sort and filters do not see.
+A run with a metric that was not read (`DLBOARD_MAX_METRIC_VALUES`) is left out whole, rather than shown with an empty cell.
 
 Each `show_*` list takes names, or patterns in which a `*` stands for any run of characters and a `#` for a run of digits: `eval/*` is a column for every key starting `eval/`, including ones logged later, `layer_*/grad_norm` is one such pattern, `layer_#/grad_norm` names the numbered layers and nothing else, and `*` alone is all of them.
 The metrics and hyperparameters start at `*`; an empty list shows none, so a table of only artifacts is one.
@@ -212,7 +216,7 @@ Subclass `ChartType` and implement its abstract methods:
     A chart that draws the series itself keeps the default, or, if it thins a long series to what it can draw anyway, says `SLICED`, as the line chart does: a long series is then read as two rows for each slice of its steps: its lowest value (`models.slice_low_column(metric)`) at the slice's first step, and its highest, in the metric's own column, at its last.
     `slices` says how many at most, and `slice_average` asks for each slice's mean (0) or the smoothed series there (its weight) in `models.slice_average_column(metric, slice_average)`.
     Of runs that logged too much of a metric to read together (`DLBOARD_MAX_METRIC_VALUES`), the oldest are not read: each is a row with a 1 in `models.left_out_column(metric)`, for the chart to say so.
-    `NEWEST_RUNS`, which a line chart against another metric asks for, is every step of a series, with the same limit on the runs: for a chart that pairs its metrics by the steps they were logged at.
+    `NEWEST_RUNS`, which a line chart against another metric asks for, and a bar chart or table of every step, is every step of a series, with the same limit on the runs: for a chart that pairs its metrics by the steps they were logged at.
     Two charts of one panel that read a metric differently each get it as they asked: a mean beside a line chart of the same metric is the database's to compute, not a history to fetch.
     A chart of every metric takes its `default` for all of them, except the ones `by_column` names.
   - `hparams` and `hparam_patterns` — the hyperparameters drawn, by name and by pattern (`EVERY_KEY` for every one).

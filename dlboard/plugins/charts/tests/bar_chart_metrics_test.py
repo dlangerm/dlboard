@@ -11,8 +11,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from dlboard.conftest import props
-from dlboard.models import ChartInstance, MetricReduction
+from dlboard.conftest import find_all_props, props
+from dlboard.models import ChartInstance, MetricReduction, left_out_column
 from dlboard.plugins.charts.bar_chart import BarChart, BarChartSettings
 
 if TYPE_CHECKING:
@@ -75,7 +75,7 @@ def test_a_pattern_is_read_as_the_metrics_it_names_and_the_x_axis_as_a_metric_or
     grouped = BarChart.data_request(BarChartSettings(metrics=["acc"], x_axis="lr"))
 
     assert (patterns.metrics, patterns.metric_patterns, patterns.hparams) == ({"acc"}, {"test/f1/*"}, set())
-    assert patterns.reductions.default == MetricReduction.HISTORY
+    assert patterns.reductions.default == MetricReduction.NEWEST_RUNS
     assert (grouped.metrics, grouped.metric_patterns, grouped.hparams) == ({"acc", "lr"}, set(), {"lr"})
     assert grouped.reductions.default == MetricReduction.LATEST
 
@@ -85,3 +85,54 @@ def test_a_page_drawn_by_epoch_leaves_a_chart_of_several_metrics_grouped_by_metr
     chart = ChartInstance[Any, Any](chart_type=BarChart.name, parameters={"metrics": ["test/f1/*"]})
 
     assert chart.drawn_with([{"x_axis": "epoch"}]).parameters.get("x_axis", "") == ""
+
+
+def _notes(chart: dmc.Stack) -> list[str]:
+    """What a chart says under its plot."""
+    return [found["children"] for found in find_all_props(chart, lambda found: found.get("c") == "orange")]
+
+
+@pytest.mark.parametrize(
+    ("max_bars", "drawn", "notes"),
+    [
+        pytest.param(6, {"1", "2", "3"}, [], id="all-that-fit"),
+        pytest.param(5, {"2", "3"}, ["4 of 6 bars shown"], id="the-newest-runs-whole"),
+        pytest.param(1, {"3"}, ["1 of 6 bars shown"], id="the-last-of-the-newest-alone"),
+    ],
+)
+def test_a_bar_chart_draws_the_newest_runs_bars_up_to_its_limit_and_says_how_many(
+    monkeypatch: pytest.MonkeyPatch, max_bars: int, drawn: set[str], notes: list[str]
+) -> None:
+    monkeypatch.setenv("DLBOARD_MAX_BARS", str(max_bars))
+    frame = pd.DataFrame({"run_id": [1, 1, 2, 2, 3, 3], "epoch": [0.0, 1.0] * 3, "acc": 0.5})
+
+    chart = BarChart.render(BarChartSettings(metrics=["acc"], x_axis="epoch", aggregation="mean"), frame)
+    _, groups = _drawn(chart)
+
+    assert set().union(*groups.values()) == drawn
+    assert sum(len(bars) for bars in groups.values()) <= max_bars
+    assert _notes(chart) == notes
+
+
+@pytest.mark.parametrize(
+    ("settings", "note"),
+    [
+        ({"metrics": ["acc"], "x_axis": "epoch"}, "1 of 2 runs not drawn"),
+        ({"metrics": ["acc", "f1"]}, "1 of 4 bars not drawn"),
+    ],
+)
+def test_a_bar_chart_names_the_runs_whose_values_were_not_read(settings: dict[str, Any], note: str) -> None:
+    gap = float("nan")
+    frame = pd.DataFrame(
+        {
+            "run_id": [1, 2],
+            "epoch": [0.0, 0.0],
+            "acc": [gap, 0.5],
+            "f1": [0.4, 0.6],
+            left_out_column("acc"): [1.0, gap],
+        }
+    )
+
+    chart = BarChart.render(BarChartSettings(**settings, aggregation="mean"), frame)
+
+    assert [said.partition(":")[0] for said in _notes(chart)] == [note]

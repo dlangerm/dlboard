@@ -27,6 +27,12 @@ def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
         yield
 
 
+@pytest.fixture(autouse=True)
+def _one_bar_a_chart(monkeypatch: pytest.MonkeyPatch) -> None:
+    """So that a bar chart has something to say."""
+    monkeypatch.setenv("DLBOARD_MAX_BARS", "1")
+
+
 @pytest.mark.parametrize(
     ("chart", "note"),
     [
@@ -37,6 +43,13 @@ def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
             ),
             "1 more metrics not drawn",
             id="line",
+        ),
+        pytest.param(
+            models.ChartInstance[Any, Any](
+                chart_type="bar", parameters={"metrics": ["loss"], "x_axis": "step", "aggregation": "mean"}
+            ),
+            "1 of 3 bars shown",
+            id="bar",
         ),
     ],
 )
