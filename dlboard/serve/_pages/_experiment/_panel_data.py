@@ -219,6 +219,8 @@ class PanelData:
     series: Mapping[str, pd.DataFrame]
     """By `SeriesBandRequest.column`."""
     run_names: pd.DataFrame
+    latest_artifacts: pd.DataFrame = field(default_factory=pd.DataFrame)
+    """The artifacts of the charts that show a run's latest alone (`DataRequest.latest_artifacts`)."""
     wide: Mapping[models.DataRequest, WideHistory] = field(default_factory=dict)
     """The charts that draw every step of many metrics, by what they ask for; a refused one's were not read."""
     windows: Mapping[models.ArtifactWindow, pd.DataFrame] = field(default_factory=dict)
@@ -256,6 +258,7 @@ class PanelData:
                 for reduction in {reduction for part in parts for reduction in part.metrics}
             },
             artifacts=stack(part.artifacts for part in parts),
+            latest_artifacts=stack(part.latest_artifacts for part in parts),
             hparams=stack(part.hparams for part in parts),
             histograms=stack(part.histograms for part in parts),
             series={
@@ -321,7 +324,7 @@ class PanelData:
                     for frame in (
                         [self.windows.get(window, pd.DataFrame()) for window in request.artifact_windows]
                         if windowed
-                        else [self.artifacts]
+                        else [self.latest_artifacts if request.latest_artifacts else self.artifacts]
                     )
                 ),
                 _with_data_in(self.histograms, histograms.__contains__),
@@ -514,9 +517,6 @@ def fetch_panel_data(
     requests = [chart.data_request() for chart in panel.charts]
     # A chart that reads windows of its artifacts has them read apart, at the windows' steps alone.
     shared = [r for r in requests if not r.artifact_windows]
-    artifact_keys = frozenset[str]().union(*(r.artifacts for r in shared))
-    artifact_key_prefixes = frozenset[str]().union(*(r.artifact_prefixes for r in shared))
-    has_artifacts = bool(artifact_keys or artifact_key_prefixes)
 
     if _splits_metric_and_artifact_charts(requests):
         _log.warning(
@@ -567,20 +567,11 @@ def fetch_panel_data(
         )
         for reduction, columns in metrics_by_reduction(read, known_keys).items()
     }
-    artifacts_df = (
-        _read(
-            _Read(PanelRead.ARTIFACTS),
-            lambda: build_artifacts_dataframe(
-                store.fetch_artifacts(
-                    experiment_id,
-                    keys=artifact_keys,
-                    key_prefixes=artifact_key_prefixes,
-                    run_ids=run_ids,
-                )
-            ),
-        )
-        if has_artifacts
-        else pd.DataFrame()
+    artifacts_df = _artifacts_frame(
+        store, experiment_id, [r for r in shared if not r.latest_artifacts], run_ids
+    )
+    latest_artifacts_df = _artifacts_frame(
+        store, experiment_id, [r for r in shared if r.latest_artifacts], run_ids, latest=True
     )
     # fetch_hyperparams has no server-side key filter -- it's one small row per run either way.
     hparams_df = (
@@ -626,7 +617,9 @@ def fetch_panel_data(
     )
     read_anything = (
         any(not frame.run_id.empty for frame in metrics.values())
-        or not (artifacts_df.empty and hparams_df.empty and histograms_df.empty and contexts.empty)
+        or not all(
+            frame.empty for frame in (artifacts_df, latest_artifacts_df, hparams_df, histograms_df, contexts)
+        )
         or any(not frame.empty for frame in (*series.values(), *windows.values()))
     )
     # Read once, not by each chart that wants it, so `LineChart`/`ImageChart` can label a run by its name instead of
@@ -634,7 +627,16 @@ def fetch_panel_data(
     # metric/hparam. Only the runs read need a name.
     run_names = reads.run_names(experiment_id, run_ids) if read_anything else pd.DataFrame()
     return PanelData(
-        metrics, artifacts_df, hparams_df, histograms_df, series, run_names, wide, windows, contexts
+        metrics=metrics,
+        artifacts=artifacts_df,
+        latest_artifacts=latest_artifacts_df,
+        hparams=hparams_df,
+        histograms=histograms_df,
+        series=series,
+        run_names=run_names,
+        wide=wide,
+        windows=windows,
+        contexts=contexts,
     )
 
 
@@ -657,6 +659,39 @@ def build_run_contexts_dataframe(contexts: Iterable[models.RunContext]) -> pd.Da
         }
         for context in contexts
     )
+
+
+def _artifacts_frame(
+    store: DataStore[...],
+    experiment_id: int,
+    requests: Sequence[models.DataRequest],
+    run_ids: frozenset[int] | None,
+    *,
+    latest: bool = False,
+) -> pd.DataFrame:
+    """
+    The artifacts `requests` name, by key and prefix: every one, or those at each run's `latest` step of a key.
+
+    Those of every key at such a step, not of its own latest alone, as a picture is drawn with the overlays of
+    its step.
+    """
+    keys = frozenset[str]().union(*(r.artifacts for r in requests))
+    prefixes = frozenset[str]().union(*(r.artifact_prefixes for r in requests))
+    if not keys and not prefixes:
+        return pd.DataFrame()
+
+    def fetch() -> pd.DataFrame:
+        if not latest:
+            every = store.fetch_artifacts(experiment_id, keys=keys, key_prefixes=prefixes, run_ids=run_ids)
+            return build_artifacts_dataframe(every)
+        steps: dict[int, set[int]] = {}
+        ends = store.artifact_ends(experiment_id, keys=keys, key_prefixes=prefixes, run_ids=run_ids)
+        for (run_id, _), logged in ends.items():
+            steps.setdefault(run_id, set()).add(logged.last)
+        [found] = store.fetch_artifacts_at(experiment_id, [models.ArtifactRead(keys, prefixes, steps)])
+        return build_artifacts_dataframe(found)
+
+    return _read(_Read(PanelRead.ARTIFACTS), fetch)
 
 
 def _histograms_frame(

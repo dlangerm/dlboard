@@ -49,6 +49,10 @@ pulls that section's body into the GitHub release notes and publishes both distr
   It used to read those of every run on the page, though it draws no more runs at once than a page of charts holds.
   A `DataStore` plugin's `fetch_histograms` takes the `runs` wanted of each key in place of `keys` and `run_ids`.
   A chart plugin that asks for `DataRequest.histograms` is handed the newest `RenderContext.page_size` runs of them, with the rest marked in `models.histogram_logged_column(key)`.
+* **Charts of files no longer read those they do not show.**
+  A table with a row per run reads each run's latest file alone, rather than all it ever logged under the key.
+  A chart of files by the start of their key (`checkpoints/`) no longer reads every artifact of the experiment to find them.
+  A `DataStore` plugin not built on `SQLStoreBase` needs an `artifact_ends` and a `fetch_artifacts_at`.
 * **A line chart sends the browser only the points it draws.**
   Each run used to be filled in at every step any other run was drawn at, for the hover card to name every run's nearest value, so a chart of 20 runs that log at different steps sent some 60 numbers for each point on it.
   The browser now finds the nearest value itself, so the hover card says what it did, and a panel of 20 long runs sends a fifth to a twenty-fifth of what it used to when it opens or a live update redraws it.
