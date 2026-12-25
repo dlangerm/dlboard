@@ -36,22 +36,6 @@ class MetricKeySummary(NamedTuple):
     """
 
 
-class SeriesMark(NamedTuple):
-    """
-    How far one run's series of a metric has been written, found without reading it (`DataStore.metric_series_marks`).
-
-    A series read between two equal marks is the same series: whatever is logged to it either is its newest
-    write or lands behind it, and the run counts those.
-    """
-
-    run_id: int
-    key: str
-    newest: int
-    """The id of the newest write at the series' last step."""
-    rewrites: int
-    """The run's `Run.rewrites`: of any of its metrics, not of this one alone."""
-
-
 class MetricRow(NamedTuple):
     """One stored metric value -- the exact row shape `DataStore.fetch_metrics` reads, in insertion order."""
 

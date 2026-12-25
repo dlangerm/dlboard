@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import itertools
 import json
 import time
 import typing
@@ -28,14 +29,16 @@ from dlboard._telemetry.traces import SpanKind, TraceKey, span
 from dlboard.serve import telemetry
 from dlboard.serve._artifact_frame import build_artifacts_dataframe
 from dlboard.serve._backend._metric_frame import MetricFrame
+from dlboard.serve._backend._series_marks import SeriesKind
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name, run_display_name
 from dlboard.serve._pages._experiment._paging import visible_chart_indexes
 from dlboard.serve._pages._experiment._shown_runs import page_scope
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
     from dlboard.models import DataStore
+    from dlboard.serve._backend._series_marks import FamilyMark, SeriesMark
     from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
     from dlboard.serve._pages._experiment._paging import Paging
     from dlboard.serve._pages._experiment._shown_runs import RunScope
@@ -785,31 +788,69 @@ class DrawnFrom(typing.NamedTuple):
 
 def _stamped_request(chart: models.ChartInstance[Any, Any]) -> models.DataRequest | None:
     """
-    What `chart` asks for, if it can be told unchanged by its metrics' marks, its hyperparameters and its runs.
+    What `chart` asks for, if it can be told unchanged by its series' marks, its hyperparameters and its runs.
 
-    Not one that reads only a value per run, which costs what its marks would. Nor one of artifacts,
-    histograms or run contexts, which have no marks. Nor one whose settings no longer validate: it fails as
-    its panel is read.
+    Not one that reads only a value per run, which costs what its marks would. Nor one of run contexts, which have
+    no marks. Nor one whose settings no longer validate: it fails as its panel is read.
     """
     try:
         request = chart.data_request()
     except (ValidationError, models.UnknownChartTypeError):
         return None
     reductions = (request.reductions.default, *request.reductions.by_column.values())
-    unmarked = (
-        request.artifacts,
-        request.artifact_prefixes,
-        request.artifact_windows,
-        request.histograms,
-        request.run_context,
-    )
-    return request if any(r.reads_every_step for r in reductions) and not any(unmarked) else None
+    marked = any(r.reads_every_step for r in reductions) and not request.run_context
+    return request if marked else None
 
 
 def _marked_columns(request: models.DataRequest, known_keys: Collection[str]) -> set[str]:
     """The metrics whose marks say whether what `request` reads has changed: those it draws, or spreads."""
     drawn = _metric_columns(request, known_keys) or set[str]()
     return drawn.union(*(series.groups(known_keys) for series in request.series))
+
+
+@dataclass(frozen=True, slots=True)
+class _Marked:
+    """The series whose marks say whether what a request reads has changed."""
+
+    series: Mapping[SeriesKind, frozenset[str]]
+    """Each kind's, by key."""
+    families: frozenset[str]
+    """The artifacts it reads by the start of their key."""
+
+    @classmethod
+    def of(cls, request: models.DataRequest, known_keys: Collection[str]) -> _Marked:
+        """What `request` reads, the experiment having logged the metrics `known_keys`."""
+        windows = request.artifact_windows
+        metrics = set(known_keys) if request.every_metric else _marked_columns(request, known_keys)
+        return cls(
+            series={
+                SeriesKind.METRICS: frozenset(metrics) - frozenset(models.MetricColumn),
+                SeriesKind.HISTOGRAMS: request.histograms,
+                SeriesKind.ARTIFACTS: request.artifacts.union(*({w.key, *w.with_keys} for w in windows)),
+            },
+            families=request.artifact_prefixes.union(*(w.with_prefixes for w in windows)),
+        )
+
+    def in_order(self) -> Iterator[tuple[SeriesKind | None, str]]:
+        """Each series by its kind and key, then each family by its prefix (of no kind)."""
+        for kind, keys in self.series.items():
+            yield from ((kind, key) for key in sorted(keys))
+        yield from ((None, prefix) for prefix in sorted(self.families))
+
+
+def _marks_of(
+    store: DataStore[...], experiment_id: int, marked: Collection[_Marked], run_ids: frozenset[int] | None
+) -> tuple[dict[SeriesKind, list[SeriesMark]], dict[str, list[FamilyMark]]]:
+    """The marks of all that is `marked`, in order: each kind of series', and each family of artifacts' by its prefix."""
+    series = {
+        kind: sorted(store.series_marks(experiment_id, kind, keys, run_ids=run_ids))
+        for kind in SeriesKind
+        if (keys := frozenset[str]().union(*(m.series[kind] for m in marked)))
+    }
+    families = store.artifact_family_marks(
+        experiment_id, frozenset[str]().union(*(m.families for m in marked)), run_ids=run_ids
+    )
+    return series, {prefix: sorted(marks) for prefix, marks in families.items()}
 
 
 def chart_stamps(
@@ -824,10 +865,10 @@ def chart_stamps(
 
     A live update asks this of every chart on screen before it reads any, as reading a chart of long series
     only to find it unchanged costs as much as drawing it. It covers all a frame is made of: how far each of
-    its series has been written (`DataStore.metric_series_marks`), and the names and hyperparameters of its
-    runs. It must be taken *before* the data is read, so what is logged between the two makes it differ next
-    time. It can differ where nothing drawn has (a batch sent twice), which `chart_data_fingerprint` settles
-    once the data is read.
+    its series has been written (`DataStore.series_marks`, `artifact_family_marks`), and the names and
+    hyperparameters of its runs. It must be taken *before* the data is read, so what is logged between the two
+    makes it differ next time. It can differ where nothing drawn has (a batch sent twice), which
+    `chart_data_fingerprint` settles once the data is read.
 
     One read of each experiment for all of `charts`; a chart it cannot tell of (`_stamped_request`) is left
     out.
@@ -852,27 +893,21 @@ def chart_stamps(
         # One over too many metrics' history is refused, not read (`fetch_panel_data`): there is nothing to
         # save it.
         hashes = {r: hashed for r, hashed in hashes.items() if _history_width(r, known) <= limit}
-        columns = {
-            request: set(known) if request.every_metric else _marked_columns(request, known)
-            for request in hashes
-        }
-        marks = sorted(
-            _read(
-                _Read(PanelRead.SERIES_MARKS),
-                functools.partial(
-                    store.metric_series_marks,
-                    experiment_id,
-                    frozenset[str]().union(*columns.values()) - frozenset(models.MetricColumn),
-                    run_ids=run_ids,
-                ),
-            )
+        marked = {request: _Marked.of(request, known) for request in hashes}
+        series, families = _read(
+            _Read(PanelRead.SERIES_MARKS),
+            functools.partial(_marks_of, store, experiment_id, marked.values(), run_ids),
         )
         hparams = (
             sorted((h.run_id, h.raw_hparams) for h in store.fetch_hyperparams(experiment_id, run_ids=run_ids))
             if any(r.hparams or r.hparam_patterns for r in hashes)
             else list[tuple[int, str]]()
         )
-        runs = reads.run_names(experiment_id, run_ids) if marks or hparams else pd.DataFrame()
+        runs = (
+            reads.run_names(experiment_id, run_ids)
+            if hparams or any((*series.values(), *families.values()))
+            else pd.DataFrame()
+        )
         called = (
             dict[int, str]() if runs.empty else runs.set_index("run_id")[models.RUN_NAME_COLUMN].to_dict()
         )
@@ -885,14 +920,18 @@ def chart_stamps(
         )
         # What is said of each series, and of the hyperparameters, is put together once, not anew by each
         # chart that reads it.
-        said: dict[str, bytearray] = {}
-        for mark in marks:
-            said.setdefault(mark.key, bytearray()).extend(repr((*mark, called.get(mark.run_id))).encode())
+        said: dict[tuple[SeriesKind | None, str], bytearray] = {}
+        for kind, key, mark in itertools.chain(
+            ((kind, mark.key, mark) for kind, marks in series.items() for mark in marks),
+            ((None, prefix, mark) for prefix, marks in families.items() for mark in marks),
+        ):
+            of_series = said.setdefault((kind, key), bytearray(f"{kind} {key}".encode()))
+            of_series.extend(repr((*mark, called.get(mark.run_id))).encode())
         hparams_said = repr([(*logged, called.get(logged[0])) for logged in hparams]).encode()
         for request, hashed in hashes.items():
             hashed.update(repr((experiment_id, names.get(experiment_id), newest[: most[request]])).encode())
-            for key in sorted(columns[request] & said.keys()):
-                hashed.update(said[key])
+            for read in marked[request].in_order():
+                hashed.update(said.get(read, b""))
             if request.hparams or request.hparam_patterns:
                 hashed.update(hparams_said)
     return {

@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, assert_never
 
 import pendulum
+import pytest
+import sqlalchemy as sa
 from dash import no_update
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
@@ -15,6 +17,10 @@ from hypothesis import strategies as st
 from dlboard import models
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.bar_chart import BarChart
+from dlboard.plugins.charts.console import ConsoleChart
+from dlboard.plugins.charts.file_list import FileListChart
+from dlboard.plugins.charts.histogram import HistogramChart
+from dlboard.plugins.charts.image_series import ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.plugins.charts.table_chart import TableChart
@@ -31,12 +37,21 @@ from dlboard.serve._pages._experiment._paging import Paging
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import pytest
-
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
     from dlboard.serve._pages._experiment._page_edits import Redrawn
 
-for _type in (BarChart, LineChart, SeriesBandChart, TableChart):
+pytestmark = pytest.mark.usefixtures("_plain_artifact_urls")
+
+for _type in (
+    BarChart,
+    ConsoleChart,
+    FileListChart,
+    HistogramChart,
+    ImageChart,
+    LineChart,
+    SeriesBandChart,
+    TableChart,
+):
     _type.register(allow_override=True)
 
 _LOSS = ChartInstance[Any, Any](chart_type="line", parameters={"metrics": ["loss"], "x_axis": "step"})
@@ -51,6 +66,10 @@ _CHARTS = [
         parameters={"show_metrics": ["l*"], "show_hparams": ["lr"], "aggregate": "mean"},
     ),
     ChartInstance[Any, Any](chart_type="series_band", parameters={"metrics": ["l*"], "every_value": True}),
+    ChartInstance[Any, Any](chart_type="histogram", parameters={"key": "loss"}),
+    ChartInstance[Any, Any](chart_type="image", parameters={"key": "loss"}),
+    ChartInstance[Any, Any](chart_type="console", parameters={"key": "loss"}),
+    ChartInstance[Any, Any](chart_type="files", parameters={"key_prefix": "l"}),
 ]
 
 
@@ -119,7 +138,24 @@ class _Delete:
     run: int
 
 
-type _Change = _Log | _Tune | _Delete
+@dataclass(frozen=True, slots=True)
+class _Save:
+    """The run logs a histogram and an artifact under `key` at `step`."""
+
+    run: int
+    key: str
+    step: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Discard:
+    """The run's artifact at `step` goes to the Trash, or if it is there already, comes back."""
+
+    run: int
+    step: int
+
+
+type _Change = _Log | _Tune | _Delete | _Save | _Discard
 _RUN = st.integers(0, 1)
 _CHANGES = st.lists(
     st.builds(
@@ -130,7 +166,9 @@ _CHANGES = st.lists(
         st.none() | st.sampled_from([0.0, 1.0, float("nan")]),
     )
     | st.builds(_Tune, _RUN, st.sampled_from([0.1, 0.2]))
-    | st.builds(_Delete, _RUN),
+    | st.builds(_Delete, _RUN)
+    | st.builds(_Save, _RUN, st.sampled_from(["loss", "lone", "other"]), st.integers(0, 3))
+    | st.builds(_Discard, _RUN, st.integers(0, 3)),
     max_size=6,
 )
 
@@ -151,6 +189,34 @@ def _apply(store: SQLLiteStore, runs: list[models.Run], change: _Change, at: int
             store.log_hyperparams(models.NewHyperParams.from_raw(run.id, run.experiment_id, {"lr": lr}))
         case _Delete():
             store.delete_run(run.id, store.get_or_create_user(models.Principal.unverified("admin")))
+        case _Save(key=key, step=step):
+            of_run = {"experiment_id": run.experiment_id, "run_id": run.id}
+            histogram = models.Histogram(edges=[0.0, 1.0], counts=[at])
+            store.log_metrics(
+                [
+                    models.LoggedMetrics(
+                        metrics={},
+                        histograms={key: histogram},
+                        step=step,
+                        timestamp_utc=pendulum.datetime(2026, 1, 1),
+                        **of_run,
+                    )
+                ]
+            )
+            store.log_artifact_refs(
+                [models.Artifact(key=key, fname="a.png", ref=f"r://{at}", step=step, **of_run)]
+            )
+        case _Discard(step=step):
+            admin = store.get_or_create_user(models.Principal.unverified("admin"))
+            artifacts = store.tables[models.Artifact]
+            with store._engine.connect() as conn:
+                logged = conn.execute(
+                    sa.select(artifacts.c.id, artifacts.c.deleted_at).where(
+                        artifacts.c.run_id == run.id, artifacts.c.step == step
+                    )
+                ).all()
+            for artifact_id, deleted_at in logged:
+                (store.delete_artifact if deleted_at is None else store.restore_artifact)(artifact_id, admin)
         case _:
             assert_never(change)
 
@@ -158,6 +224,7 @@ def _apply(store: SQLLiteStore, runs: list[models.Run], change: _Change, at: int
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(changes=_CHANGES)
 @example(changes=[_Log(0, "loss", 3, 1.0), _Log(0, "loss", 1, 0.0)])  # resumed from a checkpoint
+@example(changes=[_Save(0, "loss", 3), _Save(0, "loss", 1), _Discard(0, 1), _Discard(0, 1)])
 def test_a_poll_leaves_every_chart_as_a_page_load_would_draw_it(
     store: SQLLiteStore, changes: list[_Change]
 ) -> None:
@@ -203,7 +270,8 @@ def test_a_poll_reads_only_the_charts_whose_series_were_logged_to(
     screen = _Screen.of(store, experiment_id)
     shown = screen.drawn()
     read: list[frozenset[str] | None] = []
-    for method in ("fetch_metrics", "fetch_metric_slices"):  # what the table reads, and what the lines do
+    reads = "metrics", "metric_slices", "histograms", "artifacts"
+    for method in (f"fetch_{of}" for of in reads):
         fetch = getattr(store, method)
 
         def spy(*args: Any, fetch: Callable[..., Any] = fetch, **kwargs: Any) -> Any:  # noqa: ANN401
@@ -218,7 +286,9 @@ def test_a_poll_reads_only_the_charts_whose_series_were_logged_to(
     _logged(store, run, "acc", 1)
     _, redrawn = screen.poll(shown)
 
-    assert [body is not no_update for body in redrawn.bodies] == [False, True, True, False, False]
+    assert [body is not no_update for body in redrawn.bodies] == [
+        index in {1, 2} for index in range(len(_CHARTS))
+    ]
     # The chart of `acc`, and the one of every metric; not the ones of `loss` alone.
     assert read
     assert all(keys is None or "acc" in keys for keys in read)

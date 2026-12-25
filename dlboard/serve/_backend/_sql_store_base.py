@@ -10,6 +10,7 @@ from abc import ABC, abstractmethod
 from collections import Counter
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 import numpy as np
@@ -24,11 +25,12 @@ from dlboard.serve import sql
 from dlboard.serve._backend._app_state import APP_STATE_ROW_ID, AppState
 from dlboard.serve._backend._comparison_settings import ComparisonSettings
 from dlboard.serve._backend._foreign_keys import ForeignKey, ForeignKeyKind
-from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, MetricRow, SeriesMark
+from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, MetricRow
 from dlboard.serve._backend._metric_read_settings import MetricReadSettings
 from dlboard.serve._backend._metric_slices import NEGLIGIBLE, Slices, reach, sliced_rows
 from dlboard.serve._backend._purge_work import blob_deletion
 from dlboard.serve._backend._schema_upgrade import run_migrations
+from dlboard.serve._backend._series_marks import FamilyMark, SeriesKind, SeriesMark
 from dlboard.serve._custodian._models import RunEnded, WorkItem
 from dlboard.serve._custodian._sql import TASK_TABLES, TASK_UNIQUE_COLUMNS, SQLTaskStore
 
@@ -524,6 +526,18 @@ _TRASHABLE: Final[Mapping[models.EntityType, type[BaseModel]]] = {
 """The table each kind of entity the Trash holds is in."""
 
 
+type _LastSteps = Mapping[tuple[int, int, str], int]
+"""The last step a batch wrote of each series in it, by the series' run, experiment and key."""
+
+
+def _last_steps(written: Iterable[tuple[tuple[int, int, str], int]]) -> _LastSteps:
+    """The last of the steps `written` of each series."""
+    last: dict[tuple[int, int, str], int] = {}
+    for series, step in written:
+        last[series] = max(step, last.get(series, step))
+    return last
+
+
 def _in_batches(ids: Iterable[int]) -> Iterator[list[int]]:
     """`ids` in sorted batches of `_IN_BATCH`, for a statement that binds each of them."""
     return (list(batch) for batch in itertools.batched(sorted(ids), _IN_BATCH))
@@ -567,6 +581,11 @@ def _as_stored(metrics: sa.Table) -> list[sa.ColumnElement[Any]]:
     return [stored if name == "timestamp_utc" else metrics.c[name] for name in MetricRow._fields]
 
 
+def _at_a_step(table: sa.Table) -> list[sa.ColumnElement[bool]]:
+    """What keeps the rows of a per-step table logged at a step: every one but an artifact's may be left without."""
+    return [table.c.step.is_not(None)] if table.c.step.nullable else []
+
+
 def _live_runs(runs: sa.Table, experiment_id: int) -> list[sa.ColumnElement[bool]]:
     """What selects an experiment's runs that are not soft-deleted."""
     return [runs.c.experiment_id == experiment_id, runs.c.deleted_at.is_(None)]
@@ -603,6 +622,13 @@ def _distinct_keys(table: sa.Table, experiment_id: int) -> sa.CTE:
         sa.select(sa.func.min(table.c.key)).where(in_experiment, table.c.key > keys.c.key).scalar_subquery()
     )
     return keys.union_all(sa.select(next_key).where(keys.c.key.is_not(None)))
+
+
+def _starts_with(
+    column: sa.ColumnElement[str], prefix: str | sa.ColumnElement[str]
+) -> sa.ColumnElement[bool]:
+    """Whether `column` starts with `prefix`, letter for letter: SQLite's `LIKE` takes `A` for `a`."""
+    return sa.func.substr(column, 1, sa.func.length(prefix)) == prefix
 
 
 def _named(
@@ -968,13 +994,13 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         change: _Touch,
         *,
         seen: Collection[int] = (),
-        logged: Collection[models.LoggedMetrics] = (),
+        wrote: Mapping[SeriesKind, _LastSteps] = MappingProxyType({}),
     ) -> None:
         """
         Move on each experiment's counter a live page polls for `change` (`_Touch`), and note the runs `seen` (`_seen`).
 
-        A run whose `logged` metrics landed behind what it had logged has that counted in the same
-        transaction, so a page that finds the experiment changed finds the rewritten series changed too.
+        A run that `wrote` behind what it had logged has that counted in the same transaction, so a page that
+        finds the experiment changed finds the rewritten series changed too.
 
         One transaction, which does not wait for the disk to commit (`_skip_flush`), after the write's own commit, not
         folded into it: every write to an experiment moves its counter on, so the experiment's row would be locked for as
@@ -1001,9 +1027,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 conn.execute(
                     sa.update(experiments).where(experiments.c.id.in_(set(experiment_ids))).values(values)
                 )
-            # Built on `_named` when metrics were logged, so kept out of the statement cache: see `_execute`.
-            uncached: dict[str, Any] = {"compiled_cache": None} if logged else {}
-            for note in self._seen(seen, logged) if seen else ():
+            # Built on `_named` when anything was logged, so kept out of the statement cache: see `_execute`.
+            uncached: dict[str, Any] = {"compiled_cache": None} if any(wrote.values()) else {}
+            for note in self._seen(seen, wrote) if seen else ():
                 conn.execute(note, execution_options=uncached)
 
     def get_project_stats(self) -> dict[int, models.ProjectStats]:
@@ -1715,12 +1741,17 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             {m.experiment_id for m in metric},
             _Touch.ACTIVITY,
             seen={m.run_id for m in metric},
-            logged=metric,
+            wrote={
+                SeriesKind.METRICS: _last_steps(
+                    ((m.run_id, m.experiment_id, key), m.step) for m in metric for key in m.metrics
+                ),
+                SeriesKind.HISTOGRAMS: _last_steps(
+                    ((m.run_id, m.experiment_id, key), m.step) for m in metric for key in m.histograms
+                ),
+            },
         )
 
-    def _seen(
-        self, run_ids: Collection[int], logged: Collection[models.LoggedMetrics] = ()
-    ) -> Iterator[sa.Update]:
+    def _seen(self, run_ids: Collection[int], wrote: Mapping[SeriesKind, _LastSteps]) -> Iterator[sa.Update]:
         """
         Note that `run_ids` were heard from now: their `last_seen_at`, and a run that was given up as lost runs again.
 
@@ -1728,19 +1759,18 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         each would be a write per batch more on `Run`. Run by `_touch`, and self-healing as it is: the next batch notes the
         run again.
 
-        A run that `logged` metrics behind what it had logged already has that counted with it
-        (`Run.rewrites`), in the same statement, so that a batch waits on no other. More than one only for a
-        batch of more than `_IN_BATCH` series.
+        A run that `wrote` behind what it had logged already has that counted with it (`Run.rewrites`), in the
+        same statement, so that a batch waits on no other. More than one only for a batch of more than
+        `_IN_BATCH` series, or of more than one kind.
         """
         runs, now = self._tables[models.Run], pendulum.now(pendulum.UTC)
         lost = runs.c.lost_at.is_not(None)
-        latest: dict[tuple[int, int, str], int] = {}
-        for entry in logged:
-            for key in entry.metrics:
-                series = (entry.run_id, entry.experiment_id, key)
-                latest[series] = max(entry.step, latest.get(series, entry.step))
-        for series_steps in itertools.batched(latest.items(), _IN_BATCH) if latest else [()]:
-            went_back = self._went_back([(*series, step) for series, step in series_steps])
+        behind = [
+            self._went_back(kind, [(*series, step) for series, step in batch])
+            for kind, last in wrote.items()
+            for batch in itertools.batched(last.items(), _IN_BATCH)
+        ]
+        for went_back in behind or [sa.false()]:
             yield (
                 sa.update(runs)
                 .where(
@@ -1762,18 +1792,18 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 )
             )
 
-    def _went_back(self, written: Sequence[tuple[int, int, str, int]]) -> sa.ColumnElement[bool]:
+    def _went_back(
+        self, kind: SeriesKind, written: Sequence[tuple[int, int, str, int]]
+    ) -> sa.ColumnElement[bool]:
         """
-        Whether a run (of the statement this is put in) has a later step of a metric than the last just `written` of it.
+        Whether a run (of the statement this is put in) has a later step of a series than the last just `written` of it.
 
         Each of `written` is a run, its experiment, a key and the last step of it in a batch. A batch that
-        holds a series' last step is its newest write, which `metric_series_marks` tells it by, so only one
-        that ends behind it counts. Asked once the batch is committed, so of two of one run written at once,
-        whichever commits last sees the other.
+        holds a series' last step is its newest write, which `series_marks` tells it by, so only one that ends
+        behind it counts. Asked once the batch is committed, so of two of one run written at once, whichever
+        commits last sees the other.
         """
-        if not written:
-            return sa.false()
-        m, runs = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
+        m, runs = self._of_kind(kind), self._tables[models.Run]
         columns = [
             ("run_id", sa.Integer),
             ("experiment_id", sa.Integer),
@@ -2487,18 +2517,28 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         return [MetricKeySummary(key, max_steps_per_run) for key, max_steps_per_run in rows]
 
-    def metric_series_marks(
-        self, experiment_id: int, keys: frozenset[str], *, run_ids: frozenset[int] | None
+    def _of_kind(self, kind: SeriesKind) -> sa.Table:
+        """The per-step table a `kind` of series is in."""
+        match kind:
+            case SeriesKind.METRICS:
+                return self._tables[models.UnderlyingMetricTableEntry]
+            case SeriesKind.HISTOGRAMS:
+                return self._tables[models.UnderlyingHistogramTableEntry]
+            case SeriesKind.ARTIFACTS:
+                return self._tables[models.Artifact]
+
+    def series_marks(
+        self, experiment_id: int, kind: SeriesKind, keys: frozenset[str], *, run_ids: frozenset[int] | None
     ) -> list[SeriesMark]:
         """How far each live run's series of each of `keys` has been written, by one probe of the index for each."""
         if not keys:
             return []
-        m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
+        table, r = self._of_kind(kind), self._tables[models.Run]
         named = _named_keys(keys, self._engine.dialect)
         newest = (
-            sa.select(m.c.id)
-            .where(*_series(m, experiment_id, named.c.key, r.c.id))
-            .order_by(m.c.step.desc(), m.c.id.desc())
+            sa.select(table.c.id)
+            .where(*_series(table, experiment_id, named.c.key, r.c.id), *_at_a_step(table))
+            .order_by(table.c.step.desc(), table.c.id.desc())
             .limit(1)
             .correlate(named, r)
             .scalar_subquery()
@@ -3789,7 +3829,16 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     def log_artifact_refs(self, artifacts: Iterable[models.Artifact]) -> None:
         artifacts = list(artifacts)
         self._insert_into([(models.Artifact, artifacts)], live_runs={a.run_id for a in artifacts})
-        self._touch({a.experiment_id for a in artifacts}, _Touch.ACTIVITY, seen={a.run_id for a in artifacts})
+        self._touch(
+            {a.experiment_id for a in artifacts},
+            _Touch.ACTIVITY,
+            seen={a.run_id for a in artifacts},
+            wrote={
+                SeriesKind.ARTIFACTS: _last_steps(
+                    ((a.run_id, a.experiment_id, a.key), a.step) for a in artifacts if a.step is not None
+                )
+            },
+        )
 
     def artifacts_awaiting_thumbnails(self, *, limit: int) -> list[models.Artifact]:
         """
@@ -3934,6 +3983,48 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             steps.setdefault(run_id, []).append(step)
         return steps
 
+    def artifact_family_marks(
+        self, experiment_id: int, key_prefixes: frozenset[str], *, run_ids: frozenset[int] | None
+    ) -> dict[str, list[FamilyMark]]:
+        """
+        What each live run logged under each prefix: how many, and the highest id.
+
+        One count for all of them.
+        """
+        marks: dict[str, list[FamilyMark]] = {prefix: [] for prefix in key_prefixes}
+        if not marks:
+            return marks
+        a, r = self._tables[models.Artifact], self._tables[models.Run]
+        family = _named(
+            [(prefix,) for prefix in marks], [("prefix", sa.String)], "family", self._engine.dialect
+        )
+        keys = _distinct_keys(a, experiment_id)
+        logged = (
+            sa.select(
+                family.c.prefix,
+                a.c.run_id,
+                sa.func.count().label("logged"),
+                sa.func.max(a.c.id).label("newest"),
+            )
+            .select_from(
+                family.join(keys, _starts_with(keys.c.key, family.c.prefix)).join(
+                    a, sa.and_(a.c.experiment_id == experiment_id, a.c.key == keys.c.key)
+                )
+            )
+            .where(*_runs_among(a.c.run_id, run_ids))
+            .group_by(family.c.prefix, a.c.run_id)
+            .subquery("logged")
+        )
+        rows = self._execute(
+            sa.select(logged.c.prefix, r.c.id, logged.c.logged, logged.c.newest, r.c.rewrites)
+            .join(logged, logged.c.run_id == r.c.id)
+            .where(*_live_runs(r, experiment_id)),
+            uncached=True,
+        )
+        for prefix, *mark in rows:
+            marks[prefix].append(FamilyMark._make(mark))
+        return marks
+
     def summarize_artifact_keys(self, experiment_id: int) -> list[models.Artifact]:
         """An experiment's latest (non-deleted) artifact under each key, sorted by key -- not every artifact logged under it."""
         a = self._tables[models.Artifact]
@@ -4076,6 +4167,12 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 raise ValueError(msg)
             for child, where in cascade:
                 conn.execute(sa.update(child).where(where, as_it_was(child)).values(values))
+            if (
+                model is models.Artifact
+            ):  # its run stays, so nothing else says that what it logged has changed
+                runs = self._tables[models.Run]
+                own = sa.select(table.c.run_id).where(table.c.id == entity_id).scalar_subquery()
+                conn.execute(sa.update(runs).where(runs.c.id == own).values(rewrites=runs.c.rewrites + 1))
             conn.execute(self._audit_log_insert(actor.id, action, entity_type, {entity_id: details}))
 
     def _drain_big_tables(

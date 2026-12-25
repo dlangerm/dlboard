@@ -37,8 +37,9 @@ if TYPE_CHECKING:
     from pydantic import AnyUrl
     from werkzeug.datastructures import FileStorage
 
-    from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, SeriesMark
+    from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary
     from dlboard.serve._backend._run_guards import RunGuard
+    from dlboard.serve._backend._series_marks import FamilyMark, SeriesKind, SeriesMark
 
 
 def _forbid(what: str) -> NoReturn:
@@ -602,11 +603,11 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.summarize_metric_steps(experiment_id, keys)
 
-    def metric_series_marks(
-        self, experiment_id: int, keys: frozenset[str], *, run_ids: frozenset[int] | None
+    def series_marks(
+        self, experiment_id: int, kind: SeriesKind, keys: frozenset[str], *, run_ids: frozenset[int] | None
     ) -> list[SeriesMark]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
-        return self._inner.metric_series_marks(experiment_id, keys, run_ids=run_ids)
+        return self._inner.series_marks(experiment_id, kind, keys, run_ids=run_ids)
 
     def fetch_series_bands(
         self, experiment_id: int, reads: Sequence[models.SeriesBandRead]
@@ -706,6 +707,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
     ) -> dict[int, list[int]]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.artifact_steps(experiment_id, key=key, run_ids=run_ids)
+
+    def artifact_family_marks(
+        self, experiment_id: int, key_prefixes: frozenset[str], *, run_ids: frozenset[int] | None
+    ) -> dict[str, list[FamilyMark]]:
+        self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
+        return self._inner.artifact_family_marks(experiment_id, key_prefixes, run_ids=run_ids)
 
     def summarize_artifact_keys(self, experiment_id: int) -> list[models.Artifact]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
