@@ -28,7 +28,7 @@ from dlboard.plugins.charts._instance import chart_instance
 from dlboard.plugins.charts._plotly_colors import serve_plotly_colors
 from dlboard.plugins.charts._sampling import shared_sample_grid
 from dlboard.plugins.charts._step_slider import lock_step_sliders, step_slider
-from dlboard.plugins.charts._themed_figure import THEME, chart_height
+from dlboard.plugins.charts._themed_figure import EMPTY_FIGURE, THEME, chart_height
 from dlboard.plugins.charts.image_series import slider_marks
 
 if typing.TYPE_CHECKING:
@@ -216,11 +216,6 @@ _WINDOW: Final = "plotly-chart-window"
 _WINDOW_ASKED: Final = "plotly-chart-window-asked"
 
 _GRAPH_CONFIG: Final = {"displaylogo": False, "responsive": True}
-_EMPTY_FIGURE: Final[dict[str, Any]] = {
-    "data": [],
-    "layout": {"xaxis": {"visible": False}, "yaxis": {"visible": False}},
-}
-"""What a graph shows until its figure has been fetched: nothing, rather than a pair of empty axes."""
 
 
 def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
@@ -368,7 +363,7 @@ def _thinned_note(runs: int, most: int) -> dmc.Text:
 def _graph(instance: str, run: str, height: str) -> dcc.Graph:
     return dcc.Graph(
         id={"type": _GRAPH, "instance": instance, "run": run},
-        figure=_EMPTY_FIGURE,
+        figure=EMPTY_FIGURE,
         config=_GRAPH_CONFIG,
         style={"height": height, "width": "100%"},
     )

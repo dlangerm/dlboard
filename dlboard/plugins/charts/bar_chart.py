@@ -15,7 +15,7 @@ from dlboard import models
 from dlboard.plugins.charts import _grouping
 from dlboard.plugins.charts._axis_label import (
     DEFAULT_MAX_AXIS_LABEL_CHARS,
-    VALUE_AXIS_WIDTH,
+    VALUE_AXIS,
     MaxAxisLabelChars,
     fit_axis_label,
 )
@@ -295,7 +295,7 @@ class BarChart(models.ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], froz
         y_axis_props: dict[str, typing.Any] = (
             {"type": "category"}
             if parameters.orientation == "vertical"
-            else {"width": VALUE_AXIS_WIDTH, "tickFormatter": {"function": "barChartValueTick"}}
+            else {**VALUE_AXIS, "tickFormatter": {"function": "barChartValueTick"}}
         )
         x_axis_label = (
             fit_axis_label(x_title, parameters.max_axis_label_chars)

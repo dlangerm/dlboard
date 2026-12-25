@@ -47,6 +47,12 @@ pulls that section's body into the GitHub release notes and publishes both distr
   A panel's series bands are read together, where each chart of one used to be three queries of its own.
   A `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_metric_slices`, and a `fetch_series_bands` in place of its `fetch_series_band`; and no metric may be logged under a name that starts with `slice__`.
 
+### Fixed
+
+* **A Plotly chart no longer flashes white on a dark page as it is drawn**, nor takes less room until it is.
+* **A line or bar chart has a gridline at every label of its value axis.**
+  Some were left out, and which ones depended on the chart drawn before it.
+
 ## [0.29.1] - 2026-12-19
 
 ### Changed
