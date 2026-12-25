@@ -31,6 +31,9 @@ from dlboard import models
 from dlboard.conftest import Clock, StoreBackend, seed_runs
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.bar_chart import BarChart
+from dlboard.plugins.charts.file_list import FileListChart
+from dlboard.plugins.charts.histogram import HistogramChart
+from dlboard.plugins.charts.image_series import ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.plugins.charts.table_chart import TableChart
@@ -51,9 +54,12 @@ if TYPE_CHECKING:
 
     from dlboard.plugins.data_stores.postgres import PostgresStore
 
-pytestmark = pytest.mark.postgres
+pytestmark = [pytest.mark.postgres, pytest.mark.usefixtures("_plain_artifact_urls")]
 
 BarChart.register(allow_override=True)
+FileListChart.register(allow_override=True)
+HistogramChart.register(allow_override=True)
+ImageChart.register(allow_override=True)
 LineChart.register(allow_override=True)
 SeriesBandChart.register(allow_override=True)
 TableChart.register(allow_override=True)
@@ -103,6 +109,14 @@ _EVERY_VALUE = PanelInstance[pd.DataFrame, object](
         ChartInstance(
             chart_type=SeriesBandChart.name, parameters={"metrics": ["loss"], "every_value": True, "runs": 12}
         )
+    ],
+)
+_HISTORIES = PanelInstance[pd.DataFrame, object](
+    name="histories",
+    charts=[
+        ChartInstance(chart_type=HistogramChart.name, parameters={"key": "grad"}),
+        ChartInstance(chart_type=ImageChart.name, parameters={"key": "img"}),
+        ChartInstance(chart_type=FileListChart.name, parameters={"key": "img"}),
     ],
 )
 _LOADS: dict[str, Callable[[PostgresStore, int], object]] = {
@@ -433,8 +447,9 @@ def test_a_run_left_out_of_a_line_is_read_no_further_than_the_limit(
     assert of_the_others(long) <= 2 * of_the_others(short) + 10
 
 
+@pytest.mark.parametrize("panel", [_LINES, _EVERY_VALUE, _HISTORIES], ids=lambda panel: panel.name)
 def test_a_poll_that_finds_nothing_changed_reads_no_more_for_an_experiment_that_trained_longer(
-    store: PostgresStore,
+    store: PostgresStore, panel: PanelInstance[pd.DataFrame, object]
 ) -> None:
     """
     A live page asks this every few seconds of every chart on screen, for each of its viewers, so it reads no
@@ -447,7 +462,7 @@ def test_a_poll_that_finds_nothing_changed_reads_no_more_for_an_experiment_that_
 
     def stamped(experiment_id: int) -> _Work:
         scope = {experiment_id: frozenset(run.id for run in store.get_runs(experiment_id, run_ids=None))}
-        return _work(store, lambda: chart_stamps(store, scope, _LINES.charts, {}, ExperimentReads(store)))
+        return _work(store, lambda: chart_stamps(store, scope, panel.charts, {}, ExperimentReads(store)))
 
     read_short, read_long = stamped(short), stamped(long)
 

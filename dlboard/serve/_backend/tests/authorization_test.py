@@ -15,6 +15,7 @@ from dlboard.models import ProjectRole, Scope
 from dlboard.plugins.data_stores._blob_store import blob_key
 from dlboard.plugins.data_stores.filesystem import FSBlobs
 from dlboard.serve._backend._authorization import AuthorizingArtifactStore, AuthorizingDataStore
+from dlboard.serve._backend._series_marks import SeriesKind
 from dlboard.serve._custodian._store import AuthorizingTaskStore, TaskStore
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 
@@ -168,13 +169,17 @@ _OPERATIONS: dict[str, tuple[ProjectRole, Callable[[AuthorizingDataStore, _Chain
     ),
     "read how far series were written": (
         ProjectRole.VIEWER,
-        lambda s, c: s.metric_series_marks(c[1].id, frozenset({"loss"}), run_ids=None),
+        lambda s, c: s.series_marks(c[1].id, SeriesKind.METRICS, frozenset({"loss"}), run_ids=None),
     ),
     "list metric steps": (
         ProjectRole.VIEWER,
         lambda s, c: s.summarize_metric_steps(c[1].id, frozenset({"loss"})),
     ),
     "list artifact keys": (ProjectRole.VIEWER, lambda s, c: s.summarize_artifact_keys(c[1].id)),
+    "read how far a family of artifacts was written": (
+        ProjectRole.VIEWER,
+        lambda s, c: s.artifact_family_marks(c[1].id, frozenset({"im"}), run_ids=None),
+    ),
     "list an artifact key's steps": (
         ProjectRole.VIEWER,
         lambda s, c: s.artifact_steps(c[1].id, key="img", run_ids=None),

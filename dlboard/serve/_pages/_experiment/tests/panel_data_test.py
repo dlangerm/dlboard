@@ -638,10 +638,12 @@ _ONE_OF_MANY: dict[str, Callable[[int], dict[str, Any]]] = {
     LineChart.name: lambda i: {"metrics": [f"m{i}"], "x_axis": "step", "smoothing": i / 4},
     TableChart.name: lambda i: {"show_metrics": [f"m{i}"], "show_hparams": []},
     SeriesBandChart.name: lambda i: {"metrics": [f"m{i}", "m0"], "runs": 1 + i % 3, "grid": 2 + i},
+    FileListChart.name: lambda i: {"key": f"file{i}"} if i % 2 else {"key_prefix": f"dir{i}/"},
 }
 """The settings of each of a panel's charts of a type, by the number of the chart."""
 
 
+@pytest.mark.usefixtures("_plain_artifact_urls")
 @pytest.mark.parametrize("chart_type", _ONE_OF_MANY)
 def test_a_panel_of_many_charts_asks_the_database_as_often_as_a_panel_of_one(
     store: SQLLiteStore, experiment_id: int, chart_type: str
@@ -658,6 +660,21 @@ def test_a_panel_of_many_charts_asks_the_database_as_often_as_a_panel_of_one(
                 timestamp_utc=_TS,
             )
             for step in range(first, 9)
+        )
+        store.log_artifact_refs(
+            [
+                models.Artifact(
+                    key=key,
+                    fname="f.txt",
+                    run_id=run.id,
+                    experiment_id=experiment_id,
+                    step=step,
+                    ref=f"r://{run.id}/{key}/{step}",
+                )
+                for i in range(4)
+                for key in (f"file{i}", f"dir{i}/a", f"dir{i}/b")
+                for step in range(first, first + i + 1)
+            ]
         )
     charts = [
         ChartInstance[Any, Any](chart_type=chart_type, parameters=_ONE_OF_MANY[chart_type](i))
@@ -684,3 +701,24 @@ def test_a_panel_of_many_charts_asks_the_database_as_often_as_a_panel_of_one(
         asked_alone, alone = read([chart])
         assert asked == asked_alone
         pd.testing.assert_frame_equal(drawn(together, chart), drawn(alone, chart))
+
+
+@pytest.mark.parametrize("chart_type", [LineChart.name, FileListChart.name])
+def test_a_live_update_asks_the_database_as_often_of_many_charts_as_of_one(
+    store: SQLLiteStore, experiment_id: int, chart_type: str
+) -> None:
+    """Every page left open asks every few seconds, of all of its charts at once."""
+    run = store.create_run(models.NewRun(experiment_id=experiment_id))
+
+    def asked(charts: int) -> int:
+        drawn = [
+            ChartInstance[Any, Any](chart_type=chart_type, parameters=_ONE_OF_MANY[chart_type](2 * i))
+            for i in range(charts)
+        ]
+        with recorded_statements(store._engine) as statements:
+            panel_data.chart_stamps(
+                store, {experiment_id: frozenset({run.id})}, drawn, {}, panel_data.ExperimentReads(store)
+            )
+        return len(statements)
+
+    assert asked(5) == asked(1) > 0

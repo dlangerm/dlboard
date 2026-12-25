@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from dlboard import models
 from dlboard.conftest import Statement, StoreBackend, recorded_statements
 from dlboard.models import MetricReduction, StepRange
+from dlboard.serve._backend._series_marks import SeriesKind
 from dlboard.serve._custodian import NewWorkItem
 
 if TYPE_CHECKING:
@@ -48,7 +49,16 @@ _COUNTED_BY_PAGE = "(page_id, run_id)"
 _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     "summarize_metric_keys": lambda s, e: s.summarize_metric_keys(e),
     "summarize_metric_steps": lambda s, e: s.summarize_metric_steps(e, frozenset({"loss"})),
-    "metric_series_marks": lambda s, e: s.metric_series_marks(e, frozenset({"loss"}), run_ids=None),
+    "series_marks, of metrics": lambda s, e: s.series_marks(
+        e, SeriesKind.METRICS, frozenset({"loss"}), run_ids=None
+    ),
+    "series_marks, of histograms": lambda s, e: s.series_marks(
+        e, SeriesKind.HISTOGRAMS, frozenset({"grad"}), run_ids=None
+    ),
+    "series_marks, of artifacts": lambda s, e: s.series_marks(
+        e, SeriesKind.ARTIFACTS, frozenset({"img"}), run_ids=None
+    ),
+    "artifact_family_marks": lambda s, e: s.artifact_family_marks(e, frozenset({"im", "grad"}), run_ids=None),
     "fetch_series_bands": lambda s, e: s.fetch_series_bands(
         e, [models.SeriesBandRead({"loss": ""}, frozenset({1}), 4)]
     ),

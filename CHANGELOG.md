@@ -37,11 +37,10 @@ pulls that section's body into the GitHub release notes and publishes both distr
   Show and Hide left the bar for the eye in the list's header, which draws or hides every run the list's filters let through, as the checkbox beside it selects them; it is faint while only some are drawn.
 * **A live update no longer reads the charts that nothing was logged to.**
   It used to read every open panel whole to find which of its charts had changed, so a page of long runs cost the server as much every 30 seconds as it did to open, for each viewer, whenever anything at all was logged to the experiment.
-  Now it asks the database how far each series on screen has been written, which costs the same however long the runs are, and reads only the charts whose series were logged to.
+  Now it asks the database how far each metric, histogram and artifact series on screen has been written, which costs the same however long the runs are, and reads only the charts whose series were logged to.
   A run resumed from a checkpoint, which logs behind where it had got to, is still drawn as it goes.
   Noticing that costs each logged batch one more index probe per metric: a few milliseconds for a batch of 200 metrics.
-  Charts of artifacts and histograms are read as before.
-  The upgrade adds a column to the runs table (`rewrites`), and a `DataStore` plugin not built on `SQLStoreBase` needs a `metric_series_marks`.
+  The upgrade adds a column to the runs table (`rewrites`), and a `DataStore` plugin not built on `SQLStoreBase` needs a `series_marks` and an `artifact_family_marks`.
 * **Tables, bar charts and file lists show the newest runs that fit, and say what they leave out.**
   A table shows up to 5,000 rows (`DLBOARD_MAX_TABLE_ROWS`) rather than none when it has more, and a bar chart up to 1,000 bars (`DLBOARD_MAX_BARS`): those of the newest runs that fit, with a note that says how many there are and names the runs left out.
   A bar chart that aggregates every step, and a table with a row per step or artifact, read as many of the newest runs as a line chart does (`DLBOARD_MAX_METRIC_VALUES`), rather than every value of every run.

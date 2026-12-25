@@ -46,7 +46,8 @@ if typing.TYPE_CHECKING:
     from werkzeug.datastructures import FileStorage
 
     from dlboard import models
-    from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, SeriesMark
+    from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary
+    from dlboard.serve._backend._series_marks import FamilyMark, SeriesKind, SeriesMark
 
 
 Pace: typing.TypeAlias = Callable[[], AbstractContextManager[None]]
@@ -418,8 +419,8 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def metric_series_marks(
-        self, experiment_id: int, keys: frozenset[str], *, run_ids: frozenset[int] | None
+    def series_marks(
+        self, experiment_id: int, kind: SeriesKind, keys: frozenset[str], *, run_ids: frozenset[int] | None
     ) -> list[SeriesMark]:
         """
         How far each live run's series of each of `keys` has been written; none for a series nothing was logged to.
@@ -838,6 +839,12 @@ class DataStore(typing.Protocol[_P]):
 
         What a chart that shows one step at a time (an image chart's slider) can go to, read without the artifacts.
         """
+        ...
+
+    def artifact_family_marks(
+        self, experiment_id: int, key_prefixes: frozenset[str], *, run_ids: frozenset[int] | None
+    ) -> dict[str, list[FamilyMark]]:
+        """As `series_marks`, by prefix, of all a run logged under the keys that start with each of `key_prefixes`."""
         ...
 
     def summarize_artifact_keys(self, experiment_id: int) -> list[models.Artifact]:
