@@ -117,7 +117,7 @@ def test_the_tooltip_is_told_each_steps_spread_and_the_keys_at_its_extremes_and_
 
     (line,) = hover.lines
     assert hover.title == "m*"
-    assert (line.count, line.minimum, line.p25, line.median, line.p75, line.maximum) == (
+    assert (line.count, line.minimum, line.p25, line.center, line.p75, line.maximum) == (
         [4],
         [1],
         [2],
@@ -125,7 +125,7 @@ def test_the_tooltip_is_told_each_steps_spread_and_the_keys_at_its_extremes_and_
         [4],
         [5],
     )
-    assert line.mean == [3.5]
+    assert line.beside == [3.5]
     # A key is the user's text, as it was logged: the script puts it in the page as text, never as markup.
     assert (line.minimum_key, line.maximum_key) == (["low<b>"], ["high"])
     assert traces[line.outer]["y"] == [1.0]
@@ -177,7 +177,8 @@ def test_the_more_lines_the_fewer_bands_are_filled_at_the_opacity_the_tooltip_fi
     for line in hover.lines:
         assert traces[line.outer]["fillcolor"] == f"{line.color}/{outer * hover.fill_opacity}"
         assert traces[line.inner]["fillcolor"] == f"{line.color}/{inner * hover.fill_opacity}"
-    assert hover.quartiles_at_rest == (inner != 0 or len(hover.lines) == 1)
+    at_rest = (hover.outer_at_rest, hover.inner_at_rest)
+    assert at_rest == (outer * hover.fill_opacity, inner * hover.fill_opacity)
 
 
 def test_with_several_groups_the_groups_take_the_colors_and_the_runs_are_told_apart_by_their_dashes() -> None:

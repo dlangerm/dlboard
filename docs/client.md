@@ -145,7 +145,7 @@ With or without the extras, each sample also has the run's own shipping queues: 
 Set `DLBOARD_SYSTEM_METRICS_INTERVAL_S` to sample less often, or `DLBOARD_SYSTEM_METRICS_ENABLED=false` (or `RunSettings(system_metrics=...)`) to turn it off.
 Only rank 0 samples, so a multi-node job covers rank 0's node.
 
-![Line charts of each run's GPU utilization and process memory against the training step they were sampled at](images/system-metrics.png)
+![Each run's GPU utilization and process memory against its training step: the mean, between the quartiles of its samples, inside their lowest and highest](images/system-metrics.png)
 
 **Console output.**
 A run captures what the script prints -- everything written to `sys.stdout` and `sys.stderr`, tracebacks included -- from its start until it is finished, and auto-generate gives it a `console` chart, in a *Console* panel on the *Run* tab: each run's newest stretch of output with its latest line at the top (or, set to *oldest first*, its first stretch as printed), a pager through the rest (**Oldest**, **Older**, **Newer**, **Newest**, and which chunk is on show), and a filter over the lines on show.

@@ -683,7 +683,9 @@ def find_uncharted_keys(
     charted_context = False
     for request in (chart.data_request() for panel in panels for chart in panel.charts):
         charted_metrics |= request.metrics
-        charted_patterns |= {pattern for series in request.series for pattern in series.patterns}
+        charted_patterns |= {
+            pattern for spread in (*request.series, *request.spreads) for pattern in spread.patterns
+        }
         # A chart of a pattern (`test/f1/*`) charts the metrics it names; a chart of every metric (a table of `*`) charts
         # none of them in particular, so they are still auto-generated and suggested.
         charted_patterns |= set() if request.every_metric else request.metric_patterns

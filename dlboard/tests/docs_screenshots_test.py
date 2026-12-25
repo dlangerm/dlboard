@@ -192,6 +192,7 @@ _CHARTS_SHOWN: dict[DocScreenshot, frozenset[str]] = {
     DocScreenshot.CONSOLE_CHART: frozenset({"console"}),
     DocScreenshot.FILE_LIST: frozenset({"files"}),
     DocScreenshot.SERIES_BAND: frozenset({"series_band"}),
+    DocScreenshot.SYSTEM_METRICS: frozenset({"sample_spread"}),
     DocScreenshot.GIT_DIFF_CHART: frozenset({"git_diff"}),
 }
 """The chart types each shot shows, which it is checked to draw (`data-chart-type`): every type has at least one."""
@@ -325,7 +326,7 @@ def _per_class_accuracy(
 
 def _system_samples(index: int, experiment_id: int, run_id: int) -> list[models.LoggedMetrics]:
     """
-    A sweep run's system metrics, sampled every two minutes as it trained: its GPU's utilization and its process's memory.
+    A sweep run's system metrics, sampled every minute as it trained: its GPU's utilization and its process's memory.
 
     Keyed and stepped as a run's sampler logs them (`system/...`, at the training step of the sample), from a generator of the
     run's own, so they leave every other number in the demo as it was.
@@ -346,7 +347,7 @@ def _system_samples(index: int, experiment_id: int, run_id: int) -> list[models.
             },
             timestamp_utc=when,
         )
-        for minute in range(0, _N_STEPS, 2)
+        for minute in range(_N_STEPS)
         for when in [_T0.add(hours=index, minutes=minute)]
     ]
 
@@ -869,19 +870,14 @@ def _stage(shot: DocScreenshot, page: Page, demo: Demo, dlboard_app: Dash) -> Pa
             )
             charts = [
                 models.ChartInstance[Any, Any](
-                    chart_type="line",
-                    parameters={
-                        "column": column,
-                        "x_axis": "step",
-                        "height": 240,
-                        "width": 560,
-                    },
+                    chart_type="sample_spread",
+                    parameters={"metrics": [metric], "runs": 2, "grid": 12, "height": 240, "width": 560},
                 )
-                for column in ("system/hw.gpu.utilization/gpu0", "system/process.memory.usage")
+                for metric in ("system/hw.gpu.utilization/gpu0", "system/process.memory.usage")
             ]
             _open_view(page, demo, dlboard_app, "System", charts)
             panel = page.locator(".dl-panel-body")
-            expect(panel.locator("svg .recharts-line")).to_have_count(2 * len(_SWEEP))
+            expect(panel.locator(".scatterlayer .trace")).to_have_count(2 * 2 * 5)
             page.mouse.move(0, _VIEWPORT["height"] - 1)
             return panel
         case DocScreenshot.RUN_TAGS:

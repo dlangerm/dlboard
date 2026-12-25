@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 import numpy as np
+import pandas as pd
 import pendulum
 import sqlalchemy as sa
 from pydantic import BaseModel
@@ -28,6 +29,7 @@ from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary, 
 from dlboard.serve._backend._metric_read_settings import MetricReadSettings
 from dlboard.serve._backend._metric_slices import NEGLIGIBLE, Slices, reach, sliced_rows
 from dlboard.serve._backend._purge_work import blob_deletion
+from dlboard.serve._backend._sample_spread import spreads
 from dlboard.serve._backend._schema_upgrade import run_migrations
 from dlboard.serve._custodian._models import RunEnded, WorkItem
 from dlboard.serve._custodian._sql import TASK_TABLES, TASK_UNIQUE_COLUMNS, SQLTaskStore
@@ -2665,6 +2667,53 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             at, label = groups[grp]
             bands[at].append(models.SeriesBand._make((run_id, label, *rest)))
         return bands
+
+    def fetch_sample_spreads(
+        self, experiment_id: int, reads: Sequence[models.SampleSpreadRead]
+    ) -> list[list[models.SeriesBand]]:
+        """
+        For each of `reads`, per live run and key, the spread of its samples over a grid of its steps.
+
+        All are read together, and each series once however many ask for it. One logged a value a step can have
+        millions of them, so of the runs with many values, those that `_past_the_limit` finds are not read:
+        each has one band, of no samples. A batch sent again after a failure is counted once.
+        """
+        asked = {(run_id, key) for read in reads for run_id in read.run_ids for key in read.keys}
+        if not asked:
+            return [[] for _ in reads]
+        m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
+        run_ids, keys = map(frozenset, zip(*asked, strict=True))
+        with self._begin(autocommit=True) as conn:
+            over = self._long_series(conn, experiment_id, keys, run_ids, over=2 * models.DEFAULT_SLICES)
+            long = {series: ends for series, ends in over.items() if series in asked}
+            left_out = self._past_the_limit(conn, experiment_id, long, MetricReadSettings().max_metric_values)
+            columns = [("run_id", sa.Integer), ("key", sa.String)]
+            series = _named(asked - left_out, columns, "spread_series", self._engine.dialect)
+            rows = series.join(r, r.c.id == series.c.run_id).join(
+                m, sa.and_(*_series(m, experiment_id, series.c.key, series.c.run_id))
+            )
+            statement = sa.select(*_as_stored(m)).select_from(rows).where(*_live_runs(r, experiment_id))
+            read = conn.execute(statement, execution_options=_UNCACHED)
+            logged = pd.DataFrame(read, columns=MetricRow._fields)
+        # Its time tells two values logged at one step from one sent twice.
+        sampled = logged.dropna(subset="value").drop_duplicates(
+            ["key", "run_id", "step", "timestamp_utc"], keep="last"
+        )
+
+        def spread(read: models.SampleSpreadRead) -> list[models.SeriesBand]:
+            own = sampled[sampled["key"].isin(read.keys) & sampled["run_id"].isin(read.run_ids)]
+            unread = [
+                models.SeriesBand.unread(run_id, key, long[run_id, key][0])
+                for run_id, key in left_out
+                if run_id in read.run_ids and key in read.keys
+            ]
+            if own.empty:
+                return unread
+            return unread + spreads(
+                own, _grid_cells(int(own["step"].min()), int(own["step"].max()), read.grid)
+            )
+
+        return [spread(read) for read in reads]
 
     def fetch_histograms(
         self,

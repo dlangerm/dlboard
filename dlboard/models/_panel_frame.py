@@ -116,6 +116,45 @@ class SeriesBandRequest:
         return {key: label for key, label in labelled.items() if label in kept}
 
 
+MAX_SPREAD_LINES: typing.Final = 24
+"""
+The most lines one chart of samples' spreads draws, one for each metric and run: fewer runs of many metrics.
+"""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class SampleSpreadRequest:
+    """
+    What a chart asks for, as the spread of each metric's own values, on a grid of `grid` steps.
+
+    Where a `SeriesBandRequest` spreads the values of many metrics, this spreads those of each of a few.
+    """
+
+    patterns: frozenset[str]
+    """The metric names and patterns (see `KeyPatterns`), each metric a line of its own for each run."""
+    grid: int
+    """At most this many cells of steps."""
+    runs: int
+    """How many of the panel's newest runs are read, at most: `runs_for` says how many of several metrics."""
+    max_metrics: int
+    """The most metrics read: the first this many by name."""
+
+    @property
+    def column(self) -> str:
+        """The column its bands are carried under, as `SeriesBandRequest.column`."""
+        asked = json.dumps(["samples", sorted(self.patterns), self.grid, self.runs, self.max_metrics])
+        digest = hashlib.sha1(asked.encode(), usedforsecurity=False).hexdigest()[:12]
+        return f"{_column_affixes.SERIES_BAND_COLUMN_PREFIX}{digest}"
+
+    def metrics(self, known_keys: Collection[str]) -> list[str]:
+        """The metrics among `known_keys` it reads, by name."""
+        return sorted(KeyPatterns(tuple(self.patterns)).select(known_keys))[: self.max_metrics]
+
+    def runs_for(self, metrics: int) -> int:
+        """How many runs are read of `metrics`: `runs`, or as many as keep the chart to `MAX_SPREAD_LINES`."""
+        return max(1, min(self.runs, MAX_SPREAD_LINES // max(1, metrics)))
+
+
 def histogram_column(key: str) -> str:
     """The panel-dataframe column holding each step's `Histogram` for histogram `key`."""
     return f"{_column_affixes.HISTOGRAM_COLUMN_PREFIX}{key}"

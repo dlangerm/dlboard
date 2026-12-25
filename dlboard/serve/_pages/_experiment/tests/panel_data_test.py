@@ -9,6 +9,7 @@ import dash_mantine_components as dmc
 import pandas as pd
 import pendulum
 import pytest
+from dash.development.base_component import Component
 from pydantic import BaseModel
 
 from dlboard import models
@@ -31,13 +32,14 @@ from dlboard.models._view import ChartInstance, ChartType, ChartTypeRegistry, Co
 from dlboard.plugins.charts.file_list import FileListChart
 from dlboard.plugins.charts.image_series import IMAGE_WINDOW_STEPS, ImageChart
 from dlboard.plugins.charts.line_chart import LineChart
+from dlboard.plugins.charts.sample_spread import SampleSpreadChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.plugins.charts.table_chart import TableChart
 from dlboard.serve._backend._artifact_download import artifact_url
 from dlboard.serve._pages._experiment import _panel_data as panel_data
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Mapping
 
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
@@ -46,6 +48,7 @@ LineChart.register(allow_override=True)
 FileListChart.register(allow_override=True)
 ImageChart.register(allow_override=True)
 TableChart.register(allow_override=True)
+SampleSpreadChart.register(allow_override=True)
 SeriesBandChart.register(allow_override=True)
 
 
@@ -634,9 +637,58 @@ def test_one_experiments_runs_are_fetched_exactly_as_before_and_no_runs_are_no_r
     assert panel_data.scope_panel_data(store, {}, panel).for_chart(chart).empty
 
 
+def test_a_sample_spread_panel_reads_each_matched_metrics_samples_and_is_marked_by_the_next(
+    store: SQLLiteStore, experiment_id: int
+) -> None:
+    """The metrics themselves are not read, and the live poll reads the panel again only once one of them was logged."""
+    run = store.create_run(models.NewRun(experiment_id=experiment_id))
+
+    def log(step: int, metrics: dict[str, float]) -> None:
+        store.log_metrics(
+            [
+                models.LoggedMetrics(
+                    metrics=metrics,
+                    step=step,
+                    experiment_id=experiment_id,
+                    run_id=run.id,
+                    timestamp_utc=_TS,
+                )
+            ]
+        )
+
+    log(0, {"system/gpu0": 2.0, "system/gpu1": 3.0, "system/cpu": 1.5})
+    chart = ChartInstance[pd.DataFrame, object](
+        chart_type=SampleSpreadChart.name,
+        parameters={"metrics": ["system/gpu#"], "runs": 1, "max_metrics": 2},
+    )
+    panel = PanelInstance[pd.DataFrame, Component](name="p", charts=[chart])
+    scope = {experiment_id: frozenset({run.id})}
+
+    def stamps() -> Mapping[str, str]:
+        return panel_data.chart_stamps(store, scope, [chart], {}, panel_data.ExperimentReads(store))
+
+    df = _frame(store, experiment_id, panel)
+    before = stamps()
+    log(1, {"system/cpu": 1.5})
+    after_another = stamps()
+    log(1, {"system/gpu1": 5.0})
+
+    column = models.SampleSpreadRequest(frozenset({"system/gpu#"}), grid=200, runs=1, max_metrics=2).column
+    bands = [band for cell in df[column].dropna() for band in cell]
+    assert bands == [
+        models.SeriesBand(run.id, "system/gpu0", 0, 1, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, "", ""),
+        models.SeriesBand(run.id, "system/gpu1", 0, 1, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, "", ""),
+    ]
+    assert not {"system/gpu0", "system/gpu1"} & set(df.columns)
+    assert isinstance(chart.render(df), dmc.Stack)
+    assert before == after_another
+    assert stamps() != before
+
+
 _ONE_OF_MANY: dict[str, Callable[[int], dict[str, Any]]] = {
     LineChart.name: lambda i: {"metrics": [f"m{i}"], "x_axis": "step", "smoothing": i / 4},
     TableChart.name: lambda i: {"show_metrics": [f"m{i}"], "show_hparams": []},
+    SampleSpreadChart.name: lambda i: {"metrics": [f"m{i}"], "runs": i + 1, "grid": 2 + i},
     SeriesBandChart.name: lambda i: {"metrics": [f"m{i}", "m0"], "runs": 1 + i % 3, "grid": 2 + i},
 }
 """The settings of each of a panel's charts of a type, by the number of the chart."""

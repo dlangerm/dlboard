@@ -13,8 +13,8 @@ class MetricReadSettings(BaseSettings):
 
     max_metric_values: PositiveInt = 500_000
     """
-    The most values of one metric a line chart reads, of all its runs together: past it, the newest runs that
-    fit are drawn, and the chart says which are not. The newest is always drawn, however long it is, and so is
+    The most values of one metric a line chart or a sample spread reads, of all its runs together: past it, the newest
+    runs that fit are drawn, and the chart says which are not. The newest is always drawn, however long it is, and so is
     any run of few enough values to draw each. What is drawn of a run is made of every value it logged. The
     database reads that many for each metric of a panel, and Postgres reads them faster than SQLite. Raise it to
     draw more long runs at once, lower it to open their charts faster.

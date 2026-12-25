@@ -1,7 +1,7 @@
 // Generated from the models the server sends the browser by `dlboard/tests/browser_types_test.py`: run that
 // test to write it again, never edit it.
 
-/** One median line of the chart, as its tooltip reads it: the spread at each of its steps, and which traces draw it. */
+/** One line of the chart, as its tooltip reads it: the spread at each of its steps, and which traces draw it. */
 interface BandLine {
     label: string;
     color: string;
@@ -9,11 +9,11 @@ interface BandLine {
     steps: number[];
     count: number[];
     minimum: number[];
+    center: number[];
     p25: number[];
-    median: number[];
     p75: number[];
     maximum: number[];
-    mean: number[] | null;
+    beside: number[] | null;
     minimum_key: string[];
     maximum_key: string[];
     outer: number;
@@ -253,11 +253,16 @@ interface RemoteResources {
 /** What a series band's tooltip (`series_band_tooltip.js`) reads, from its figure's `layout.meta`. */
 interface SeriesBandHover {
     title: string;
+    spread_of: SpreadOf;
     offset: number;
     fill_opacity: number;
-    quartiles_at_rest: boolean;
+    outer_at_rest: number;
+    inner_at_rest: number;
     lines: BandLine[];
 }
+
+/** What the values a line spreads are, which says what it is drawn through. */
+type SpreadOf = "metrics" | "samples";
 
 /** Which steps of the data streamed into a template a chart draws. */
 type StreamMode = "accumulate" | "latest" | "scrub";

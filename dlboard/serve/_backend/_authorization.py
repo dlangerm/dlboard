@@ -614,6 +614,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.fetch_series_bands(experiment_id, reads)
 
+    def fetch_sample_spreads(
+        self, experiment_id: int, reads: Sequence[models.SampleSpreadRead]
+    ) -> list[list[models.SeriesBand]]:
+        self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
+        return self._inner.fetch_sample_spreads(experiment_id, reads)
+
     def fetch_histograms(
         self,
         experiment_id: int,

@@ -14,6 +14,9 @@ pulls that section's body into the GitHub release notes and publishes both distr
 ### Added
 
 * **Each run has a ⋯ at the end of its row**, shown as you hover it, to act on that run alone without selecting it: add a tag or remove one of its tags, **Keep** or **Release** it, take it out of a comparison, or delete it.
+* **A chart of how a metric was spread within each stretch of a run's steps** (`sample_spread`): the mean as a line between the quartiles, inside the lowest and highest, for each run.
+  Of runs that logged more than 500,000 values of the metric together (`DLBOARD_MAX_METRIC_VALUES`), it draws the newest that fit, says how many it left out, and names them.
+  A `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_sample_spreads`.
 
 ### Changed
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple, TypeVar
 
@@ -226,6 +227,14 @@ class SeriesBandRead(NamedTuple):
     grid: int
 
 
+class SampleSpreadRead(NamedTuple):
+    """What one chart draws the samples' spread of: each of `keys` in each of `run_ids`, over at most `grid` cells."""
+
+    keys: frozenset[str]
+    run_ids: frozenset[int]
+    grid: int
+
+
 class SeriesBand(NamedTuple):
     """
     The spread of a group of keys' values over one cell of steps of one run.
@@ -234,6 +243,9 @@ class SeriesBand(NamedTuple):
     statistics are of those numbers: the nearest-rank minimum, 25th percentile, median, 75th percentile and maximum,
     and their mean, with the key that logged the minimum and the one that logged the maximum. `step` is the last
     step of the cell. `group` is the label the keys were grouped under (`""` for keys grouped as one).
+
+    `DataStore.fetch_sample_spreads`'s are of one key's samples instead: `group` is the key, `count` how many
+    samples, and no key is named at the extremes.
     """
 
     run_id: int
@@ -248,3 +260,9 @@ class SeriesBand(NamedTuple):
     mean: float
     minimum_key: str
     maximum_key: str
+
+    @classmethod
+    def unread(cls, run_id: int, key: str, step: int) -> SeriesBand:
+        """What stands for the samples of a run left out for its many values: a band of none, at its first `step`."""
+        none = math.nan
+        return cls(run_id, key, step, 0, none, none, none, none, none, none, "", "")

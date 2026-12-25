@@ -11,6 +11,7 @@ band over thousands of metrics still points at the ones to look at.
 from __future__ import annotations
 
 import typing
+import weakref
 from pathlib import Path
 
 import dash_mantine_components as dmc
@@ -19,10 +20,12 @@ from dash import html
 from pydantic import BaseModel, Field
 
 from dlboard import models
+from dlboard._compat import StrEnum
 from dlboard.plugins.charts._band_traces import nested_band
 from dlboard.plugins.charts._chart_title import titled
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET, serve_chart_tooltip
 from dlboard.plugins.charts._empty_chart import nothing_logged
+from dlboard.plugins.charts._grouping import run_names
 from dlboard.plugins.charts._legend import Legend
 from dlboard.plugins.charts._run_groups import group_slots
 from dlboard.plugins.charts._themed_figure import (
@@ -35,9 +38,26 @@ from dlboard.serve import AssetKind, SeriesDash, series_color, series_dash, serv
 
 if typing.TYPE_CHECKING:
     from dash import Dash
+    from dash.development.base_component import Component
+
+type BandLines = dict[tuple[int, str], list[models.SeriesBand]]
+"""The spreads each line of a chart is drawn from, in step order, by the line's run and group."""
+
+
+class SpreadOf(StrEnum):
+    """What the values a line spreads are, which says what it is drawn through."""
+
+    METRICS = "metrics"
+    """A value of each of many metrics: their median, which one far off does not move."""
+    SAMPLES = "samples"
+    """What one metric was measured at: their mean, which is the value logged, as every other chart draws it."""
+
 
 _KIND: typing.Final = "series-band"
-"""Its graphs' kind (`themed_graph`)."""
+"""Its graphs' kind (`themed_graph`), and a sample spread's."""
+
+_served: typing.Final[weakref.WeakSet[Dash]] = weakref.WeakSet()
+"""The apps that have what the bands need (`serve_bands`)."""
 
 _SCRIPT: typing.Final = Path(__file__).with_name("series_band_tooltip.js")
 _STYLES: typing.Final = Path(__file__).with_name("series_band.css")
@@ -83,7 +103,7 @@ class SeriesBandSettings(BaseModel, frozen=True, extra="forbid", use_attribute_d
 
 class _BandLine(BaseModel, frozen=True, extra="forbid"):
     """
-    One median line of the chart, as its tooltip reads it: the spread at each of its steps, and which traces draw it.
+    One line of the chart, as its tooltip reads it: the spread at each of its steps, and which traces draw it.
 
     The statistics are columns, a value per step (`models.SeriesBand`'s). `color` is a theme variable the browser resolves
     (`plotly_colors.js`), and `dash` an SVG dash array, so the tooltip keys each line as the chart draws it.
@@ -95,12 +115,13 @@ class _BandLine(BaseModel, frozen=True, extra="forbid"):
     steps: list[int]
     count: list[int]
     minimum: list[float]
+    center: list[float]
+    """What the line is drawn through: the median of metrics' values, or the mean of samples."""
     p25: list[float]
-    median: list[float]
     p75: list[float]
     maximum: list[float]
-    mean: list[float] | None
-    """The mean at each step, if the chart draws it."""
+    beside: list[float] | None
+    """The other of the two, if the tooltip says it."""
     minimum_key: list[str]
     maximum_key: list[str]
     outer: int
@@ -116,15 +137,17 @@ class SeriesBandHover(BaseModel, frozen=True, extra="forbid"):
     What a series band's tooltip (`series_band_tooltip.js`) reads, from its figure's `layout.meta`.
 
     Among several lines, hovering one fills its bands (extremes at `fill_opacity`, quartiles at twice that) and empties
-    the others'; `quartiles_at_rest` says whether each line's quartiles are filled, at `fill_opacity`, while none is.
+    the others'; `outer_at_rest` and `inner_at_rest` are how opaque each line's extremes and quartiles are while none is.
     A band is shown and hidden by its fill color, not its trace's opacity, which Plotly does not apply to a fill.
     """
 
     title: str
+    spread_of: SpreadOf
     offset: int = TOOLTIP_OFFSET
     """How far, in px, the tooltip is drawn from the cursor, as every chart's (`_chart_tooltip.py`)."""
     fill_opacity: float
-    quartiles_at_rest: bool
+    outer_at_rest: float
+    inner_at_rest: float
     lines: list[_BandLine]
 
 
@@ -138,11 +161,11 @@ def _request(parameters: SeriesBandSettings) -> models.SeriesBandRequest:
     )
 
 
-def _bands(dataframe: pd.DataFrame, column: str) -> dict[tuple[int, str], list[models.SeriesBand]]:
+def bands_in(dataframe: pd.DataFrame, column: str) -> BandLines:
     """The bands the panel read for this chart, by run and group, in that order, each in step order."""
     if column not in dataframe.columns:
         return {}
-    lines: dict[tuple[int, str], list[models.SeriesBand]] = {}
+    lines: BandLines = {}
     for band in sorted(
         (band for cell in dataframe[column].dropna() for band in cell),
         key=lambda band: (band.run_id, band.group, band.step),
@@ -151,27 +174,36 @@ def _bands(dataframe: pd.DataFrame, column: str) -> dict[tuple[int, str], list[m
     return lines
 
 
-def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
-    if models.RUN_NAME_COLUMN not in dataframe.columns or models.MetricColumn.RUN_ID not in dataframe.columns:
-        return {}
-    named = dataframe.dropna(subset=[models.RUN_NAME_COLUMN]).drop_duplicates(
-        subset=[models.MetricColumn.RUN_ID]
-    )
-    return dict(zip(named[models.MetricColumn.RUN_ID], named[models.RUN_NAME_COLUMN], strict=True))
+def _at_rest(lines: int, spread_of: SpreadOf) -> tuple[float, float]:
+    """
+    How opaque the extremes and the quartiles of each of `lines` lines are filled while none is hovered.
+
+    A few lines of samples keep their extremes, fainter: a spike of a few seconds is in nothing else that is drawn.
+    """
+    if lines == 1:
+        return _FILL_ALPHA, 2 * _FILL_ALPHA
+    if lines > _QUARTILES_AT_REST_UP_TO:
+        return 0.0, 0.0
+    match spread_of:
+        case SpreadOf.METRICS:
+            return 0.0, _FILL_ALPHA
+        case SpreadOf.SAMPLES:
+            return _FILL_ALPHA * 2 / 3, _FILL_ALPHA
 
 
 def _figure(
-    lines: dict[tuple[int, str], list[models.SeriesBand]],
+    lines: BandLines,
     names: dict[int, str],
     *,
     title: str,
+    spread_of: SpreadOf,
     show_mean: bool,
 ) -> tuple[list[dict[str, typing.Any]], SeriesBandHover]:
     """
-    The traces of every line (its extremes, its quartiles, its median and its mean), and what the tooltip reads of them.
+    The traces of every line (its extremes, its quartiles, its center and its mean), and what the tooltip reads of them.
 
-    A lone line is drawn whole. Among several, its extremes are left unfilled until it is hovered, and its quartiles
-    are filled fainter, or not at all among more than `_QUARTILES_AT_REST_UP_TO`, so a dozen lines can be told apart.
+    A lone line is drawn whole. Among several its bands are fainter until it is hovered (`_at_rest`), so a dozen lines
+    can be told apart.
 
     The colors are the theme's own (`series_color`), so a run is the color and dash (`series_dash`) it is in every
     other chart. With several groups it is the groups that get the colors, each its own wherever it is drawn
@@ -181,10 +213,7 @@ def _figure(
     groups = sorted({group for _, group in lines})
     by_group = len(groups) > 1
     slots = group_slots(groups)
-    quartiles_at_rest = len(lines) <= _QUARTILES_AT_REST_UP_TO
-    # How many times `_FILL_ALPHA` each band is filled at: among several lines, once its line is hovered
-    # (`series_band_tooltip.js`, which fills them as these do); a few lines keep their quartiles meanwhile.
-    extremes_fill, quartiles_fill = (1, 2) if len(lines) == 1 else (0, int(quartiles_at_rest))
+    outer_at_rest, inner_at_rest = _at_rest(len(lines), spread_of)
     traces: list[dict[str, typing.Any]] = []
     drawn: list[_BandLine] = []
     for (run_id, group), rows in lines.items():
@@ -194,20 +223,31 @@ def _figure(
         label = " · ".join(part for part in (run_label if len(runs) > 1 or not group else "", group) if part)
         legend = group if by_group else label
         steps = [band.step for band in rows]
+        means, medians = [band.mean for band in rows], [band.median for band in rows]
+        match spread_of:
+            case SpreadOf.SAMPLES:
+                center, beside = means, medians
+            case SpreadOf.METRICS:
+                center, beside = medians, means if show_mean else None
         first = len(traces)
         traces += nested_band(
             steps,
             highs=[band.maximum for band in rows],
             near_highs=[band.p75 for band in rows],
-            medians=[band.median for band in rows],
+            medians=center,
             near_lows=[band.p25 for band in rows],
             lows=[band.minimum for band in rows],
-            outer_fill=_opaque_to(color, extremes_fill * _FILL_ALPHA),
-            inner_fill=_opaque_to(color, quartiles_fill * _FILL_ALPHA),
+            outer_fill=_opaque_to(color, outer_at_rest),
+            inner_fill=_opaque_to(color, inner_at_rest),
             median_line={"width": 2, "color": color, "dash": dash.plotly},
             shared={"legendgroup": legend, "showlegend": False},
             # A group's entry in the legend is its first run's line; clicking it hides the group in every run.
-            median_extra={"name": legend, "showlegend": run_id == runs[0] or not by_group},
+            # A line of one point is drawn as the dot it is.
+            median_extra={
+                "name": legend,
+                "showlegend": run_id == runs[0] or not by_group,
+                "mode": "lines" if len(rows) > 1 else "markers",
+            },
         )
         if show_mean:
             traces.append(
@@ -215,7 +255,7 @@ def _figure(
                     "type": "scatter",
                     "mode": "lines",
                     "x": steps,
-                    "y": [band.mean for band in rows],
+                    "y": means,
                     "line": {"width": 1.5, "dash": "dot", "color": color},
                     "legendgroup": legend,
                     "showlegend": False,
@@ -230,10 +270,10 @@ def _figure(
                 count=[band.count for band in rows],
                 minimum=[band.minimum for band in rows],
                 p25=[band.p25 for band in rows],
-                median=[band.median for band in rows],
+                center=center,
                 p75=[band.p75 for band in rows],
                 maximum=[band.maximum for band in rows],
-                mean=[band.mean for band in rows] if show_mean else None,
+                beside=beside,
                 minimum_key=[band.minimum_key for band in rows],
                 maximum_key=[band.maximum_key for band in rows],
                 # `nested_band`'s traces: the extremes' edges, then the quartiles', each the second filling to the first.
@@ -260,7 +300,12 @@ def _figure(
             for index, run_id in enumerate(runs)
         ]
     hover = SeriesBandHover(
-        title=title, fill_opacity=_FILL_ALPHA, quartiles_at_rest=quartiles_at_rest, lines=drawn
+        title=title,
+        spread_of=spread_of,
+        fill_opacity=_FILL_ALPHA,
+        outer_at_rest=outer_at_rest,
+        inner_at_rest=inner_at_rest,
+        lines=drawn,
     )
     return traces, hover
 
@@ -280,18 +325,53 @@ def _layout(hover: SeriesBandHover, *, legend: bool) -> dict[str, typing.Any]:
     )
 
 
-def _note(lines: dict[tuple[int, str], list[models.SeriesBand]]) -> dmc.Text:
+def draw_bands(  # noqa: PLR0913 -- what is drawn, then how
+    lines: BandLines,
+    names: dict[int, str],
+    *,
+    title: str,
+    identity: tuple[str, BaseModel],
+    height: int,
+    legend: bool,
+    spread_of: SpreadOf,
+    notes: typing.Sequence[Component],
+    show_mean: bool = False,
+) -> dmc.Stack:
+    """The chart of `lines`, `identity` being its id and settings (`themed_graph`), with its `notes` under it."""
+    traces, hover = _figure(lines, names, title=title, spread_of=spread_of, show_mean=show_mean)
+    layout = _layout(hover, legend=legend)
+    graph = themed_graph(_KIND, identity, {"data": traces, "layout": layout}, chart_height(height))
+    return titled(title, html.Div(graph, className="dl-series-band"), *notes)
+
+
+def how_drawn(lines: int, spread_of: SpreadOf) -> str:
+    """How a chart of `lines` lines, of the spreads of `spread_of`, draws them, for the note under it."""
+    center = "mean" if spread_of is SpreadOf.SAMPLES else "median"
+    if lines == 1 or (lines <= _QUARTILES_AT_REST_UP_TO and spread_of is SpreadOf.SAMPLES):
+        return f"a {center} line between the quartiles, inside the lowest and highest"
+    if lines <= _QUARTILES_AT_REST_UP_TO:
+        return f"each a {center} line between its quartiles: hover one for its lowest and highest"
+    return f"each a {center} line: hover one for its quartiles, its lowest and its highest"
+
+
+def serve_bands(app: Dash) -> None:
+    """What the bands need of the page, once for `app`: the theme's colors for their graphs, and their tooltip."""
+    if app in _served:
+        return
+    _served.add(app)
+    register_themed_graphs(app, _KIND)
+    serve_chart_tooltip(app)
+    serve_asset(app, AssetKind.SCRIPT, _SCRIPT.name, _SCRIPT.read_bytes())
+    serve_asset(app, AssetKind.STYLESHEET, _STYLES.name, _STYLES.read_bytes())
+
+
+def _note(lines: BandLines) -> dmc.Text:
     """What the chart is of: how many metrics (the most a group logged at a step, summed), and how it draws them."""
     most: dict[str, int] = {}
     for (_, group), rows in lines.items():
         most[group] = max(most.get(group, 0), *(band.count for band in rows))
     groups = f" in {len(most)} groups" if len(most) > 1 else ""
-    if len(lines) == 1:
-        drawn = "a median line between the quartiles, inside the lowest and highest"
-    elif len(lines) <= _QUARTILES_AT_REST_UP_TO:
-        drawn = "each a median line between its quartiles: hover one for its lowest and highest"
-    else:
-        drawn = "each a median line: hover one for its quartiles, its lowest and its highest"
+    drawn = how_drawn(len(lines), SpreadOf.METRICS)
     return dmc.Text(f"{sum(most.values()):,} metrics{groups}, {drawn}", size="xs", c="dimmed")
 
 
@@ -318,20 +398,22 @@ class SeriesBandChart(
         cls, parameters: SeriesBandSettings, dataframe: pd.DataFrame, context: models.RenderContext
     ) -> dmc.Stack:
         title = ", ".join(parameters.metrics)
-        lines = _bands(dataframe, _request(parameters).column)
+        lines = bands_in(dataframe, _request(parameters).column)
         if not lines:
             return nothing_logged(title)
-        traces, hover = _figure(lines, _run_names(dataframe), title=title, show_mean=parameters.show_mean)
         # The colors are the groups' when there are several (`_figure`), which the run table does not key.
         grouped = len({group for _, group in lines}) > 1
-        layout = _layout(hover, legend=parameters.legend.drawn(needed=grouped))
-        graph = themed_graph(
-            _KIND,
-            (context.chart_id, parameters),
-            {"data": traces, "layout": layout},
-            chart_height(parameters.height),
+        return draw_bands(
+            lines,
+            run_names(dataframe),
+            title=title,
+            identity=(context.chart_id, parameters),
+            height=parameters.height,
+            legend=parameters.legend.drawn(needed=grouped),
+            spread_of=SpreadOf.METRICS,
+            notes=[_note(lines)],
+            show_mean=parameters.show_mean,
         )
-        return titled(title, html.Div(graph, className="dl-series-band"), _note(lines))
 
     @classmethod
     @typing.override
@@ -353,7 +435,4 @@ class SeriesBandChart(
 def plug(app: Dash) -> None:
     """Plugin: registers this chart type, the step that gives its figures the theme's colors, and its tooltip."""
     SeriesBandChart.register(allow_override=True)
-    register_themed_graphs(app, _KIND)
-    serve_chart_tooltip(app)
-    serve_asset(app, AssetKind.SCRIPT, _SCRIPT.name, _SCRIPT.read_bytes())
-    serve_asset(app, AssetKind.STYLESHEET, _STYLES.name, _STYLES.read_bytes())
+    serve_bands(app)

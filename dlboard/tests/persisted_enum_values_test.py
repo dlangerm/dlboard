@@ -46,6 +46,7 @@ from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.plugins.charts.parallel_coordinates import ParallelCoordinatesChart
 from dlboard.plugins.charts.plotly_chart import PlotlyChart, StreamMode
 from dlboard.plugins.charts.run_context import RunContextChart
+from dlboard.plugins.charts.sample_spread import SampleSpreadChart
 from dlboard.plugins.charts.scatter import ScatterChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.plugins.charts.table_chart import TableChart
@@ -110,6 +111,7 @@ _FROZEN_CHART_TYPE_NAMES: dict[type[ChartType[typing.Any, typing.Any, typing.Any
     HistogramChart: "histogram",
     FileListChart: "files",
     SeriesBandChart: "series_band",
+    SampleSpreadChart: "sample_spread",
     PlotlyChart: "plotly",
     ConsoleChart: "console",
     ScatterChart: "scatter",

@@ -118,7 +118,10 @@ interface Window {
     };
 
     /** A series band's tooltip (`plugins/charts/series_band_tooltip.js`): what it says with the cursor at step `x`, value `y`. */
-    dlSeriesBand: { readout(hover: SeriesBandHover, x: number, y: number): BandReadout };
+    dlSeriesBand: {
+        card(hover: SeriesBandHover, said: BandReadout): HTMLElement;
+        readout(hover: SeriesBandHover, x: number, y: number): BandReadout;
+    };
 
     /** The page's theme colours for a Plotly figure that names them as CSS variables (`plugins/charts/plotly_colors.js`). */
     dlPlotlyColors: { resolveColor(text: string): string; resolve<T>(node: T, key?: string): T };

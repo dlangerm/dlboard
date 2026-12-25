@@ -52,6 +52,9 @@ _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     "fetch_series_bands": lambda s, e: s.fetch_series_bands(
         e, [models.SeriesBandRead({"loss": ""}, frozenset({1}), 4)]
     ),
+    "fetch_sample_spreads": lambda s, e: s.fetch_sample_spreads(
+        e, [models.SampleSpreadRead(frozenset({"loss"}), frozenset({1}), 4)]
+    ),
     "summarize_histogram_keys": lambda s, e: s.summarize_histogram_keys(e),
     "summarize_artifact_keys": lambda s, e: s.summarize_artifact_keys(e),
     "fetch_metrics, latest": lambda s, e: s.fetch_metrics(e, reduction=MetricReduction.LATEST, run_ids=None),

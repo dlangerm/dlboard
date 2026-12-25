@@ -4,7 +4,7 @@
 
 A chart plugin defines one `ChartType` — a way to turn parameters and a dataframe of logged data into a rendered Dash component.
 `ChartType[P, D, C]` (`dlboard/models/_view.py`) is generic over its parameter model `P`, the data shape it renders from `D`, and the rendered component type `C`.
-Built-ins: `line_chart.py`, `bar_chart.py`, `table_chart.py`, `image_series.py`, `file_list.py`, `histogram.py`, `series_band.py`, `plotly_chart.py`, `console.py`, `scatter.py`, `parallel_coordinates.py`, `run_context.py`, `git_diff.py` (`dlboard/plugins/charts/`).
+Built-ins: `line_chart.py`, `bar_chart.py`, `table_chart.py`, `image_series.py`, `file_list.py`, `histogram.py`, `series_band.py`, `sample_spread.py`, `plotly_chart.py`, `console.py`, `scatter.py`, `parallel_coordinates.py`, `run_context.py`, `git_diff.py` (`dlboard/plugins/charts/`).
 `run_context.py` lists what produced each run shown (its `RunContext`: the commit, the command, the machine, the packages), a fact a row and a run a column, filtered by section or to the facts the runs differ in, with each run's uncommitted changes (`context/git.diff`) linked under it.
 `git_diff.py` shows those changes as a diff: the panel reads only which runs logged one, and a callback reads the picked run's diff through the request's own stores (`ArtifactStore.read_artifact`, at most `DLBOARD_GIT_DIFF_READ_KB`), parses it, and sends a page of files at a time.
 `scatter.py` draws a point per run in the run's color, its latest value of `y` against its `x`, either of which may be a hyperparameter or a metric; `parallel_coordinates.py` draws an axis per hyperparameter (every one the runs shown don't all share, or those named in `hparams`, at most `max_axes`) and one for a metric, a line per run shaded by the metric, brushable along each axis.
@@ -173,6 +173,12 @@ With many lines (a band per group, or per run) each is drawn as its median alone
 
 ![A series band of each run's per-class accuracy over the steps](../images/series-band.png)
 
+A sample spread: how a metric was spread within each stretch of a run's steps, each value logged of it a sample.
+The line is the mean, between the quartiles of the samples and inside their lowest and highest, so a stall or a spike shows however long the run is.
+As in a line chart, of runs that logged more than `DLBOARD_MAX_METRIC_VALUES` (500,000) values of it together, the newest that fit are drawn, and the chart says which are not.
+
+![A sample spread of each run's GPU utilization and process memory](../images/system-metrics.png)
+
 ## When you'd need this
 
 You want a new way to visualize logged metrics/artifacts that the built-in line/bar/table/image/histogram charts don't cover — a scatter plot, a confusion matrix, anything with its own parameter shape and rendering.
@@ -233,6 +239,9 @@ Subclass `ChartType` and implement its abstract methods:
     The read is an ordered probe of the index for each metric, run and grid cell, so it costs the metrics matched, not the steps a run trained, and a run that logs every 50 steps is covered as well as one that logs every step.
     Each cell is a stretch of steps ending at the one shown (the grid's cells run end to end), and a metric counts in it with its newest write there.
     `plugins/charts/series_band.py` is the reference chart (`_band_traces.nested_band` draws the five traces of a spread, as the histogram chart's bands view does), and autogen uses it for a family of more series than a line chart draws (`layer_0/grad_norm` to `layer_99/grad_norm`), where a smaller family is a line chart of each, the classes of a metric (`test/f1/*`) a line chart each up to 50, and a family of single values a bar chart.
+  - `spreads` — the spread of each of a few metrics' own samples, as a set of `SampleSpreadRequest`s: the patterns they match, at most `grid` cells of steps, the newest `runs` runs (fewer of several metrics, `request.runs_for`, to keep to `MAX_SPREAD_LINES` lines) and at most `max_metrics` metrics.
+    The bands come as `series`' do, in `request.column`, one per run, metric (its `group`) and cell, with `count` the samples in it and no key named at the extremes; each value logged is a sample.
+    `plugins/charts/sample_spread.py` is the reference chart.
 
     Draw a run in `series_color(run_id)` and, for a line, dashed as `series_dash(run_id)` (its `dasharray` for an SVG or Recharts line, its `plotly` for Plotly's `line.dash`): the palette has eight colors, so runs eight apart share one and are told apart by their dash.
     Label a run where no line is, a caption or a table's header, with `series_swatch_class(run_id)`, a short line in the same color and dash.
