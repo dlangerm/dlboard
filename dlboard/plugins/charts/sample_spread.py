@@ -2,8 +2,8 @@
 A chart of how a metric was spread within each stretch of a run's steps: what it was, its lowest and its highest.
 
 A line chart of a long run goes through the lowest and the highest value of each stretch, which says nothing of
-where the others were: this draws their mean between their quartiles, inside the extremes. Each value logged is
-a sample.
+where the others were: this draws their mean between their quartiles, inside the extremes. A value
+logged is a sample, or stands for the samples it is the mean of (`models.SampleSummary`).
 """
 
 from __future__ import annotations

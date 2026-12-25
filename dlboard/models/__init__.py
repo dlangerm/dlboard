@@ -131,6 +131,7 @@ from dlboard.models._project import NewProject, Project, RunPlace
 from dlboard.models._run import NewRun, Run, RunStatus
 from dlboard.models._run_context import RUN_CONTEXT_DIFF_KEY, ContextSection, NewRunContext, RunContext
 from dlboard.models._run_tag import MAX_TAG_LENGTH, NewRunTag, NewTag, RunTag, Tag, TagName, normalize_tag
+from dlboard.models._sample_summary import SampleSummary
 from dlboard.models._scoped_setting import (
     NewScopedSetting,
     Overwrite,
@@ -340,6 +341,7 @@ __all__ = [
     "RunTag",
     "SampleSpreadRead",
     "SampleSpreadRequest",
+    "SampleSummary",
     "SchemeColors",
     "Scope",
     "ScopedSetting",

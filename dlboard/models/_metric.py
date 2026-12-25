@@ -6,11 +6,12 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple, TypeVar
 
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
 from dlboard._compat import StrEnum
 from dlboard.models._column_affixes import COLUMN_PREFIXES, misread_metric_keys
 from dlboard.models._histogram import Histogram, UnderlyingHistogramTableEntry
+from dlboard.models._sample_summary import SampleSummary
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -149,6 +150,8 @@ class UnderlyingMetricTableEntry(BaseModel, frozen=True, extra="forbid"):
     """Step the metric was taken at."""
     timestamp_utc: AwareDatetime
     """Time recorded from the client."""
+    summary: SampleSummary | None = None
+    """The samples `value` is the mean of, if it stands for more than itself (`LoggedMetrics.summaries`)."""
 
 
 SYSTEM_METRIC_PREFIX: Final = "system/"
@@ -166,6 +169,11 @@ class LoggedMetrics(BaseModel, frozen=True, extra="ignore"):
     """The k/v pairs of metric values."""
     histograms: dict[str, Histogram] = {}
     """The distributions logged at this step, by key. They ride the metrics batch; a server that predates them ignores the field."""
+    summaries: dict[str, SampleSummary] = {}
+    """
+    The samples behind some of `metrics`, by key, whose value there is their mean: a system metric's, over the
+    window it was sampled in. A server that predates them ignores the field, and keeps the means.
+    """
     step: int
     """The step these metrics were logged at."""
     experiment_id: int
@@ -191,6 +199,13 @@ class LoggedMetrics(BaseModel, frozen=True, extra="ignore"):
             raise ValueError(msg)
         return metrics
 
+    @model_validator(mode="after")
+    def _summaries_are_of_metrics(self) -> LoggedMetrics:
+        if missing := sorted(self.summaries.keys() - self.metrics.keys()):
+            msg = f"{missing} have a summary but no value: log the mean of the samples as the metric"
+            raise ValueError(msg)
+        return self
+
     def to_underlying(self) -> Iterator[UnderlyingMetricTableEntry]:
         """Convert a bulk metrics set into a table entry."""
         for key, value in self.metrics.items():
@@ -201,6 +216,7 @@ class LoggedMetrics(BaseModel, frozen=True, extra="ignore"):
                 run_id=self.run_id,
                 step=self.step,
                 timestamp_utc=self.timestamp_utc,
+                summary=self.summaries.get(key),
             )
 
     def to_underlying_histograms(self) -> Iterator[UnderlyingHistogramTableEntry]:

@@ -452,8 +452,9 @@ class DataStore(typing.Protocol[_P]):
         For each of `reads`, per live run and key, the spread of its samples over a grid of its steps.
 
         All of them at once, as a panel of a dozen such charts asks for a dozen: a store reads them together.
-        Each value logged is a sample, so a cell's spread is of what was measured in it. A `SeriesBand` here is one
-        key's, which is its group: its `count` is of samples, its step the last its run logged in the
+        A value logged with the samples it is the mean of (`LoggedMetrics.summaries`) counts as all of them,
+        and one logged alone as itself, so a cell's spread is of what was measured in it. A `SeriesBand` here
+        is one key's, which is its group: its `count` is of samples, its step the last its run logged in the
         cell, and no key is named at its extremes. Of the runs that logged more values of a key than can be
         read together, the newest are read, and each other has one band alone, of no samples.
         """

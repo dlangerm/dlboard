@@ -2674,8 +2674,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         """
         For each of `reads`, per live run and key, the spread of its samples over a grid of its steps.
 
-        All are read together, and each series once however many ask for it. One logged a value a step can have
-        millions of them, so of the runs with many values, those that `_past_the_limit` finds are not read:
+        All are read together, with the clusters logged beside each value, and each series once however many
+        ask for it. One of windows (minutes) has some thousands of values after weeks. One logged a value a
+        step can have millions, so of the runs with many values, those that `_past_the_limit` finds are not read:
         each has one band, of no samples. A batch sent again after a failure is counted once.
         """
         asked = {(run_id, key) for read in reads for run_id in read.run_ids for key in read.keys}
@@ -2692,10 +2693,14 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             rows = series.join(r, r.c.id == series.c.run_id).join(
                 m, sa.and_(*_series(m, experiment_id, series.c.key, series.c.run_id))
             )
-            statement = sa.select(*_as_stored(m)).select_from(rows).where(*_live_runs(r, experiment_id))
+            statement = (
+                sa.select(*_as_stored(m), sa.type_coerce(m.c.summary, sa.LargeBinary))
+                .select_from(rows)
+                .where(*_live_runs(r, experiment_id))
+            )
             read = conn.execute(statement, execution_options=_UNCACHED)
-            logged = pd.DataFrame(read, columns=MetricRow._fields)
-        # Its time tells two values logged at one step from one sent twice.
+            logged = pd.DataFrame(read, columns=[*MetricRow._fields, "clusters"])
+        # Its time tells two windows logged at one step from one window sent twice.
         sampled = logged.dropna(subset="value").drop_duplicates(
             ["key", "run_id", "step", "timestamp_utc"], keep="last"
         )

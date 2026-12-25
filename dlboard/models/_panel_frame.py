@@ -125,7 +125,7 @@ The most lines one chart of samples' spreads draws, one for each metric and run:
 @dataclasses.dataclass(frozen=True, slots=True)
 class SampleSpreadRequest:
     """
-    What a chart asks for, as the spread of each metric's own values, on a grid of `grid` steps.
+    What a chart asks for, as the spread of each metric's own samples (`SampleSummary`), on a grid of `grid` steps.
 
     Where a `SeriesBandRequest` spreads the values of many metrics, this spreads those of each of a few.
     """

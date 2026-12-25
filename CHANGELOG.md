@@ -20,6 +20,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Changed
 
+* **The upgrade adds a column to the metrics table** (`summary`), for a summary of the samples a value is the mean of.
+  It rewrites no rows.
 * **A run list starts right under its header, which becomes the bar of actions once a run is selected.**
   The bar takes the header row's place, as a mail client's does, rather than a box of its own over the list: with nothing selected the row is the list's name, its **Pins** menu and its columns, and the list never moves as a selection comes and goes.
   The bar's actions are menus: **Compare** (with **Diff side by side**, which was its own button), **Pin** (pinning and unpinning in one), **Tags** (a tag box with **Add** and **Remove**) and **⋯** (**Keep**, **Release**, **Remove from comparison** and, last and in red, **Delete**).

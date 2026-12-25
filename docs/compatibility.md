@@ -49,6 +49,8 @@ The REST API major only changes for a breaking change, which this policy says wo
 A client in a training environment can still be any version with the same API major, but fixes and new features land in both, so keep them close.
 
 A client that logs histograms against a server that predates them still works: the server ignores the `histograms` field of a metrics batch (the REST API only ever adds optional fields), so the histograms are dropped and everything else is stored.
+Likewise a server that predates the summaries of a metric's samples (`summaries`) stores and draws their means.
+Inside a summary it refuses a field it doesn't know, so what is added to one later goes in a field beside it.
 Upgrade the server first to keep them.
 
 An older server can't open a database a newer version has upgraded.

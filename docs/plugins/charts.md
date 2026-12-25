@@ -173,8 +173,9 @@ With many lines (a band per group, or per run) each is drawn as its median alone
 
 ![A series band of each run's per-class accuracy over the steps](../images/series-band.png)
 
-A sample spread: how a metric was spread within each stretch of a run's steps, each value logged of it a sample.
-The line is the mean, between the quartiles of the samples and inside their lowest and highest, so a stall or a spike shows however long the run is.
+A sample spread: how a metric was spread within each stretch of a run's steps.
+Each value logged of it is a sample, or, logged with a summary of the samples it is the mean of, all of those.
+The line is the mean, between the quartiles of the samples and inside their lowest and highest, so a stall or a spike shows however long the run is and however far apart its values.
 As in a line chart, of runs that logged more than `DLBOARD_MAX_METRIC_VALUES` (500,000) values of it together, the newest that fit are drawn, and the chart says which are not.
 
 ![A sample spread of each run's GPU utilization and process memory](../images/system-metrics.png)
@@ -240,7 +241,8 @@ Subclass `ChartType` and implement its abstract methods:
     Each cell is a stretch of steps ending at the one shown (the grid's cells run end to end), and a metric counts in it with its newest write there.
     `plugins/charts/series_band.py` is the reference chart (`_band_traces.nested_band` draws the five traces of a spread, as the histogram chart's bands view does), and autogen uses it for a family of more series than a line chart draws (`layer_0/grad_norm` to `layer_99/grad_norm`), where a smaller family is a line chart of each, the classes of a metric (`test/f1/*`) a line chart each up to 50, and a family of single values a bar chart.
   - `spreads` — the spread of each of a few metrics' own samples, as a set of `SampleSpreadRequest`s: the patterns they match, at most `grid` cells of steps, the newest `runs` runs (fewer of several metrics, `request.runs_for`, to keep to `MAX_SPREAD_LINES` lines) and at most `max_metrics` metrics.
-    The bands come as `series`' do, in `request.column`, one per run, metric (its `group`) and cell, with `count` the samples in it and no key named at the extremes; each value logged is a sample.
+    The bands come as `series`' do, in `request.column`, one per run, metric (its `group`) and cell, with `count` the samples in it and no key named at the extremes.
+    Each value logged is a sample, or as many as the `SampleSummary` logged beside it says (`LoggedMetrics.summaries`).
     `plugins/charts/sample_spread.py` is the reference chart.
 
     Draw a run in `series_color(run_id)` and, for a line, dashed as `series_dash(run_id)` (its `dasharray` for an SVG or Recharts line, its `plotly` for Plotly's `line.dash`): the palette has eight colors, so runs eight apart share one and are told apart by their dash.
