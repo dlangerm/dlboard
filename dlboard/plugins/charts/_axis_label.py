@@ -12,10 +12,14 @@ Roughly what fits along a default-width chart's x-axis title. A longer one is dr
 over whatever is next to it.
 """
 
-VALUE_AXIS_WIDTH: Final = 56
+VALUE_AXIS: Final = {"width": 56, "interval": 0}
 """
-Width in px of a chart's value (y) axis: room for its tick labels, which the chart's title names.
-Recharts' default is narrower than a long tick (`-1.2e-5`), so it was drawn over the plot.
+A chart's value (y) axis: its width in px, room for the tick labels its title names, and a gridline at every
+one of them.
+
+Recharts' default width is narrower than a long tick (`-1.2e-5`), so it was drawn over the plot. Left to
+choose which gridlines fit, it measures text in the font the last chart left behind, so charts side by side
+had different ones by the order they were drawn in.
 """
 
 MIN_MAX_AXIS_LABEL_CHARS: Final = 12

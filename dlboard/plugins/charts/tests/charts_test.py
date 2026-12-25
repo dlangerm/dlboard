@@ -20,7 +20,7 @@ from dlboard.plugins.charts import line_chart
 from dlboard.plugins.charts._axis_label import (
     DEFAULT_MAX_AXIS_LABEL_CHARS,
     MIN_MAX_AXIS_LABEL_CHARS,
-    VALUE_AXIS_WIDTH,
+    VALUE_AXIS,
 )
 from dlboard.plugins.charts._sampling import (
     MIN_MAX_POINTS,
@@ -844,7 +844,7 @@ def test_line_chart_gives_its_value_axis_room_for_ticks_and_no_title_of_its_own(
 
     assert "yAxisLabel" not in _props(chart)
     y_axis = _props(chart)["yAxisProps"]
-    assert y_axis["width"] == VALUE_AXIS_WIDTH
+    assert VALUE_AXIS.items() <= y_axis.items()
     js_source = Path(line_chart.__file__).with_name("line_chart_tooltip.js").read_text()
     assert f"window.dashMantineFunctions.{y_axis['tickFormatter']['function']} =" in js_source
 
@@ -868,7 +868,7 @@ def test_bar_chart_gives_its_value_axis_room_for_ticks_only_when_the_values_are_
     )
 
     y_axis = _props(chart)["yAxisProps"]
-    assert (y_axis.get("width") == VALUE_AXIS_WIDTH) is gets_room_for_ticks
+    assert (VALUE_AXIS.items() <= y_axis.items()) is gets_room_for_ticks
     if gets_room_for_ticks:
         js_source = Path(line_chart.__file__).with_name("bar_chart_tooltip.js").read_text()
         assert f"window.dashMantineFunctions.{y_axis['tickFormatter']['function']} =" in js_source
