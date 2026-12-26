@@ -197,7 +197,7 @@ Of runs that logged more together, it draws the newest that fit, says how many i
 What it does draw is never a sample, and the newest run is drawn however long it is, so one far over the limit is slow to open.
 The limit is each metric's own, so one dense metric leaves runs out of its own charts and of no other on the page.
 A line against another metric keeps to it for both, and is the slowest to open at the limit, as the server reads every value of the two to pair them.
-The run list, the lists of metrics and artifacts, a bar chart of each run's latest value (its default) and a table with a row per run do not grow with the steps logged; a bar chart that aggregates the steps of each run (`mean`, `sum`, ...) reads every one, as a line chart does.
+The run list, the lists of metrics and artifacts, a bar chart of each run's latest value (its default) and a table with a row per run do not grow with the steps logged; a bar chart that aggregates the steps of each run (`mean`, `sum`, ...) has the database read every one, as a line chart does.
 A table shows at most `DLBOARD_MAX_TABLE_ROWS` (5,000) rows and a bar chart at most `DLBOARD_MAX_BARS` (1,000) bars: those of the newest runs that fit, or the last ones of the newest run if it alone has more, with a note of how many there are.
 What a table sorts and filters is the rows it shows, so for the lowest loss of a long run show a row per run with `aggregate: min`, not a row per step.
 For a long run, log less often rather than expecting every step to be cheap:
