@@ -169,7 +169,8 @@ The files a run logged under a prefix, each with its run and step:
 ![A file list of each run's checkpoints](../images/file-list.png)
 
 A band over a family of metrics (every class's accuracy), its median and spread for each run.
-With many lines (a band per group, or per run) each is drawn as its median alone, and hovering one fills in its bands and fades the rest:
+With many lines (a band per group, or per run) each is drawn as its median alone, and hovering one fills in its bands and fades the rest.
+A band of every value (`every_value`) also draws a thin line at each one's lowest and highest, so a spike shows without hovering:
 
 ![A series band of each run's per-class accuracy over the steps](../images/series-band.png)
 
@@ -232,6 +233,8 @@ Subclass `ChartType` and implement its abstract methods:
     The grid has fewer cells over many metrics, to keep the read to `BAND_PROBE_BUDGET` probes (`request.cells_for`).
     The read is an ordered probe of the index for each metric, run and grid cell, so it costs the metrics matched, not the steps a run trained, and a run that logs every 50 steps is covered as well as one that logs every step.
     Each cell is a stretch of steps ending at the one shown (the grid's cells run end to end), and a metric counts in it with its newest write there.
+    With `every_value`, every value a metric logged in the cell counts: for a few metrics logged more often than the grid is fine, whose lowest and highest are not to be missed.
+    That reads all of them, so of runs that logged more of a metric than `DLBOARD_MAX_METRIC_VALUES` the newest that fit are read, and each other has one band of no values (`SeriesBand.unread`), for the chart to say so (`_left_out.left_out_note`).
     `plugins/charts/series_band.py` is the reference chart (`_band_traces.nested_band` draws the five traces of a spread, as the histogram chart's bands view does), and autogen uses it for a family of more series than a line chart draws (`layer_0/grad_norm` to `layer_99/grad_norm`), where a smaller family is a line chart of each, the classes of a metric (`test/f1/*`) a line chart each up to 50, and a family of single values a bar chart.
 
     Draw a run in `series_color(run_id)` and, for a line, dashed as `series_dash(run_id)` (its `dasharray` for an SVG or Recharts line, its `plotly` for Plotly's `line.dash`): the palette has eight colors, so runs eight apart share one and are told apart by their dash.

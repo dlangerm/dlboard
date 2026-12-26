@@ -10,9 +10,16 @@ import pytest
 from dash._utils import to_json
 from pydantic import ValidationError
 
-from dlboard.models import SERIES_BAND_COLUMN_PREFIX, DataRequest, MetricColumn, SeriesBand, SeriesBandRequest
+from dlboard.models import (
+    RUN_NAME_COLUMN,
+    SERIES_BAND_COLUMN_PREFIX,
+    DataRequest,
+    MetricColumn,
+    SeriesBand,
+    SeriesBandRequest,
+)
 from dlboard.plugins.charts._run_groups import group_slots
-from dlboard.plugins.charts.series_band import SeriesBandChart, SeriesBandHover, SeriesBandSettings
+from dlboard.plugins.charts.series_band import Counted, SeriesBandChart, SeriesBandHover, SeriesBandSettings
 from dlboard.serve import series_color
 
 if TYPE_CHECKING:
@@ -62,7 +69,7 @@ def test_a_band_with_no_metrics_asks_for_nothing() -> None:
 
 
 @pytest.mark.parametrize(
-    "kwargs", [{"grid": 1}, {"grid": 65}, {"runs": 0}, {"runs": 4}, {"group_by": -1}, {"max_groups": 25}]
+    "kwargs", [{"grid": 1}, {"grid": 201}, {"runs": 0}, {"runs": 13}, {"group_by": -1}, {"max_groups": 25}]
 )
 def test_the_band_bounds_its_grid_its_runs_and_its_groups(kwargs: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
@@ -257,3 +264,46 @@ def test_a_band_column_is_named_by_what_it_asks_so_alike_charts_share_it() -> No
 
     assert first.column == alike.column != other.column
     assert first.column.startswith(SERIES_BAND_COLUMN_PREFIX)
+
+
+@pytest.mark.parametrize("every_value", [True, False], ids=["every-value", "metrics"])
+@pytest.mark.parametrize("runs", [1, 2, 5, 12])
+def test_lines_of_every_value_each_have_one_at_their_lowest_and_highest_however_many(
+    runs: int, *, every_value: bool
+) -> None:
+    """A spike is in nothing else that is drawn, so it must not wait for a hover: a lone line's band shows it."""
+    settings = SeriesBandSettings(metrics=["system/cpu/*"], every_value=every_value, runs=12)
+    bands = [_flat(run, low=run) for run in range(runs)]
+    traces, hover = _render(settings, bands), _hover(settings, bands)
+
+    thin = {
+        (trace["y"][0], trace["line"]["color"].split("/")[0])
+        for trace in traces
+        if trace["line"]["width"] == 1
+    }
+    drawn = every_value and runs > 1
+    assert thin == (
+        {(y, line.color) for line in hover.lines for y in (*line.minimum, *line.maximum)} if drawn else set()
+    )
+    # They fade with their line's median while another is hovered.
+    assert {len(line.strokes) for line in hover.lines} == {3 if drawn else 1}
+    assert hover.counted is (Counted.VALUES if every_value else Counted.METRICS)
+
+
+def test_a_run_of_one_step_is_a_dot_where_a_line_would_be_nothing() -> None:
+    traces = _render(SeriesBandSettings(metrics=["m*"]), [_flat(1)])
+
+    assert [trace["mode"] for trace in traces if trace.get("name")] == ["markers"]
+
+
+def test_a_chart_of_every_value_says_how_many_and_names_the_runs_it_leaves_out() -> None:
+    settings = SeriesBandSettings(metrics=["loss"], every_value=True, runs=2)
+    bands = [_flat(1), _flat(1)._replace(step=1), SeriesBand.unread(2, "", 0)]
+    frame = build_series_band_dataframe(_request(settings), bands)
+    frame[RUN_NAME_COLUMN] = frame[MetricColumn.RUN_ID].map({1: "drawn", 2: "left out"})
+
+    drawn = str(SeriesBandChart.render(settings, frame))
+
+    assert "4 values, a median line" in drawn
+    assert "1 of 2 runs not drawn" in drawn
+    assert "Show fewer runs to see the others: left out" in drawn

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple, TypeVar
 
@@ -224,16 +225,19 @@ class SeriesBandRead(NamedTuple):
     """Each key's group, by the label the band of it carries."""
     run_ids: frozenset[int]
     grid: int
+    every_value: bool = False
+    """Whether every value a key logged in a cell counts, rather than its newest there."""
 
 
 class SeriesBand(NamedTuple):
     """
     The spread of a group of keys' values over one cell of steps of one run.
 
-    `count` is how many of the group's keys logged a number in the cell (each key's newest write in it). The other
-    statistics are of those numbers: the nearest-rank minimum, 25th percentile, median, 75th percentile and maximum,
-    and their mean, with the key that logged the minimum and the one that logged the maximum. `step` is the last
-    step of the cell. `group` is the label the keys were grouped under (`""` for keys grouped as one).
+    `count` is how many of the group's keys logged a number in the cell (each key's newest write in it), or how many
+    numbers they logged there (`SeriesBandRead.every_value`). The other statistics are of those numbers: the
+    nearest-rank minimum, 25th percentile, median, 75th percentile and maximum, and their mean, with the key
+    that logged the minimum and the one that logged the maximum. `step` is the last step of the cell. `group` is
+    the label the keys were grouped under (`""` for keys grouped as one).
     """
 
     run_id: int
@@ -248,3 +252,9 @@ class SeriesBand(NamedTuple):
     mean: float
     minimum_key: str
     maximum_key: str
+
+    @classmethod
+    def unread(cls, run_id: int, group: str, step: int) -> SeriesBand:
+        """What stands for a run left out for its many values: a band of none, at its first `step`."""
+        none = math.nan
+        return cls(run_id, group, step, 0, none, none, none, none, none, none, "", "")

@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 from playwright.sync_api import expect
 
 from dlboard.plugins.charts._chart_tooltip import _SCRIPT as _CHART_TOOLTIP
-from dlboard.plugins.charts.series_band import _SCRIPT, SeriesBandHover, _BandLine
+from dlboard.plugins.charts.series_band import _SCRIPT, Counted, SeriesBandHover, _BandLine
 
 if TYPE_CHECKING:
     from dlboard.conftest import ScriptPage
@@ -48,12 +48,31 @@ def _line(label: str, steps: list[int], medians: list[float], spread: float = 0.
     )
 
 
+def _hover(lines: list[_BandLine], counted: Counted = Counted.METRICS) -> dict[str, Any]:
+    return SeriesBandHover(
+        title="m*",
+        fill_opacity=0.1,
+        quartiles_at_rest=True,
+        counted=counted,
+        lines=lines,
+    ).model_dump(mode="json")
+
+
 def _readout(band: ScriptPage, lines: list[_BandLine], x: float, y: float) -> dict[str, Any]:
-    hover = SeriesBandHover(title="m*", fill_opacity=0.1, quartiles_at_rest=True, lines=lines).model_dump(
-        mode="json"
+    said = band.page.evaluate(
+        "([hover, x, y]) => window.dlSeriesBand.readout(hover, x, y)", [_hover(lines), x, y]
     )
-    said = band.page.evaluate("([hover, x, y]) => window.dlSeriesBand.readout(hover, x, y)", [hover, x, y])
     return cast("dict[str, Any]", said)
+
+
+@pytest.mark.parametrize("counted", Counted)
+def test_the_tooltip_says_what_it_counts(band: ScriptPage, counted: Counted) -> None:
+    card = band.page.evaluate(
+        "hover => window.dlSeriesBand.card(hover, window.dlSeriesBand.readout(hover, 0, 0.5)).innerText",
+        _hover([_line("a", [0], [0.5])], counted),
+    )
+
+    assert f"4 {counted}" in card
 
 
 def test_the_tooltip_reads_the_nearest_step_and_each_line_at_its_own_nearest_until_it_ends(
@@ -121,9 +140,7 @@ def test_the_tooltip_shows_again_each_time_the_cursor_comes_back_into_the_plot(
         '<div class="nsewdrag" style="width: 200px; height: 100px"></div></div></div>'
     )
     script_page.load(_CHART_TOOLTIP, _SCRIPT)
-    hover = SeriesBandHover(
-        title="m*", fill_opacity=0.1, quartiles_at_rest=True, lines=[_line("a", [0, 10], [0.1, 0.2])]
-    ).model_dump(mode="json")
+    hover = _hover([_line("a", [0, 10], [0.1, 0.2])])
     script_page.page.evaluate(
         """hover => Object.assign(document.querySelector(".js-plotly-plot"),
             {data: [], layout: {meta: hover, xaxis: {range: [0, 10]}, yaxis: {range: [0, 1]}}})""",
