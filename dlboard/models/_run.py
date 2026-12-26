@@ -115,8 +115,9 @@ class Run(NewRun, frozen=True, extra="ignore"):
 
     rewrites: int = 0
     """
-    How many batches logged a metric only at earlier steps than the run had already logged it at: what a run
-    resumed from a checkpoint does, until it is past where it was. Server-managed.
+    How many batches logged a metric, histogram or artifact only at earlier steps than the run had already
+    logged it at (what a run resumed from a checkpoint does, until it is past where it was), and how often one
+    of its artifacts was deleted or restored on its own. Server-managed.
 
     A series is only ever added to, so its newest write says whether anything was logged to it, but for a step
     written behind it, which this counts (`SeriesMark`). A `DataStore` not built on `SQLStoreBase` must count
