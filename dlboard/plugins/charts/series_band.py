@@ -146,6 +146,48 @@ class SeriesBandHover(BaseModel, frozen=True, extra="forbid"):
     lines: list[_BandLine]
 
 
+_WINDOWED_LINES: typing.Final = 12
+"""The most lines a chart claimed of a windowed metric draws: of that many runs, or fewer of a family's several."""
+
+
+def _windowed_claim(
+    names: list[str], members: typing.Sequence[str], group_by: int | None = None
+) -> models.ChartClaim[SeriesBandSettings]:
+    """The chart of the `members`, metrics logged a window at a time, whose spread `names` name."""
+    spread = frozenset(statistic.key_of(metric) for metric in members for statistic in models.WindowStatistic)
+    runs = max(1, _WINDOWED_LINES // len(members))
+    settings = SeriesBandSettings(metrics=names, group_by=group_by, every_value=True, grid=200, runs=runs)
+    return models.ChartClaim(settings, spread.union(members))
+
+
+def _windowed_claims(metrics: typing.Sequence[str]) -> typing.Iterator[models.ChartClaim[SeriesBandSettings]]:
+    """
+    A chart of each metric logged a window of samples at a time (`models.WindowStatistic`), and one of those a number tells apart.
+
+    `system/hw.gpu.utilization/gpu0` to `gpu7` are one chart, a line for each GPU: `system/hw.gpu.utilization/*/*`,
+    grouped by its first wildcard.
+    """
+    logged = frozenset(metrics)
+    families = dict[str, list[str]]()
+    for metric in metrics:
+        if models.KeyPatterns((metric,)).wildcards or not logged.issuperset(
+            statistic.key_of(metric) for statistic in models.WindowStatistic
+        ):
+            continue
+        segments = models.family_template(metric).split("/")
+        family = "/".join("*" if "#" in segment else segment for segment in segments)
+        families.setdefault(family if family.count("*") == 1 else metric, []).append(metric)
+    for family, members in families.items():
+        claim = _windowed_claim([f"{family}/*"], members, 0 if "*" in family else None)
+        if claim.metrics.issuperset(models.KeyPatterns((f"{family}/*",)).select(metrics)):
+            yield claim
+        else:  # the pattern names metrics that are not of a window too
+            for metric in members:
+                yield _windowed_claim(
+                    [statistic.key_of(metric) for statistic in models.WindowStatistic], [metric]
+                )
+
+
 def _request(parameters: SeriesBandSettings) -> models.SeriesBandRequest:
     return models.SeriesBandRequest(
         patterns=frozenset(parameters.metrics),
@@ -387,6 +429,14 @@ class SeriesBandChart(
     def data_request(cls, parameters: SeriesBandSettings) -> models.DataRequest:
         # The spread is read in place of the metrics themselves, so the panel reads none of them for this chart.
         return models.DataRequest(series=frozenset({_request(parameters)} if parameters.metrics else ()))
+
+    @classmethod
+    @typing.override
+    def claim_keys(
+        cls, metrics: typing.Sequence[str], artifacts: typing.Sequence[str]
+    ) -> list[models.ChartClaim[SeriesBandSettings]]:
+        del artifacts
+        return list(_windowed_claims(metrics))
 
     @classmethod
     @typing.override

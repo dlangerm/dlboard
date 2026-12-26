@@ -2,10 +2,11 @@
 A run's system metrics: the host's CPU and memory, the training process's own, and each GPU the run can see.
 
 Sampled in the training process (process metrics have to describe it) every `interval_s`, on a timer thread of their
-own, and logged into the run as ordinary metrics under `models.SYSTEM_METRIC_PREFIX`. They are read through
-OpenTelemetry instruments on a meter provider of dlboard's own (`_system_sdk.py`), never the global one -- the training
-process is the user's -- so there is one way of collecting telemetry, and nothing leaves the process except to the
-dlboard server.
+own, and logged into the run a window of `window_s` at a time, as ordinary metrics under
+`models.SYSTEM_METRIC_PREFIX`: the mean of its samples, and how they were spread (`models.WindowStatistic`). They are
+read through OpenTelemetry instruments on a meter provider of dlboard's own (`_system_sdk.py`), never the global one --
+the training process is the user's -- so there is one way of collecting telemetry, and nothing leaves the process except
+to the dlboard server.
 
 Two extras, apart because NVML is missing or unusable on plenty of machines that still have a CPU and memory worth
 watching: `dlboard-client[system]` (psutil) and `dlboard-client[gpu]` (NVML). Each part is on when its extra is
@@ -31,8 +32,18 @@ class SystemMetricsSettings(BaseSettings):
 
     enabled: bool = True
     """Sample whatever the installed extras can read: `[system]` for CPU and memory, `[gpu]` for NVIDIA GPUs."""
-    interval_s: float = Field(default=30.0, ge=1.0)
-    """Seconds between samples. Each is a handful of values per GPU: lower costs rows, not training time."""
+    interval_s: float = Field(default=1.0, ge=0.1)
+    """
+    Seconds between samples. More of them measure a window better, for a little memory: they are kept while it
+    is open.
+    """
+    window_s: float = Field(default=300.0, ge=1.0)
+    """
+    Seconds of samples logged at once: their mean, their lowest and highest, and their quartiles.
+
+    What a run logs, and a page reads, is those six values of a metric per window, however often it samples. A run
+    starts with shorter windows, which reach this length once it is four of them old.
+    """
     gpu: bool = True
     """Sample NVIDIA GPUs through NVML, when the `[gpu]` extra is installed."""
 

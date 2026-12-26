@@ -159,6 +159,40 @@ Their step is the run's training step when they were sampled (`Run.step`), as ev
 """
 
 
+class WindowStatistic(StrEnum):
+    """
+    What a window of a metric's samples is logged as beside their mean: metrics of its own, `<metric>/min` to `<metric>/max`.
+
+    The five are nearest-rank, each a sample that was taken, so the lowest and highest of several windows' are those of all
+    their samples, and a series band of every value of the five draws how the samples were spread.
+    """
+
+    MIN = "min"
+    P25 = "p25"
+    MEDIAN = "p50"
+    P75 = "p75"
+    MAX = "max"
+
+    def key_of(self, metric: str) -> str:
+        """The name it is logged under for `metric`."""
+        return f"{metric}/{self.value}"
+
+    @property
+    def quantile(self) -> float:
+        """The share of a window's samples at or below it."""
+        match self:
+            case WindowStatistic.MIN:
+                return 0.0
+            case WindowStatistic.P25:
+                return 0.25
+            case WindowStatistic.MEDIAN:
+                return 0.5
+            case WindowStatistic.P75:
+                return 0.75
+            case WindowStatistic.MAX:
+                return 1.0
+
+
 class LoggedMetrics(BaseModel, frozen=True, extra="ignore"):
     """A mapping of keys to values for a step. `extra="ignore"`: this crosses the wire -- see `dlboard._wire`."""
 

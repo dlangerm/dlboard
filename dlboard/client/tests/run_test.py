@@ -35,6 +35,7 @@ from dlboard._telemetry.system import SystemMetricsSettings
 from dlboard.client import _context, run
 from dlboard.client._console import ConsoleChunk, ConsoleSettings
 from dlboard.client._rest_api import classify_failure
+from dlboard.client._sample_windows import Sample, SampleChannel
 from dlboard.client.artifacts.figure import Figure
 from dlboard.client.artifacts.image import Image
 from dlboard.client.artifacts.overlay import Overlay
@@ -394,7 +395,7 @@ class _FakeProcess:
         del timeout
 
 
-class _FakeQueue(queue.Queue[str | None]):
+class _FakeQueue(queue.Queue[Any]):
     """A plain `queue.Queue`, plus the two methods of a `multiprocessing.Queue` a worker is stopped with."""
 
     def cancel_join_thread(self) -> None:
@@ -416,6 +417,7 @@ def _worker(*, alive: bool = True, maxsize: int = 0) -> run._Worker[str]:
         threading.Event(),  # pyrefly: ignore [bad-argument-type]
         threading.Event(),  # pyrefly: ignore [bad-argument-type]
         SPAWN_CONTEXT.Value("q", 0),
+        SampleChannel(_FakeQueue(), threading.Event()),  # pyrefly: ignore [bad-argument-type]
     )
 
 
@@ -502,7 +504,7 @@ def test_a_shippers_levels_are_its_depth_now_and_everything_it_dropped_since_the
     assert shipper.levels()["system/dlboard.test.dropped"] == 1.0  # the run's total is never started over
 
 
-def test_the_queue_levels_are_logged_at_the_system_metrics_interval_until_stopped() -> None:
+def test_the_queue_levels_are_sampled_at_the_system_metrics_interval_until_stopped() -> None:
     shipper = _shipper(_worker())
     logged: list[dict[str, float]] = []
     sampled = threading.Event()
@@ -519,6 +521,32 @@ def test_the_queue_levels_are_logged_at_the_system_metrics_interval_until_stoppe
 
     assert logged[0] == {"system/dlboard.test.queue_depth": 0.0, "system/dlboard.test.dropped": 0.0}
     assert run._QueueSampler.start(SystemMetricsSettings(enabled=False), [shipper], log) is None
+
+
+def test_samples_go_to_the_process_that_ships_now_and_their_end_is_a_reason_to_flush() -> None:
+    """
+    A process found dead by a sample is started again as by a metric, and the samples go to the new one's
+    channel.
+    """
+    first, second = _worker(), _worker()
+    assert (old := first.samples) is not None
+    assert (new := second.samples) is not None
+    shipper = _shipper(first, second)
+    shipper.put_sample(Sample(0, 1.0, {"system/a": 1.0}))
+    _killed(first)
+    shipper.put_sample(
+        Sample(1, 2.0, {})
+    )  # too soon to start it again: lost, as one of hundreds, without a word
+    shipper.started_at -= run._RESTART_INTERVAL_SEC
+    with pytest.warns(UserWarning, match="started again"):
+        shipper.put_sample(Sample(2, 3.0, {}))
+    assert not shipper.unflushed
+
+    shipper.end_samples()
+
+    assert shipper.unflushed
+    assert [sample.step for sample in [old.queue.get_nowait(), new.queue.get_nowait()] if sample] == [0, 2]
+    assert new.queue.get_nowait() is None
 
 
 def test_shipper_flush_gives_up_at_its_deadline_and_says_what_the_server_refused() -> None:
@@ -679,7 +707,7 @@ def test_flatten_hparams_joins_nested_configs_with_slashes(params: Any, expected
     assert run.flatten_hparams(params) == expected
 
 
-def test_a_run_logs_its_system_metrics_at_its_training_step_until_it_finishes(
+def test_a_run_samples_its_system_metrics_at_its_training_step_until_it_finishes(
     fake_api: FakeAPI, shippers: list[FakeShipper]
 ) -> None:
     """A step is only ever a training step: a sample is at the one the run last logged at, 0 before the first."""
@@ -693,12 +721,13 @@ def test_a_run_logs_its_system_metrics_at_its_training_step_until_it_finishes(
     sampler.log({"system/cpu.utilization": 0.7})
     started.finish()
 
-    samples = [item for item in shippers[0].items if "system/cpu.utilization" in item.metrics]
-    assert [(sample.step, sample.metrics["system/cpu.utilization"]) for sample in samples] == [
+    *samples, end = shippers[0].samples
+    assert [(sample.step, sample.values["system/cpu.utilization"]) for sample in samples if sample] == [
         (0, 0.5),
         (40, 0.6),
         (41, 0.7),
     ]
+    assert end is None  # so the flush that finishes the run ships the window they are in
     assert sampler.stopped
 
 

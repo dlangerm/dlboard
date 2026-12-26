@@ -241,3 +241,13 @@ def test_a_run_samples_only_when_asked_and_an_extra_can(
     assert (sampler is not None) is samples
     if sampler is not None:
         sampler.stop()
+
+
+def test_how_often_and_how_long_a_window_is_sampled_come_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert (SystemMetricsSettings().interval_s, SystemMetricsSettings().window_s) == (1, 300)
+
+    monkeypatch.setenv("DLBOARD_SYSTEM_METRICS_INTERVAL_S", "0.5")
+    monkeypatch.setenv("DLBOARD_SYSTEM_METRICS_WINDOW_S", "60")
+    assert (SystemMetricsSettings().interval_s, SystemMetricsSettings().window_s) == (0.5, 60)

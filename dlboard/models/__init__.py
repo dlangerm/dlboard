@@ -101,6 +101,7 @@ from dlboard.models._metric import (
     SeriesBandRead,
     SliceAverage,
     UnderlyingMetricTableEntry,
+    WindowStatistic,
 )
 from dlboard.models._panel_frame import (
     EXPERIMENT_COLUMN,
@@ -365,6 +366,7 @@ __all__ = [
     "ViewSummary",
     "ViewerState",
     "WindowAt",
+    "WindowStatistic",
     "artifact_column",
     "artifact_display_name",
     "artifact_fname_column",
