@@ -155,6 +155,27 @@ Only rank 0 samples, so a multi-node job covers rank 0's node.
 
 ![Each run's GPU utilization and process memory against its training step: the median of its samples, between their quartiles, inside their lowest and highest](images/system-metrics.png)
 
+**Metrics measured too often to keep.**
+`log_metrics` keeps every value it is given.
+For something measured on every batch of a run that lasts for days (a step's time, a loss's noise, a queue's depth), `log_samples` keeps what each window of time came to instead, as system metrics do:
+
+```python
+for step, batch in enumerate(loader):
+    began = time.perf_counter()
+    loss = train_step(batch)
+    run.log_samples({"train/step_time": time.perf_counter() - began, "train/batch_loss": loss.item()}, step)
+```
+
+Every five minutes each metric is logged once, however many samples it had, at the step of the last: their mean as `train/step_time`, and their lowest, quartiles and highest as `train/step_time/min`, `/p25`, `/p50`, `/p75` and `/max`.
+The first windows of a run are shorter, as those of its system metrics are.
+Auto-generate charts the five as one [series band](plugins/charts.md), so a slow batch among thousands still shows; for the slowest batch of each run, have a table or a bar chart show the `max` of `train/step_time/max`.
+`DLBOARD_SAMPLES_WINDOW_S` (or `RunSettings(samples=SampleSettings(window_s=60))`) sets how much time is logged at once, and so how many rows a run stores: a day is some 300 windows at five minutes, of six rows a metric, however fast the loop is.
+It is time and not steps, so a run that trains faster does not store more.
+More samples describe a window better and cost only memory, 8 bytes each in the shipping process until the window closes.
+A chart of it moves once a window, `flush` and `finish` log the open one as it stands, and a killed process loses the last second.
+A value that is not a finite number is left out, so log with `log_metrics` what may diverge and must show it.
+What cannot be sent is dropped with a warning, as below.
+
 **Console output.**
 A run captures what the script prints -- everything written to `sys.stdout` and `sys.stderr`, tracebacks included -- from its start until it is finished, and auto-generate gives it a `console` chart, in a *Console* panel on the *Run* tab: each run's newest stretch of output with its latest line at the top (or, set to *oldest first*, its first stretch as printed), a pager through the rest (**Oldest**, **Older**, **Newer**, **Newest**, and which chunk is on show), and a filter over the lines on show.
 Its run picker lists the runs newest first, as the Runs table does, each in the colour and dash the other charts draw it in, and opens on the newest.
@@ -205,6 +226,7 @@ For a long run, log less often rather than expecting every step to be cheap:
 - Lightning's `Trainer(log_every_n_steps=...)` (50 by default) is the first knob.
   `examples/lightning_stress_test.py` sets 5 and logs about fifty gradient histograms every 10 steps because it is a stress test.
 - Log a per-parameter series, a histogram or an image every *n*-th step, or per epoch, rather than every step.
+- Give what you want measured on every step, but not kept, to `log_samples` (above): five minutes of it is six rows, however many steps they were.
 - Leave out the runs you are not comparing (a view remembers which), or open fewer panels at once, when looking at many long runs.
 - Many keys are fine, one series each: a step's keys are shipped in pieces of at most 1,000, and auto-generate charts a family of keys together, once there are at least 3 of them.
   A family is the keys that differ in their digits alone (`layer_0/grad_norm` to `layer_99/grad_norm`), or in the last part of a name at least three parts deep (`test/f1/cat`, `test/f1/dog`: the classes of a metric, never the metrics of a split like `train/loss` and `train/acc`).

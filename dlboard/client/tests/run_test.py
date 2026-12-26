@@ -35,7 +35,7 @@ from dlboard._telemetry.system import SystemMetricsSettings
 from dlboard.client import _context, run
 from dlboard.client._console import ConsoleChunk, ConsoleSettings
 from dlboard.client._rest_api import classify_failure
-from dlboard.client._sample_windows import Sample, SampleChannel
+from dlboard.client._sample_windows import SampleChannel, SampledBy, Samples, WindowEnd
 from dlboard.client.artifacts.figure import Figure
 from dlboard.client.artifacts.image import Image
 from dlboard.client.artifacts.overlay import Overlay
@@ -417,6 +417,17 @@ def _worker(*, alive: bool = True, maxsize: int = 0) -> run._Worker[str]:
         threading.Event(),  # pyrefly: ignore [bad-argument-type]
         threading.Event(),  # pyrefly: ignore [bad-argument-type]
         SPAWN_CONTEXT.Value("q", 0),
+    )
+
+
+def _metrics_worker() -> run._MetricsWorker:
+    """As `_worker`, with a channel for samples that is a test double too."""
+    return run._MetricsWorker(
+        _FakeQueue(),  # pyrefly: ignore [bad-argument-type]
+        _FakeProcess(alive=True),  # pyrefly: ignore [bad-argument-type]
+        threading.Event(),  # pyrefly: ignore [bad-argument-type]
+        threading.Event(),  # pyrefly: ignore [bad-argument-type]
+        SPAWN_CONTEXT.Value("q", 0),
         SampleChannel(_FakeQueue(), threading.Event()),  # pyrefly: ignore [bad-argument-type]
     )
 
@@ -426,7 +437,11 @@ def _shipper(*workers: run._Worker[str]) -> run._Shipper[str]:
     return run._Shipper("test", iter(workers).__next__)
 
 
-def _killed(worker: run._Worker[str]) -> None:
+def _metrics_shipper(*workers: run._MetricsWorker) -> run._MetricsShipper:
+    return run._MetricsShipper("test", iter(workers).__next__)
+
+
+def _killed(worker: run._Worker[Any]) -> None:
     assert isinstance(worker.process, _FakeProcess)
     worker.process.alive = False
 
@@ -528,25 +543,40 @@ def test_samples_go_to_the_process_that_ships_now_and_their_end_is_a_reason_to_f
     A process found dead by a sample is started again as by a metric, and the samples go to the new one's
     channel.
     """
-    first, second = _worker(), _worker()
-    assert (old := first.samples) is not None
-    assert (new := second.samples) is not None
-    shipper = _shipper(first, second)
-    shipper.put_sample(Sample(0, 1.0, {"system/a": 1.0}))
+    first, second = _metrics_worker(), _metrics_worker()
+    old, new = first.samples, second.samples
+    shipper = _metrics_shipper(first, second)
+    shipper.put_samples(SampledBy.SYSTEM, Samples(0, 1.0, {"system/a": [1.0]}))
     _killed(first)
-    shipper.put_sample(
-        Sample(1, 2.0, {})
-    )  # too soon to start it again: lost, as one of hundreds, without a word
+    # Too soon to start it again: lost, without a word if it is one of the hundreds the run takes itself.
+    shipper.put_samples(SampledBy.SYSTEM, Samples(1, 2.0, {}))
+    with pytest.warns(UserWarning, match="process died"):
+        shipper.put_samples(SampledBy.SCRIPT, Samples(1, 2.0, {}))
     shipper.started_at -= run._RESTART_INTERVAL_SEC
     with pytest.warns(UserWarning, match="started again"):
-        shipper.put_sample(Sample(2, 3.0, {}))
+        shipper.put_samples(SampledBy.SYSTEM, Samples(2, 3.0, {}))
     assert not shipper.unflushed
 
-    shipper.end_samples()
+    shipper.end_windows(frozenset({SampledBy.SYSTEM}))
 
     assert shipper.unflushed
-    assert [sample.step for sample in [old.queue.get_nowait(), new.queue.get_nowait()] if sample] == [0, 2]
-    assert new.queue.get_nowait() is None
+    assert old.queue.get_nowait() == (SampledBy.SYSTEM, Samples(0, 1.0, {"system/a": [1.0]}))
+    assert new.queue.get_nowait() == (SampledBy.SYSTEM, Samples(2, 3.0, {}))
+    assert new.queue.get_nowait() == WindowEnd(frozenset({SampledBy.SYSTEM}))
+
+
+def test_a_run_whose_samples_were_all_shipped_has_nothing_to_flush_as_it_is_let_go() -> None:
+    """Not a wait for, nor a warning about, a process that may be gone by then."""
+    worker = _metrics_worker()
+    shipper = _metrics_shipper(worker)
+    shipper.put_samples(SampledBy.SYSTEM, Samples(0, 1.0, {"system/a": [1.0]}))
+    shipper.end_windows(frozenset(SampledBy))
+    shipper.unflushed = False  # as the flush that `finish` ends with leaves it
+    _killed(worker)
+
+    shipper.end_windows(frozenset(SampledBy))
+
+    assert not shipper.unflushed
 
 
 def test_shipper_flush_gives_up_at_its_deadline_and_says_what_the_server_refused() -> None:
@@ -721,13 +751,14 @@ def test_a_run_samples_its_system_metrics_at_its_training_step_until_it_finishes
     sampler.log({"system/cpu.utilization": 0.7})
     started.finish()
 
-    *samples, end = shippers[0].samples
-    assert [(sample.step, sample.values["system/cpu.utilization"]) for sample in samples if sample] == [
-        (0, 0.5),
-        (40, 0.6),
-        (41, 0.7),
+    *sent, end = shippers[0].samples
+    samples = [item[1] for item in sent if isinstance(item, tuple) and item[0] is SampledBy.SYSTEM]
+    assert [(taken.step, taken.values["system/cpu.utilization"]) for taken in samples] == [
+        (0, [0.5]),
+        (40, [0.6]),
+        (41, [0.7]),
     ]
-    assert end is None  # so the flush that finishes the run ships the window they are in
+    assert end == frozenset(SampledBy)  # so the flush that finishes the run ships the window they are in
     assert sampler.stopped
 
 

@@ -18,6 +18,10 @@ pulls that section's body into the GitHub release notes and publishes both distr
   So a chart of a metric logged often, over a long run, shows its lowest and its highest, however few steps it draws: with several runs or groups, as a thin line at each.
   Of runs that logged more than 500,000 values of a metric together (`DLBOARD_MAX_METRIC_VALUES`), it draws the newest that fit, says how many it left out, and names them.
   A band draws up to 12 runs and 200 steps, where it was 3 and 64.
+* **`log_samples` logs what is measured too often to keep: every five minutes, what the samples between came to.**
+  `run.log_samples({"train/step_time": seconds}, step)` can be called on every batch of a run that lasts for days: each metric is logged once per window, as its mean, its lowest and highest and its quartiles, as system metrics are, and drawn as they are.
+  `DLBOARD_SAMPLES_WINDOW_S` (300) sets the window, apart from the system metrics', and it works with those off.
+  `log_metrics` still keeps every value it is given.
 
 ### Changed
 
@@ -81,6 +85,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
   Some were left out, and which ones depended on the chart drawn before it.
 * **A run's shipping processes end when its training process is killed.**
   After a `kill -9` or an out-of-memory kill they used to stay behind for good, each holding its memory; now they send what they were given and exit.
+* **The client asks for structlog 23.2 or later.**
+  It said 23.1 was enough, with which `dlboard.client.run` could not be imported.
 
 ## [0.29.1] - 2026-12-19
 
