@@ -420,7 +420,9 @@ class SeriesBandChart(
             {"data": traces, "layout": layout},
             chart_height(parameters.height),
         )
-        left_out = left_out_note(dataframe, asked.keys() - lines.keys(), len(lines), several=grouped)
+        left_out = left_out_note(
+            dataframe, asked.keys() - lines.keys(), len(lines), unit="lines" if grouped else "runs"
+        )
         note = _note(lines, every_value=parameters.every_value)
         return titled(title, html.Div(graph, className="dl-series-band"), *left_out, note)
 
