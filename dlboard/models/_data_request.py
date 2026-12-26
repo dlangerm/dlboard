@@ -152,6 +152,8 @@ class DataRequest:
     """
     The logged histogram keys drawn. There is no "every histogram": a histogram is the most expensive thing a panel
     reads, so a chart names the ones it draws.
+    The newest runs that logged one are read, as many as the viewer's page of charts holds
+    (`RenderContext.page_size`); `histogram_logged_column` marks the rest.
     """
 
     series: frozenset[SeriesBandRequest] = frozenset()

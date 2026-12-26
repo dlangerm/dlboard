@@ -72,9 +72,7 @@ _READS: dict[str, Callable[[PostgresStore, int], object]] = {
     "fetch_metrics, mean": lambda s, e: s.fetch_metrics(e, reduction=MetricReduction.MEAN, run_ids=None),
     "fetch_metrics": lambda s, e: s.fetch_metrics(e, run_ids=None),
     "fetch_metrics, some keys": lambda s, e: s.fetch_metrics(e, keys=frozenset({"loss"}), run_ids=None),
-    "fetch_histograms": lambda s, e: s.fetch_histograms(
-        e, keys=frozenset({"grad"}), max_steps=10, run_ids=None
-    ),
+    "fetch_histograms": lambda s, e: s.fetch_histograms(e, runs={"grad": {1}}, max_steps=10),
     "fetch_artifacts": lambda s, e: list(s.fetch_artifacts(e, run_ids=None)),
     "fetch_artifacts, a window": lambda s, e: list(
         s.fetch_artifacts(e, keys=frozenset({"img"}), run_ids=None, steps=StepRange(0, 50))

@@ -142,6 +142,15 @@ def histogram_column(key: str) -> str:
     return f"{_column_affixes.HISTOGRAM_COLUMN_PREFIX}{key}"
 
 
+def histogram_logged_column(key: str) -> str:
+    """
+    The panel-dataframe column marking, `True`, a row of each run that logged histogram `key` but is not read.
+
+    A chart draws the newest runs, and says of how many.
+    """
+    return f"{_column_affixes.HISTOGRAM_LOGGED_COLUMN_PREFIX}{key}"
+
+
 def slice_low_column(metric: str) -> str:
     """
     The panel-dataframe column of the lowest value in each slice of `metric`'s steps (`MetricReduction.SLICED`).
@@ -227,7 +236,9 @@ def column_kind(column: str) -> ColumnKind:
         return ColumnKind.HPARAM
     if column.startswith(_column_affixes.ARTIFACT_COLUMN_PREFIX):
         return ColumnKind.ARTIFACT
-    if column.startswith(_column_affixes.HISTOGRAM_COLUMN_PREFIX):
+    if column.startswith(
+        (_column_affixes.HISTOGRAM_COLUMN_PREFIX, _column_affixes.HISTOGRAM_LOGGED_COLUMN_PREFIX)
+    ):
         return ColumnKind.HISTOGRAM
     if column.startswith(_column_affixes.SERIES_BAND_COLUMN_PREFIX):
         return ColumnKind.SERIES_BAND

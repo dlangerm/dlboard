@@ -30,7 +30,7 @@ from dlboard.models import ProjectRole, Scope, has_scope, require_scope
 from dlboard.serve._backend._setting_rules import SettingRule, SettingWrite
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence, Set
     from datetime import datetime
 
     from flask import Response
@@ -619,12 +619,11 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self,
         experiment_id: int,
         *,
-        keys: frozenset[str],
+        runs: Mapping[str, Set[int]],
         max_steps: int,
-        run_ids: frozenset[int] | None,
     ) -> list[models.UnderlyingHistogramTableEntry]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
-        return self._inner.fetch_histograms(experiment_id, keys=keys, max_steps=max_steps, run_ids=run_ids)
+        return self._inner.fetch_histograms(experiment_id, runs=runs, max_steps=max_steps)
 
     def summarize_histogram_keys(self, experiment_id: int) -> list[str]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
