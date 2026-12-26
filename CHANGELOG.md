@@ -14,6 +14,10 @@ pulls that section's body into the GitHub release notes and publishes both distr
 ### Added
 
 * **Each run has a ⋯ at the end of its row**, shown as you hover it, to act on that run alone without selecting it: add a tag or remove one of its tags, **Keep** or **Release** it, take it out of a comparison, or delete it.
+* **A series band can count every value logged in each stretch of steps** (`every_value`), where it takes each metric's newest there.
+  So a chart of a metric logged often, over a long run, shows its lowest and its highest, however few steps it draws: with several runs or groups, as a thin line at each.
+  Of runs that logged more than 500,000 values of a metric together (`DLBOARD_MAX_METRIC_VALUES`), it draws the newest that fit, says how many it left out, and names them.
+  A band draws up to 12 runs and 200 steps, where it was 3 and 64.
 
 ### Changed
 
@@ -29,7 +33,7 @@ pulls that section's body into the GitHub release notes and publishes both distr
   Now it asks the database how far each series on screen has been written, which costs the same however long the runs are, and reads only the charts whose series were logged to.
   A run resumed from a checkpoint, which logs behind where it had got to, is still drawn as it goes.
   Noticing that costs each logged batch one more index probe per metric: a few milliseconds for a batch of 200 metrics.
-  Charts of artifacts, histograms and series bands are read as before.
+  Charts of artifacts and histograms are read as before.
   The upgrade adds a column to the runs table (`rewrites`), and a `DataStore` plugin not built on `SQLStoreBase` needs a `metric_series_marks`.
 * **A line chart sends the browser only the points it draws.**
   Each run used to be filled in at every step any other run was drawn at, for the hover card to name every run's nearest value, so a chart of 20 runs that log at different steps sent some 60 numbers for each point on it.

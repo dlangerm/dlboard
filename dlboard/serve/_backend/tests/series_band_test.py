@@ -6,10 +6,13 @@ steps.
 from __future__ import annotations
 
 import math
+import uuid
 from typing import TYPE_CHECKING
 
 import pendulum
 import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from dlboard import models
 from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend
@@ -28,7 +31,9 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
     return request.param
 
 
-def _log(store: SQLLiteStore, run: models.Run, step: int, metrics: Mapping[str, float]) -> None:
+def _log(
+    store: SQLLiteStore, run: models.Run, step: int, metrics: Mapping[str, float], *, minute: int = 0
+) -> None:
     store.log_metrics(
         [
             models.LoggedMetrics(
@@ -36,18 +41,20 @@ def _log(store: SQLLiteStore, run: models.Run, step: int, metrics: Mapping[str, 
                 step=step,
                 experiment_id=run.experiment_id,
                 run_id=run.id,
-                timestamp_utc=_TS,
+                timestamp_utc=_TS.add(minutes=minute),
             )
         ]
     )
 
 
 def _bands(
-    store: SQLLiteStore, experiment_id: int, groups: dict[str, str], grid: int
+    store: SQLLiteStore, experiment_id: int, groups: dict[str, str], grid: int, *, every_value: bool = False
 ) -> list[models.SeriesBand]:
     """One chart's bands, over every run."""
     runs = frozenset(run.id for run in store.get_runs(experiment_id, run_ids=None))
-    [bands] = store.fetch_series_bands(experiment_id, [models.SeriesBandRead(groups, runs, grid)])
+    [bands] = store.fetch_series_bands(
+        experiment_id, [models.SeriesBandRead(groups, runs, grid, every_value)]
+    )
     return bands
 
 
@@ -201,3 +208,78 @@ def test_a_key_with_quotes_and_percents_in_its_name_is_read_like_any_other(
     assert [(b.minimum_key, b.maximum_key) for b in _band(store, experiment_id, {awkward}, grid=8)] == [
         (awkward, awkward)
     ]
+
+
+@settings(max_examples=25, suppress_health_check=[HealthCheck.function_scoped_fixture], deadline=None)
+@given(
+    st.lists(
+        st.tuples(st.sampled_from("ab"), st.integers(0, 12), st.integers(0, 8).map(float)),
+        min_size=1,
+        max_size=10,
+    ),
+    st.integers(2, 6),
+)
+def test_a_band_of_every_value_is_of_all_that_was_logged_in_each_cell(
+    store: SQLLiteStore, logged: list[tuple[str, int, float]], grid: int
+) -> None:
+    """However many fell in it, at one step or several: so its lowest and highest are the run's own."""
+    project = store.create_project(models.NewProject(name=str(uuid.uuid4()), description=""))
+    experiment = store.create_experiment(models.NewExperiment(project_id=project.id))
+    run = _run(store, experiment.id)
+    for minute, (key, step, value) in enumerate(logged):
+        _log(store, run, step, {key: value}, minute=minute)
+
+    bands = _bands(store, experiment.id, {"a": "", "b": ""}, grid, every_value=True)
+
+    assert len(bands) <= grid
+    after = -1
+    for band in bands:
+        held = sorted((value, key) for key, step, value in logged if after < step <= band.step)
+        ranks = [0, *(math.ceil(len(held) * share) - 1 for share in (0.25, 0.5, 0.75)), -1]
+        assert [band.minimum, band.p25, band.median, band.p75, band.maximum] == [held[at][0] for at in ranks]
+        assert (band.count, band.minimum_key, band.maximum_key) == (len(held), held[0][1], held[-1][1])
+        assert math.isclose(band.mean, sum(value for value, _ in held) / len(held))
+        after = band.step
+    assert after == max(step for _, step, _ in logged)
+
+
+def test_a_value_sent_again_is_counted_once_and_one_that_is_no_number_not_at_all(
+    store: SQLLiteStore, experiment_id: int
+) -> None:
+    """A batch whose answer was lost is sent again: the same step and time, unlike another value at that step."""
+    run = _run(store, experiment_id)
+    for minute, value in ((0, 1.0), (0, 1.0), (1, 1.0), (2, math.nan)):
+        _log(store, run, 5, {"a": value}, minute=minute)
+
+    [band] = _bands(store, experiment_id, {"a": ""}, 8, every_value=True)
+
+    assert band.count == 2
+
+
+def test_of_runs_with_more_values_than_are_read_together_the_newest_are_read_whole(
+    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each other has a band of no values, for the chart to say it is left out; a short run is read whatever its age."""
+    many, few = 2 * models.DEFAULT_SLICES + 1, 5
+    monkeypatch.setenv("DLBOARD_MAX_METRIC_VALUES", str(2 * many))
+    logged = {_run(store, experiment_id).id: values for values in (few, many, many, many)}
+    store.log_metrics(
+        models.LoggedMetrics(
+            metrics={"a": 1.0}, step=step, experiment_id=experiment_id, run_id=run, timestamp_utc=_TS
+        )
+        for run, values in logged.items()
+        for step in range(values)
+    )
+    short, oldest, *newest = logged
+    runs = frozenset(logged)
+
+    bands, newest_write = store.fetch_series_bands(
+        experiment_id,
+        [models.SeriesBandRead({"a": ""}, runs, 32, every) for every in (True, False)],
+    )
+
+    counted = {run: sum(band.count for band in bands if band.run_id == run) for run in logged}
+    assert counted == {short: few, oldest: 0, **dict.fromkeys(newest, many)}
+    assert [band.step for band in bands if band.run_id == oldest] == [0]
+    # A band of each metric's newest value reads no more of a long run than of a short one: it leaves none out.
+    assert {band.run_id for band in newest_write if band.count} == runs

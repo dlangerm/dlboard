@@ -149,6 +149,14 @@ def test_a_request_column_is_named_by_how_it_groups_too() -> None:
 
     assert plain.column != SeriesBandRequest(frozenset({"a/#/*"}), grid=8, runs=1, group_by=(1,)).column
     assert plain.column != SeriesBandRequest(frozenset({"a/#/*"}), grid=8, runs=1, max_groups=3).column
+    assert plain.column != SeriesBandRequest(frozenset({"a/#/*"}), grid=8, runs=1, every_value=True).column
+
+
+@pytest.mark.parametrize(("groups", "runs"), [(1, 12), (6, 12), (12, 6), (24, 3), (0, 12)])
+def test_more_groups_are_drawn_of_fewer_runs(groups: int, runs: int) -> None:
+    request = SeriesBandRequest(frozenset({"*"}), grid=8, runs=12, max_groups=24)
+
+    assert request.runs_for(groups) == runs
 
 
 @pytest.mark.parametrize(

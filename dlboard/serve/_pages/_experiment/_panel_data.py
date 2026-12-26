@@ -730,15 +730,20 @@ def _series_band_frames(
 
     Read together, however many of a panel's charts draw one.
     """
-    limit = max(request.runs for request in requests)
-    newest = [run.id for run in store.get_runs(experiment_id, limit=limit, run_ids=run_ids)]
     groups = [request.groups(known_keys) for request in requests]
+    most = [
+        request.runs_for(len(set(grouped.values())))
+        for request, grouped in zip(requests, groups, strict=True)
+    ]
+    newest = [run.id for run in store.get_runs(experiment_id, limit=max(most), run_ids=run_ids)]
     bands = store.fetch_series_bands(
         experiment_id,
         [
-            models.SeriesBandRead(grouped, runs, request.cells_for(len(grouped), len(runs)))
-            for request, grouped in zip(requests, groups, strict=True)
-            for runs in [frozenset(newest[: request.runs])]
+            models.SeriesBandRead(
+                grouped, runs, request.cells_for(len(grouped), len(runs)), request.every_value
+            )
+            for request, grouped, drawn in zip(requests, groups, most, strict=True)
+            for runs in [frozenset(newest[:drawn])]
         ],
     )
     return {
@@ -783,8 +788,8 @@ def _stamped_request(chart: models.ChartInstance[Any, Any]) -> models.DataReques
     What `chart` asks for, if it can be told unchanged by its metrics' marks, its hyperparameters and its runs.
 
     Not one that reads only a value per run, which costs what its marks would. Nor one of artifacts,
-    histograms, series bands or run contexts, which have no marks. Nor one whose settings no longer validate:
-    it fails as its panel is read.
+    histograms or run contexts, which have no marks. Nor one whose settings no longer validate: it fails as
+    its panel is read.
     """
     try:
         request = chart.data_request()
@@ -796,10 +801,15 @@ def _stamped_request(chart: models.ChartInstance[Any, Any]) -> models.DataReques
         request.artifact_prefixes,
         request.artifact_windows,
         request.histograms,
-        request.series,
         request.run_context,
     )
     return request if any(r.reads_every_step for r in reductions) and not any(unmarked) else None
+
+
+def _marked_columns(request: models.DataRequest, known_keys: Collection[str]) -> set[str]:
+    """The metrics whose marks say whether what `request` reads has changed: those it draws, or spreads."""
+    drawn = _metric_columns(request, known_keys) or set[str]()
+    return drawn.union(*(series.groups(known_keys) for series in request.series))
 
 
 def chart_stamps(
@@ -834,12 +844,16 @@ def chart_stamps(
         for request in requests.values()
     }
     for experiment_id, run_ids in sorted(scope.items()):
-        known = reads.metric_keys(experiment_id) if any(r.metric_patterns for r in hashes) else list[str]()
+        known = (
+            reads.metric_keys(experiment_id)
+            if any(r.metric_patterns or r.series for r in hashes)
+            else list[str]()
+        )
         # One over too many metrics' history is refused, not read (`fetch_panel_data`): there is nothing to
         # save it.
         hashes = {r: hashed for r, hashed in hashes.items() if _history_width(r, known) <= limit}
         columns = {
-            request: set(known) if request.every_metric else _metric_columns(request, known) or set[str]()
+            request: set(known) if request.every_metric else _marked_columns(request, known)
             for request in hashes
         }
         marks = sorted(
@@ -862,6 +876,13 @@ def chart_stamps(
         called = (
             dict[int, str]() if runs.empty else runs.set_index("run_id")[models.RUN_NAME_COLUMN].to_dict()
         )
+        # Which runs a spread is of moves as a run starts or is deleted, whether or not it has logged.
+        most = {request: max((spread.runs for spread in request.series), default=0) for request in hashes}
+        newest = (
+            [run.id for run in store.get_runs(experiment_id, limit=limit_runs, run_ids=run_ids)]
+            if (limit_runs := max(most.values(), default=0))
+            else list[int]()
+        )
         # What is said of each series, and of the hyperparameters, is put together once, not anew by each
         # chart that reads it.
         said: dict[str, bytearray] = {}
@@ -869,7 +890,7 @@ def chart_stamps(
             said.setdefault(mark.key, bytearray()).extend(repr((*mark, called.get(mark.run_id))).encode())
         hparams_said = repr([(*logged, called.get(logged[0])) for logged in hparams]).encode()
         for request, hashed in hashes.items():
-            hashed.update(repr((experiment_id, names.get(experiment_id))).encode())
+            hashed.update(repr((experiment_id, names.get(experiment_id), newest[: most[request]])).encode())
             for key in sorted(columns[request] & said.keys()):
                 hashed.update(said[key])
             if request.hparams or request.hparam_patterns:

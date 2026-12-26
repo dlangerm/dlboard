@@ -1,7 +1,7 @@
 // A series band's tooltip, its cursor's line and the line it brings out (`series_band.py`), in place of Plotly's hover.
 // Plotly's would label every trace at its own height, far from the cursor, and say everything about every line; this
 // card follows the cursor and is the line chart's (`_chart_tooltip.css`): the step under the cursor, each line's median
-// there, and for the line nearest the cursor how many metrics it spreads, its quartiles and which metrics are at its
+// there, and for the line nearest the cursor how many metrics (or values) it spreads, its quartiles and which metrics are at its
 // extremes. That line is brought out: its bands filled, the other lines faded.
 // What it reads is the figure's `layout.meta` (`SeriesBandHover`), and where the cursor is in the data is read off the
 // plot's area (Plotly's `.nsewdrag`) and its axes' ranges, which Plotly writes back to the layout as it draws.
@@ -106,10 +106,10 @@ window.dlSeriesBand = (() => {
 
     /**
      * The tooltip's card for what `said` says.
-     * @param {string} title
+     * @param {SeriesBandHover} hover
      * @param {BandReadout} said
      */
-    const card = (title, said) => {
+    const card = ({ title, counted }, said) => {
         const { focus } = said;
         const detail = focus
             ? [
@@ -120,7 +120,7 @@ window.dlSeriesBand = (() => {
                       element(
                           "span",
                           "dl-series-band-detail-count",
-                          `${focus.count.toLocaleString()} metrics`,
+                          `${focus.count.toLocaleString()} ${counted}`,
                       ),
                       ...[
                           ["max", format(focus.maximum), focus.maximumKey],
@@ -272,7 +272,7 @@ window.dlSeriesBand = (() => {
         );
         bringOut(graph, hover, said.focus?.index ?? null);
 
-        const shown = card(hover.title, said);
+        const shown = card(hover, said);
         if (tip) {
             tip.replaceWith(shown);
         } else {
@@ -294,5 +294,5 @@ window.dlSeriesBand = (() => {
     document.documentElement.addEventListener("pointerleave", hide);
     // A scroll moves the chart from under a tooltip fixed in the window.
     document.addEventListener("scroll", hide, { capture: true, passive: true });
-    return { readout };
+    return { card, readout };
 })();

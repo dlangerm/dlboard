@@ -61,6 +61,9 @@ repeats it every poll while a run trains, so a band over thousands of metrics ge
 MIN_BAND_CELLS: typing.Final = 4
 """The fewest cells a band has, however many metrics it spreads over."""
 
+MAX_BAND_LINES: typing.Final = 72
+"""The most lines one chart of bands draws, one for each group and run: fewer runs of many groups."""
+
 
 @dataclasses.dataclass(frozen=True)
 class SeriesBandRequest:
@@ -84,11 +87,25 @@ class SeriesBandRequest:
     """
     max_groups: int = 12
     """The most groups read: the first this many by label. Each is a band per run and cell for a chart to draw."""
+    every_value: bool = False
+    """
+    Spread every value a metric logged in a cell, rather than its newest there: for the few that are logged more often
+    than the grid is fine, whose lowest and highest are not to be missed. All of them are read.
+    """
 
     @property
     def column(self) -> str:
         """The column its bands are carried under: a digest of what it asks for, so charts that ask alike share it."""
-        asked = json.dumps([sorted(self.patterns), self.grid, self.runs, self.group_by, self.max_groups])
+        asked = json.dumps(
+            [
+                sorted(self.patterns),
+                self.grid,
+                self.runs,
+                self.group_by,
+                self.max_groups,
+                self.every_value,
+            ]
+        )
         digest = hashlib.sha1(asked.encode(), usedforsecurity=False).hexdigest()[:12]
         return f"{_column_affixes.SERIES_BAND_COLUMN_PREFIX}{digest}"
 
@@ -99,6 +116,10 @@ class SeriesBandRequest:
         The read costs a probe for each metric, run and cell, so it is the cells that give way as the metrics grow.
         """
         return max(MIN_BAND_CELLS, min(self.grid, BAND_PROBE_BUDGET // max(1, metrics * runs)))
+
+    def runs_for(self, groups: int) -> int:
+        """How many runs are read of `groups` groups: `runs`, or as many as keep the chart to `MAX_BAND_LINES`."""
+        return min(self.runs, MAX_BAND_LINES // max(1, groups))
 
     def groups(self, known_keys: Collection[str]) -> dict[str, str]:
         """

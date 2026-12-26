@@ -40,6 +40,9 @@ interface ConsoleShown {
     way: PageWay | null;
 }
 
+/** What a band's values are, one for each of which it counts. */
+type Counted = "metrics" | "values";
+
 /** A layer to draw over one picture, as the browser is told it: which file it is, and what kind of layer. */
 interface DrawnLayer {
     url: string;
@@ -256,6 +259,7 @@ interface SeriesBandHover {
     offset: number;
     fill_opacity: number;
     quartiles_at_rest: boolean;
+    counted: Counted;
     lines: BandLine[];
 }
 

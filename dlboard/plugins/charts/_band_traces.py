@@ -18,6 +18,7 @@ def nested_band(  # noqa: PLR0913 -- the five lines of a spread, then how they a
     lows: Sequence[float],
     outer_fill: str,
     inner_fill: str,
+    outer_line: Mapping[str, object] = {"width": 0},
     median_line: Mapping[str, object],
     shared: Mapping[str, object] = {},
     median_extra: Mapping[str, object] = {},
@@ -25,8 +26,9 @@ def nested_band(  # noqa: PLR0913 -- the five lines of a spread, then how they a
     """
     Five Plotly scatter traces over `x`: the extremes and the inner band, each a fill between two lines, and the median.
 
-    Each `tonexty` fill reaches back to the trace before it, so the order is what nests the bands. `shared` is set on
-    every trace (an axis, a legend group) and `median_extra` on the median alone (its name, its hover).
+    Each `tonexty` fill reaches back to the trace before it, so the order is what nests the bands. The lines a fill is
+    between are not drawn, but for the extremes' if `outer_line` says how. `shared` is set on every trace (an axis, a
+    legend group) and `median_extra` on the median alone (its name, its hover).
     """
     hidden: dict[str, typing.Any] = {
         "type": "scatter",
@@ -37,8 +39,8 @@ def nested_band(  # noqa: PLR0913 -- the five lines of a spread, then how they a
         **shared,
     }
     return [
-        hidden | {"y": list(highs)},
-        hidden | {"y": list(lows), "fill": "tonexty", "fillcolor": outer_fill},
+        hidden | {"y": list(highs), "line": dict(outer_line)},
+        hidden | {"y": list(lows), "line": dict(outer_line), "fill": "tonexty", "fillcolor": outer_fill},
         hidden | {"y": list(near_highs)},
         hidden | {"y": list(near_lows), "fill": "tonexty", "fillcolor": inner_fill},
         {"type": "scatter", "mode": "lines", "x": list(x), "y": list(medians), "line": dict(median_line)}

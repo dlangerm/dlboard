@@ -16,6 +16,7 @@ from dlboard import models
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.bar_chart import BarChart
 from dlboard.plugins.charts.line_chart import LineChart
+from dlboard.plugins.charts.series_band import SeriesBandChart
 from dlboard.plugins.charts.table_chart import TableChart
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _page_model as page_model
@@ -35,7 +36,7 @@ if TYPE_CHECKING:
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
     from dlboard.serve._pages._experiment._page_edits import Redrawn
 
-for _type in (BarChart, LineChart, TableChart):
+for _type in (BarChart, LineChart, SeriesBandChart, TableChart):
     _type.register(allow_override=True)
 
 _LOSS = ChartInstance[Any, Any](chart_type="line", parameters={"metrics": ["loss"], "x_axis": "step"})
@@ -49,6 +50,7 @@ _CHARTS = [
         chart_type="table",
         parameters={"show_metrics": ["l*"], "show_hparams": ["lr"], "aggregate": "mean"},
     ),
+    ChartInstance[Any, Any](chart_type="series_band", parameters={"metrics": ["l*"], "every_value": True}),
 ]
 
 
@@ -216,7 +218,7 @@ def test_a_poll_reads_only_the_charts_whose_series_were_logged_to(
     _logged(store, run, "acc", 1)
     _, redrawn = screen.poll(shown)
 
-    assert [body is not no_update for body in redrawn.bodies] == [False, True, True, False]
+    assert [body is not no_update for body in redrawn.bodies] == [False, True, True, False, False]
     # The chart of `acc`, and the one of every metric; not the ones of `loss` alone.
     assert read
     assert all(keys is None or "acc" in keys for keys in read)
