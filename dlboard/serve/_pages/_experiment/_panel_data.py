@@ -601,10 +601,12 @@ def fetch_panel_data(
         if series_requests
         else dict[str, pd.DataFrame]()
     )
-    windows = {
-        window: _artifact_window_frame(store, experiment_id, window, run_ids)
-        for window in frozenset[models.ArtifactWindow]().union(*(r.artifact_windows for r in requests))
-    }
+    asked_windows = frozenset[models.ArtifactWindow]().union(*(r.artifact_windows for r in requests))
+    windows = (
+        _artifact_window_frames(store, experiment_id, asked_windows, run_ids)
+        if asked_windows
+        else dict[models.ArtifactWindow, pd.DataFrame]()
+    )
     contexts = (
         _read(
             _Read(PanelRead.RUN_CONTEXTS),
@@ -737,53 +739,61 @@ def _histograms_frame(
     return _read(_Read(PanelRead.HISTOGRAMS), fetch)
 
 
-def _artifact_window_frame(
+def _artifact_window_frames(
     store: DataStore[...],
     experiment_id: int,
-    window: models.ArtifactWindow,
+    windows: Collection[models.ArtifactWindow],
     run_ids: frozenset[int] | None,
-) -> pd.DataFrame:
+) -> dict[models.ArtifactWindow, pd.DataFrame]:
     """
-    A row for each step `window.key` logged, by run, and the window's artifacts at the steps it selects alone.
+    For each window, a row for each step its key logged, by run, and its artifacts at the steps it selects alone.
 
-    What the steps cost to list grows with the steps logged, but a step is two numbers, not an artifact.
+    What the steps cost to list grows with the steps logged, but a step is two numbers, not an artifact. A
+    window at an end of each run finds the two ends alone. Read together, however many of a panel's charts
+    read a window.
     """
-    logged = _read(
-        _Read(PanelRead.ARTIFACT_STEPS),
-        lambda: store.artifact_steps(experiment_id, key=window.key, run_ids=run_ids),
-    )
-    steps = pd.DataFrame.from_records(
-        [
-            {"run_id": run_id, "step": step, models.artifact_logged_column(window.key): True}
-            for run_id, run_steps in logged.items()
-            for step in run_steps
-        ]
-    )
-    if steps.empty:
-        return steps
-    selected = window.selected(logged)
-    shown = frozenset[int]().union(*selected.values())
+
+    def steps_logged() -> dict[models.ArtifactWindow, dict[int, list[int]]]:
+        at_an_end = {window.key for window in windows if window.at_an_end}
+        ends: dict[str, dict[int, list[int]]] = {key: {} for key in at_an_end}
+        for (run_id, key), reached in store.artifact_ends(
+            experiment_id, keys=frozenset(at_an_end), run_ids=run_ids
+        ).items():
+            ends[key][run_id] = sorted({reached.first, reached.last})
+        whole = frozenset(window.key for window in windows if not window.at_an_end)
+        steps = store.artifact_steps(experiment_id, keys=whole, run_ids=run_ids)
+        return {window: (ends if window.at_an_end else steps)[window.key] for window in windows}
+
+    logged = _read(_Read(PanelRead.ARTIFACT_STEPS), steps_logged)
+    # Each run's own steps: not the range between them, as the step a run shows at the start of the first
+    # steps may be far before or after them (`steps_around`).
+    wanted = [
+        models.ArtifactRead(
+            frozenset({window.key, *window.with_keys}), window.with_prefixes, window.selected(steps)
+        )
+        for window, steps in logged.items()
+    ]
     artifacts = _read(
         _Read(PanelRead.ARTIFACTS),
-        lambda: build_artifacts_dataframe(
-            store.fetch_artifacts(
-                experiment_id,
-                keys=frozenset({window.key, *window.with_keys}),
-                key_prefixes=window.with_prefixes,
-                run_ids=run_ids,
-                # Each run's own steps, of which a run reads only its own: not the range between them, as the step a run
-                # shows at the start of the first steps may be far before or after them (`steps_around`).
-                steps=shown,
-            )
-        ),
+        lambda: [build_artifacts_dataframe(read) for read in store.fetch_artifacts_at(experiment_id, wanted)],
     )
-    if artifacts.empty:
-        return steps
-    own = [
-        step in selected.get(run, ())
-        for run, step in zip(artifacts["run_id"], artifacts["step"], strict=True)
-    ]
-    return steps.merge(artifacts[own], on=["run_id", "step"], how="outer")
+    return {
+        window: merge_by_step(
+            pd.DataFrame.from_records(
+                [
+                    {
+                        models.MetricColumn.RUN_ID: run_id,
+                        models.MetricColumn.STEP: step,
+                        models.artifact_logged_column(window.key): True,
+                    }
+                    for run_id, of_run in steps.items()
+                    for step in of_run
+                ]
+            ),
+            of_window,
+        )
+        for (window, steps), of_window in zip(logged.items(), artifacts, strict=True)
+    }
 
 
 def build_series_band_dataframe(

@@ -4084,25 +4084,28 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return found
 
     def artifact_steps(
-        self, experiment_id: int, *, key: str, run_ids: frozenset[int] | None
-    ) -> dict[int, list[int]]:
-        """The steps each run logged a (non-deleted) artifact under `key` at, in order, by run: none of their metadata."""
+        self, experiment_id: int, *, keys: frozenset[str], run_ids: frozenset[int] | None
+    ) -> dict[str, dict[int, list[int]]]:
+        """The steps each run logged a (non-deleted) artifact at under each of `keys`, in order: none of their metadata."""
+        logged: dict[str, dict[int, list[int]]] = {key: {} for key in keys}
+        if not keys:
+            return logged
         a = self._tables[models.Artifact]
         rows = self._execute(
-            sa.select(a.c.run_id, a.c.step)
+            sa.select(a.c.key, a.c.run_id, a.c.step)
             .distinct()
             .where(
                 a.c.experiment_id == experiment_id,
-                a.c.key == key,
+                a.c.key.in_(keys),
                 a.c.deleted_at.is_(None),
                 *_runs_among(a.c.run_id, run_ids),
             )
+            # Not by key, which is text to sort: each key's steps are put together below.
             .order_by(a.c.run_id, a.c.step)
         )
-        steps: dict[int, list[int]] = {}
-        for run_id, step in rows:
-            steps.setdefault(run_id, []).append(step)
-        return steps
+        for key, run_id, step in rows:
+            logged[key].setdefault(run_id, []).append(step)
+        return logged
 
     def artifact_ends(
         self,

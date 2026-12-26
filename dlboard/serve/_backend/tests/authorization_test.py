@@ -192,7 +192,7 @@ _OPERATIONS: dict[str, tuple[ProjectRole, Callable[[AuthorizingDataStore, _Chain
     ),
     "list an artifact key's steps": (
         ProjectRole.VIEWER,
-        lambda s, c: s.artifact_steps(c[1].id, key="img", run_ids=None),
+        lambda s, c: s.artifact_steps(c[1].id, keys=frozenset({"img"}), run_ids=None),
     ),
     "read latest metrics": (
         ProjectRole.VIEWER,

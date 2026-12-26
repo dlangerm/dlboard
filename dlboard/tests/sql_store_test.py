@@ -378,11 +378,16 @@ def test_an_artifact_keys_steps_are_listed_by_run_and_a_window_of_them_is_fetche
         experiment_id, keys=frozenset({"img"}), run_ids=None, steps=models.StepRange(10, 20)
     )
 
-    assert store.artifact_steps(experiment_id, key="img", run_ids=None) == {
-        early.id: [0, 10, 20],
-        late.id: [20, 40],
+    assert store.artifact_steps(experiment_id, keys=frozenset({"img", "none"}), run_ids=None) == {
+        "none": {},
+        "img": {
+            early.id: [0, 10, 20],
+            late.id: [20, 40],
+        },
     }
-    assert store.artifact_steps(experiment_id, key="img", run_ids=frozenset({late.id})) == {late.id: [20, 40]}
+    assert store.artifact_steps(experiment_id, keys=frozenset({"img"}), run_ids=frozenset({late.id})) == {
+        "img": {late.id: [20, 40]}
+    }
     assert sorted((a.run_id, a.step) for a in window) == [(early.id, 10), (early.id, 20), (late.id, 20)]
     some = store.fetch_artifacts(
         experiment_id, keys=frozenset({"img"}), run_ids=None, steps=frozenset({0, 40})
