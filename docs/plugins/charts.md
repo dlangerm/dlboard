@@ -223,6 +223,7 @@ Subclass `ChartType` and implement its abstract methods:
     A pattern is read whole, one small row per run, and the chart narrows it itself.
   - `artifacts` and `artifact_prefixes` — the artifact keys drawn, by name, and every artifact whose key starts with one of the prefixes, for a chart that lists a whole family (every `checkpoints/...` key) including keys logged later.
     A prefix is literal: a `*` or `#` in it is part of the key.
+  - `latest_artifacts` — whether the chart is handed each run's latest of those artifacts alone, with what else of them was logged at its step (a picture's overlays): for a chart that shows a run's file rather than its history (a table with a row per run).
   - `artifact_window` — an `ArtifactWindow(key, steps)`, for a chart that shows one step of its artifacts at a time (the image chart's slider): its artifacts are read at only the first `steps` of the steps `key` logged, and its frame has a row for every step `key` logged, marked `True` in `artifact_logged_column(key)`, whether or not the step's artifacts were read.
     The chart reads further windows itself as the viewer moves (`DataStore.artifact_steps`, and `fetch_artifacts(..., steps=StepRange(first, last))`), so what it reads does not grow with the steps logged.
   - `histograms` — the logged histogram keys the chart shows.

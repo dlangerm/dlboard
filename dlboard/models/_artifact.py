@@ -15,7 +15,7 @@ from dlboard.models._column_affixes import ARTIFACT_COLUMN_SUFFIXES, is_misread_
 from dlboard.models._tag import TagValue
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Set
     from pathlib import Path
 
 _log = get_logger(__name__)
@@ -301,3 +301,13 @@ class ArtifactStoreUnavailableError(RuntimeError):
 
 class UnservableArtifactRefError(ValueError):
     """Raised when a linked artifact's `ref` isn't one this server's `ArtifactStore` can serve."""
+
+
+class ArtifactRead(typing.NamedTuple):
+    """What one chart reads of an experiment's artifacts at chosen steps (`DataStore.fetch_artifacts_at`)."""
+
+    keys: frozenset[str]
+    key_prefixes: frozenset[str]
+    """Every key that starts with one of these, too."""
+    steps: Mapping[int, Set[int]]
+    """The steps read of each run: its own, which another run's may not be among."""

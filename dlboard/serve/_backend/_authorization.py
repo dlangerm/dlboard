@@ -701,11 +701,28 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.artifact_series(experiment_id, run_id=run_id, key=key, after=after, limit=limit)
 
+    def fetch_artifacts_at(
+        self, experiment_id: int, reads: Sequence[models.ArtifactRead]
+    ) -> list[list[models.Artifact]]:
+        self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
+        return self._inner.fetch_artifacts_at(experiment_id, reads)
+
     def artifact_steps(
         self, experiment_id: int, *, key: str, run_ids: frozenset[int] | None
     ) -> dict[int, list[int]]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.artifact_steps(experiment_id, key=key, run_ids=run_ids)
+
+    def artifact_ends(
+        self,
+        experiment_id: int,
+        *,
+        keys: frozenset[str] = frozenset(),
+        key_prefixes: frozenset[str] = frozenset(),
+        run_ids: frozenset[int] | None,
+    ) -> dict[tuple[int, str], models.StepRange]:
+        self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
+        return self._inner.artifact_ends(experiment_id, keys=keys, key_prefixes=key_prefixes, run_ids=run_ids)
 
     def artifact_family_marks(
         self, experiment_id: int, key_prefixes: frozenset[str], *, run_ids: frozenset[int] | None

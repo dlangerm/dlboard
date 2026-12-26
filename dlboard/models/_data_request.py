@@ -148,6 +148,12 @@ class DataRequest:
     (`checkpoints/`) rather than named keys. A prefix is literal: a `*` or `#` in it is part of the key.
     """
 
+    latest_artifacts: bool = False
+    """
+    Whether each run's latest artifact under each key is all of them the chart is handed, with what else asked for was
+    logged at its step (its overlays): for a chart that shows a run's file, not its history.
+    """
+
     histograms: frozenset[str] = frozenset()
     """
     The logged histogram keys drawn. There is no "every histogram": a histogram is the most expensive thing a panel
