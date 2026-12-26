@@ -222,6 +222,28 @@ def _coerce_x_axis(dataframe: pd.DataFrame, x_col: str, x_axis_type: str) -> Non
                     dataframe[x_col] = pd.to_datetime(dataframe[x_col], utc=True, format="ISO8601")
 
 
+def _reduction(parameters: BarChartSettings) -> models.MetricReduction:
+    """
+    The least of each metric's series that its bars can be made of.
+
+    A bar per run is the run's own aggregate, which the database finds. One by the x axis is of the steps the
+    run logged at each of its values, which the chart has yet to group, unless it is of the latest.
+    """
+    if parameters.aggregation == "latest":
+        return models.MetricReduction.LATEST
+    if parameters.x_axis not in ("", models.MetricColumn.RUN_ID):
+        return models.MetricReduction.NEWEST_RUNS
+    match parameters.aggregation:
+        case "min":
+            return models.MetricReduction.MIN
+        case "max":
+            return models.MetricReduction.MAX
+        case "mean":
+            return models.MetricReduction.MEAN
+        case "median" | "sum" | "count":
+            return models.MetricReduction.NEWEST_RUNS
+
+
 class BarChart(models.ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], frozen=True, extra="forbid"):
     """A bar chart comparing an aggregated metric across groups of a metric or hyperparameter."""
 
@@ -373,21 +395,14 @@ class BarChart(models.ChartType[BarChartSettings, pd.DataFrame, dmc.Stack], froz
     @classmethod
     @typing.override
     def data_request(cls, parameters: BarChartSettings) -> models.DataRequest:
-        # A bar of a run's latest value is taken from the run's series itself, so it needs no more; any other
-        # aggregation is of every step the run logged in a group, for as many of the newest runs as a chart reads.
         # x_axis may be a metric or a hyperparameter -- which, the data says when it comes back, so it is asked for as
         # both; asking for a key that isn't a real hyperparameter reads nothing. A pattern is read as every metric it names.
-        reduction = (
-            models.MetricReduction.LATEST
-            if parameters.aggregation == "latest"
-            else models.MetricReduction.NEWEST_RUNS
-        )
         metrics = models.KeyPatterns(tuple(parameters.metrics))
         x_axis = frozenset({parameters.x_axis} if parameters.x_axis else ())
         return models.DataRequest(
             metrics=metrics.exact | x_axis,
             metric_patterns=metrics.wildcards,
-            reductions=models.MetricReductions(default=reduction),
+            reductions=models.MetricReductions(default=_reduction(parameters)),
             hparams=x_axis,
         )
 

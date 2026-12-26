@@ -102,6 +102,15 @@ _CHARTS = [
         ChartInstance(chart_type=BarChart.name, parameters={"column": "loss", "x_axis": "run_id"}),
         id="bar-by-run",
     ),
+    *(
+        pytest.param(
+            ChartInstance(
+                chart_type=BarChart.name, parameters={"column": "loss", "aggregation": aggregation}
+            ),
+            id=f"bar-{aggregation}",
+        )
+        for aggregation in ("mean", "min", "max")
+    ),
 ]
 
 

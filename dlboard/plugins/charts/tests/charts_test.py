@@ -643,7 +643,6 @@ def test_bar_chart_aggregates_what_a_run_logged_in_a_group(
     settings = BarChartSettings(metrics=["accuracy"], x_axis="hidden_size", aggregation=aggregation)
     bars = _bars(BarChart.render(settings, df), "hidden_size")[128]
     assert bars["1"] == pytest.approx(expected)
-    assert BarChart.data_request(settings).reductions.default is MetricReduction.NEWEST_RUNS
 
 
 def test_bar_chart_groups_the_steps_a_run_logged_by_an_x_axis_of_a_metric() -> None:

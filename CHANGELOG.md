@@ -45,6 +45,7 @@ pulls that section's body into the GitHub release notes and publishes both distr
   A table shows up to 5,000 rows (`DLBOARD_MAX_TABLE_ROWS`) rather than none when it has more, and a bar chart up to 1,000 bars (`DLBOARD_MAX_BARS`): those of the newest runs that fit, with a note that says how many there are and names the runs left out.
   A bar chart that aggregates every step, and a table with a row per step or artifact, read as many of the newest runs as a line chart does (`DLBOARD_MAX_METRIC_VALUES`), rather than every value of every run.
   A file list shows up to 5,000 files (`DLBOARD_MAX_TABLE_ROWS`), those of the newest runs that fit, with a note that says how many there are.
+  A bar chart of each run's `mean`, `min` or `max` with no x axis has the database find it, as a table does, rather than reading every step.
 * **A histogram chart reads only the newest runs it draws.**
   It used to read those of every run on the page, though it draws no more runs at once than a page of charts holds.
   A `DataStore` plugin's `fetch_histograms` takes the `runs` wanted of each key in place of `keys` and `run_ids`.
