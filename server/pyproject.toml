@@ -38,7 +38,7 @@ dependencies = [
   "pyjwt[crypto]>=2.10",
   "rich>=13.0.0",
   "sqlalchemy>=2.0.0",
-  "structlog>=23.1.0"
+  "structlog>=23.2.0"
 ]
 description = "dlboard's server: the Dash app, storage/auth plugins, and the `dlboard` CLI."
 dynamic = ["version"]
