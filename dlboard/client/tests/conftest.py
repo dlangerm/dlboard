@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
     from dlboard._telemetry.system import SystemMetricsSettings
     from dlboard.client._context import ContextSettings, Diff
+    from dlboard.client._sample_windows import Sample
 
 
 class FakeAPI:
@@ -131,11 +132,19 @@ class FakeShipper:
         self.flushed = False
         self.unflushed = False
         self.items: list[Any] = []
+        self.samples: list[Sample | None] = []
+        """The system metrics samples sent, and a `None` where the run ended them."""
 
     def put(self, item: Any) -> None:  # noqa: ANN401
         """Record what the run queued, instead of shipping it."""
         self.items.append(item)
         self.unflushed = True
+
+    def put_sample(self, sample: Sample) -> None:
+        self.samples.append(sample)
+
+    def end_samples(self) -> None:
+        self.samples.append(None)
 
     def flush(self, deadline: float) -> bool:
         """So `flush()` (called explicitly, or by an exit hook) has something to call."""

@@ -18,6 +18,7 @@ from dlboard.models import (
     PLOTLY_FIGURE_EXTENSION,
     RUN_CONTEXT_DIFF_KEY,
     Artifact,
+    WindowStatistic,
     overlay_key,
 )
 from dlboard.models._view import ChartInstance, ColumnKind, PanelInstance
@@ -28,9 +29,12 @@ from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.image_series import ImageChart
 from dlboard.plugins.charts.line_chart import DEFAULT_MAX_METRICS, LineChart
 from dlboard.plugins.charts.run_context import RunContextChart
-from dlboard.plugins.charts.series_band import SeriesBandChart
+from dlboard.plugins.charts.series_band import SeriesBandChart, SeriesBandSettings
 from dlboard.serve._pages._experiment import _chart_autogen as autogen
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable
 
 HistogramChart.register(allow_override=True)
 LineChart.register(allow_override=True)
@@ -275,6 +279,11 @@ def _family(size: int) -> list[str]:
     return [f"layer_{at}/grad" for at in range(size)]
 
 
+def _windows_of(metrics: Iterable[str]) -> list[str]:
+    """What metrics logged a window of samples at a time are logged as."""
+    return [key for m in metrics for key in (m, *(s.key_of(m) for s in WindowStatistic))]
+
+
 def _once_each(*drawn: list[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(key for keys in drawn for key in keys))
 
@@ -284,10 +293,11 @@ _NAMES = st.text(alphabet="ab1/", min_size=1, max_size=5)
 _FAMILY = st.integers(0, DEFAULT_MAX_METRICS + 2).map(_family)
 # Metric names that have panels of their own whatever the split, among the rest.
 _METRIC_NAMES = _NAMES | st.sampled_from(["epoch", "a/Epoch", "system/a", "system/b1"])
+_WINDOWED = st.lists(_METRIC_NAMES, max_size=4).map(_windows_of)
 
 
 @given(
-    metrics=st.builds(_once_each, st.lists(_METRIC_NAMES, max_size=20), _FAMILY),
+    metrics=st.builds(_once_each, st.lists(_METRIC_NAMES, max_size=20), _FAMILY, _WINDOWED),
     artifacts=st.dictionaries(
         _NAMES | _NAMES.map("ckpt/{}.ckpt".format), st.sampled_from(["image", "files"])
     ),
@@ -314,7 +324,7 @@ _WORDS = st.text(alphabet="ab1/*, ", max_size=6)
 
 
 @given(
-    metrics=st.builds(_once_each, st.lists(_METRIC_NAMES, max_size=20), _FAMILY),
+    metrics=st.builds(_once_each, st.lists(_METRIC_NAMES, max_size=20), _FAMILY, _WINDOWED),
     artifacts=st.dictionaries(_NAMES | st.just(CONSOLE_KEY), st.sampled_from(["image", "files"])),
     histograms=st.lists(_NAMES, unique=True, max_size=4).map(tuple),
     text=_WORDS,
@@ -328,7 +338,8 @@ def test_auto_generate_keeps_what_suggest_charts_lists_for_the_same_filter_and_e
     )
     keep = autogen.KeyFilter.of(text, exclude)
 
-    groups = autogen.group_keys_into_panels(catalog, delimiter="/", mode="prefix", keep=keep)
+    claims = autogen.claimed_charts(catalog.metrics, tuple(artifacts))
+    groups = autogen.group_keys_into_panels(catalog, delimiter="/", mode="prefix", keep=keep, claims=claims)
     suggestions = autogen.build_suggestions(
         autogen.find_uncharted_keys([], catalog), catalog, delimiter="/", mode="prefix"
     )
@@ -960,6 +971,33 @@ def test_a_metric_is_charted_against_its_training_step(key: str) -> None:
 
     assert (chart.chart_type, chart.parameters["x_axis"]) == (LineChart.name, "step")
     assert chart.parameters.get("x_axis_type", "number") == "number"
+
+
+@pytest.mark.parametrize(
+    ("metrics", "charts"),
+    [
+        (["system/cpu"], [(["system/cpu/*"], None, 12)]),
+        (["system/util/gpu0"], [(["system/util/*/*"], 0, 12)]),
+        ([f"system/util/gpu{i}" for i in range(4)], [(["system/util/*/*"], 0, 3)]),
+        (["l1/grad/2", "l1/grad/3"], [(["l1/grad/2/*"], None, 12), (["l1/grad/3/*"], None, 12)]),
+        (["a", "a/b"], [([s.key_of("a") for s in WindowStatistic], None, 12), (["a/b/*"], None, 12)]),
+    ],
+    ids=["one", "a-gpu", "a-gpu-each", "two-numbers", "a-pattern-that-would-name-another"],
+)
+def test_a_metric_logged_a_window_at_a_time_is_one_band_of_every_value(
+    metrics: list[str], charts: list[tuple[list[str], int | None, int]]
+) -> None:
+    """In place of a chart of its mean and of each statistic; a metric for each of several GPUs, a line for each."""
+    catalog = ColumnCatalog(metrics=tuple(_windows_of(metrics)))
+
+    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+
+    made = [chart for panel in panels for chart in panel.charts]
+    assert {chart.chart_type for chart in made} == {SeriesBandChart.name}
+    drawn = [SeriesBandSettings.model_validate(chart.parameters) for chart in made]
+    assert sorted((d.metrics, d.group_by, d.runs) for d in drawn) == sorted(charts)
+    assert all(d.every_value for d in drawn)
+    assert autogen.find_uncharted_keys(panels, catalog).metrics == []
 
 
 def test_a_runs_console_is_charted_as_a_console_not_a_file() -> None:

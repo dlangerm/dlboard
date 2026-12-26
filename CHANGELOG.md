@@ -21,6 +21,13 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Changed
 
+* **System metrics are sampled every second, and each five minutes of samples logged at once: their mean, their lowest and highest, and their quartiles.**
+  They used to be sampled every 30 seconds, a row each time, which missed most short spikes; now a run of several days logs six rows where it logged ten, and none of its spikes is missed.
+  `system/cpu.utilization` is the mean, and `system/cpu.utilization/min`, `/p25`, `/p50`, `/p75` and `/max` are metrics of their own, to chart, list or filter by as any other.
+  Auto-generate and Suggest charts draw the five as one series band, the GPUs of a run together; charts already on a saved page go on drawing the mean.
+  A run logged before this has only its samples, which such a band does not draw: a line chart of `system/cpu.utilization` draws both.
+  `DLBOARD_SYSTEM_METRICS_WINDOW_S` sets how much is logged at once, and `DLBOARD_SYSTEM_METRICS_INTERVAL_S` (now 1, and as low as 0.1) how often to sample.
+  A run starts with windows of ten seconds, each then a quarter of the time so far, until they are the whole length at twenty minutes: so a run of five minutes has a dozen points, and one of a day 16 more than it would.
 * **A run list starts right under its header, which becomes the bar of actions once a run is selected.**
   The bar takes the header row's place, as a mail client's does, rather than a box of its own over the list: with nothing selected the row is the list's name, its **Pins** menu and its columns, and the list never moves as a selection comes and goes.
   The bar's actions are menus: **Compare** (with **Diff side by side**, which was its own button), **Pin** (pinning and unpinning in one), **Tags** (a tag box with **Add** and **Remove**) and **⋯** (**Keep**, **Release**, **Remove from comparison** and, last and in red, **Delete**).
@@ -56,6 +63,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 * **A Plotly chart no longer flashes white on a dark page as it is drawn**, nor takes less room until it is.
 * **A line or bar chart has a gridline at every label of its value axis.**
   Some were left out, and which ones depended on the chart drawn before it.
+* **A run's shipping processes end when its training process is killed.**
+  After a `kill -9` or an out-of-memory kill they used to stay behind for good, each holding its memory; now they send what they were given and exit.
 
 ## [0.29.1] - 2026-12-19
 

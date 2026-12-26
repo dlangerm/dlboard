@@ -92,6 +92,7 @@ from dlboard.models._key_patterns import KeyPatterns, family_template, literal_p
 from dlboard.models._metric import (
     DEFAULT_SLICES,
     SYSTEM_METRIC_PREFIX,
+    WINDOW_QUANTILES,
     LoggedMetrics,
     MetricColumn,
     MetricReduction,
@@ -101,6 +102,7 @@ from dlboard.models._metric import (
     SeriesBandRead,
     SliceAverage,
     UnderlyingMetricTableEntry,
+    WindowStatistic,
 )
 from dlboard.models._panel_frame import (
     EXPERIMENT_COLUMN,
@@ -227,6 +229,7 @@ __all__ = [
     "SYSTEM_METRIC_PREFIX",
     "UNNAMED_OVERLAY",
     "UNVERIFIED_ISSUER",
+    "WINDOW_QUANTILES",
     "ActivityStats",
     "AmbiguousProjectError",
     "AnyArtifact",
@@ -365,6 +368,7 @@ __all__ = [
     "ViewSummary",
     "ViewerState",
     "WindowAt",
+    "WindowStatistic",
     "artifact_column",
     "artifact_display_name",
     "artifact_fname_column",

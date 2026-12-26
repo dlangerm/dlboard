@@ -693,8 +693,13 @@ def find_uncharted_keys(
         charted_context |= request.run_context
 
     covered = models.KeyPatterns(tuple(charted_patterns))
+    charted_metrics.update(c for c in catalog.metrics if covered.matches(c))
+    # A metric whose windows a chart draws the spread of is charted by it, though it reads no mean.
+    charted_metrics.update(
+        c for c in catalog.metrics if charted_metrics.issuperset(s.key_of(c) for s in models.WindowStatistic)
+    )
     return LoggedKeys(
-        metrics=[c for c in catalog.metrics if c not in charted_metrics and not covered.matches(c)],
+        metrics=[c for c in catalog.metrics if c not in charted_metrics],
         artifacts=[
             k
             for k in catalog.artifact_chart_types
