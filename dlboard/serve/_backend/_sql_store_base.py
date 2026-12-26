@@ -2522,11 +2522,25 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         each key, run and cell (the key's newest write in the cell), and one pass over those values, so it does not
         grow with the steps a run trained, and a run that logs every 50 steps is as well covered as one that logs every
         step. Two statements, however many `reads` there are: where each one's grid runs, and the bands.
+
+        A read of `every_value` has all of them counted, a batch sent again after a failure once: of the runs with many,
+        those that `_past_the_limit` finds of any of its keys are not read, and have a band of none (`SeriesBand.unread`).
         """
         bands: list[list[models.SeriesBand]] = [[] for _ in reads]
+        left_out = self._bands_left_out(experiment_id, reads)
+        for (at, run_id), step in left_out.items():
+            bands[at] += (
+                models.SeriesBand.unread(run_id, label, step)
+                for label in sorted(set(reads[at].groups.values()))
+            )
         labels = {(at, label) for at, read in enumerate(reads) for label in read.groups.values()}
         groups = dict(enumerate(sorted(labels)))
-        in_runs = [(at, run_id) for at, read in enumerate(reads) for run_id in sorted(read.run_ids)]
+        in_runs = [
+            (at, run_id)
+            for at, read in enumerate(reads)
+            for run_id in sorted(read.run_ids)
+            if (at, run_id) not in left_out
+        ]
         if not groups or not in_runs:
             return bands
         m, r, dialect = (
@@ -2606,18 +2620,36 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         # `OFFSET 0` keeps the databases from folding the probe into each place its value is used, which would run it
         # again for each; and the value is read by the probe itself, since a join back to the table is one Postgres
         # may plan as a scan of every experiment's rows.
-        written = (
-            sa.select(
-                runs.c.run_id,
-                logged.c.grp,
-                at_cell.c.until.label("step"),
-                logged.c.key,
-                newest_value.label("value"),
-            )
-            .select_from(series.join(at_cell, at_cell.c.read == logged.c.read))
+        every_value = [at for at, read in enumerate(reads) if read.every_value]
+        in_cells = series.join(at_cell, at_cell.c.read == logged.c.read)
+        columns = runs.c.run_id, logged.c.grp, at_cell.c.until.label("step"), logged.c.key
+        newest = (
+            sa.select(*columns, newest_value.label("value"))
+            .select_from(in_cells)
+            .where(at_cell.c.read.not_in(every_value))
             .offset(0)
-            .subquery("written")
+            .subquery("newest")
         )
+        # Its time tells two values logged at one step (a run's step moves only as it logs) from one sent twice.
+        every = (
+            sa.select(*columns, m.c.value, m.c.step.label("logged_at"), m.c.timestamp_utc)
+            .select_from(
+                in_cells.join(
+                    m,
+                    sa.and_(
+                        *_series(m, experiment_id, logged.c.key, runs.c.run_id),
+                        m.c.step > at_cell.c.after,
+                        m.c.step <= at_cell.c.until,
+                    ),
+                )
+            )
+            .where(at_cell.c.read.in_(every_value))
+            .distinct()
+            .subquery("every")
+        )
+        written = sa.union_all(
+            sa.select(newest), sa.select(*(every.c[column.name] for column in newest.c))
+        ).subquery("written")
         cell = (written.c.run_id, written.c.grp, written.c.step)
         ranked = (
             sa.select(
@@ -2665,6 +2697,31 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             at, label = groups[grp]
             bands[at].append(models.SeriesBand._make((run_id, label, *rest)))
         return bands
+
+    def _bands_left_out(
+        self, experiment_id: int, reads: Sequence[models.SeriesBandRead]
+    ) -> dict[tuple[int, int], int]:
+        """The runs that `reads` of every value are not to read (`_past_the_limit`), by read and run: each one's first step."""
+        asked = {
+            (run_id, key)
+            for read in reads
+            if read.every_value
+            for run_id in read.run_ids
+            for key in read.groups
+        }
+        if not asked:
+            return {}
+        run_ids, keys = map(frozenset, zip(*asked, strict=True))
+        with self._begin(autocommit=True) as conn:
+            over = self._long_series(conn, experiment_id, keys, run_ids, over=2 * models.DEFAULT_SLICES)
+            long = {series: ends for series, ends in over.items() if series in asked}
+            past = self._past_the_limit(conn, experiment_id, long, MetricReadSettings().max_metric_values)
+        return {
+            (at, run_id): long[run_id, key][0]
+            for run_id, key in sorted(past)
+            for at, read in enumerate(reads)
+            if read.every_value and run_id in read.run_ids and key in read.groups
+        }
 
     def fetch_histograms(
         self,

@@ -97,6 +97,14 @@ _BAND = PanelInstance[pd.DataFrame, object](
         ChartInstance(chart_type=SeriesBandChart.name, parameters={"metrics": ["*"], "grid": 4, "runs": 1})
     ],
 )
+_EVERY_VALUE = PanelInstance[pd.DataFrame, object](
+    name="every value",
+    charts=[
+        ChartInstance(
+            chart_type=SeriesBandChart.name, parameters={"metrics": ["loss"], "every_value": True, "runs": 12}
+        )
+    ],
+)
 _LOADS: dict[str, Callable[[PostgresStore, int], object]] = {
     "the band of every metric": lambda s, e: fetch_panel_data(s, e, _BAND, run_ids=None),
     "the latest of a metric pattern": lambda s, e: fetch_panel_data(s, e, _PATTERN_TABLE, run_ids=None),
@@ -130,6 +138,7 @@ _SHOWN_LOADS: dict[str, Callable[[PostgresStore, int, frozenset[int]], object]] 
     "a panel of bars of the latest": lambda s, e, shown: fetch_panel_data(s, e, _RUN_SUMMARIES[0], shown),
     "a table of every metric's mean": lambda s, e, shown: fetch_panel_data(s, e, _RUN_SUMMARIES[1], shown),
     "a panel of lines": lambda s, e, shown: fetch_panel_data(s, e, _LINES, shown),
+    "a panel of every value": lambda s, e, shown: fetch_panel_data(s, e, _EVERY_VALUE, shown),
 }
 
 
