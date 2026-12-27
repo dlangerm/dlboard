@@ -52,6 +52,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 * **A Plotly chart no longer flashes white on a dark page as it is drawn**, nor takes less room until it is.
 * **A line or bar chart has a gridline at every label of its value axis.**
   Some were left out, and which ones depended on the chart drawn before it.
+* **The client asks for structlog 23.2 or later.**
+  It said 23.1 was enough, with which `dlboard.client.run` could not be imported.
 
 ## [0.29.1] - 2026-12-19
 

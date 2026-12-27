@@ -202,6 +202,13 @@ jobs:
           }}
           -r client/pyproject.toml --extra otel ${{ matrix.pin }}
       - run: uv pip install --python client-venv/bin/python --no-deps dist/*.whl
+      # A training loop starts at `dlboard.client.run`, which `client-compat` does not import: a run has to work at the floors.
+      - run: >
+          client-venv/bin/python -c
+          "from dlboard.client.run import init;
+          run = init('floors', server_url='file:///tmp/floors'); run.log_metrics({'loss':
+          1.0}, step=0); run.finish()"
+          && grep -rq loss /tmp/floors
       - run: client-venv/bin/python tools/check_client_tracing.py
       # Then the `otel-grpc` extra at the same floor, over OTLP/gRPC to a stub gRPC collector (#300).
       - run: >
