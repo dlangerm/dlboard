@@ -176,8 +176,15 @@ def left_out_column(metric: str) -> str:
 
 
 def metric_of_column(column: str) -> str:
-    """The metric a panel-dataframe column of a metric is of: its own name, unless it is of the metric's slices."""
-    return column.split("__", 2)[2] if column_kind(column) is ColumnKind.SLICE else column
+    """
+    The metric a panel-dataframe column of a metric is of: its own name, unless it is of the metric's slices.
+
+    A metric stored before `slice__` was reserved can start with it too, and is of itself.
+    """
+    if column_kind(column) is not ColumnKind.SLICE:
+        return column
+    _, _, *metric = column.split("__", 2)
+    return metric[0] if metric else column
 
 
 def artifact_column(key: str) -> str:
