@@ -288,6 +288,7 @@ See [client.md](client.md).
 | `DLBOARD_SYSTEM_METRICS_INTERVAL_S` | `1` | Seconds between samples, at least 0.1. More often costs a little memory, not rows. |
 | `DLBOARD_SYSTEM_METRICS_WINDOW_S` | `300` | Seconds of samples logged at once: their mean, their lowest and highest, and their quartiles. A run starts with shorter windows, and is there once it is four of them old. This is what sets how many rows a run logs. |
 | `DLBOARD_SYSTEM_METRICS_GPU` | `true` | Sample NVIDIA GPUs through NVML, when the `gpu` extra is installed. |
+| `DLBOARD_SAMPLES_WINDOW_S` | `300` | Seconds of what a script gives `run.log_samples` that are logged at once, at least 1. A run starts with shorter windows, as above. See [client.md](client.md). |
 | `DLBOARD_CONSOLE_ENABLED` | `true` | Capture what the script writes to `sys.stdout` and `sys.stderr` into the run. See [client.md](client.md). |
 | `DLBOARD_CONSOLE_INTERVAL_S` | `30` | Seconds between chunks: also how much of a run's last output a `kill -9` can cost. |
 | `DLBOARD_CONSOLE_CHUNK_KB` | `256` | A chunk is cut sooner once this much is waiting. |

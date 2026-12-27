@@ -18,6 +18,10 @@ pulls that section's body into the GitHub release notes and publishes both distr
   So a chart of a metric logged often, over a long run, shows its lowest and its highest, however few steps it draws: with several runs or groups, as a thin line at each.
   Of runs that logged more than 500,000 values of a metric together (`DLBOARD_MAX_METRIC_VALUES`), it draws the newest that fit, says how many it left out, and names them.
   A band draws up to 12 runs and 200 steps, where it was 3 and 64.
+* **`log_samples` logs what is measured too often to keep: what the samples of each window of time came to.**
+  `run.log_samples({"train/step_time": seconds}, step)` can be called on every batch of a run that lasts for days: each metric is logged once per window, as its mean, its lowest and highest and its quartiles, as system metrics are, and drawn as they are.
+  `DLBOARD_SAMPLES_WINDOW_S` sets how long a window is (five minutes unless you set it), apart from the system metrics', and it works with those off.
+  `log_metrics` still keeps every value it is given.
 
 ### Changed
 
