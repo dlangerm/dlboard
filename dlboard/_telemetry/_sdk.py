@@ -42,13 +42,20 @@ if TYPE_CHECKING:
 _FLUSH_TIMEOUT_MS: Final = 5000
 """How long `flush` may wait for the collector: a down endpoint must not hold up a shutdown."""
 
-_KINDS: Final = {
-    traces.SpanKind.INTERNAL: trace.SpanKind.INTERNAL,
-    traces.SpanKind.CLIENT: trace.SpanKind.CLIENT,
-    traces.SpanKind.SERVER: trace.SpanKind.SERVER,
-    traces.SpanKind.PRODUCER: trace.SpanKind.PRODUCER,
-    traces.SpanKind.CONSUMER: trace.SpanKind.CONSUMER,
-}
+
+def _sdk_kind(kind: traces.SpanKind) -> trace.SpanKind:
+    """OpenTelemetry's own `kind`."""
+    match kind:
+        case traces.SpanKind.INTERNAL:
+            return trace.SpanKind.INTERNAL
+        case traces.SpanKind.CLIENT:
+            return trace.SpanKind.CLIENT
+        case traces.SpanKind.SERVER:
+            return trace.SpanKind.SERVER
+        case traces.SpanKind.PRODUCER:
+            return trace.SpanKind.PRODUCER
+        case traces.SpanKind.CONSUMER:
+            return trace.SpanKind.CONSUMER
 
 
 def make_exporter() -> SpanExporter:
@@ -156,7 +163,7 @@ class Traces:
         span = self.tracer.start_span(
             name,
             context=parent_context,
-            kind=_KINDS[kind],
+            kind=_sdk_kind(kind),
             attributes=None if attributes is None else dict(attributes),
             links=[
                 Link(trace.get_current_span(extract(link, Context())).get_span_context())

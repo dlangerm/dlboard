@@ -61,11 +61,15 @@ class LeftoverKind(StrEnum):
     TASK = "task"
 
 
-_LABELS: Final = {
-    LeftoverKind.WORK: "Work items",
-    LeftoverKind.SETTING: "Settings",
-    LeftoverKind.TASK: "Task record",
-}
+def _label(kind: LeftoverKind) -> str:
+    """What the page calls leftovers of `kind`."""
+    match kind:
+        case LeftoverKind.WORK:
+            return "Work items"
+        case LeftoverKind.SETTING:
+            return "Settings"
+        case LeftoverKind.TASK:
+            return "Task record"
 
 
 class _DeleteButton(TriggeredId):
@@ -135,7 +139,7 @@ def drop_leftover(app: Dash, store: DataStore[...], tasks: TaskStore, kind: Left
 def _row(found: Leftover) -> Component:
     return dmc.TableTr(
         [
-            dmc.TableTd(_LABELS[found.kind]),
+            dmc.TableTd(_label(found.kind)),
             dmc.TableTd(dmc.Text(found.name, ff="monospace", size="sm")),
             dmc.TableTd(f"{found.count:,}"),
             dmc.TableTd(
@@ -227,7 +231,7 @@ def register_leftovers_tab(app: Dash, tabs: ValueId[Any]) -> None:
         asked = require_triggered_id(_DeleteButton)
         what = dmc.Text(
             [
-                f"{_LABELS[asked.kind]} named ",
+                f"{_label(asked.kind)} named ",
                 dmc.Code(asked.name),
                 (
                     " will be deleted for good. If a server of this deployment still has the plugin they are its, "
@@ -265,5 +269,5 @@ def register_leftovers_tab(app: Dash, tabs: ValueId[Any]) -> None:
             dropped = drop_leftover(app_, store, tasks, asked.kind, asked.name)
         except PermissionError as refused:
             return False, dmc.Alert(str(refused), title="Not deleted", color="red", variant="light")
-        done = f"Deleted {dropped:,} of {_LABELS[asked.kind].lower()} {asked.name}."
+        done = f"Deleted {dropped:,} of {_label(asked.kind).lower()} {asked.name}."
         return False, _render(leftovers(app_, store, tasks), done=done)

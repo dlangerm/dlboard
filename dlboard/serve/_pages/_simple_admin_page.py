@@ -255,12 +255,17 @@ def _render_trash(store: DataStore[...], tasks: TaskStore) -> Component:
     return dmc.Stack(sections, gap="lg")
 
 
-_AUDIT_ACTION_COLORS: dict[models.AuditAction, str] = {
-    models.AuditAction.SOFT_DELETE: "orange",
-    models.AuditAction.RESTORE: "teal",
-    models.AuditAction.PURGE: "red",
-    models.AuditAction.MERGE: "blue",
-}
+def _audit_action_color(action: models.AuditAction) -> str:
+    """The color of an `action`'s badge."""
+    match action:
+        case models.AuditAction.SOFT_DELETE:
+            return "orange"
+        case models.AuditAction.RESTORE:
+            return "teal"
+        case models.AuditAction.PURGE:
+            return "red"
+        case models.AuditAction.MERGE:
+            return "blue"
 
 
 def _format_audit_details(details: str) -> str:
@@ -282,7 +287,7 @@ def _audit_log_row(entry: AuditLogEntry) -> Component:
             dmc.TableTd(
                 dmc.Badge(
                     entry.action.value.replace("_", " "),
-                    color=_AUDIT_ACTION_COLORS[entry.action],
+                    color=_audit_action_color(entry.action),
                     variant="light",
                     size="sm",
                 )
