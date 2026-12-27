@@ -81,6 +81,8 @@ def _smoothed(
     slice's end is that and the sum up to the slice before it, faded by as many values as this one has.
     """
     known, series = np.unique(series, return_inverse=True)
+    # A step logged since the slices were cut can be in one before the first.
+    at = at - at.min()
     shape = (int(at.max()) + 1, len(known))
     counts, total, weight = np.zeros(shape), np.zeros(shape), np.zeros(len(known))
     counts[at, series], total[at, series], weight[series] = count, weighed, smoothing
@@ -110,7 +112,8 @@ def sliced_rows(
     another has).
 
     Two a slice, at its first step and its last, within the steps its series logged (`ends`, by run and key):
-    so no slice says it holds steps past them.
+    so no slice says it holds steps past them. A slice of what a run logged since its `ends` were read is past
+    them whole, and is at the step of it that is nearest: always two rows, neither another slice's.
     """
     sums = [f"sum {n}" for n in range(max(len(weights) for weights in smoothings.values()))]
     frame = pd.DataFrame(rows, columns=[*SliceRow._fields, *sums])
@@ -122,7 +125,8 @@ def sliced_rows(
     cut = np.array([slices[key] for _, key in known])[series]
     starts: np.ndarray = cut[:, 0] + at * cut[:, 1]
     ends_at: np.ndarray = starts + cut[:, 1] - 1
-    first, last = np.maximum(starts, logged[:, 0]), np.minimum(ends_at, logged[:, 1])
+    first = np.clip(logged[:, 0], starts, ends_at)
+    last = np.clip(logged[:, 1], first, ends_at)
 
     def rows(step: np.ndarray, key: pd.Series, value: pd.Series | np.ndarray, when: str) -> pd.DataFrame:
         columns = (frame["run_id"], step, key, value, frame[when])

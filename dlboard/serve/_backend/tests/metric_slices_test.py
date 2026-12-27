@@ -19,7 +19,9 @@ from dlboard import models
 from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend, recorded_statements
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
+
+    import sqlalchemy as sa
 
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
     from dlboard.serve._backend._metric_frame import MetricFrame
@@ -313,3 +315,50 @@ def test_a_deleted_runs_long_series_is_not_read(
     frame = store.fetch_metric_slices(experiment, models.MetricSlicing(slices=_SLICES), run_ids=None)
 
     assert set(frame.run_id) == {kept}
+
+
+@pytest.mark.parametrize(
+    "arrived",
+    [pytest.param(range(64, 100), id="as the run trains on"), pytest.param(range(-70, 0), id="backfilled")],
+)
+def test_what_is_logged_while_a_long_series_is_read_is_whole_slices_of_its_own(
+    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch, arrived: Iterable[int]
+) -> None:
+    """A chart pairs each slice's first step with its last (`line_chart`), however far its series has got since."""
+    experiment, runs = _logged(
+        store, experiment_id, [(0, step, "loss", float(step)) for step in range(64)], runs_of_it=1
+    )
+    past_the_limit = store._past_the_limit
+
+    def log_more(
+        conn: sa.Connection, of: int, long: Mapping[tuple[int, str], tuple[int, int]], limit: int
+    ) -> set[tuple[int, str]]:
+        store.log_metrics(
+            models.LoggedMetrics(
+                metrics={"loss": float(step)},
+                step=step,
+                experiment_id=experiment,
+                run_id=runs[0],
+                timestamp_utc=_START.add(days=1, seconds=step),
+            )
+            for step in arrived
+        )
+        return past_the_limit(conn, of, long, limit)
+
+    monkeypatch.setattr(store, "_past_the_limit", log_more)
+    average = models.slice_average_column("loss", 0.6)
+    slicing = models.MetricSlicing(
+        slices=_SLICES, averages=frozenset({models.SliceAverage(frozenset({"loss"}), 0.6)})
+    )
+
+    frame = store.fetch_metric_slices(experiment, slicing, run_ids=None).to_frame()
+
+    starts = frame.loc[frame[models.slice_low_column("loss")].notna(), "step"].tolist()
+    ends = frame.loc[frame["loss"].notna(), "step"].tolist()
+    assert len(starts) == len(ends)
+    assert all(start <= end for start, end in zip(starts, ends, strict=True))
+    assert all(end < start for end, start in zip(ends[:-1], starts[1:], strict=True))
+    # SQLite reads all of it as it stood at first, and Postgres each statement as it stands by then.
+    logged = sorted(step for step in {*range(64), *arrived} if step <= frame["loss"].max())
+    curve = pd.Series(logged, dtype=float).ewm(alpha=0.4, adjust=True).mean()
+    assert frame[average].dropna().iloc[-1] == pytest.approx(curve.iloc[-1])

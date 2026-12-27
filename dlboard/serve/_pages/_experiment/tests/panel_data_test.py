@@ -812,3 +812,20 @@ def test_a_live_update_asks_the_database_as_often_of_many_charts_as_of_one(
         return len(statements)
 
     assert asked(5) == asked(1) > 0
+
+
+def test_a_metric_stored_before_its_name_was_reserved_does_not_fail_its_panel(
+    store: SQLLiteStore, experiment_id: int
+) -> None:
+    run = store.create_run(models.NewRun(experiment_id=experiment_id))
+    for key in ("loss", "slice__old"):
+        # As an earlier release let it be logged.
+        old = models.LoggedMetrics.model_construct(
+            metrics={key: 1.0}, step=0, experiment_id=experiment_id, run_id=run.id, timestamp_utc=_TS
+        )
+        store.log_metrics([old])
+    everything = ChartInstance[Any, Any](chart_type="line", parameters={"metrics": ["*"], "x_axis": "step"})
+
+    df = _frame(store, experiment_id, PanelInstance[Any, Any](name="p", charts=[everything]))
+
+    assert df["loss"].tolist() == [1.0]

@@ -32,10 +32,12 @@ from dlboard.serve._pages._experiment._page_edits import (
     fetch_open_panel_dataframes,
     refresh_chart_bodies,
 )
-from dlboard.serve._pages._experiment._paging import Paging
+from dlboard.serve._pages._experiment._paging import PageSizes, Paging
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from pydantic import JsonValue
 
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
     from dlboard.serve._pages._experiment._page_edits import Redrawn
@@ -315,3 +317,52 @@ def test_a_chart_read_again_for_nothing_is_not_read_by_the_poll_after(
         for at, drawn in shown.items()
     }
     assert screen.poll(moved_on)[0] == {}
+
+
+@pytest.mark.parametrize(
+    ("index", "changed"),
+    [
+        pytest.param(3, {"show_hparams": ["seed"]}, id="another hyperparameter"),
+        pytest.param(4, {"every_value": False}, id="the newest value in each cell"),
+        pytest.param(4, {"grid": 2}, id="wider cells"),
+    ],
+)
+def test_a_poll_redraws_a_chart_that_someone_set_to_read_the_same_series_another_way(
+    store: SQLLiteStore, experiment_id: int, index: int, changed: dict[str, JsonValue]
+) -> None:
+    run = store.create_run(models.NewRun(experiment_id=experiment_id))
+    store.log_hyperparams(models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.1, "seed": 1}))
+    for step in range(8):
+        _apply(store, [run], _Log(0, "loss", step, float(step)), at=step)
+    screen = _Screen.of(store, experiment_id)
+    shown = screen.drawn()
+    (panel,) = screen.page.panels
+    chart = panel.charts[index]
+    charts = list(panel.charts)
+    charts[index] = chart.model_copy(update={"parameters": {**chart.parameters, **changed}})
+    screen.page = screen.page.model_copy(update={"panels": [panel.model_copy(update={"charts": charts})]})
+
+    _, redrawn = screen.poll(shown)
+
+    assert [i for i, body in enumerate(redrawn.bodies) if body is not no_update] == [index]
+
+
+def test_a_page_load_reads_the_histograms_of_as_many_runs_as_the_viewer_sees_on_a_page(
+    store: SQLLiteStore, experiment_id: int
+) -> None:
+    """As a poll of it does, which would otherwise redraw it with more of them."""
+    runs = [
+        store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(PageSizes().charts + 2)
+    ]
+    for at in range(len(runs)):
+        _apply(store, runs, _Save(at, "loss", 0), at)
+    page = _Screen.of(store, experiment_id).page
+    page = page.model_copy(update={"panels": [PanelInstance[Any, Any](name="p", charts=[_CHARTS[5]])]})
+    store.update_page(page)
+
+    frames = panel_data.panel_frames(
+        store, page, Paging(sizes=PageSizes(charts=24), open_panels=("p",)), ["p"]
+    )
+
+    read = frames["p"].for_chart(_CHARTS[5])[models.histogram_column("loss")].notna()
+    assert read.sum() == len(runs)

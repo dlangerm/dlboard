@@ -385,7 +385,8 @@ def panel_frames(
     """
     scope = page_scope(store, page, paging.hidden, paging.focus)
     experiments = experiment_names(store, scope)
-    reads = ExperimentReads(store)  # each experiment's metric names and run names, read once for every panel
+    # Each experiment's metric names and run names, read once for every panel.
+    reads = ExperimentReads(store, paging.sizes.charts)
     wanted = frozenset(names)
     shown = [
         panel.model_copy(update={"charts": [panel.charts[i] for i in indexes]})
@@ -890,6 +891,33 @@ def _stamped_request(chart: models.ChartInstance[Any, Any]) -> models.DataReques
     return request if marked else None
 
 
+type _Asked = (
+    models.DataRequest
+    | models.SeriesBandRequest
+    | models.ArtifactWindow
+    | models.MetricReductions
+    | frozenset[str]
+    | frozenset[models.SeriesBandRequest]
+    | frozenset[models.ArtifactWindow]
+)
+"""A `DataRequest`, and each part of one that JSON has no form for."""
+
+
+def _described(asked: _Asked) -> str:
+    """`asked` as text that is the same in every process: a set has no order of its own, so its parts are sorted."""
+
+    def as_json(part: _Asked) -> list[str] | dict[str, Any]:
+        match part:
+            case frozenset():
+                return sorted(_described(one) if not isinstance(one, str) else one for one in part)
+            case models.MetricReductions():
+                return part.model_dump(mode="json")
+            case _:
+                return vars(part)
+
+    return json.dumps(asked, default=as_json, sort_keys=True)
+
+
 def _marked_columns(request: models.DataRequest, known_keys: Collection[str]) -> set[str]:
     """The metrics whose marks say whether what `request` reads has changed: those it draws, or spreads."""
     drawn = _metric_columns(request, known_keys) or set[str]()
@@ -952,9 +980,9 @@ def chart_stamps(
     What says, without reading it, whether the data of each of `charts` has changed: a hash, by the chart's id.
 
     A live update asks this of every chart on screen before it reads any, as reading a chart of long series
-    only to find it unchanged costs as much as drawing it. It covers all a frame is made of: how far each of
-    its series has been written (`DataStore.series_marks`, `artifact_family_marks`), and the names and
-    hyperparameters of its runs. It must be taken *before* the data is read, so what is logged between the two
+    only to find it unchanged costs as much as drawing it. It covers all a frame is made of: what the chart
+    asks for, which someone else can have changed, how far each of its series has been written
+    (`DataStore.series_marks`, `artifact_family_marks`), and the names and hyperparameters of its runs. It must be taken *before* the data is read, so what is logged between the two
     makes it differ next time. It can differ where nothing drawn has (a batch sent twice), which
     `chart_data_fingerprint` settles once the data is read.
 
@@ -967,9 +995,7 @@ def chart_stamps(
     limit = HistoryLimitSettings().max_history_metrics
     # Each is hashed as it is read, so none of what is read is kept.
     hashes = {
-        request: hashlib.blake2b(
-            json.dumps(request.reductions.model_dump(mode="json"), sort_keys=True).encode(), digest_size=16
-        )
+        request: hashlib.blake2b(_described(request).encode(), digest_size=16)
         for request in requests.values()
     }
     for experiment_id, run_ids in sorted(scope.items()):
