@@ -31,6 +31,7 @@ from dlboard.serve._backend._auth import (
 from dlboard.serve._backend._compression import install_compression
 from dlboard.serve._backend._data_store import get_data_store, get_system_data_store
 from dlboard.serve._backend._installed_plugins import set_installed_plugins
+from dlboard.serve._backend._metric_read_settings import warn_of_retired_settings
 from dlboard.serve._backend._sql_store_base import SQLStoreBase
 from dlboard.serve._backend._startup_checks import add_startup_check, run_startup_checks
 from dlboard.serve._backend._theme import get_theme
@@ -262,6 +263,7 @@ def app(plugins: list[models.PluginProtocol], *, url_prefix: str = "") -> Dash:
     # Last, so a plugin's check sees the app exactly as it will serve -- every plugin plugged, the gate installed.
     add_startup_check(_app, _check_stored_timestamps)
     run_startup_checks(_app)
+    warn_of_retired_settings()
     return _app
 
 

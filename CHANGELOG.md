@@ -71,18 +71,19 @@ pulls that section's body into the GitHub release notes and publishes both distr
   A smoothed line is the same curve as before, over every value logged, and a grouped chart draws its runs' true mean in each slice.
   On such a line a point stands for a slice, so the hover card gives the range of its values and the steps it spans rather than one value at one step.
   A run of 500 values or fewer is drawn as before.
-  No line chart is drawn from a sample any more, so its "read sample size" setting is gone (a chart saved with one loads as before), and `DLBOARD_SAMPLE_METRICS_OVER` and `DLBOARD_METRIC_SAMPLE_SIZE` do nothing now.
+  No line chart is drawn from a sample any more, so its "read sample size" setting is gone (a chart saved with one loads as before), and `DLBOARD_SAMPLE_METRICS_OVER` and `DLBOARD_METRIC_SAMPLE_SIZE` do nothing now: the server logs a warning if either is set.
   Of runs that logged more than 500,000 values of a metric together (`DLBOARD_MAX_METRIC_VALUES`), a chart draws the newest that fit, says how many it left out, and names them.
   A line against another metric, or with `sample` off, reads every value of both as before, and now has the same limit.
   On a log axis, a smoothed line is now smoothed over every value, the ones at or below 0 included, so it is the curve a linear axis shows.
   A panel's series bands are read together, where each chart of one used to be three queries of its own.
-  A `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_metric_slices`, and a `fetch_series_bands` in place of its `fetch_series_band`; and no metric may be logged under a name that starts with `slice__`.
+  A `DataStore` plugin not built on `SQLStoreBase` needs a `fetch_metric_slices`, and a `fetch_series_bands` in place of its `fetch_series_band`; and no metric may be logged under a name that starts with `slice__` or `histogram_logged__`.
 
 ### Fixed
 
 * **A run that starts while an experiment is open no longer hides another at the end of the run list.**
   The list kept the height it was opened at, so each new run pushed one out of sight until the page was loaded again.
 * **A Plotly chart no longer flashes white on a dark page as it is drawn**, nor takes less room until it is.
+* **The colors to pin a run in open over its row, not past the end of the window**, for a run low in the list.
 * **A line or bar chart has a gridline at every label of its value axis.**
   Some were left out, and which ones depended on the chart drawn before it.
 * **The client asks for structlog 23.2 or later.**
