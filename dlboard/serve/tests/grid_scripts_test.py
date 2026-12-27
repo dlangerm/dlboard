@@ -14,6 +14,7 @@ from dlboard.serve._grid import (
     CHOICE_RENDERER,
     EYE_HEADER,
     EYE_RENDERER,
+    GRID_CELL_COMPONENTS_CSS,
     GRID_CELL_COMPONENTS_JS,
     GRID_FORMATTERS_JS,
     KEY_PICKER_EDITOR,
@@ -334,6 +335,26 @@ def test_a_rows_menu_stays_open_as_its_cell_is_redrawn_and_closes_on_escape(scri
 
     assert page.locator(".dl-row-menu").count() == 0
     assert page.get_by_label("Actions on this run").get_attribute("aria-expanded") == "false"
+
+
+@pytest.mark.parametrize(
+    ("renderer", "opened_from", "popup"),
+    [(PINS_RENDERER, ".dl-pins", ".dl-pin-editor"), (ROW_MENU_RENDERER, "[aria-haspopup]", ".dl-row-menu")],
+)
+@pytest.mark.parametrize("edge", ["top", "bottom"])
+def test_a_cells_popup_opens_within_the_window_from_a_row_at_either_end_of_it(
+    script_page: ScriptPage, renderer: str, opened_from: str, popup: str, edge: str
+) -> None:
+    page = script_page.page
+    page.add_style_tag(path=GRID_CELL_COMPONENTS_CSS)
+    page.add_style_tag(content=f"body > div:first-child {{ position: fixed; {edge}: 0; left: 200px }}")
+    data = {"run_id": 4, "_tags": ["best", "worst"]}
+    offered = [RunAction.TAG, RunAction.KEEP, RunAction.DELETE]
+    _render(script_page, renderer, value=[_RED], colors=_COLORS, data=data, offered=offered)
+
+    page.locator(opened_from).dispatch_event("click")
+
+    expect(page.locator(popup)).to_be_in_viewport(ratio=1)
 
 
 @pytest.mark.parametrize(

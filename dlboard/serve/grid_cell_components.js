@@ -337,6 +337,16 @@ const useDismiss = (anchor, selector, onClose) =>
     }, [anchor, onClose]);
 
 /**
+ * Where a cell's popup opens, given the `box` of the element it opens from: under it, or over it in the lower half of the
+ * window, where a list's last rows would have it past the window's end.
+ * @param {DOMRect} box
+ */
+const besideRow = (box) =>
+    box.bottom > window.innerHeight / 2
+        ? { bottom: window.innerHeight - box.top + 4 }
+        : { top: box.bottom + 4 };
+
+/**
  * The colours a run can be pinned in, to toggle. A colour you pinned the run in is filled and one you did not is not; a
  * colour someone else pinned is marked, and its tooltip says who. Closes on a click outside it, or Escape.
  * @param {{
@@ -356,7 +366,7 @@ const DlboardPinEditor = (props) => {
             "div",
             {
                 className: "dl-pin-editor",
-                style: { top: box.bottom + 4, left: Math.max(box.left - 60, 4) },
+                style: { ...besideRow(box), left: Math.max(box.left - 60, 4) },
                 // A portal's events bubble through the React tree, to the cell it opened from, which would toggle it shut again.
                 onClick: (/** @type {React.MouseEvent} */ event) => event.stopPropagation(),
             },
@@ -492,7 +502,7 @@ const DlboardRowMenuItems = (props) => {
                 className: "dl-row-menu",
                 role: "menu",
                 ref: menu,
-                style: { top: box.bottom + 4, right: Math.max(window.innerWidth - box.right, 4) },
+                style: { ...besideRow(box), right: Math.max(window.innerWidth - box.right, 4) },
                 // A portal's events bubble through the React tree, to the cell it opened from, which would toggle it shut again.
                 onClick: (/** @type {React.MouseEvent} */ event) => event.stopPropagation(),
             },
