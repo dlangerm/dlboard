@@ -68,8 +68,9 @@ def run_grid(  # noqa: PLR0913 -- a run list's columns, rows, selection and swat
     A column follows them for each hyperparameter or metric of `values` (`_columns.value_column_def`); past those that fit, the
     grid scrolls sideways.
 
-    Sized to fit its rows (header included, and room for the empty-table overlay), shrunk to the height the sidebar has left
-    under what is above it (`_shell.css`), past which it scrolls -- and since it isn't `autoHeight`, ag-grid then only renders
+    Sized to fit its rows (header included, and room for the empty-table overlay), as they come and go
+    (`apply_row_updates.js` keeps `--dl-run-rows`), shrunk to the height the sidebar has left under what is above it
+    (`_shell.css`), past which it scrolls -- and since it isn't `autoHeight`, ag-grid then only renders
     the rows actually in view, so a 500-run sweep costs the DOM what a 15-run one does. A run drawn in the charts has its
     color there as a dot (`swatches`).
     """
@@ -80,7 +81,7 @@ def run_grid(  # noqa: PLR0913 -- a run list's columns, rows, selection and swat
     longest = max((len(column.get("headerName") or "") for column in column_defs), default=0)
     lines = min(MAX_HEADER_LINES, max(1, math.ceil(longest / HEADER_CHARACTERS_PER_LINE)))
     frame = ROW_HEIGHT + HEADER_LINE_HEIGHT * (lines - 1) + BORDERS + (SCROLLBAR_ROOM if values else 0)
-    shown = max(len(rows), 2)
+    shown = "max(var(--dl-run-rows), 2)"
     return grid(
         # Its pins and status say more than their cells show, so its columns keep their own tooltips; the run's name,
         # which a narrow sidebar cuts off, has one too (`run_columns`).
@@ -89,8 +90,9 @@ def run_grid(  # noqa: PLR0913 -- a run list's columns, rows, selection and swat
         style={
             # Less than ag-grid's default padding a side: in a sidebar this narrow it is a third of every column.
             "--ag-cell-horizontal-padding": "8px",
-            "height": f"{frame + row_height * shown}px",
-            "minHeight": f"{frame + row_height * min(shown, MIN_SHOWN_ROWS)}px",
+            "--dl-run-rows": str(len(rows)),
+            "height": f"calc({frame}px + {row_height}px * {shown})",
+            "minHeight": f"calc({frame}px + {row_height}px * min({shown}, {MIN_SHOWN_ROWS}))",
             # Out of the sidebar there is nothing to shrink it, and a table of every row would draw every row.
             "maxHeight": "100dvh",
         },

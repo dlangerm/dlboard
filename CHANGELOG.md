@@ -80,6 +80,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Fixed
 
+* **A run that starts while an experiment is open no longer hides another at the end of the run list.**
+  The list kept the height it was opened at, so each new run pushed one out of sight until the page was loaded again.
 * **A Plotly chart no longer flashes white on a dark page as it is drawn**, nor takes less room until it is.
 * **A line or bar chart has a gridline at every label of its value axis.**
   Some were left out, and which ones depended on the chart drawn before it.

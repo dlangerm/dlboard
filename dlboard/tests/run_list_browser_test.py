@@ -319,6 +319,10 @@ def test_a_run_that_starts_is_added_to_the_list_without_drawing_it_again(
 
     expect(rows).to_have_count(4, timeout=8000)
     expect(rows.filter(has_text=started.name or f"Run {started.id}")).to_have_count(1)
+    for run in (*runs, started):  # the list grew by a row, rather than push one under its edge
+        expect(grid.locator(f".ag-center-cols-container .ag-row[row-id='{run.id}']")).to_be_in_viewport(
+            ratio=0.9
+        )
     expect(grid.locator(_HEADER)).to_have_attribute("aria-sort", "ascending")
     expect(rows.filter(has_text=picked).locator(_CHECKBOX)).to_be_checked()
     assert grid.locator(".ag-root-wrapper").get_attribute("data-marker") == "untouched"

@@ -24,6 +24,10 @@ function applyRowUpdates(update) {
             (api) => {
                 if (update.replace) {
                     api.setGridOption("rowData", update.replace);
+                    // The list is as tall as its rows (`_table.py`): one more must not push another under its edge.
+                    document
+                        .getElementById(update.grid)
+                        ?.style.setProperty("--dl-run-rows", String(update.replace.length));
                     // A cell is drawn again only if what it shows changed, and a name's link is drawn from fields it does not show
                     // (the view it opens in): so they all are, whatever the rows changed in.
                     api.refreshCells({ force: true });
