@@ -40,8 +40,8 @@ NAME_MIN_WIDTH: Final = 160
 VALUE_MIN_WIDTH: Final = 80
 """A hyperparameter's or metric's column: past this the columns scroll sideways rather than squeeze it further."""
 STATUS_WIDTH: Final = 32
-ROW_MENU_WIDTH: Final = 32
 """A mark of how the run ended (`_status_look`), which leaves the name the room "✕ 1h 2m" took; its hint says how long."""
+ROW_MENU_WIDTH: Final = 32
 
 
 class _StatusLook(NamedTuple):
