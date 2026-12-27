@@ -26,6 +26,7 @@ from dlboard.models import (
     artifact_tags_column,
     histogram_column,
 )
+from dlboard.models._column_affixes import COLUMN_PREFIXES
 from dlboard.models._view import ChartInstance, ChartType, ChartTypeRegistry, ColumnKind, PanelInstance
 from dlboard.plugins.charts.console import ConsoleChart
 from dlboard.plugins.charts.file_list import FileListChart
@@ -807,18 +808,23 @@ def test_a_live_update_asks_the_database_as_often_of_many_charts_as_of_one(
         ]
         with recorded_statements(store._engine) as statements:
             panel_data.chart_stamps(
-                store, {experiment_id: frozenset({run.id})}, drawn, {}, panel_data.ExperimentReads(store)
+                store,
+                {experiment_id: frozenset({run.id})},
+                drawn,
+                {},
+                panel_data.ExperimentReads(store, page_size=12),
             )
         return len(statements)
 
     assert asked(5) == asked(1) > 0
 
 
+@pytest.mark.parametrize("reserved", COLUMN_PREFIXES)
 def test_a_metric_stored_before_its_name_was_reserved_does_not_fail_its_panel(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: int, reserved: str
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
-    for key in ("loss", "slice__old"):
+    for key in ("loss", f"{reserved}old"):
         # As an earlier release let it be logged.
         old = models.LoggedMetrics.model_construct(
             metrics={key: 1.0}, step=0, experiment_id=experiment_id, run_id=run.id, timestamp_utc=_TS

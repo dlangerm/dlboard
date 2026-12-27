@@ -852,7 +852,8 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         reach disk) that the SQL instrumentation, which only sees statements, leaves out of every trace.
 
         `autocommit`, for a block whose every statement stands alone (a call that runs one): each is its own transaction
-        where the database can (`_autocommit`), with no `BEGIN` or `COMMIT` to wait on.
+        where the database can (`_autocommit`), with no `BEGIN` or `COMMIT` to wait on. A block of several has to hold
+        whatever is written between them, which SQLite, reading them all from one snapshot, never shows.
         """
         with self._engine.connect() as conn:
             alone = autocommit and self._autocommit(conn)

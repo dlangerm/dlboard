@@ -150,10 +150,10 @@ class ExperimentReads:
     """
 
     store: DataStore[...]
-    page_size: int = models.DEFAULT_RENDER_CONTEXT.page_size
+    page_size: int
     """
     How many runs a chart with a plot for each draws at once (`RenderContext.page_size`): the newest that many
-    are read.
+    are read. The viewer's, so it has no default to fall back on unnoticed.
     """
     _keys: dict[int, list[str]] = field(default_factory=dict)
     _names: dict[tuple[int, frozenset[int] | None], pd.DataFrame] = field(default_factory=dict)
@@ -430,7 +430,7 @@ def scope_panel_data(
     of that experiment: how many experiments there are is bounded by how many runs a page draws. `names` are those of
     `experiment_names`, which a caller drawing several panels reads once and passes to each, as it does `reads`.
     """
-    reads = ExperimentReads(store) if reads is None else reads
+    reads = ExperimentReads(store, models.DEFAULT_RENDER_CONTEXT.page_size) if reads is None else reads
     parts = {
         experiment_id: fetch_panel_data(store, experiment_id, panel, run_ids, reads)
         for experiment_id, run_ids in scope.items()
@@ -514,7 +514,7 @@ def fetch_panel_data(
 
     What does not depend on the panel is read through `reads`, which a caller drawing several panels shares among them.
     """
-    reads = ExperimentReads(store) if reads is None else reads
+    reads = ExperimentReads(store, models.DEFAULT_RENDER_CONTEXT.page_size) if reads is None else reads
     requests = [chart.data_request() for chart in panel.charts]
     # A chart that reads windows of its artifacts has them read apart, at the windows' steps alone.
     shared = [r for r in requests if not r.artifact_windows]
