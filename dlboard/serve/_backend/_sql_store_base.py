@@ -86,15 +86,6 @@ _STRIDE_DOUBLINGS: Final = 32
 """How many powers of two `fetch_histograms` can thin by: far more steps than any run will ever log."""
 
 
-_SUMMARIES: Final[
-    Mapping[models.MetricReduction, Callable[[sa.ColumnElement[Any]], sa.ColumnElement[Any]]]
-] = {
-    models.MetricReduction.MIN: sa.func.min,
-    models.MetricReduction.MAX: sa.func.max,
-    models.MetricReduction.MEAN: sa.func.avg,
-}
-"""What each `MetricReduction` that summarizes a whole series is, in SQL."""
-
 _STEPS_AT_ONCE: Final = 20_000
 """How many steps of runs one statement of `fetch_artifacts_at` names: about 400 KB of it (see `_named`)."""
 
@@ -520,13 +511,17 @@ def _runs_among(
     return [] if run_ids is None else [column.in_(run_ids)]
 
 
-_TRASHABLE: Final[Mapping[models.EntityType, type[BaseModel]]] = {
-    models.EntityType.PROJECT: models.Project,
-    models.EntityType.EXPERIMENT: models.Experiment,
-    models.EntityType.RUN: models.Run,
-    models.EntityType.ARTIFACT: models.Artifact,
-}
-"""The table each kind of entity the Trash holds is in."""
+def _trashable(kind: models.EntityType) -> type[BaseModel]:
+    """The model of the table that entities of `kind` are in, each of which the Trash can hold."""
+    match kind:
+        case models.EntityType.PROJECT:
+            return models.Project
+        case models.EntityType.EXPERIMENT:
+            return models.Experiment
+        case models.EntityType.RUN:
+            return models.Run
+        case models.EntityType.ARTIFACT:
+            return models.Artifact
 
 
 type _LastSteps = Mapping[tuple[int, int, str], int]
@@ -1930,8 +1925,12 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 rows = self._metric_ends(experiment_id, keys, run_ids, latest=True)
             case models.MetricReduction.FIRST:
                 rows = self._metric_ends(experiment_id, keys, run_ids, latest=False)
-            case models.MetricReduction.MIN | models.MetricReduction.MAX | models.MetricReduction.MEAN:
-                rows = self._metric_summaries(experiment_id, keys, run_ids, _SUMMARIES[reduction])
+            case models.MetricReduction.MIN:
+                rows = self._metric_summaries(experiment_id, keys, run_ids, sa.func.min)
+            case models.MetricReduction.MAX:
+                rows = self._metric_summaries(experiment_id, keys, run_ids, sa.func.max)
+            case models.MetricReduction.MEAN:
+                rows = self._metric_summaries(experiment_id, keys, run_ids, sa.func.avg)
         return MetricFrame.from_rows(rows)
 
     def _metric_history(
@@ -4897,7 +4896,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def trashed_before(self, entity_type: models.EntityType, cutoff: datetime, *, limit: int) -> list[int]:
         """What has been in the Trash since before `cutoff`, longest first, found by its partial `deleted_at` index."""
-        table = self._tables[_TRASHABLE[entity_type]]
+        table = self._tables[_trashable(entity_type)]
         rows = self._execute(
             sa.select(table.c.id)
             .where(table.c.deleted_at.is_not(None), table.c.deleted_at < cutoff)

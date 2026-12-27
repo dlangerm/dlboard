@@ -8,7 +8,7 @@ uncommitted changes (`models.RUN_CONTEXT_DIFF_KEY`), linked for download under t
 from __future__ import annotations
 
 import typing
-from typing import Any, Final
+from typing import Any
 
 import dash_mantine_components as dmc
 import pandas as pd
@@ -22,12 +22,18 @@ if typing.TYPE_CHECKING:
     import dash
     import dash_ag_grid as dag
 
-_SECTION_LABELS: Final = {
-    models.ContextSection.GIT: "Git",
-    models.ContextSection.COMMAND: "Command",
-    models.ContextSection.MACHINE: "Machine",
-    models.ContextSection.PACKAGES: "Packages",
-}
+
+def _section_label(section: models.ContextSection) -> str:
+    """What the table calls `section`."""
+    match section:
+        case models.ContextSection.GIT:
+            return "Git"
+        case models.ContextSection.COMMAND:
+            return "Command"
+        case models.ContextSection.MACHINE:
+            return "Machine"
+        case models.ContextSection.PACKAGES:
+            return "Packages"
 
 
 class RunContextSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docstrings=True):
@@ -135,7 +141,7 @@ def context_rows(parameters: RunContextSettings, runs: list[_Run]) -> list[dict[
             if parameters.only_differences and len(set(values.values())) < 2:  # noqa: PLR2004
                 continue
             label = fact.removeprefix(f"{section}/")
-            rows.append({"section": _SECTION_LABELS[section], "fact": label, **values})
+            rows.append({"section": _section_label(section), "fact": label, **values})
     return rows
 
 

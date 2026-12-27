@@ -19,11 +19,16 @@ if TYPE_CHECKING:
     from dlboard.serve._custodian._store import TaskStore
     from dlboard.serve._custodian._task import Task
 
-_OUTCOME_COLORS: dict[TaskOutcome, str] = {
-    TaskOutcome.SUCCESS: "teal",
-    TaskOutcome.FAILURE: "red",
-    TaskOutcome.HUNG: "orange",
-}
+
+def _outcome_color(outcome: TaskOutcome) -> str:
+    """The color of an `outcome`'s badge."""
+    match outcome:
+        case TaskOutcome.SUCCESS:
+            return "teal"
+        case TaskOutcome.FAILURE:
+            return "red"
+        case TaskOutcome.HUNG:
+            return "orange"
 
 
 def _ago(at: datetime | None) -> str:
@@ -46,7 +51,7 @@ def _task_row(task: Task, state: TaskState | None, *, overdue: bool) -> Componen
             dmc.TableTd(
                 dmc.Group(
                     [
-                        dmc.Badge(outcome.value, color=_OUTCOME_COLORS[outcome], variant="light", size="sm")
+                        dmc.Badge(outcome.value, color=_outcome_color(outcome), variant="light", size="sm")
                         if outcome is not None
                         else dmc.Text("not run yet", size="sm", c="dimmed"),
                         *([dmc.Badge("overdue", color="red", size="sm")] if overdue else []),
