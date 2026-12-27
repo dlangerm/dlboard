@@ -478,7 +478,9 @@ def test_a_poll_that_finds_nothing_changed_reads_no_more_for_an_experiment_that_
 
     def stamped(experiment_id: int) -> _Work:
         scope = {experiment_id: frozenset(run.id for run in store.get_runs(experiment_id, run_ids=None))}
-        return _work(store, lambda: chart_stamps(store, scope, panel.charts, {}, ExperimentReads(store)))
+        return _work(
+            store, lambda: chart_stamps(store, scope, panel.charts, {}, ExperimentReads(store, page_size=12))
+        )
 
     read_short, read_long = stamped(short), stamped(long)
 

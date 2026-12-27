@@ -100,7 +100,7 @@ class _Screen:
             ("p", i): panel_data.DrawnFrom(
                 panel_data.chart_data_fingerprint(data.for_chart(chart)), data.stamp(chart)
             )
-            for i, chart in enumerate(_CHARTS)
+            for i, chart in enumerate(self.page.panels[0].charts)
         }
 
     def poll(
@@ -113,6 +113,25 @@ class _Screen:
         read, ok = fetch_open_panel_dataframes(self.store, self.page, ids, Paging(), shown)
         assert ok
         return read, refresh_chart_bodies(ids, {"p": self.page.panels[0]}, read, shown, page_size=12)
+
+    def set_chart(self, change: _Set) -> None:
+        """Save a chart of the page with another setting, as another viewer of it can."""
+        (panel,) = self.page.panels
+        chart = panel.charts[change.index]
+        parameters = {**chart.parameters, change.setting: change.value}
+        charts = list(panel.charts)
+        charts[change.index] = chart.model_copy(update={"parameters": parameters})
+        panels = [panel.model_copy(update={"charts": charts})]
+        self.page = self.page.model_copy(update={"panels": panels})
+
+
+@dataclass(frozen=True, slots=True)
+class _Set:
+    """Someone else sets the chart (by index) to read what it reads another way."""
+
+    index: int
+    setting: str
+    value: JsonValue
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,8 +177,17 @@ class _Discard:
 
 
 type _Change = _Log | _Tune | _Delete | _Save | _Discard
+_SETTINGS = [
+    _Set(0, "x_axis", "timestamp_utc"),
+    _Set(3, "show_hparams", ["seed"]),
+    _Set(3, "aggregate", "max"),
+    _Set(4, "every_value", value=False),
+    _Set(4, "grid", 2),
+    _Set(5, "key", "lone"),
+    _Set(6, "layers", ["lone"]),
+]
 _RUN = st.integers(0, 1)
-_CHANGES = st.lists(
+_CHANGE = (
     st.builds(
         _Log,
         _RUN,
@@ -170,8 +198,7 @@ _CHANGES = st.lists(
     | st.builds(_Tune, _RUN, st.sampled_from([0.1, 0.2]))
     | st.builds(_Delete, _RUN)
     | st.builds(_Save, _RUN, st.sampled_from(["loss", "lone", "other"]), st.integers(0, 3))
-    | st.builds(_Discard, _RUN, st.integers(0, 3)),
-    max_size=6,
+    | st.builds(_Discard, _RUN, st.integers(0, 3))
 )
 
 
@@ -188,7 +215,9 @@ def _apply(store: SQLLiteStore, runs: list[models.Run], change: _Change, at: int
             )
             store.log_metrics([entry])
         case _Tune(lr=lr):
-            store.log_hyperparams(models.NewHyperParams.from_raw(run.id, run.experiment_id, {"lr": lr}))
+            store.log_hyperparams(
+                models.NewHyperParams.from_raw(run.id, run.experiment_id, {"lr": lr, "seed": lr})
+            )
         case _Delete():
             store.delete_run(run.id, store.get_or_create_user(models.Principal.unverified("admin")))
         case _Save(key=key, step=step):
@@ -224,11 +253,13 @@ def _apply(store: SQLLiteStore, runs: list[models.Run], change: _Change, at: int
 
 
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(changes=_CHANGES)
+@given(changes=st.lists(_CHANGE | st.sampled_from(_SETTINGS), max_size=6))
 @example(changes=[_Log(0, "loss", 3, 1.0), _Log(0, "loss", 1, 0.0)])  # resumed from a checkpoint
 @example(changes=[_Save(0, "loss", 3), _Save(0, "loss", 1), _Discard(0, 1), _Discard(0, 1)])
+@example(changes=[_Tune(0, 0.1), _Log(0, "loss", 0, 1.0), _Set(3, "show_hparams", ["seed"])])
+@example(changes=[*(_Log(0, "loss", step, float(step)) for step in range(4)), _Set(4, "grid", 2)])
 def test_a_poll_leaves_every_chart_as_a_page_load_would_draw_it(
-    store: SQLLiteStore, changes: list[_Change]
+    store: SQLLiteStore, changes: list[_Change | _Set]
 ) -> None:
     """
     Whatever changed, no chart is taken for unchanged that is not: the stamps never hide what the data says.
@@ -240,10 +271,13 @@ def test_a_poll_leaves_every_chart_as_a_page_load_would_draw_it(
     shown = screen.drawn()
     deleted = set[int]()
     for at, change in enumerate(changes):
-        if change.run in deleted:
+        if isinstance(change, _Set):
+            screen.set_chart(change)
+        elif change.run in deleted:
             continue
-        deleted |= {change.run} if isinstance(change, _Delete) else set()
-        _apply(store, runs, change, at)
+        else:
+            deleted |= {change.run} if isinstance(change, _Delete) else set()
+            _apply(store, runs, change, at)
 
         _, redrawn = screen.poll(shown)
         fresh = screen.drawn()
@@ -317,34 +351,6 @@ def test_a_chart_read_again_for_nothing_is_not_read_by_the_poll_after(
         for at, drawn in shown.items()
     }
     assert screen.poll(moved_on)[0] == {}
-
-
-@pytest.mark.parametrize(
-    ("index", "changed"),
-    [
-        pytest.param(3, {"show_hparams": ["seed"]}, id="another hyperparameter"),
-        pytest.param(4, {"every_value": False}, id="the newest value in each cell"),
-        pytest.param(4, {"grid": 2}, id="wider cells"),
-    ],
-)
-def test_a_poll_redraws_a_chart_that_someone_set_to_read_the_same_series_another_way(
-    store: SQLLiteStore, experiment_id: int, index: int, changed: dict[str, JsonValue]
-) -> None:
-    run = store.create_run(models.NewRun(experiment_id=experiment_id))
-    store.log_hyperparams(models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.1, "seed": 1}))
-    for step in range(8):
-        _apply(store, [run], _Log(0, "loss", step, float(step)), at=step)
-    screen = _Screen.of(store, experiment_id)
-    shown = screen.drawn()
-    (panel,) = screen.page.panels
-    chart = panel.charts[index]
-    charts = list(panel.charts)
-    charts[index] = chart.model_copy(update={"parameters": {**chart.parameters, **changed}})
-    screen.page = screen.page.model_copy(update={"panels": [panel.model_copy(update={"charts": charts})]})
-
-    _, redrawn = screen.poll(shown)
-
-    assert [i for i, body in enumerate(redrawn.bodies) if body is not no_update] == [index]
 
 
 def test_a_page_load_reads_the_histograms_of_as_many_runs_as_the_viewer_sees_on_a_page(
