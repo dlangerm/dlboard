@@ -320,6 +320,9 @@ ignore_names = [
   # `AppState.artifact_purge_progress_at` -- no longer read or written since background tasks took over purging, and
   # kept as a column until the release after next drops it (expand/contract, `docs/compatibility.md`).
   "artifact_purge_progress_at",
+  # `RetiredSettings`' fields -- environment variables that do nothing now, only ever said to be set.
+  "sample_metrics_over",
+  "metric_sample_size",
   # `ScopedSetting.updated_by` -- who last wrote a plugin's setting, recorded for an admin reading the table; no code of
   # ours reads it back, a plugin's check or its own page may.
   "updated_by",

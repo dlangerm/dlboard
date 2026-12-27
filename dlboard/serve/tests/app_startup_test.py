@@ -10,6 +10,7 @@ from structlog.testing import capture_logs
 
 from dlboard._telemetry.traces import flush
 from dlboard.serve import app as build_app
+from dlboard.serve._backend._metric_read_settings import warn_of_retired_settings
 
 if TYPE_CHECKING:
     from dash import Dash
@@ -35,3 +36,16 @@ def test_a_plugin_that_fails_to_plug_is_logged_once_as_an_error_and_fails_the_st
     assert failure["exc_info"]
     startup = next(s for s in span_exporter.get_finished_spans() if s.name == "dlboard.startup")
     assert startup.status.status_code is StatusCode.ERROR
+
+
+def test_a_setting_that_no_longer_does_anything_is_said_so_of_if_it_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DLBOARD_METRIC_SAMPLE_SIZE", "4096")
+
+    with capture_logs() as logs:
+        warn_of_retired_settings()
+
+    (warning,) = logs
+    assert warning["log_level"] == "warning"
+    assert warning["event"].startswith("DLBOARD_METRIC_SAMPLE_SIZE does nothing any more")
