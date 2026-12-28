@@ -201,9 +201,24 @@ Most have a `New*` variant (e.g. `NewExperiment`, `NewRun`) for creation payload
 Charts are plugins under `dlboard/plugins/charts/`.
 Chart rendering plugins register how a `Page`/`ChartType` gets turned into a Dash component; `_chart_autogen.py` under `serve/_pages/_experiment/` auto-generates default charts for an experiment's logged metrics.
 
+### One-way doors
+
+Resist changing the database schema and the store APIs (`DataStore`, `ArtifactStore`, `TaskStore`): a released change to either is hard to undo.
+Build a new chart, view or metric on the data models and store methods that are there.
+Change them only where doing without would be unusable, in performance or for the person using it; imperfect is not unusable, and a new feature is probably not special enough.
+
+### Changes and stacks
+
+A stack of PRs is made of single-commit PRs, each modified in place: amend its commit and restack the ones above it, rather than adding fixup commits.
+[Charcoal](https://github.com/danerwilliams/charcoal) (`ch create`, `ch modify`, `ch restack`) works this way.
+
+When asked to change something that is also done elsewhere in the codebase, never silently move on from the other places.
+Ask whether to change them too or, in the middle of a long-running task, open an issue about them.
+
 ### Code Style
 
 Always prefer strong-types, enums, literals, classes, protocols, etc. Never use stringly-typed interfaces, they are brittle and hard to maintain.
+A tuple of more than four members is a `NamedTuple`, whose fields say what each one is, a callback's return included (Dash takes it as the tuple it is).
 Rely on static analysis wherever possible, specifically ensuring codepaths can only execute deterministically (use `match` in place of multiple `if/elif` where appropritate, leave off the default case so the static analyzer can catch failures).
 Prefer end to end tests that assert behavior, not implementation.
 Don't make man-in-the-middle functions that only exist to call other functions, prefer logical breakdowns of functional units that do actual work.

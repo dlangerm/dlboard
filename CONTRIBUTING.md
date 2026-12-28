@@ -34,7 +34,7 @@ See [CLAUDE.md](CLAUDE.md) for the fuller set of architecture notes and code-sty
   CI runs the same lint, type-check, and test suites (see `.github/workflows/ci.yml`) and will fail on anything they would have caught.
 - Keep PRs small and focused on one change.
   A PR that bundles several unrelated things is harder to review and more likely to get bounced back for a split.
-- If a change is naturally a sequence of dependent steps, submit it as a stack of small PRs rather than one large one -- [`gh stack`](https://github.com/gregoryclarkwitten/gh-stack) is a good way to manage that locally.
+- If a change is naturally a sequence of dependent steps, submit it as a stack of small, single-commit PRs rather than one large one, and amend each in place -- [Charcoal](https://github.com/danerwilliams/charcoal) is a good way to manage that locally.
 - Add tests for new behavior.
   Favor an end-to-end test that asserts behavior over one that pins implementation details, and don't duplicate coverage another test already provides.
 - Where a contract fits in a sentence, state it as a [Hypothesis](https://hypothesis.readthedocs.io/) property instead of a table of cases.
