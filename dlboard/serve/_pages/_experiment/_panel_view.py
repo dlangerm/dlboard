@@ -44,6 +44,7 @@ from dlboard.serve._pages._experiment._ids import (
     ExperimentPage,
 )
 from dlboard.serve._pages._experiment._panel_actions import panel_actions_button
+from dlboard.serve._pages._experiment._panel_selection import panel_select_box
 
 _log = get_logger(__name__)
 
@@ -197,7 +198,7 @@ def _panel_placeholder() -> dmc.Skeleton:
 
 def panel_header_controls(panel: models.PanelInstance[Any, Any]) -> Component:
     """
-    Drag, add and an actions menu for one panel, hover-revealed on the panel's own header.
+    Select, drag, add and an actions menu for one panel, hover-revealed on the panel's own header.
 
     The menu holds everything used less often (suggest, rename, sync, layout, delete), and is built in
     the browser when it opens (`_panel_actions.py`), so a page of panels pays for one icon button apiece.
@@ -208,6 +209,7 @@ def panel_header_controls(panel: models.PanelInstance[Any, Any]) -> Component:
     panel_name = panel.name
     return dmc.Group(
         [
+            panel_select_box(panel_name),
             drag_handle(
                 class_name="dl-panel-drag-handle",
                 component_id=PANEL_DRAG_HANDLE.of(panel_name),

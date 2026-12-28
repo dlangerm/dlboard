@@ -18,10 +18,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Annotated, Any
 
 import dash_mantine_components as dmc
-from dash import Dash, Input, NoUpdate, Output, State, html, no_update
+from dash import Dash, Input, NoUpdate, Output, State, ctx, html, no_update
 from dash.dcc import Store
 from dash.exceptions import PreventUpdate
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from dlboard.models import PanelInstance
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
@@ -38,6 +38,7 @@ from dlboard.serve._pages._experiment._chart_settings_layers import (
     register_chart_settings,
 )
 from dlboard.serve._pages._experiment._paging import Paging
+from dlboard.serve._pages._experiment._panel_selection import DELETE_PANELS_STORE_ID, PanelsRequest
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
@@ -54,6 +55,7 @@ RENAME_PANEL_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("rename-panel-ca
 # --- delete-panel / delete-chart confirm modals ---
 DELETE_PANEL_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("delete-panel-modal")
 DELETE_PANEL_TARGET_ID: StoreId[ids.ExperimentPage] = StoreId("delete-panel-target")
+DELETE_PANEL_QUESTION_ID: DivId[ids.ExperimentPage] = DivId("delete-panel-question")
 DELETE_PANEL_CONFIRM_ID: ButtonId[ids.ExperimentPage] = ButtonId("delete-panel-confirm")
 DELETE_PANEL_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("delete-panel-cancel")
 
@@ -71,9 +73,9 @@ CHART_PANEL_MOVE_STORE_ID: StoreId[ids.ExperimentPage] = StoreId("chart-panel-mo
 
 
 class PanelReorderRequest(BaseModel, frozen=True, extra="forbid"):
-    """A completed panel drag: move `panel` to just before/after `target`."""
+    """A completed drag of panels: move `panels`, the dragged one first, to just before/after `target`."""
 
-    panel: str
+    panels: list[str] = Field(min_length=1)
     target: str
     after: bool
 
@@ -108,7 +110,7 @@ class _DeleteChartCtx(edits.EditCtx):
 
 
 class _DeletePanelCtx(edits.EditCtx):
-    target: Annotated[str | None, State(DELETE_PANEL_TARGET_ID, "data")]
+    targets: Annotated[list[str] | None, State(DELETE_PANEL_TARGET_ID, "data")]
 
 
 class _RenamePanelCtx(edits.EditCtx):
@@ -147,7 +149,7 @@ def _delete_confirm_modal(  # noqa: PLR0913
     confirm_id: ButtonId[ids.ExperimentPage],
     cancel_id: ButtonId[ids.ExperimentPage],
     title: str,
-    body: str,
+    body: dmc.Text,
 ) -> dmc.Modal:
     return dmc.Modal(
         id=modal_id,
@@ -155,7 +157,7 @@ def _delete_confirm_modal(  # noqa: PLR0913
         opened=False,
         children=[
             Store(id=target_id),
-            dmc.Text(body),
+            body,
             dmc.Group(
                 [
                     dmc.Button("Cancel", id=cancel_id, variant="default"),
@@ -177,8 +179,8 @@ def panel_control_modals() -> list[Component]:
             target_id=DELETE_PANEL_TARGET_ID,
             confirm_id=DELETE_PANEL_CONFIRM_ID,
             cancel_id=DELETE_PANEL_CANCEL_ID,
-            title="Delete this panel?",
-            body="This deletes the panel and every chart in it. This can't be undone.",
+            title="",  # says which with the question, as it opens
+            body=dmc.Text(id=DELETE_PANEL_QUESTION_ID),
         ),
         _delete_confirm_modal(
             modal_id=DELETE_CHART_MODAL_ID,
@@ -186,7 +188,7 @@ def panel_control_modals() -> list[Component]:
             confirm_id=DELETE_CHART_CONFIRM_ID,
             cancel_id=DELETE_CHART_CANCEL_ID,
             title="Delete this chart?",
-            body="This can't be undone.",
+            body=dmc.Text("This can't be undone."),
         ),
         *bulk_chart_modals(),
         chart_settings_modal(),
@@ -285,16 +287,40 @@ def _register_delete_chart(app: Dash) -> None:
         return False
 
 
+def _delete_question(panels: list[PanelInstance[Any, Any]]) -> tuple[str, str]:
+    """What the confirm modal asks before deleting `panels`: its title, and what goes with them, named as some may be off screen."""
+    if len(panels) == 1:
+        return "Delete this panel?", "This deletes the panel and every chart in it. This can't be undone."
+    charts = sum(len(p.charts) for p in panels)
+    names = ", ".join(p.name for p in panels)
+    return (
+        f"Delete {len(panels)} panels?",
+        f"This deletes {names}, and the {charts} chart{'' if charts == 1 else 's'} in them. This can't be undone.",
+    )
+
+
 def _register_delete_panel(app: Dash) -> None:
-    # --- delete panel: same shape as delete chart, above ---
+    # --- delete panels: same shape as delete chart, above, for one from its menu or the selected ones ---
     @app.callback(
         Output(DELETE_PANEL_MODAL_ID, "opened", allow_duplicate=True),
+        Output(DELETE_PANEL_MODAL_ID, "title"),
+        Output(DELETE_PANEL_QUESTION_ID, "children"),
         Output(DELETE_PANEL_TARGET_ID, "data"),
         Input(_panel_actions.PANEL_COMMAND.of(_panel_actions.PanelCommand.DELETE), "data"),
+        Input(DELETE_PANELS_STORE_ID, "data"),
+        State(ids.STATE_PAGE_STORAGE, "data"),
         prevent_initial_call=True,
     )
-    def open_delete_panel_modal(data: dict[str, Any]) -> tuple[bool, str]:
-        return True, _panel_actions.PanelCommandRequest.model_validate(data).panel
+    def open_delete_panel_modal(
+        command: dict[str, Any] | None, selection: dict[str, Any] | None, page_json: str
+    ) -> tuple[bool, str, str, list[str]]:
+        names = (
+            PanelsRequest.model_validate(selection).panels
+            if ctx.triggered_id == DELETE_PANELS_STORE_ID
+            else [_panel_actions.PanelCommandRequest.model_validate(command).panel]
+        )
+        page = page_model.BasicExperimentPage.model_validate_json(page_json)
+        return True, *_delete_question([p for p in page.panels if p.name in names]), names
 
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
@@ -305,19 +331,20 @@ def _register_delete_panel(app: Dash) -> None:
         prevent_initial_call=True,
         running=busy_while_running(DELETE_PANEL_CONFIRM_ID),
     )
-    def delete_panel(
+    def delete_panels(
         n_clicks: int, states: dict[str, Any]
     ) -> tuple[html.Div | NoUpdate, str | NoUpdate, bool]:
         delete_ctx = _DeletePanelCtx.model_validate(states)
-        panel_name = delete_ctx.target
-        if not n_clicks or not panel_name:
+        names = delete_ctx.targets
+        if not n_clicks or not names:
             raise PreventUpdate
+        deleted = set(names)
 
-        def remove_panel(panels: list[Any]) -> list[Any]:
-            return [p for p in panels if p.name != panel_name]
+        def remove(panels: list[PanelInstance[Any, Any]]) -> list[PanelInstance[Any, Any]]:
+            return [p for p in panels if p.name not in deleted]
 
         page, container = edits.commit(
-            delete_ctx.page_json, delete_ctx.paging_json, edits.PageEdit(panels=remove_panel)
+            delete_ctx.page_json, delete_ctx.paging_json, edits.PageEdit(panels=remove)
         )
         return container, page.model_dump_json(), False
 
@@ -349,7 +376,7 @@ def _register_reorder(app: Dash) -> None:
         State(ids.PANEL_PAGING_ID, "data"),
         prevent_initial_call=True,
     )
-    def reorder_panel(data: dict[str, Any] | None, page_json: str, paging_json: str) -> tuple[html.Div, str]:
+    def reorder_panels(data: dict[str, Any] | None, page_json: str, paging_json: str) -> tuple[html.Div, str]:
         if not data:
             raise PreventUpdate
         request = PanelReorderRequest.model_validate(data)
@@ -357,10 +384,10 @@ def _register_reorder(app: Dash) -> None:
             page_json,
             paging_json,
             edits.PageEdit(
-                panels=lambda panels: page_model.reorder_panel(
-                    panels, request.panel, request.target, after=request.after
+                panels=lambda panels: page_model.reorder_panels(
+                    panels, request.panels, request.target, after=request.after
                 ),
-                reveal=edits.RevealPanel(request.panel),
+                reveal=edits.RevealPanel(request.panels[0]),
             ),
         )
         return container, page.model_dump_json()

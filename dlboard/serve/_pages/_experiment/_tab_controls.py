@@ -1,5 +1,5 @@
 """
-Tabs: create one, rename the active one, and drop a panel or chart onto one that already exists.
+Tabs: create one, rename the active one, and drop panels or a chart onto one that already exists.
 
 Owns its ids, the new-tab and rename-tab modals (rendered once by the experiment page, beside the panel
 area -- see `tab_control_modals`), and the callbacks behind them. The tab bar itself, and its "New tab" and
@@ -8,13 +8,13 @@ area -- see `tab_control_modals`), and the callbacks behind them. The tab bar it
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 import dash_mantine_components as dmc
-from dash import Dash, Input, NoUpdate, Output, State, html, no_update
+from dash import Dash, Input, NoUpdate, Output, State, ctx, html, no_update
 from dash.dcc import Store
 from dash.exceptions import PreventUpdate
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from dlboard.models import PanelInstance
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
@@ -24,6 +24,7 @@ from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _panel_view as panel_view
 from dlboard.serve._pages._experiment._paging import Paging
+from dlboard.serve._pages._experiment._panel_selection import NEW_TAB_PANELS_STORE_ID, PanelsRequest
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
@@ -55,9 +56,9 @@ CHART_TAB_DROP_STORE_ID: StoreId[ids.ExperimentPage] = StoreId("chart-tab-drop-r
 
 
 class TabDropRequest(BaseModel, frozen=True, extra="forbid"):
-    """A panel dropped onto an existing tab: move `panel` to `tab` (`""` for the ungrouped tab)."""
+    """Panels dropped onto an existing tab: move `panels`, the dragged one first, to `tab` (`""` for the ungrouped tab)."""
 
-    panel: str
+    panels: list[str] = Field(min_length=1)
     tab: str
 
 
@@ -150,7 +151,7 @@ def tab_control_modals() -> list[Component]:
 
 def _register_tab_drop(app: Dash) -> None:
     """
-    Move a panel (or a single chart) onto an *existing* tab -- see `_experiment_page_dragdrop.js`.
+    Move panels (or a single chart) onto an *existing* tab -- see `_experiment_page_dragdrop.js`.
 
     The only way to create a brand-new tab is `NEW_TAB_BUTTON_ID`; both callbacks below only ever
     move something to a tab that already exists (whatever `.dl-tab-target` the drag landed on). Both
@@ -166,7 +167,7 @@ def _register_tab_drop(app: Dash) -> None:
         State(ids.PANEL_PAGING_ID, "data"),
         prevent_initial_call=True,
     )
-    def drop_panel_on_tab(
+    def drop_panels_on_tab(
         data: dict[str, Any] | None,
         page_json: str,
         paging_json: str,
@@ -174,15 +175,14 @@ def _register_tab_drop(app: Dash) -> None:
         if not data:
             raise PreventUpdate
         request = TabDropRequest.model_validate(data)
-        panel_name, new_tab = request.panel, request.tab
+        new_tab, moved = request.tab, set(request.panels)
 
         current_page = page_model.BasicExperimentPage.model_validate_json(page_json)
-        current_tab = next((p.tab for p in current_page.panels if p.name == panel_name), None)
-        if new_tab == current_tab:
+        if all(p.tab == new_tab for p in current_page.panels if p.name in moved):
             raise PreventUpdate
 
-        def move(panels: list[Any]) -> list[Any]:
-            return [p.model_copy(update={"tab": new_tab}) if p.name == panel_name else p for p in panels]
+        def move(panels: list[PanelInstance[Any, Any]]) -> list[PanelInstance[Any, Any]]:
+            return [p.model_copy(update={"tab": new_tab}) if p.name in moved else p for p in panels]
 
         page, container = edits.commit(
             page_json,
@@ -190,7 +190,7 @@ def _register_tab_drop(app: Dash) -> None:
             edits.PageEdit(
                 panels=move,
                 tab=new_tab,
-                reveal=edits.RevealPanel(panel_name),
+                reveal=edits.RevealPanel(request.panels[0]),
             ),
         )
         return container, page.model_dump_json()
@@ -208,7 +208,7 @@ def _register_tab_drop(app: Dash) -> None:
         page_json: str,
         paging_json: str,
     ) -> tuple[html.Div, str]:
-        """Move a single chart to an *existing* tab -- see `drop_panel_on_tab`, its panel-level twin."""
+        """Move a single chart to an *existing* tab -- see `drop_panels_on_tab`, its panel-level twin."""
         if not data:
             raise PreventUpdate
         request = ChartTabDropRequest.model_validate(data)
@@ -261,12 +261,22 @@ def _new_tab_error(name: str, panels: list[PanelInstance[Any, Any]]) -> str | No
     return None
 
 
+class _OpenedNewTab(NamedTuple):
+    """The new-tab modal as it opens: each field is an output of `open_new_tab_modal`, in its order."""
+
+    opened: bool
+    name: str
+    panels: list[str]
+    picked: list[str]
+    error: str
+
+
 def _register_new_tab(app: Dash) -> None:
     """
     Create a brand-new tab: name it, optionally pick existing panels to move into it.
 
     The *only* place a new tab name can be typed -- moving one more panel into an already-existing
-    tab is drag-and-drop (`drop_panel_on_tab`, above), which only ever targets tabs that already exist.
+    tab is drag-and-drop (`drop_panels_on_tab`, above), which only ever targets tabs that already exist.
     Picking no panels doesn't leave the tab empty -- it gets one fresh, empty panel (named after the
     tab) instead, so there's always somewhere to drag or add a chart into right away.
     """
@@ -278,14 +288,23 @@ def _register_new_tab(app: Dash) -> None:
         Output(NEW_TAB_PANELS_SELECT_ID, "value"),
         Output(NEW_TAB_ERROR_ID, "children", allow_duplicate=True),
         Input(panel_view.NEW_TAB_BUTTON_ID, "n_clicks"),
+        Input(NEW_TAB_PANELS_STORE_ID, "data"),
         State(ids.STATE_PAGE_STORAGE, "data"),
         prevent_initial_call=True,
     )
-    def open_new_tab_modal(n_clicks: int, page_json: str) -> tuple[bool, str, list[str], list[str], str]:
-        if not n_clicks:
+    def open_new_tab_modal(
+        n_clicks: int | None, data: dict[str, Any] | None, page_json: str
+    ) -> _OpenedNewTab:
+        """Ask for the tab's name, with the panels it was asked for already picked: none for the button, clicked."""
+        picked: list[str] = []
+        if ctx.triggered_id == NEW_TAB_PANELS_STORE_ID:
+            picked = PanelsRequest.model_validate(data).panels
+        elif not n_clicks:
             raise PreventUpdate
         page = page_model.BasicExperimentPage.model_validate_json(page_json)
-        return True, "", [p.name for p in page.panels], [], ""
+        return _OpenedNewTab(
+            opened=True, name="", panels=[p.name for p in page.panels], picked=picked, error=""
+        )
 
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),

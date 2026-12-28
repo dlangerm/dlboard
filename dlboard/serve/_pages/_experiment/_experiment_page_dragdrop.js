@@ -1,5 +1,6 @@
-// Drag-and-drop for panels (`.dl-panel-drag-handle`) and charts (`.dl-chart-drag-handle`): reorder
-// within a panel, move a chart to a different panel, or drop either onto a tab (`.dl-tab-target`).
+// Drag-and-drop for panels (`.dl-panel-drag-handle`; a selected one takes every selected panel with it, see
+// `panel_selection.js`) and charts (`.dl-chart-drag-handle`): reorder within a panel, move a chart to a different panel,
+// drop either onto a tab (`.dl-tab-target`), or panels onto the New tab button.
 // Only the grip handle is `draggable`, not the whole row, so buttons/accordion controls still work.
 // No server round trip mid-drag -- one `set_props` call on drop, consumed in `_panel_controls.py`.
 //
@@ -111,15 +112,22 @@
     }
 
     /**
-     * @param {string} name
+     * @param {string[]} names
      * @returns {Drag}
      */
-    function makePanelDrag(name) {
+    function makePanelDrag(names) {
         return {
             tabDropPayload(tab) {
-                return { store: "tab-drop-request", data: { panel: name, tab: tab } };
+                return { store: "tab-drop-request", data: { panels: names, tab: tab } };
             },
             onDragOver(event) {
+                const newTab = window.dlDom.closest(event.target, "#new-tab-button");
+                if (newTab) {
+                    event.preventDefault();
+                    panelIndicator.style.display = "none";
+                    setHighlightedTab(newTab);
+                    return;
+                }
                 const header = window.dlDom.closest(event.target, ".dl-panel-item-header");
                 if (!header) {
                     return;
@@ -129,6 +137,13 @@
                 showPanelIndicator(header, event.clientY - rect.top > rect.height / 2);
             },
             onDrop(event) {
+                if (window.dlDom.closest(event.target, "#new-tab-button")) {
+                    event.preventDefault();
+                    /** @type {PanelsRequest} */
+                    const request = { panels: names };
+                    window.dash_clientside.set_props("new-tab-panels-request", { data: request });
+                    return;
+                }
                 const header = window.dlDom.closest(event.target, ".dl-panel-item-header");
                 if (!header) {
                     return;
@@ -136,13 +151,13 @@
                 event.preventDefault();
                 const targetHandle = header.querySelector(".dl-panel-drag-handle");
                 const targetName = targetHandle ? targetHandle.getAttribute("data-panel-name") : null;
-                if (!targetName || targetName === name) {
+                if (!targetName || names.includes(targetName)) {
                     return;
                 }
                 const rect = header.getBoundingClientRect();
                 const after = event.clientY - rect.top > rect.height / 2;
                 window.dash_clientside.set_props("panel-reorder-request", {
-                    data: { panel: name, target: targetName, after: after },
+                    data: { panels: names, target: targetName, after: after },
                 });
             },
         };
@@ -234,7 +249,9 @@
         const panelHandle = window.dlDom.closest(event.target, ".dl-panel-drag-handle");
         if (panelHandle) {
             const header = panelHandle.closest(".dl-panel-item-header");
-            activeDrag = makePanelDrag(panelHandle.getAttribute("data-panel-name") ?? "");
+            activeDrag = makePanelDrag(
+                window.dlPanelSelection.dragged(panelHandle.getAttribute("data-panel-name") ?? ""),
+            );
             if (event.dataTransfer) {
                 event.dataTransfer.effectAllowed = "move";
             }

@@ -167,6 +167,14 @@ interface Window {
     /** What a viewer has changed in a chart, and how they look at it, kept for this tab (`_experiment/chart_view_state.js`). */
     dlChartViewState: ChartViewState;
 
+    /** Which panels are selected, by name (`_experiment/panel_selection.js`). */
+    dlPanelSelection: {
+        /** The panels a drag of the one called `name` takes: every selected one if it is one of them, itself first. */
+        dragged(name: string): string[];
+        /** Deselect all but `names`, the panels there now, and show the rest as selected. */
+        keep(names: string[]): void;
+    };
+
     /** The page of panels and charts shown last (`_experiment/paging_side_effects.js`). */
     dlboardLastPaging?: Paging | null;
 

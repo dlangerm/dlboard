@@ -32,6 +32,13 @@ from dlboard.serve._pages._experiment._kept_reads import KeptReads
 from dlboard.serve._pages._experiment._panel_actions import ASSETS as PANEL_ACTIONS_ASSETS
 from dlboard.serve._pages._experiment._panel_actions import panel_menu
 from dlboard.serve._pages._experiment._panel_area_controls import register_panel_area_callbacks
+from dlboard.serve._pages._experiment._panel_selection import ASSETS as PANEL_SELECTION_ASSETS
+from dlboard.serve._pages._experiment._panel_selection import (
+    DELETE_PANELS_STORE_ID,
+    NEW_TAB_PANELS_STORE_ID,
+    panel_selection_bar,
+    register_panel_selection,
+)
 from dlboard.serve._pages._experiment._views import VIEW_SYNC_REQUEST_ID
 
 if TYPE_CHECKING:
@@ -45,6 +52,7 @@ _ASSETS = [
     (AssetKind.SCRIPT, Path(__file__).with_name("chart_deep_link.js")),
     (AssetKind.SCRIPT, Path(__file__).with_name("chart_view_state.js")),
     *PANEL_ACTIONS_ASSETS,
+    *PANEL_SELECTION_ASSETS,
 ]
 
 # One dcc.Store per drag-drop gesture a completed drag can report (`_experiment_page_dragdrop.js`,
@@ -97,6 +105,7 @@ def panel_area(container: Component) -> list[Component]:
         *chart_suggestion_shells(),
         *panel_controls.panel_control_modals(),
         *tab_controls.tab_control_modals(),
+        panel_selection_bar(),
     ]
 
 
@@ -106,11 +115,13 @@ def panel_area_stores() -> list[Component]:
 
     One per drag-drop gesture a completed drag can report (`_experiment_page_dragdrop.js`, via `set_props`), so the
     drop target always exists whatever is rendered underneath it; what each panel's actions menu holds, and the stores
-    its choices are sent to (`panel_actions.js`); and what a chart's viewer state is saved with.
+    its choices are sent to (`panel_actions.js`); what is asked of the selected panels; and what a chart's viewer state is saved with.
     """
     return [
         *(Store(id=store_id) for store_id in _DRAG_DROP_STORE_IDS),
         *panel_menu(),
+        Store(id=DELETE_PANELS_STORE_ID),
+        Store(id=NEW_TAB_PANELS_STORE_ID),
         Store(id=VIEW_SYNC_REQUEST_ID),
         *chart_view_state_stores(),
     ]
@@ -126,6 +137,7 @@ def register_panel_area(app: Dash) -> None:
     register_panel_area_callbacks(app)
     panel_controls.register_panel_controls_callbacks(app)
     tab_controls.register_tab_controls_callbacks(app)
+    register_panel_selection(app)
     register_chart_editor_callbacks(app)
     register_chart_view_state_callbacks(app)
     register_chart_suggestions_callbacks(app)

@@ -30,6 +30,7 @@ from dlboard.serve._pages._experiment._panel_controls import (
     ChartReorderRequest,
     PanelReorderRequest,
 )
+from dlboard.serve._pages._experiment._panel_selection import NEW_TAB_PANELS_STORE_ID, PanelsRequest
 from dlboard.serve._pages._experiment._panel_view import _UNGROUPED_TAB_VALUE
 from dlboard.serve._pages._experiment._tab_controls import (
     CHART_TAB_DROP_STORE_ID,
@@ -212,19 +213,25 @@ def test_a_linked_chart_is_brought_into_view_once_drawn(script_page: ScriptPage)
 
 
 _PANELS = """
+<button id="new-tab-button" style="height: 30px"><span>New tab</span></button>
 <div class="dl-tab-target" data-tab="losses" style="height: 30px"><span>losses</span></div>
 <div class="dl-panel-item-header" style="height: 40px">
-  <span class="dl-panel-drag-handle" draggable="true" data-panel-name="a">grip a</span></div>
+  <span class="dl-panel-drag-handle" draggable="true" data-panel-name="a">grip a</span>
+  <button class="dl-panel-select" data-panel-name="a">select a</button></div>
 <div class="dl-panel-body" data-panel-name="a" style="display: flex; height: 100px">
   <div class="dl-chart-item" style="width: 200px"><span class="dl-chart-drag-handle" draggable="true" data-panel-name="a"
     data-chart-index="0">chart a0</span></div>
   <div class="dl-chart-item" style="width: 200px"><span class="dl-chart-drag-handle" draggable="true" data-panel-name="a"
     data-chart-index="1">chart a1</span></div></div>
 <div class="dl-panel-item-header" style="height: 40px">
-  <span class="dl-panel-drag-handle" draggable="true" data-panel-name="b">grip b</span></div>
+  <span class="dl-panel-drag-handle" draggable="true" data-panel-name="b">grip b</span>
+  <button class="dl-panel-select" data-panel-name="b">select b</button></div>
 <div class="dl-panel-body" data-panel-name="b" style="height: 100px">
   <div class="dl-chart-item" style="width: 200px"><span class="dl-chart-drag-handle" draggable="true" data-panel-name="b"
     data-chart-index="0">chart b0</span></div></div>
+<div class="dl-panel-item-header" style="height: 40px">
+  <span class="dl-panel-drag-handle" draggable="true" data-panel-name="c">grip c</span>
+  <button class="dl-panel-select" data-panel-name="c">select c</button></div>
 """
 
 _REQUESTS: dict[str, type[BaseModel]] = {
@@ -232,6 +239,7 @@ _REQUESTS: dict[str, type[BaseModel]] = {
     CHART_REORDER_STORE_ID: ChartReorderRequest,
     CHART_PANEL_MOVE_STORE_ID: ChartPanelMoveRequest,
     TAB_DROP_STORE_ID: TabDropRequest,
+    NEW_TAB_PANELS_STORE_ID: PanelsRequest,
     CHART_TAB_DROP_STORE_ID: ChartTabDropRequest,
 }
 
@@ -239,9 +247,11 @@ _REQUESTS: dict[str, type[BaseModel]] = {
 @pytest.mark.parametrize(
     ("dragged", "onto", "right", "asked"),
     [
-        ("grip a", "grip b", True, PanelReorderRequest(panel="a", target="b", after=True)),
-        ("grip b", "grip a", False, PanelReorderRequest(panel="b", target="a", after=False)),
-        ("grip a", "losses", False, TabDropRequest(panel="a", tab="losses")),
+        ("grip a", "grip b", True, PanelReorderRequest(panels=["a"], target="b", after=True)),
+        ("grip b", "grip a", False, PanelReorderRequest(panels=["b"], target="a", after=False)),
+        ("grip a", "losses", False, TabDropRequest(panels=["a"], tab="losses")),
+        ("grip a", "New tab", False, PanelsRequest(panels=["a"])),
+        ("chart a0", "New tab", False, None),  # which moves panels alone
         ("chart a0", "chart a1", True, ChartReorderRequest(panel="a", index=0, target_index=1, after=True)),
         (
             "chart a1",
@@ -259,6 +269,7 @@ def test_a_drop_asks_for_the_move_it_shows(
 ) -> None:
     page = script_page.page
     page.set_content(_PANELS)
+    script_page.load(_HERE / "panel_selection.js")
     script_page.load(_HERE / "_experiment_page_dragdrop.js")
     target = page.get_by_text(onto, exact=True).locator("..")  # the header, card or tab it labels
     box = target.bounding_box()
@@ -276,8 +287,36 @@ def test_a_drop_asks_for_the_move_it_shows(
     )
 
 
+@pytest.mark.parametrize(
+    ("dragged", "onto", "asked"),
+    [
+        ("grip c", "losses", TabDropRequest(panels=["c", "a"], tab="losses")),  # the dragged one first
+        ("grip a", "New tab", PanelsRequest(panels=["a", "c"])),
+        ("grip a", "grip b", PanelReorderRequest(panels=["a", "c"], target="b", after=True)),
+        ("grip a", "grip c", None),  # onto one of them
+        ("grip b", "losses", TabDropRequest(panels=["b"], tab="losses")),  # not one of them: alone
+    ],
+)
+def test_dragging_a_selected_panel_takes_every_selected_one(
+    script_page: ScriptPage, dragged: str, onto: str, asked: BaseModel | None
+) -> None:
+    page = script_page.page
+    page.set_content(_PANELS)
+    script_page.load(_HERE / "panel_selection.js")
+    script_page.load(_HERE / "_experiment_page_dragdrop.js")
+    page.get_by_text("select a", exact=True).click()
+    page.get_by_text("select c", exact=True).click()
+    target = page.get_by_text(onto, exact=True).locator("..")
+
+    page.get_by_text(dragged, exact=True).drag_to(target, target_position={"x": 5, "y": 25})
+
+    requests = [_REQUESTS[str(store)].model_validate(props["data"]) for store, props in script_page.set_props]
+    assert requests == ([asked] if asked else [])
+
+
 def test_nothing_is_asked_while_nothing_is_dragged(script_page: ScriptPage) -> None:
     script_page.page.set_content(_PANELS)
+    script_page.load(_HERE / "panel_selection.js")
     script_page.load(_HERE / "_experiment_page_dragdrop.js")
 
     script_page.page.dispatch_event(".dl-tab-target", "drop")

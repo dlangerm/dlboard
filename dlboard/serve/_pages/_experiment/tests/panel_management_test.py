@@ -61,7 +61,7 @@ def test_panel_header_controls_drag_handle_carries_the_panel_name() -> None:
     assert handle["data-panel-name"] == "train"
 
 
-# ---- reorder_panel ----
+# ---- reorder_panels ----
 
 
 def _moved[T](items: list[T], moved: int, target: int, *, after: bool) -> list[T]:
@@ -76,17 +76,29 @@ def _moved[T](items: list[T], moved: int, target: int, *, after: bool) -> list[T
 _ORDER = st.lists(st.sampled_from("abcde"), unique=True, min_size=1)
 
 
-@given(names=_ORDER, moved=st.sampled_from("abcdef"), target=st.sampled_from("abcdef"), after=st.booleans())
-def test_reorder_panel_moves_it_before_or_after_the_target_and_nothing_else(
-    names: list[str], moved: str, target: str, *, after: bool
+@given(
+    names=_ORDER,
+    moved=st.sets(st.sampled_from("abcdef"), min_size=1),
+    target=st.sampled_from("abcdef"),
+    after=st.booleans(),
+)
+def test_reorder_panels_puts_them_beside_the_target_on_its_tab_and_moves_nothing_else(
+    names: list[str], moved: set[str], target: str, *, after: bool
 ) -> None:
-    """Onto itself, or to or from a panel not on the page (`f`), it changes nothing."""
-    panels = [PanelInstance[Any, Any](name=n) for n in names]
-    at = {name: index for index, name in enumerate(names)}
+    """Onto one of them, or to a panel not on the page (`f`), it changes nothing."""
+    panels = [PanelInstance[Any, Any](name=n, tab=n) for n in names]
 
-    result = page_model.reorder_panel(panels, moved, target, after=after)
+    result = page_model.reorder_panels(panels, moved, target, after=after)
 
-    assert [p.name for p in result] == _moved(names, at.get(moved, -1), at.get(target, -1), after=after)
+    if target in moved or target not in names:
+        assert result == panels
+        return
+    order = [p.name for p in result]
+    beside = [n for n in names if n in moved]
+    at = order.index(target)
+    assert (order[at + 1 :][: len(beside)] if after else order[max(at - len(beside), 0) : at]) == beside
+    assert [n for n in order if n not in moved] == [n for n in names if n not in moved]
+    assert {p.name: p.tab for p in result} == {n: target if n in moved else n for n in names}
 
 
 # ---- panel sync: _apply_panel_sync ----

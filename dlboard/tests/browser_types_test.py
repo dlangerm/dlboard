@@ -27,6 +27,7 @@ from dlboard.plugins.charts.table_chart import _ShownPicture
 from dlboard.serve._pages._card_grid import CardQuery
 from dlboard.serve._pages._experiment._paging import Paging
 from dlboard.serve._pages._experiment._panel_actions import PanelActions, PanelCommandRequest, PanelMenu
+from dlboard.serve._pages._experiment._panel_selection import PanelsRequest
 from dlboard.serve._pages._experiment._run_compare import CompareQuery
 from dlboard.serve._pages._pins._pin_view import PinCell
 from dlboard.serve._pages._pins._pinned_runs import PinFilter
@@ -48,6 +49,7 @@ SENT: Final[dict[str, type[BaseModel]]] = {
     "PanelActions": PanelActions,
     "PanelCommandRequest": PanelCommandRequest,
     "PanelMenu": PanelMenu,
+    "PanelsRequest": PanelsRequest,
     "PinCell": PinCell,
     "PlotlyChartData": _Figures,
     "PlotlyRunFigures": _RunFigures,

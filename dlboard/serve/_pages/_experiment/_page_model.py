@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 from dlboard import models
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
 UNGROUPED_TAB: typing.Final = ""
 """`PanelInstance.tab`'s default -- panels with no explicit tab all share this one implicit group."""
@@ -244,19 +244,17 @@ def add_chart_to_panel_by_name(
     return [*panels, models.PanelInstance(name=panel_name, tab=tab, charts=[chart])]
 
 
-def reorder_panel(
-    panels: list[models.PanelInstance[Any, Any]], panel_name: str, target_name: str, *, after: bool
+def reorder_panels(
+    panels: list[models.PanelInstance[Any, Any]], names: Collection[str], target_name: str, *, after: bool
 ) -> list[models.PanelInstance[Any, Any]]:
-    """Move the panel named `panel_name` to sit just before/after the panel named `target_name`."""
-    if panel_name == target_name:
+    """Move the panels called `names`, in the order they are in, to just before/after the one called `target_name`, on its tab."""
+    target = next((p for p in panels if p.name == target_name), None)
+    if target is None or target_name in names:
         return panels
-    moving = next((p for p in panels if p.name == panel_name), None)
-    if moving is None or not any(p.name == target_name for p in panels):
-        return panels
-    remaining = [p for p in panels if p.name != panel_name]
-    target_idx = next(i for i, p in enumerate(remaining) if p.name == target_name)
-    remaining.insert(target_idx + 1 if after else target_idx, moving)
-    return remaining
+    moving = [p.model_copy(update={"tab": target.tab}) for p in panels if p.name in names]
+    remaining = [p for p in panels if p.name not in names]
+    at = remaining.index(target) + after
+    return [*remaining[:at], *moving, *remaining[at:]]
 
 
 def update_panel(

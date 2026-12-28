@@ -1,0 +1,61 @@
+/* A panel's box to select it by, in its header's controls (`_panel_view.py`), and the bar of actions on the selected
+   ones (`_panel_selection.py`). */
+.dl-panel-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  padding: 0;
+  font-size: 0.7rem;
+  line-height: 1;
+  color: var(--mantine-color-white);
+  background: var(--mantine-color-default);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-xs);
+  cursor: pointer;
+}
+.dl-panel-select:hover {
+  border-color: var(--mantine-primary-color-filled);
+}
+.dl-panel-select[aria-checked="true"] {
+  background: var(--mantine-primary-color-filled);
+  border-color: var(--mantine-primary-color-filled);
+}
+.dl-panel-select[aria-checked="true"]::before {
+  content: "✓";
+}
+
+/* With a panel selected, every panel shows its controls, for the next to be ticked; so does one the keyboard is in. */
+.dl-experiment-main:has(.dl-panel-select[aria-checked="true"]) .dl-panel-controls,
+.dl-panel-controls:has(:focus-visible) {
+  opacity: 1;
+}
+.dl-panel-item-header:has(.dl-panel-select[aria-checked="true"]) {
+  background: var(--mantine-primary-color-light);
+}
+
+.dl-panel-selection {
+  position: fixed;
+  bottom: var(--mantine-spacing-lg);
+  left: 50%;
+  transform: translateX(-50%);
+  /* Over the page and its docked chart editor, under any modal. */
+  z-index: 150;
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  box-shadow: var(--mantine-shadow-md);
+}
+.dl-panel-selection[hidden] {
+  display: none;
+}
+.dl-panel-selection-count {
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}

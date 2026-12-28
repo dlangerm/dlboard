@@ -115,6 +115,7 @@ Runs are labelled by experiment, and every run pinned in a colour is two clicks 
 
 **Many charts** — Set a panel's or the whole page's chart settings once (smoothing, height, the x-axis, a log scale…) and every chart is drawn with them, a panel's over the page's, except a chart you lock to its own.
 Filter a panel's charts to set them on just the ones the filter matches, or to delete those together; an edit to a page that is not yours is saved in a copy of your own, and it asks whether to keep it.
+Tick the box in several panels' headers to drag them to a tab, or delete them, together.
 
 ## Deployment
 

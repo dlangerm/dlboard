@@ -204,6 +204,11 @@ interface PanelSettings {
     grid_columns: number;
 }
 
+/** Panels that something is asked of together, by name. */
+interface PanelsRequest {
+    panels: string[];
+}
+
 /** What `parallel_coordinates_tooltip.js` says of the line under the cursor: whose it is, and its metric. */
 interface ParallelCoordinatesHover {
     metric: string;
