@@ -3,7 +3,7 @@ Where a page is read from and written to: an experiment's shared page or a named
 
 The one place a page is saved. An edit to a page you don't own -- the shared page, someone else's view, or a comparison
 that isn't yours -- branches into a copy of your own first (`save_page`), so nobody else's page ever changes under an
-edit that isn't theirs.
+edit that isn't theirs. Only `make_shared` writes the shared page: somebody asked for just that.
 """
 
 from __future__ import annotations
@@ -166,6 +166,16 @@ def save_page(store: DataStore[...], mutated: BasicExperimentPage) -> BasicExper
             )
         case ComparisonRef():
             return copy_comparison(store, mutated)
+
+
+def make_shared(store: DataStore[...], experiment_id: int, view: models.Page[Any, Any]) -> None:
+    """
+    Have the experiment's shared page show what `view` does: its panels and its settings, in place of its own.
+
+    The store allows it to an `EDITOR` of the project alone (`PermissionError` for anyone else).
+    """
+    shared = load_page(store, ExperimentRef(experiment_id, None))
+    store.update_page(shared.model_copy(update={"panels": view.panels, "page_settings": view.page_settings}))
 
 
 def copy_comparison(store: DataStore[...], comparison: BasicExperimentPage) -> BasicExperimentPage:

@@ -214,3 +214,24 @@ def test_an_edit_that_changes_nothing_saves_nothing_so_branches_no_view(
     saved = edits.save_edit(shared.model_dump_json(), edits.PageEdit(panels=list))
 
     assert (saved.id, saved.owner_id) == (shared.id, None)
+
+
+def test_a_view_made_the_shared_page_gives_it_what_it_shows_then_and_no_more(
+    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], models.User]
+) -> None:
+    view = store.create_view(
+        page_model.BasicExperimentPage,
+        models.NewPage[Any, Any](
+            experiment_id=experiment_id,
+            owner_id=sign_in_as("alice").id,
+            name="mine",
+            panels=[PanelInstance[Any, Any](name="loss", tab="Train")],
+            page_settings={"excluded_runs": [3]},
+        ),
+    )
+
+    repo.make_shared(store, experiment_id, view)
+    store.update_page(view.model_copy(update={"panels": []}))  # changed later, for alice alone
+
+    shared = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
+    assert (shared.owner_id, shared.panels, shared.page_settings) == (None, view.panels, view.page_settings)

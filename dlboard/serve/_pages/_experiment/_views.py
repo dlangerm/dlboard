@@ -13,6 +13,9 @@ page down to "just one chart type" never touches what anyone else sees, even mid
 no separate "duplicate this view" step first. `sync_view_after_edit`/`sync_view_url.js`, below, are what
 make that branch show up in the picker and the URL without a page reload.
 
+The shared page changes in one way alone: an editor of the project picks "Make this the shared view…" in a view of their
+own, and is asked first (`_page_repository.make_shared`).
+
 Views can also be renamed, and exported as JSON and imported back (into this or another
 experiment), validated by `ViewFile` on the way in.
 """
@@ -33,7 +36,7 @@ from dlboard import models
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon, tooltip
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, ModalId
-from dlboard.serve._pages._dash_helpers import notice
+from dlboard.serve._pages._dash_helpers import NoticeColor, busy_while_running, notice
 from dlboard.serve._pages._delete_confirm import (
     DeleteConfirmIds,
     delete_confirm_modal,
@@ -41,6 +44,7 @@ from dlboard.serve._pages._delete_confirm import (
 )
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_model as page_model
+from dlboard.serve._pages._experiment import _page_repository as page_repository
 from dlboard.serve._pages._sharing import sharing_switch
 from dlboard.serve._url import relative_path
 
@@ -99,6 +103,9 @@ DUPLICATE_VIEW_OPEN_ID: typing.Final = "duplicate-view-open"
 DUPLICATE_VIEW_MODAL_ID: typing.Final = "duplicate-view-modal"
 DUPLICATE_VIEW_NAME_ID: typing.Final = "duplicate-view-name"
 DUPLICATE_VIEW_CONFIRM_ID: typing.Final = "duplicate-view-confirm"
+PUBLISH_VIEW_OPEN_ID: ButtonId[ids.ExperimentPage] = ButtonId("publish-view-open")
+PUBLISH_VIEW_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("publish-view-modal")
+PUBLISH_VIEW_CONFIRM_ID: ButtonId[ids.ExperimentPage] = ButtonId("publish-view-confirm")
 RENAME_VIEW_OPEN_ID: typing.Final = "rename-view-open"
 RENAME_VIEW_MODAL_ID: typing.Final = "rename-view-modal"
 RENAME_VIEW_NAME_ID: typing.Final = "rename-view-name"
@@ -208,17 +215,24 @@ def _share_switch_style(*, is_owner: bool) -> dict[str, str]:
 
 
 def view_controls(
-    store: DataStore[...], experiment_id: int, page: page_model.BasicExperimentPage, view_id: int | None
+    store: DataStore[...],
+    experiment_id: int,
+    page: page_model.BasicExperimentPage,
+    *,
+    role: models.ProjectRole | None,
 ) -> Component:
     """
     The header's view picker and its actions menu (rename/delete included, in a view of your own), showing `page`.
 
-    Nobody owns the shared page (`view_id` is `None`), and someone else's view isn't yours: editing either still works,
+    Nobody owns the shared page, and someone else's view isn't yours: editing either still works,
     it just branches you into a view of your own the moment you make a change (see `_page_repository.save_page`) rather
-    than letting you rename, share or delete theirs. A view that isn't yours is listed in the picker by its own name
+    than letting you rename, share or delete theirs. Making your view the shared one is offered to who may change that: an
+    editor of the project. A view that isn't yours is listed in the picker by its own name
     (`_options`'s `foreign_view`), since it isn't among yours or the shared ones.
     """
-    is_owner = view_id is not None and page.owner_id == get_current_user().id
+    view_id = None if page.owner_id is None else page.id
+    is_owner = page.owner_id == get_current_user().id
+    can_publish = role is not None and role.includes(models.ProjectRole.EDITOR)
     view_name, is_shared = page.name, page.shared
     owner_only = "dl-view-owner-only"
     return dmc.Group(
@@ -275,6 +289,18 @@ def view_controls(
                             dmc.MenuItem(
                                 "Duplicate this view…", id=DUPLICATE_VIEW_OPEN_ID, leftSection=icon(Icon.COPY)
                             ),
+                            *(
+                                [
+                                    dmc.MenuItem(
+                                        "Make this the shared view…",
+                                        id=PUBLISH_VIEW_OPEN_ID,
+                                        leftSection=icon(Icon.SHARED),
+                                        className=owner_only,
+                                    )
+                                ]
+                                if can_publish
+                                else []
+                            ),
                             dmc.MenuItem(
                                 "Export as JSON", id=EXPORT_VIEW_OPEN_ID, leftSection=icon(Icon.EXPORT)
                             ),
@@ -304,6 +330,7 @@ def view_controls(
             ),
             _duplicate_modal(),
             _rename_modal(),
+            _publish_modal(),
             _export_modal(),
             _import_modal(),
             _forked_modal(),
@@ -382,6 +409,32 @@ def _rename_modal() -> dmc.Modal:
     )
 
 
+def _publish_modal() -> dmc.Modal:
+    return dmc.Modal(
+        id=PUBLISH_VIEW_MODAL_ID,
+        title="Make this the shared view?",
+        opened=False,
+        children=dmc.Stack(
+            [
+                dmc.Text(
+                    "Everyone who opens this experiment will see what this view shows: its panels and charts, the runs "
+                    "it leaves out, and its columns. It replaces the shared view as it is now, which can't be brought "
+                    "back: duplicate that one first to keep it.",
+                    size="sm",
+                ),
+                dmc.Text(
+                    "This view stays yours, and changing it later leaves the shared one as it is.",
+                    size="sm",
+                    c="dimmed",
+                ),
+                dmc.Group(
+                    dmc.Button("Replace the shared view", id=PUBLISH_VIEW_CONFIRM_ID), justify="flex-end"
+                ),
+            ]
+        ),
+    )
+
+
 def _export_modal() -> dmc.Modal:
     return dmc.Modal(
         id=EXPORT_VIEW_MODAL_ID,
@@ -444,6 +497,7 @@ def _register_switching(app: Dash) -> None:
     for opener, modal in [
         (DUPLICATE_VIEW_OPEN_ID, DUPLICATE_VIEW_MODAL_ID),
         (IMPORT_VIEW_OPEN_ID, IMPORT_VIEW_MODAL_ID),
+        (PUBLISH_VIEW_OPEN_ID, PUBLISH_VIEW_MODAL_ID),
     ]:
         app.clientside_callback(
             _OPEN_ON_CLICK_JS.source,
@@ -553,6 +607,38 @@ def _register_share_toggle(app: Dash) -> None:
             raise PreventUpdate
         store.update_page(view.model_copy(update={"shared": checked}))
         return no_update
+
+
+def _register_publish(app: Dash) -> None:
+    @app.callback(
+        Output(PUBLISH_VIEW_MODAL_ID, "opened", allow_duplicate=True),
+        Output(VIEW_NOTIFY_ID, "sendNotifications", allow_duplicate=True),
+        Input(PUBLISH_VIEW_CONFIRM_ID, "n_clicks"),
+        State(ids.STATE_VIEW_ID, "data"),
+        State(constants.STATE_EXPERIMENT_ID, "data"),
+        prevent_initial_call=True,
+        running=busy_while_running(PUBLISH_VIEW_CONFIRM_ID),
+    )
+    def publish_view(
+        n_clicks: int | None, view_id: int | None, experiment_id: int
+    ) -> tuple[bool, list[dict[str, Any]]]:
+        if not n_clicks or view_id is None:
+            raise PreventUpdate
+        store = get_data_store()
+        # Offered only to a view's owner who is an editor, as the page was drawn: either may have changed since.
+        # A view that has gone loads as the shared page, which nobody owns.
+        view = page_repository.load_page(store, page_repository.ExperimentRef(experiment_id, view_id))
+        if view.owner_id != get_current_user().id:
+            return False, notice("Shared view not changed", "This view is gone, or no longer yours.")
+        try:
+            page_repository.make_shared(store, experiment_id, view)
+        except PermissionError:
+            return False, notice("Shared view not changed", "Only an editor of the project can change it.")
+        return False, notice(
+            "Shared view changed",
+            f"Everyone who opens this experiment now sees what “{view.name}” shows.",
+            color=NoticeColor.GREEN,
+        )
 
 
 def _register_export_import(app: Dash) -> None:
@@ -768,11 +854,12 @@ def _register_delete(app: Dash) -> None:
 
 
 def register_view_callbacks(app: Dash) -> None:
-    """Wire the view picker: switching views, and duplicating/renaming/sharing/exporting/importing/deleting them."""
+    """Wire the view picker: switching views, and duplicating/renaming/sharing/publishing/exporting/importing/deleting them."""
     _register_switching(app)
     _register_duplicate(app)
     _register_rename(app)
     _register_share_toggle(app)
+    _register_publish(app)
     _register_export_import(app)
     _register_sync_after_edit(app)
     _register_delete(app)

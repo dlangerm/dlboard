@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import re
 import threading
-from typing import TYPE_CHECKING
+import time
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import requests
@@ -28,6 +29,7 @@ from dlboard.plugins.data_stores import filesystem, sqlite
 from dlboard.serve import app as build_app
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._account_page import CREATE_TOKEN_ID, NEW_TOKEN_ID, TOKEN_NAME_ID
+from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.serve._pages._onboarding import CREATE_FIRST_KEY_ID, FIRST_KEY_ID
 from dlboard.serve._pages._project_members import ADD_BUTTON_ID, ADD_GRANTEE_ID
 
@@ -216,4 +218,63 @@ def test_a_newcomer_makes_their_first_api_key_from_the_home_page_in_one_click(
     page.reload()
     expect(page.get_by_role("heading", name="Projects")).to_be_visible()
     expect(page.locator(f"#{CREATE_FIRST_KEY_ID}")).to_have_count(0)
+    assert console_errors == []
+
+
+def _open_bobs_view(page: Page, deployment: _Deployment, role: models.ProjectRole) -> tuple[int, int]:
+    """Sign bob in, with `role` on a project of alice's, to a view of his own of its experiment: the project's id and the experiment's."""
+    store = deployment.store
+    bob = store.find_user("bob")
+    assert bob is not None
+    project = _alices_project(store, f"published-by-{role}-{time.monotonic_ns()}")
+    store.set_project_grant(models.NewProjectGrant(project_id=project.id, user_id=bob.id, role=role))
+    experiment = store.create_experiment(models.NewExperiment(project_id=project.id, name="e"))
+    view = store.create_view(
+        BasicExperimentPage,
+        models.NewPage[Any, Any](
+            experiment_id=experiment.id,
+            owner_id=bob.id,
+            name="bob's",
+            panels=[models.PanelInstance[Any, Any](name="losses")],
+        ),
+    )
+    _sign_in(page, deployment, "bob", f"/experiment/{experiment.id}?view={view.id}")
+    page.get_by_role("button", name="View actions").click()
+    expect(page.get_by_role("menuitem", name="Rename this view…")).to_be_visible()
+    return project.id, experiment.id
+
+
+def test_an_editor_makes_a_view_of_theirs_the_shared_one_for_everyone(
+    page: Page, deployment: _Deployment, console_errors: list[str]
+) -> None:
+    _project_id, experiment_id = _open_bobs_view(page, deployment, models.ProjectRole.EDITOR)
+
+    page.get_by_role("menuitem", name="Make this the shared view…").click()
+    page.get_by_role("button", name="Replace the shared view").click()
+    expect(page.get_by_text("Shared view changed")).to_be_visible()
+
+    page.goto("about:blank")
+    page.context.clear_cookies()
+    _sign_in(page, deployment, "alice", f"/experiment/{experiment_id}")
+    expect(page.get_by_role("textbox", name="View", exact=True)).to_have_value("Shared view")
+    expect(page.locator(".dl-panel-item-header")).to_contain_text("losses")
+    assert console_errors == []
+
+
+def test_an_editor_made_a_viewer_meanwhile_is_told_the_shared_view_did_not_change(
+    page: Page, deployment: _Deployment, console_errors: list[str]
+) -> None:
+    project_id, experiment_id = _open_bobs_view(page, deployment, models.ProjectRole.EDITOR)
+    page.get_by_role("menuitem", name="Make this the shared view…").click()
+    bob = deployment.store.find_user("bob")
+    assert bob is not None
+    deployment.store.set_project_grant(
+        models.NewProjectGrant(project_id=project_id, user_id=bob.id, role=models.ProjectRole.VIEWER)
+    )
+
+    page.get_by_role("button", name="Replace the shared view").click()
+
+    expect(page.get_by_text("Only an editor of the project can change it.")).to_be_visible()
+    shared = deployment.store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
+    assert shared.panels == []
     assert console_errors == []

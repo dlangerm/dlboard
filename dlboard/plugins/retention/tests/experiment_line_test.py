@@ -80,7 +80,7 @@ def test_an_experiment_header_says_its_rule_and_its_projects_and_links_to_the_pr
     with app.server.test_request_context():
         _auth.bind_current_user(owner)
         page = repo.load_page(store, repo.ExperimentRef(experiment.id, None))
-        header = experiment_header(store, experiment, page, None)
+        header = experiment_header(store, experiment, page, role=models.ProjectRole.VIEWER)
 
     assert [p["children"] for p in find_all_props(header, lambda p: p.get("children") == line)] == [line]
     [link] = find_all_props(header, lambda p: "?tab=" in p.get("href", ""))

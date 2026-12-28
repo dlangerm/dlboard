@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from dash import Dash
     from dash.development.base_component import Component
 
-    from dlboard.models import DataStore, Experiment
+    from dlboard.models import DataStore, Experiment, ProjectRole
     from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 
 EXPERIMENT_HEADER_IDS = PageHeaderIds[ids.ExperimentPage].of("experiment")
@@ -66,9 +66,13 @@ _MERGE_BODY: Final = (
 
 
 def experiment_header(
-    store: DataStore[...], experiment: Experiment, page: BasicExperimentPage, view_id: int | None
+    store: DataStore[...],
+    experiment: Experiment,
+    page: BasicExperimentPage,
+    *,
+    role: ProjectRole | None,
 ) -> Component:
-    """The header of `experiment`, showing `page` (its view `view_id`, or the shared page)."""
+    """The header of `experiment`, showing `page` (a view of it, or its shared page) to someone with `role` on its project."""
     return page_header(
         EXPERIMENT_HEADER_IDS,
         title=experiment_display_name(experiment),
@@ -94,7 +98,7 @@ def experiment_header(
             dmc.Group(
                 [
                     notes_button(len(store.list_comments(experiment.id))),
-                    view_controls(store, experiment.id, page, view_id),
+                    view_controls(store, experiment.id, page, role=role),
                     dmc.Divider(orientation="vertical"),
                     *live_controls(),
                 ],

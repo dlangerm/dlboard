@@ -92,7 +92,7 @@ Every metric, hyperparameter, and artifact you log gets synced to dlboard in the
 
 ![A confusion matrix logged at each step, one image per run, with overlays drawn over it that a legend shows and hides](docs/images/image-series.png)
 
-**Personal views** — Customize layouts per-user without affecting what others see; a view is private until its switch beside the view picker shares it with the project:
+**Personal views** — Customize layouts per-user without affecting what others see; a view is private until its switch beside the view picker shares it with the project, and an editor can make one the shared view that everyone opens the experiment on:
 
 ![The view picker, with a personal view saved alongside the shared view](docs/images/personal-views.png)
 

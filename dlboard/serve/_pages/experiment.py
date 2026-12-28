@@ -8,7 +8,7 @@ from dash.development.base_component import Component
 from flask import request
 
 from dlboard.serve import _constants as constants
-from dlboard.serve import get_data_store
+from dlboard.serve import get_data_store, get_project_role
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _live_updates as live
 from dlboard.serve._pages._experiment import _page_edits as edits
@@ -54,7 +54,7 @@ def layout(
             id=ids.PAGE_EXPERIMENT_ID,
             children=dmc.Stack(
                 [
-                    experiment_header(store, exp, page, view_id),
+                    experiment_header(store, exp, page, role=get_project_role(exp.project_id)),
                     notes_drawer(),
                     *compare_components(store, page, CompareQuery.from_query(query)),
                     # Nothing logged yet: show how to log the first run, right where its charts will go.

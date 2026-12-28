@@ -18,6 +18,9 @@ pulls that section's body into the GitHub release notes and publishes both distr
 * **Panels can be selected, to move or delete several together**: tick the box in each panel's header, on as many tabs as you like.
   Dragging one of them takes them all, beside another panel or onto a tab, and the bar that comes up moves them to a new tab or deletes them.
   A panel can be dropped on **New tab** too, to start one with it.
+* **An editor can change what everyone sees of an experiment**: arrange a view of your own, then pick **Make this the shared view…** from its ⋯ menu, which asks first.
+  The shared view takes that view's panels, left-out runs and columns.
+  Any other edit still goes to a view of your own, so nobody changes the shared one by accident.
 
 ## [0.30.0] - 2026-12-27
 
