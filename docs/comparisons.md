@@ -68,8 +68,10 @@ A comparison is a page of charts, like an experiment's, over a list of runs you 
 It belongs to whoever made it, and can be shared with the project.
 A project's comparisons are cards on its page, a page of them at a time with a filter by name, as its experiments are.
 
-- **Start one from an experiment or a project.**
-  On its run list, **Compare** has **New comparison** (from the selected runs) and **Add to** (the comparisons you may add to, the first few).
+- **Start one from the project page.**
+  Its **Comparisons** tab takes a name and opens a comparison with no runs or charts in it yet, and **Add runs** up to put some in.
+- **Start one from runs.**
+  On the run list of an experiment or a project, **Compare** has **New comparison** (from the selected runs) and **Add to** (the comparisons you may add to, the first few).
   A new one starts with the panels and columns of the page it is made on, never its run selection.
   Either takes you to the comparison.
 - **On a comparison you may change, runs are added to it, not to a new one.**

@@ -214,3 +214,30 @@ def test_adding_pinned_runs_to_a_comparison_on_screen_changes_it_and_forks_nothi
     assert len(store.list_comparisons(comparison.project_id, me)) == before
     assert {run.id for run in store.comparison_runs(mine.id)} == {comparison.run_ids[0], extra.id}
     assert console_errors == []
+
+
+def test_a_comparison_started_from_its_tab_opens_empty_and_asks_for_the_runs_to_put_in_it(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """The one way to start a comparison that needs no experiment page open first (#1035)."""
+    existing = _a_shared_comparison_of_two_experiments("Started From Its Tab")
+    store = get_system_data_store()
+    pinner = store.get_or_create_user(models.Principal.unverified("pinner")).id
+    store.pin_runs(pinner, frozenset(existing.run_ids), models.PinColor.BLUE)
+    add_runs = page.get_by_role("dialog", name="Add runs")
+    page.goto(f"{live_server_url}/project/{existing.project_id}?tab=comparisons")
+
+    page.get_by_role("button", name="New comparison").click()
+    expect(page.get_by_text("Give the comparison a name")).to_be_visible()
+    page.get_by_role("textbox", name="New comparison name").fill("Release candidates")
+    page.get_by_role("button", name="New comparison").click()
+
+    expect(page).to_have_url(re.compile(r"/comparison/\d+$"))
+    expect(page.get_by_role("heading", name="Release candidates")).to_be_visible()
+    expect(add_runs).to_be_visible()
+    add_runs.get_by_role("button", name="Add pinned runs").click()
+    expect(page.locator(_MEMBERS)).to_have_count(2)
+    page.reload()  # it has runs now, so it opens as any comparison does
+    expect(page.locator(_MEMBERS)).to_have_count(2)
+    expect(add_runs).to_be_hidden()
+    assert console_errors == []

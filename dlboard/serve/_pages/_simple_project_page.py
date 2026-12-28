@@ -15,6 +15,7 @@ from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, ValueId
 from dlboard.serve._pages import _card_grid
 from dlboard.serve._pages._comparison._cards import COMPARISON_CARDS
+from dlboard.serve._pages._comparison._new import new_comparison_form
 from dlboard.serve._pages._dash_helpers import entity_card, register_tab_url
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name
 from dlboard.serve._pages._delete_confirm import (
@@ -157,12 +158,15 @@ def render_project_page(project_id: int, query: Mapping[str, str]) -> list[Compo
         (
             ProjectPageTab.COMPARISONS,
             "Comparisons",
-            _card_grid.card_grid(
-                COMPARISON_CARDS,
-                store,
-                project_id,
-                _card_grid.CardQuery.of(_card_grid.CardGrid.COMPARISONS, query),
-            ),
+            [
+                new_comparison_form(),
+                _card_grid.card_grid(
+                    COMPARISON_CARDS,
+                    store,
+                    project_id,
+                    _card_grid.CardQuery.of(_card_grid.CardGrid.COMPARISONS, query),
+                ),
+            ],
         ),
         *([(ProjectPageTab.SHARING, "Sharing", members)] if members is not None else []),
         *((tab.key, tab.label, drawn) for tab, drawn in project_tabs(project)),

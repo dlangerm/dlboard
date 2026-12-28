@@ -60,7 +60,8 @@ def layout(comparison_id: str, chart: str | None = None, **query: str) -> list[C
                 [
                     html.Div(comparison_header(store, page)),
                     *(
-                        [add_runs_modal(store, project_id)]
+                        # One with no runs yet has nothing to show: it asks for them.
+                        [add_runs_modal(store, project_id, opened=not drawn)]
                         if store.can_change_comparison_runs(page.id)
                         else []
                     ),

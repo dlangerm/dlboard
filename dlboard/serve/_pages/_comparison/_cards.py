@@ -54,7 +54,7 @@ def _empty(_project_id: int, query: CardQuery) -> Component:
     if query.q:
         return dmc.Text("No comparison matches.", c="dimmed", size="sm")
     return dmc.Text(
-        "No comparisons yet. Select runs in an experiment's run list, or pin them, and choose Compare.",
+        "No comparisons yet. Name one above and add runs to it, or select runs in an experiment's run list and choose Compare.",
         c="dimmed",
         size="sm",
     )

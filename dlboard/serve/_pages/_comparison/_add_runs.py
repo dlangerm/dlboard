@@ -59,14 +59,14 @@ def _count_text(found: int, colors: Collection[PinColor]) -> str:
     return f"{found} run{'s' if found != 1 else ''} pinned" + (" in these colours" if colors else "")
 
 
-def add_runs_modal(store: DataStore[...], project_id: int) -> Component:
+def add_runs_modal(store: DataStore[...], project_id: int, *, opened: bool) -> Component:
     """The modal to add runs in, in the page itself: what it adds them to is drawn again around it."""
     counts = store.pin_counts(project_id)
     found = len(store.pinned_run_ids(project_id, limit=ComparisonSettings().max_comparison_runs + 1))
     return dmc.Modal(
         id=ADD_RUNS_MODAL_ID,
         title="Add runs",
-        opened=False,
+        opened=opened,
         size="lg",
         children=[
             section_label("Pinned runs"),

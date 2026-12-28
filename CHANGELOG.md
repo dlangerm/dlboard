@@ -11,6 +11,11 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ## [Unreleased]
 
+### Added
+
+* **A comparison can be started from a project's Comparisons tab**: name it, and it opens with **Add runs** up, for the runs to put in it.
+  Starting one used to take a run list with the runs already selected, or pinned.
+
 ## [0.30.0] - 2026-12-27
 
 ### Added

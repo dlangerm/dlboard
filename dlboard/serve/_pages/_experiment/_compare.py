@@ -233,6 +233,30 @@ def _own_comparison_of(
     return None
 
 
+def start_comparison(
+    store: DataStore[...],
+    project_id: int,
+    name: str,
+    run_ids: frozenset[int],
+    *,
+    layout: page_model.BasicExperimentPage | None,
+) -> models.Page[Any, Any]:
+    """Save a new comparison of the viewer's, with `layout`'s panels and columns (none, without one) but never its runs."""
+    return store.create_comparison(
+        page_model.BasicExperimentPage,
+        models.NewPage[Any, Any](
+            project_id=project_id,
+            owner_id=get_current_user().id,
+            name=name,
+            panels=[] if layout is None else layout.panels,
+            page_settings=page_model.DocumentSettings(
+                hparam_columns=[] if layout is None else layout.document.hparam_columns
+            ).merged_into({}),
+        ),
+        run_ids,
+    )
+
+
 def _start(
     run_ids: Collection[int], project_id: int, layout: page_model.BasicExperimentPage | None
 ) -> Compared:
@@ -250,18 +274,12 @@ def _start(
             notice("Already compared", "Opened your comparison of these runs.", color=NoticeColor.BLUE),
         )
     try:
-        started = store.create_comparison(
-            page_model.BasicExperimentPage,
-            models.NewPage[Any, Any](
-                project_id=project_id,
-                owner_id=me,
-                name=unique_comparison_name(store, project_id, me),
-                panels=[] if layout is None else layout.panels,
-                page_settings=page_model.DocumentSettings(
-                    hparam_columns=[] if layout is None else layout.document.hparam_columns
-                ).merged_into({}),
-            ),
+        started = start_comparison(
+            store,
+            project_id,
+            unique_comparison_name(store, project_id, me),
             frozenset(run_ids),
+            layout=layout,
         )
     except ValueError as refused:
         return Compared(None, notice("Not started", str(refused), color=NoticeColor.RED))
