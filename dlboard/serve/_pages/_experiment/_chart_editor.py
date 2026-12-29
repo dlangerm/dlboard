@@ -29,7 +29,12 @@ from structlog.stdlib import get_logger
 from dlboard import models
 from dlboard.serve import ClientsideScript, get_data_store
 from dlboard.serve._component_ids import ButtonId, DivId, PaneId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import TriggeredId, busy_while_running, require_triggered_id
+from dlboard.serve._pages._dash_helpers import (
+    ONCE_TYPING_PAUSES_JS,
+    TriggeredId,
+    busy_while_running,
+    require_triggered_id,
+)
 from dlboard.serve._pages._experiment import _chart_settings_form
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as ids
@@ -63,6 +68,8 @@ CHART_EDITOR_FORM_FOR_ID: StoreId[ids.ExperimentPage] = StoreId("chart-editor-fo
 """What the form on screen was built for (`_form_key`): the person's choice of type rebuilds the form, but opening the editor already has."""
 CHART_EDITOR_REMOUNT_ID: StoreId[ids.ExperimentPage] = StoreId("chart-editor-remount")
 """Changes when the cards were drawn again while the editor is open, so it draws its draft again."""
+CHART_EDITOR_REDRAW_ID: StoreId[ids.ExperimentPage] = StoreId("chart-editor-redraw")
+"""Changes when the form did, once typing in it pauses (`TYPING_PAUSE_MS`), so the chart is drawn again from it."""
 CHART_EDITOR_TITLE_ID: DivId[ids.ExperimentPage] = DivId("chart-editor-title")
 CHART_EDITOR_TYPE_ID: ValueId[ids.ExperimentPage] = ValueId("chart-editor-type")
 CHART_EDITOR_PARAMS_ID: DivId[ids.ExperimentPage] = DivId("chart-editor-params")
@@ -73,6 +80,8 @@ CHART_EDITOR_SAVING_ID: StoreId[ids.ExperimentPage] = StoreId("chart-editor-savi
 """The save button's clicks, set once the form's tables hold what is typed in them (`register_settings_form_callbacks`)."""
 CHART_EDITOR_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("chart-editor-cancel")
 
+TYPING_PAUSE_MS: Final = 400
+"""How long after the last key in a number or text input the chart is drawn again: each drawing is a fetch."""
 NEW_CHART_ID_BYTES: Final = 5
 """How many random bytes a new chart's id is made of (twice as many hex characters), enough that two never collide."""
 
@@ -124,8 +133,8 @@ class _FormValues(_FormStates):
     table_values: Annotated[list[Any], State(_chart_settings_form.CHART_PARAM_TABLE_DATA.all(), "data")]
 
 
-class _DraftStates(_FormStates):
-    """What drawing the form's chart in its card reads beside the fields it listens to: the cards' drafts."""
+class _DraftStates(_FormValues):
+    """What drawing the form's chart in its card reads: the form, and the cards' drafts."""
 
     draft_ids: Annotated[list[chart_view.ChartID], State(chart_view.CHART_DRAFT.all(), "id")]
 
@@ -139,6 +148,7 @@ def chart_editor_dock() -> html.Aside:
             Store(id=CHART_EDITOR_TARGET_ID),
             Store(id=CHART_EDITOR_FORM_FOR_ID),
             Store(id=CHART_EDITOR_REMOUNT_ID),
+            Store(id=CHART_EDITOR_REDRAW_ID),
             Store(id=CHART_EDITOR_SAVING_ID),
             dmc.Stack(
                 [
@@ -486,37 +496,36 @@ def _register_form_and_draft(app: Dash) -> None:
             raise PreventUpdate
         return _settings_form(target_data, chart_type_name, page_json), form_for
 
+    # Not listening to the chart type: a type chosen rebuilds the form, and the form's own fields then say so. Listening to
+    # both drew the chart once with the previous form's values (the wrong chart) before the right one.
+    app.clientside_callback(
+        ONCE_TYPING_PAUSES_JS.bind(TYPING_PAUSE_MS),
+        Output(CHART_EDITOR_REDRAW_ID, "data"),
+        Input(_chart_settings_form.CHART_PARAM.all(), "value"),
+        Input(_chart_settings_form.CHART_PARAM.all(), "checked"),
+        Input(_chart_settings_form.CHART_PARAM_TABLE_DATA.all(), "data"),
+        prevent_initial_call=True,
+    )
+
     @app.callback(
         Output(chart_view.CHART_DRAFT.all(), "children"),
         Output(CHART_EDITOR_PREVIEW_ID, "children"),
         Output(CHART_EDITOR_ERROR_ID, "children"),
-        Input(_chart_settings_form.CHART_PARAM.all(), "value"),
-        Input(_chart_settings_form.CHART_PARAM.all(), "checked"),
-        Input(_chart_settings_form.CHART_PARAM_TABLE_DATA.all(), "data"),
+        Input(CHART_EDITOR_REDRAW_ID, "data"),
         Input(CHART_EDITOR_REMOUNT_ID, "data"),
         _DraftStates.states(),
         prevent_initial_call=True,
     )
     def render_draft(
-        values: list[Any],
-        checked_values: list[Any],
-        table_values: list[Any],
-        _remounted: int | None,
-        states: dict[str, Any],
+        _redraw: int | None, _remounted: int | None, states: dict[str, Any]
     ) -> tuple[list[Any], Any, str]:
-        # Not listening to the chart type: a type chosen rebuilds the form, and the form's own fields then say so. Listening
-        # to both drew the chart once with the previous form's values (the wrong chart) before the right one.
         draft = _DraftStates.model_validate(states)
         no_drafts: list[Any] = [None] * len(draft.draft_ids)
-        form = _FormValues.model_validate(
-            draft.model_dump(exclude={"draft_ids"})
-            | {"values": values, "checked_values": checked_values, "table_values": table_values}
-        )
         match target := draft.target:
             case None:
                 raise PreventUpdate
             case AddChart():
-                preview, error = render_chart_preview(form, store=get_data_store(), reads=reads)
+                preview, error = render_chart_preview(draft, store=get_data_store(), reads=reads)
                 shown = dmc.Stack([dmc.Text("Preview", fw=600), preview]) if preview is not None else None
                 return no_drafts, shown, error
             case EditChart():
@@ -526,7 +535,7 @@ def _register_form_and_draft(app: Dash) -> None:
                     return no_drafts, None, _NO_LONGER_ON_THE_PAGE
                 page_size = Paging.model_validate_json(draft.paging_json).sizes.charts
                 drafts, error = render_card_drafts(
-                    form, location, page_size, draft.draft_ids, store=get_data_store(), reads=reads
+                    draft, location, page_size, draft.draft_ids, store=get_data_store(), reads=reads
                 )
                 return drafts, None, error
 

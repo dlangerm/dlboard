@@ -434,14 +434,14 @@ def test_a_row_the_chart_supplies_comes_first_by_its_label_and_is_not_the_person
 
 
 @pytest.mark.parametrize("field_type", [ParameterFieldType.INT, ParameterFieldType.STR])
-def test_a_number_or_a_name_typed_in_redraws_the_chart_only_once_the_typing_pauses(
-    field_type: ParameterFieldType,
-) -> None:
+def test_a_number_or_a_name_typed_in_is_there_to_save_at_once(field_type: ParameterFieldType) -> None:
     field = ParameterField(name="setting", type=field_type, required=False)
 
     props = _to_props(setting_input(field.name, field, ColumnCatalog()))
 
-    assert props["debounce"] == settings_form.INPUT_DEBOUNCE_MS
+    assert (
+        "debounce" not in props
+    )  # it is the drawing that waits for a pause in the typing (`once_typing_pauses.js`)
 
 
 @pytest.mark.parametrize(

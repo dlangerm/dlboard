@@ -1,4 +1,4 @@
-"""Scripts any page uses: `navigate.js` and `experiment_search.js`."""
+"""Scripts any page uses: `navigate.js`, `once_typing_pauses.js` and `experiment_search.js`."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from urllib.parse import unquote
 
 import pytest
 
-from dlboard.conftest import NO_UPDATE
-from dlboard.serve._pages._dash_helpers import _NAVIGATE_JS
+from dlboard.conftest import NO_UPDATE, dom_id
+from dlboard.serve._pages._dash_helpers import _NAVIGATE_JS, ONCE_TYPING_PAUSES_JS
 from dlboard.serve._pages._experiment_picker import _SEARCH_JS
 
 if TYPE_CHECKING:
@@ -29,6 +29,36 @@ def test_a_stored_address_is_gone_to_as_an_in_app_link_goes(
     assert [unquote(address) for address in script_page.pushes] == went
     assert unquote(script_page.page.evaluate("location.pathname + location.search")) == at
     assert script_page.page.evaluate("history.length") == steps + len(went)
+
+
+_FIELD = {"type": "field", "is": "NumberInput"}
+
+
+@pytest.mark.parametrize(
+    ("changed", "waits"),
+    [
+        (["TextInput"], True),
+        ([dom_id(_FIELD)], True),  # a pattern-matched one
+        (["Select"], False),
+        (["NumberInput", "TextInput"], False),  # a form just built
+        ([], False),
+    ],
+)
+def test_typing_is_answered_once_it_pauses_and_any_other_change_at_once(
+    script_page: ScriptPage, changed: list[str], waits: bool
+) -> None:
+    script_page.page.evaluate("window.dash_component_api = { getLayout: (id) => ({ type: id.is ?? id }) }")
+
+    asked = script_page.page.evaluate("Date.now()")
+    answered = script_page.call(
+        ONCE_TYPING_PAUSES_JS.bind(pause := 500),
+        "a",
+        "b",
+        triggered=dict.fromkeys(f"{field}.value" for field in changed),
+    )
+
+    assert isinstance(answered, int)
+    assert (answered - asked >= pause) == waits
 
 
 _OPTIONS = [{"value": "3", "label": "baseline"}, {"value": "4", "label": "sweep"}]

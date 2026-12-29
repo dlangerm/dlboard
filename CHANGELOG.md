@@ -26,6 +26,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 * **A cell typed in a chart setting's table is saved when Save is pressed straight after it**, such as the name of a new layer.
   A quick press used to save the chart without it.
+* **A number or a name typed in the chart editor is saved however soon Save is pressed**, such as a new height.
+  Pressing Save within 400 ms of the last key used to save the chart with the value it had before.
 
 ## [0.30.0] - 2026-12-27
 

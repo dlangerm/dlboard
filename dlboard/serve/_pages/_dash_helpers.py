@@ -219,6 +219,15 @@ def register_tab_url(app: Dash, tabs: ValueId[Any]) -> None:
     )
 
 
+ONCE_TYPING_PAUSES_JS = ClientsideScript(Path(__file__).with_name("once_typing_pauses.js"))
+"""
+Writes to a store each time an input it listens to changes: at once, or once typing in it pauses for the time bound to it.
+
+For a text or number input whose value is also read by a button. A `debounce` on the input would make the button miss
+what was typed just before it; with this the input says it on every key, and only what listens to the store waits.
+"""
+
+
 def busy_while_running[P](button: ButtonId[P]) -> list[tuple[Output, bool, bool]]:
     """
     A callback's `running=` argument: `button` shows its spinner, and can't be clicked again, until it returns.

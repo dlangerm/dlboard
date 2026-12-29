@@ -56,8 +56,6 @@ CHOICE_WIDTH_PX: Final = 58
 
 SLIDER_STEPS: Final = 100
 """How many notches a slider has across its range."""
-INPUT_DEBOUNCE_MS: Final = 400
-"""How long a number or text input waits after the last keystroke before the chart is redrawn from it."""
 
 _IS_FIXED: Final = "!!(params.data && params.data.fixed)"
 """A grid cell's JS: true on a row the chart supplies (`fixed` in its data), false on one the person made."""
@@ -325,8 +323,7 @@ def setting_input(  # noqa: PLR0911, PLR0913
     """
     The input of one setting, holding `override` (else its default), with the id `pattern` gives it.
 
-    `CHART_PARAM` is the chart editor's: there, an optional number has a button that clears it, and typing waits for a
-    pause before it says what was typed, as the chart is drawn again from every value. `note` is said under the
+    `CHART_PARAM` is the chart editor's: there, an optional number has a button that clears it. `note` is said under the
     setting's own description (that a panel's chart settings draw it in place of what the chart saves, say). Not
     `labelled`, it is the input alone, named for a screen reader: for a form that says what it is beside it.
     """
@@ -338,7 +335,6 @@ def setting_input(  # noqa: PLR0911, PLR0913
         "dict[str, Any]",
         {"label": label, "description": description} if labelled else {"aria-label": field.label},
     )
-    debounce: int | bool = INPUT_DEBOUNCE_MS if pattern is CHART_PARAM else False
 
     match field.type:
         case models.ParameterFieldType.BOOL:
@@ -371,8 +367,6 @@ def setting_input(  # noqa: PLR0911, PLR0913
                 min=field.minimum,
                 max=field.maximum,
                 step=1 if field.type == models.ParameterFieldType.INT else 0.1,
-                # Typing redraws the chart only once it pauses, not on every digit (each redraw is a fetch).
-                debounce=debounce,
                 **named,
                 # Optional fields (a default, not required) get a visible clear button that resets
                 # to that default -- clearing via backspace alone works too, but isn't discoverable.
@@ -451,8 +445,6 @@ def setting_input(  # noqa: PLR0911, PLR0913
                 )
             return dmc.TextInput(
                 id=input_id,
-                # Typing a name redraws the chart only once it pauses, as a number does.
-                debounce=debounce,
                 value=value or "",
                 **named,
                 style=_MEDIUM_FIELD,

@@ -14,7 +14,7 @@ from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.conftest import experiment_on
 from dlboard.serve import get_system_data_store
-from dlboard.serve._pages._experiment._chart_editor import CHART_EDITOR_SAVE_ID
+from dlboard.serve._pages._experiment._chart_editor import CHART_EDITOR_REDRAW_ID, CHART_EDITOR_SAVE_ID
 from dlboard.serve._pages._experiment._column_catalog import KEY_PICKER_LIMIT
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.tests.browser_test import _session_app_is_current  # noqa: F401
@@ -258,4 +258,32 @@ def test_an_x_axis_past_the_first_page_of_names_is_found_by_typing_it(
     x_axis.fill("epoch")
 
     expect(page.get_by_role("option", name="epoch", exact=True)).to_be_visible()
+    assert console_errors == []
+
+
+def test_a_number_typed_in_the_chart_editor_is_drawn_once_and_saved_however_soon_save_is_pressed(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    card = _line_charts(page, live_server_url).first
+    drawn = _height(card)
+    editor = _edit_chart(page, card)
+    height = editor.get_by_role("textbox", name="Height")
+    draws: list[str] = []
+    page.on(
+        "request",
+        lambda request: (
+            draws.append(request.url) if CHART_EDITOR_REDRAW_ID in (request.post_data or "") else None
+        ),
+    )
+
+    height.press("ControlOrMeta+a")
+    height.press_sequentially("640", delay=50)
+    assert _drawn_taller(page, card, drawn + 100)
+    assert len(draws) == 1  # not one for each digit
+
+    height.fill("480")
+    # The event alone: a `click` first waits for the button to settle, which can be long enough to hide the bug.
+    page.locator(f"#{CHART_EDITOR_SAVE_ID}").dispatch_event("click")
+    expect(editor).to_be_hidden()
+    assert _saved_view(page).panels[0].charts[0].parameters["height"] == 480
     assert console_errors == []
