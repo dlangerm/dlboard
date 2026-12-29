@@ -22,6 +22,11 @@ pulls that section's body into the GitHub release notes and publishes both distr
   The shared view takes that view's panels, left-out runs and columns.
   Any other edit still goes to a view of your own, so nobody changes the shared one by accident.
 
+### Fixed
+
+* **A cell typed in a chart setting's table is saved when Save is pressed straight after it**, such as the name of a new layer.
+  A quick press used to save the chart without it.
+
 ## [0.30.0] - 2026-12-27
 
 ### Added

@@ -119,17 +119,25 @@ _ROWS = [
 ]
 
 
-def test_a_table_is_the_mapping_of_its_named_rows_and_filled_cells(script_page: ScriptPage) -> None:
+@pytest.mark.parametrize(
+    ("fired", "saving"),
+    [
+        ([f"{_TABLE}.cellValueChanged"], NO_UPDATE),
+        (["save.n_clicks"], 3),
+        ([f"{_TABLE}.virtualRowData", "save.n_clicks"], 3),
+    ],
+    ids=["edited", "saved", "edited-and-saved"],
+)
+def test_each_table_is_the_mapping_of_its_named_rows_and_filled_cells_and_a_save_is_passed_on_with_them(
+    script_page: ScriptPage, fired: list[str], saving: object
+) -> None:
+    tables = [_CHART_PARAM_TABLE.of(field) for field in ("colors", "layers", "loading")]
     script_page.grid(_TABLE, _ROWS)
+    script_page.grid(dom_id(tables[1]), [{"key": "mask"}])
 
-    value = script_page.call(
-        _TABLE_VALUE_JS.source,
-        None,
-        None,
-        triggered={f"{_TABLE}.cellValueChanged": {}},
-    )
+    told = script_page.call(_TABLE_VALUE_JS.source, None, None, 3, tables, triggered=dict.fromkeys(fired))
 
-    assert value == {"loss": {"color": "red"}, "acc": {"width": 2}}
+    assert told == [[{"loss": {"color": "red"}, "acc": {"width": 2}}, {"mask": {}}, NO_UPDATE], saving]
 
 
 @pytest.mark.parametrize("selected", [[0, 1], [1], []])

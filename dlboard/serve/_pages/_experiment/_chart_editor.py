@@ -69,6 +69,8 @@ CHART_EDITOR_PARAMS_ID: DivId[ids.ExperimentPage] = DivId("chart-editor-params")
 CHART_EDITOR_PREVIEW_ID: DivId[ids.ExperimentPage] = DivId("chart-editor-preview")
 CHART_EDITOR_ERROR_ID: DivId[ids.ExperimentPage] = DivId("chart-editor-error")
 CHART_EDITOR_SAVE_ID: ButtonId[ids.ExperimentPage] = ButtonId("chart-editor-save")
+CHART_EDITOR_SAVING_ID: StoreId[ids.ExperimentPage] = StoreId("chart-editor-saving")
+"""The save button's clicks, set once the form's tables hold what is typed in them (`register_settings_form_callbacks`)."""
 CHART_EDITOR_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("chart-editor-cancel")
 
 NEW_CHART_ID_BYTES: Final = 5
@@ -137,6 +139,7 @@ def chart_editor_dock() -> html.Aside:
             Store(id=CHART_EDITOR_TARGET_ID),
             Store(id=CHART_EDITOR_FORM_FOR_ID),
             Store(id=CHART_EDITOR_REMOUNT_ID),
+            Store(id=CHART_EDITOR_SAVING_ID),
             dmc.Stack(
                 [
                     dmc.Text("Edit chart", id=CHART_EDITOR_TITLE_ID, fw=700, size="lg"),
@@ -572,7 +575,7 @@ def _register_save(app: Dash) -> None:
         Output(CHART_EDITOR_TARGET_ID, "data", allow_duplicate=True),
         Output(CHART_EDITOR_ERROR_ID, "children", allow_duplicate=True),
         Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
-        Input(CHART_EDITOR_SAVE_ID, "n_clicks"),
+        Input(CHART_EDITOR_SAVING_ID, "data"),
         _FormValues.states(),
         running=busy_while_running(CHART_EDITOR_SAVE_ID),
         prevent_initial_call=True,
@@ -651,7 +654,9 @@ def _register_key_search(app: Dash) -> None:
 
 
 def register_chart_editor_callbacks(app: Dash) -> None:
-    _chart_settings_form.register_settings_form_callbacks(app)
+    _chart_settings_form.register_settings_form_callbacks(
+        app, save=CHART_EDITOR_SAVE_ID, saving=CHART_EDITOR_SAVING_ID
+    )
     _register_open_and_cancel(app)
     _register_form_and_draft(app)
     _register_save(app)
