@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
     from dash.development.base_component import Component
 
-    from dlboard.models import DataStore, RunId
+    from dlboard.models import DataStore, ProjectId, RunId
     from dlboard.serve._pages._run_list._ids import RunListSurface
     from dlboard.serve._pages._run_list._model import RunActionRequest
 
@@ -102,7 +102,7 @@ def keep_items(surface: RunListSurface) -> list[Component]:
     ]
 
 
-def tag_menu(surface: RunListSurface, store: DataStore[...], project_id: int) -> Component:
+def tag_menu(surface: RunListSurface, store: DataStore[...], project_id: ProjectId) -> Component:
     """
     The bar's Tags menu for `surface`'s list: a tag box, with Add and Remove to put what is typed on the selected runs or off.
 

@@ -99,7 +99,11 @@ def test_saving_document_settings_branches_into_a_separate_view_when_editing_som
 
 
 def _comparison(
-    store: SQLLiteStore, project_id: int, owner: str, run_ids: set[models.RunId], name: str = "lr sweep"
+    store: SQLLiteStore,
+    project_id: models.ProjectId,
+    owner: str,
+    run_ids: set[models.RunId],
+    name: str = "lr sweep",
 ) -> page_model.BasicExperimentPage:
     return cast(
         "page_model.BasicExperimentPage",
@@ -119,7 +123,7 @@ def _comparison(
 
 def _project_and_runs(
     store: SQLLiteStore, experiment_id: models.ExperimentId
-) -> tuple[int, set[models.RunId]]:
+) -> tuple[models.ProjectId, set[models.RunId]]:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
     runs = {store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(2)}

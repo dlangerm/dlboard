@@ -13,7 +13,7 @@ from typing import Any
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
-from dlboard.models._ids import ExperimentId
+from dlboard.models._ids import ExperimentId, ProjectId
 
 
 class Overwrite(Enum):
@@ -31,7 +31,7 @@ class NewScopedSetting(BaseModel, frozen=True, extra="forbid"):
 
     key: str
     """The plugin's own name for the setting, e.g. `retention.rule`."""
-    project_id: int
+    project_id: ProjectId
     experiment_id: ExperimentId | None = None
     value: dict[str, Any] = {}
     """The plugin's own JSON: the core never looks inside it."""

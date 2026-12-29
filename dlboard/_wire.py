@@ -275,6 +275,6 @@ class MarkRun(BaseModel, frozen=True, extra="ignore"):
 class GetOrCreateExperiment(BaseModel, frozen=True, extra="ignore"):
     """Request body: find an experiment by name within a project, creating it if it's missing."""
 
-    project_id: int
+    project_id: models.ProjectId
     name: str = "default"
     source: models.ExperimentSource | None = None

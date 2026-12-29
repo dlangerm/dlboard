@@ -220,7 +220,7 @@ class Demo(NamedTuple):
     """IDs of the seeded data the scenes navigate to."""
 
     url: str
-    project_id: int
+    project_id: models.ProjectId
     experiment_id: models.ExperimentId
     baseline_experiment_id: models.ExperimentId
     comparison_id: models.ViewId
@@ -358,7 +358,7 @@ def _system_samples(
     ]
 
 
-def _seed_pins_and_comparison(store: DataStore[...], project_id: int) -> models.ViewId:
+def _seed_pins_and_comparison(store: DataStore[...], project_id: models.ProjectId) -> models.ViewId:
     """
     Pin a few of the demo's runs (the best learning rate red, the baseline blue, a candidate green by a teammate) and save a
     comparison of the sweep and the baseline that the project's team shares; its page's id.
@@ -403,7 +403,7 @@ def demo(live_server_url: str, dlboard_app: Dash, tmp_path_factory: pytest.TempP
     def project(name: str, description: str) -> models.Project:
         return api.create_project(models.NewProject(name=name, description=description, created_at=_T0))
 
-    def experiment(project_id: int, name: str, description: str) -> models.Experiment:
+    def experiment(project_id: models.ProjectId, name: str, description: str) -> models.Experiment:
         return api.create_experiment(
             models.NewExperiment(project_id=project_id, name=name, description=description, created_at=_T0)
         )

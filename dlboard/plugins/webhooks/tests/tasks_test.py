@@ -104,7 +104,7 @@ def store(app: Dash) -> SQLStoreBase[Any]:
     return found
 
 
-def _with_hooks(store: DataStore[...], *hooks: Webhook) -> tuple[int, int]:
+def _with_hooks(store: DataStore[...], *hooks: Webhook) -> tuple[models.ProjectId, models.ExperimentId]:
     """A project with `hooks`, and its experiment."""
     project = store.create_project(models.NewProject(name="vision", description=""))
     experiment = store.create_experiment(models.NewExperiment(project_id=project.id, name="sweep"))
@@ -124,7 +124,7 @@ def _hook(url: str, *events: WebhookEvent) -> Webhook:
     )
 
 
-def _stored_hook(store: SQLStoreBase[Any], project_id: int) -> Webhook:
+def _stored_hook(store: SQLStoreBase[Any], project_id: models.ProjectId) -> Webhook:
     found = store.get_scoped_settings(WebhookKey.HOOKS, project_id).project
     assert found is not None
     (hook,) = ProjectWebhooks.model_validate(found.value).hooks

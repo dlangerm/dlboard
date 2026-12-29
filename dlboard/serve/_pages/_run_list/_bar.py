@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from dash import Dash
     from dash.development.base_component import Component
 
+    from dlboard.models import ProjectId
     from dlboard.serve._pages._run_list._model import RunAction
 
 
@@ -35,7 +36,7 @@ TAG_PICKER_LIMIT: Final = 20
 
 
 class _TagPickerId(TriggeredId):
-    project_id: int
+    project_id: ProjectId
 
 
 _ACTION_GATE_JS = ClientsideScript(Path(__file__).with_name("action_gate.js"))

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from dash import Dash
     from dash.development.base_component import Component
 
-    from dlboard.models import DataStore
+    from dlboard.models import DataStore, ProjectId
 
 PAGE_SIZE: typing.Final = 24
 """Cards a page: a whole number of rows in one, two or three columns."""
@@ -102,12 +102,14 @@ class CardSource:
 
     grid: CardGrid
     label: str
-    read: Callable[[DataStore[...], int, str, int], Cards]
-    empty: Callable[[int, CardQuery], Component | None]
+    read: Callable[[DataStore[...], ProjectId, str, int], Cards]
+    empty: Callable[[ProjectId, CardQuery], Component | None]
     """What shows when no card matches: how to make the first one, say, or that the filter matched none."""
 
 
-def _page(source: CardSource, store: DataStore[...], project_id: int, query: CardQuery) -> tuple[Cards, int]:
+def _page(
+    source: CardSource, store: DataStore[...], project_id: ProjectId, query: CardQuery
+) -> tuple[Cards, int]:
     """The page `query` asks for (the last one, if it asks past the end), and which page that is."""
     found = source.read(store, project_id, query.q, (query.page - 1) * PAGE_SIZE)
     last = max(1, math.ceil(found.total / PAGE_SIZE))
@@ -128,7 +130,9 @@ class DrawnCards(NamedTuple):
     filter_style: dict[str, str]
 
 
-def _drawn(source: CardSource, project_id: int, query: CardQuery, found: Cards, page: int) -> DrawnCards:
+def _drawn(
+    source: CardSource, project_id: ProjectId, query: CardQuery, found: Cards, page: int
+) -> DrawnCards:
     """The page of cards `found`, and the count, the pager and the filter that go with it."""
     pager = pager_props(max(1, math.ceil(found.total / PAGE_SIZE)), page)
     shown = (
@@ -149,7 +153,7 @@ def _drawn(source: CardSource, project_id: int, query: CardQuery, found: Cards, 
 
 
 def card_grid(
-    source: CardSource, store: DataStore[...], project_id: int, query: CardQuery
+    source: CardSource, store: DataStore[...], project_id: ProjectId, query: CardQuery
 ) -> Component | None:
     """`source`'s grid of a project's cards, showing what `query` asks for; nothing, if it has nothing to show or say."""
     found, page = _page(source, store, project_id, query)
@@ -208,7 +212,7 @@ def register_card_grid(app: Dash, source: CardSource) -> None:
         State(constants.STATE_PROJECT_ID, "data"),
         prevent_initial_call=True,
     )
-    def redraw(q: str | None, page: int | None, project_id: int) -> DrawnCards:
+    def redraw(q: str | None, page: int | None, project_id: ProjectId) -> DrawnCards:
         # A new filter starts again from the first page; only the pager itself keeps its place.
         query = CardQuery(q=(q or "").strip(), page=(page or 1) if ctx.triggered_id == grid.pager_id else 1)
         return redraw_cards(source, get_data_store(), project_id, query)
@@ -222,7 +226,9 @@ def register_card_grid(app: Dash, source: CardSource) -> None:
     )
 
 
-def redraw_cards(source: CardSource, store: DataStore[...], project_id: int, query: CardQuery) -> DrawnCards:
+def redraw_cards(
+    source: CardSource, store: DataStore[...], project_id: ProjectId, query: CardQuery
+) -> DrawnCards:
     """What a callback writes to draw `query`'s page of `source`'s cards again."""
     found, page = _page(source, store, project_id, query)
     return _drawn(source, project_id, query, found, page)

@@ -195,7 +195,7 @@ Read-only accessors (`carrier`, `trace_ids`, `flush`) use `TRACES.peek()`, never
 
 `dlboard/models/` holds the Pydantic data models shared between client and server (`Experiment`, `Run`, `Project`, `HyperParams`, `LoggedMetrics`, `Artifact`, chart/view models like `Page`/`ChartType`).
 Most have a `New*` variant (e.g. `NewExperiment`, `NewRun`) for creation payloads versus the persisted/read model.
-An id that is easily passed for another has a type of its own (`ExperimentId`, `ViewId`, `RunId`; `_ids.py`): a model gives it, and one that comes from elsewhere (a path, an address) is given it where it arrives, never passed on as an `int`.
+An id that is easily passed for another has a type of its own (`ExperimentId`, `ProjectId`, `RunId`, `ViewId`; `_ids.py`): a model gives it, and one that comes from elsewhere (a path, an address) is given it where it arrives, never passed on as an `int`.
 
 ### Charts
 

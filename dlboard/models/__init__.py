@@ -89,7 +89,7 @@ from dlboard.models._histogram import (
     max_histogram_buckets,
 )
 from dlboard.models._hparams import FlatHparamDict, HyperParams, NewHyperParams, ValidJsonTypes
-from dlboard.models._ids import ExperimentId, RunId, ViewId
+from dlboard.models._ids import ExperimentId, ProjectId, RunId, ViewId
 from dlboard.models._key_patterns import KeyPatterns, family_template, literal_prefix
 from dlboard.models._metric import (
     DEFAULT_SLICES,
@@ -327,6 +327,7 @@ __all__ = [
     "Principal",
     "Project",
     "ProjectGrant",
+    "ProjectId",
     "ProjectInvite",
     "ProjectLockedError",
     "ProjectRole",

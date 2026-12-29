@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from flask import jsonify
 from structlog.stdlib import get_logger
 
+from dlboard.models import ProjectId
 from dlboard.serve._backend._app_slot import current_dash_app
 from dlboard.serve._backend._auth import add_public_route
 from dlboard.serve._backend._data_store import get_system_data_store
@@ -41,7 +42,7 @@ def _readyz() -> tuple[BaseResponse, int]:
     (reading the first of `get_projects` read, and validated, all of them).
     """
     try:
-        get_system_data_store().get_project(0)
+        get_system_data_store().get_project(ProjectId(0))
     except Exception:  # noqa: BLE001 -- a broken store must report 503, not crash the health route itself
         _log.exception("readiness check failed")
         return jsonify(status="unavailable"), HTTPStatus.SERVICE_UNAVAILABLE

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, State, dcc
 
-from dlboard.models import ExperimentId
+from dlboard.models import ExperimentId, ProjectId
 from dlboard.serve import ClientsideScript, get_data_store
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name
 
@@ -29,7 +29,7 @@ EXPERIMENT_PICKER_LIMIT: Final = 50
 
 
 def experiment_options(
-    store: DataStore[...], project_id: int, *, search: str = "", keep: Iterable[str] = ()
+    store: DataStore[...], project_id: ProjectId, *, search: str = "", keep: Iterable[str] = ()
 ) -> list[dict[str, str]]:
     """A picker's options: the experiments it has picked (`keep`, as its values) and the newest `search` finds."""
     found = store.search_experiments(
@@ -94,7 +94,7 @@ def register_experiment_search(app: Dash, picker: str, project: str) -> None:
         prevent_initial_call=True,
     )
     def search_experiments(
-        search: str | None, picked: str | list[str] | None, project_id: int | None
+        search: str | None, picked: str | list[str] | None, project_id: ProjectId | None
     ) -> list[dict[str, str]]:
         if project_id is None:
             return []

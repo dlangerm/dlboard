@@ -6,7 +6,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard._compat import StrEnum
-from dlboard.models._ids import RunId, ViewId
+from dlboard.models._ids import ProjectId, RunId, ViewId
 
 
 class ComparisonFilter(StrEnum):
@@ -43,7 +43,7 @@ class ComparisonSummary(BaseModel, frozen=True, extra="forbid"):
 
     id: ViewId
     name: str
-    project_id: int
+    project_id: ProjectId
     owner_id: int
     owner_name: str
     """The username of `owner_id`, read with the comparison so that naming its owner never reads the users."""

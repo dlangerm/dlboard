@@ -107,7 +107,7 @@ def test_each_page_load_stays_within_its_callback_budget(
     assert not over_budget, "\n".join(over_budget)
 
 
-def _a_comparison(project_id: int, run_id: models.RunId) -> models.ViewId:
+def _a_comparison(project_id: models.ProjectId, run_id: models.RunId) -> models.ViewId:
     """A comparison of `run_id`, saved straight to the store: there is no REST route to create one."""
     store = get_system_data_store()
     owner = store.get_or_create_user(models.Principal.unverified("budget-owner"))

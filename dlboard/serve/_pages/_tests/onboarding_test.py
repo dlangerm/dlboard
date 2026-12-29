@@ -39,11 +39,11 @@ def _logger_call(snippet: str) -> tuple[str, tuple[Any, ...], dict[str, Any]]:
     [
         (first_project_snippet, ("DLBoardLogger.from_names", ("my-project",), {"server_url": _SERVER})),
         (
-            lambda: first_experiment_snippet(4),
+            lambda: first_experiment_snippet(models.ProjectId(4)),
             ("DLBoardLogger", (), {"project_id": 4, "server_url": _SERVER}),
         ),
         (
-            lambda: first_run_snippet(4, models.ExperimentId(9)),
+            lambda: first_run_snippet(models.ProjectId(4), models.ExperimentId(9)),
             ("DLBoardLogger", (), {"project_id": 4, "experiment_id": 9, "server_url": _SERVER}),
         ),
     ],

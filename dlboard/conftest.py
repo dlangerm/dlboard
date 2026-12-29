@@ -674,7 +674,7 @@ def sign_in_as(store: SQLStoreBase[Any]) -> Iterator[Callable[[str], models.User
 class EntityChain(typing.NamedTuple):
     """IDs for a project -> experiment -> run(-> artifact) chain, for tests that need real rows."""
 
-    project_id: int
+    project_id: models.ProjectId
     experiment_id: models.ExperimentId
     run_id: models.RunId
     artifact_id: int | None

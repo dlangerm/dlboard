@@ -77,7 +77,7 @@ def _project_setting(found: models.ScopedSettings) -> RetentionSetting:
     return RetentionSetting.model_validate(found.project.value) if found.project else RetentionSetting()
 
 
-def rules_of(store: DataStore[...], project_id: int, now: datetime) -> Rules:
+def rules_of(store: DataStore[...], project_id: models.ProjectId, now: datetime) -> Rules:
     """The rules a project and its experiments are held to at `now`."""
     found = store.get_scoped_settings(RetentionKey.RULE, project_id)
     return rules_from(_project_setting(found), found.experiments, now)
@@ -85,7 +85,7 @@ def rules_of(store: DataStore[...], project_id: int, now: datetime) -> Rules:
 
 def _reconciled(
     store: DataStore[...],
-    project_id: int,
+    project_id: models.ProjectId,
     current: RetentionSetting,
     asker: models.User,
     settings: RetentionSettings,
@@ -152,7 +152,7 @@ def schedule_checks(ctx: TaskContext) -> None:
     ctx.report(backlog=behind, projects=queued)
 
 
-def _check(ctx: TaskContext, project_id: int, asker: models.User) -> int:
+def _check(ctx: TaskContext, project_id: models.ProjectId, asker: models.User) -> int:
     """Delete what a project's rules say to, up to its budget; record how it stands; return how many runs are left."""
     store, settings = get_system_data_store(ctx.app), RetentionSettings()
     now = pendulum.now(pendulum.UTC)
@@ -198,7 +198,7 @@ def run_checks(ctx: TaskContext) -> None:
             break
         for item in claimed:  # one, as asked; but every item claimed is this custodian's to finish
             try:
-                overdue += _check(ctx, int(item.key), asker)
+                overdue += _check(ctx, models.ProjectId(int(item.key)), asker)
             except Exception as exc:  # noqa: BLE001 -- one project's failure must not stop the others' checks
                 _log.warning("A project's retention check failed", project_id=item.key, exc_info=True)
                 ctx.retry(item, f"{type(exc).__name__}: {exc}")

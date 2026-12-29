@@ -446,7 +446,7 @@ def test_get_or_create_page_requires_exactly_one_id(
     store: SQLLiteStore,
     run_id: models.RunId | None,
     experiment_id_: models.ExperimentId | None,
-    project_id: int | None,
+    project_id: models.ProjectId | None,
 ) -> None:
     with pytest.raises(ValueError, match="Exactly one"):
         store.get_or_create_page(

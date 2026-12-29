@@ -136,7 +136,7 @@ def find_ended_runs(ctx: TaskContext) -> None:
         tasks.request_task_run(WebhookTask.DELIVER)
 
 
-def _turn_off(store: DataStore[...], project_id: int, hook_id: str, why: str) -> None:
+def _turn_off(store: DataStore[...], project_id: models.ProjectId, hook_id: str, why: str) -> None:
     """Turn the webhook off, saying why, without undoing a change its owner made to the project's webhooks meanwhile."""
     actor = store.get_or_create_user(WEBHOOKS_PRINCIPAL)
     for _ in range(_CONFLICT_TRIES):
@@ -198,7 +198,9 @@ _SETTLED = Counter[_DeliveryAttributes](
 
 def _post(store: DataStore[...], delivery: Delivery) -> _hooks.RefusedError | DeliveryOutcome:
     """Post one delivery, if its webhook is still there and on: whether it landed (or wasn't wanted), or why it didn't."""
-    found = store.get_scoped_settings(_hooks.WebhookKey.HOOKS, delivery.body.project.id).project
+    found = store.get_scoped_settings(
+        _hooks.WebhookKey.HOOKS, models.ProjectId(delivery.body.project.id)
+    ).project
     hook = (
         _hooks.ProjectWebhooks.model_validate(found.value).find(delivery.hook_id)
         if found is not None
@@ -260,12 +262,17 @@ class _DeliveryPass:
                 ctx.done([item])
                 return DeliveryOutcome.REJECTED
             case _hooks.Failure.GONE:
-                _turn_off(store, delivery.body.project.id, delivery.hook_id, f"Turned off: {refused}")
+                _turn_off(
+                    store,
+                    models.ProjectId(delivery.body.project.id),
+                    delivery.hook_id,
+                    f"Turned off: {refused}",
+                )
                 ctx.done([item])
                 return DeliveryOutcome.TURNED_OFF
             case _hooks.Failure.RETRY if item.attempts >= self.settings.attempts:
                 why = f"Turned off after {item.attempts} failed deliveries: {refused}"
-                _turn_off(store, delivery.body.project.id, delivery.hook_id, why)
+                _turn_off(store, models.ProjectId(delivery.body.project.id), delivery.hook_id, why)
                 ctx.done([item])
                 return DeliveryOutcome.TURNED_OFF
             case _hooks.Failure.RETRY:

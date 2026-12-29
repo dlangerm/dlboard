@@ -171,12 +171,12 @@ def handle_link_artifacts(
     data_store.log_artifact_refs(artifact_store.link_artifacts(pairs))
 
 
-def handle_delete_project(store: DataStore[...], project_id: int, actor: models.User) -> None:
+def handle_delete_project(store: DataStore[...], project_id: models.ProjectId, actor: models.User) -> None:
     """Soft-delete a project, attributed to `actor`. Raises `PermissionError` without `Scope.PROJECT_DELETE`."""
     store.delete_project(project_id, actor)
 
 
-def handle_restore_project(store: DataStore[...], project_id: int, actor: models.User) -> None:
+def handle_restore_project(store: DataStore[...], project_id: models.ProjectId, actor: models.User) -> None:
     """Restore a soft-deleted project, attributed to `actor`. Raises `PermissionError` without `Scope.RESTORE`."""
     store.restore_project(project_id, actor)
 

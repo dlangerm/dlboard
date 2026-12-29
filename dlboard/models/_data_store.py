@@ -46,7 +46,7 @@ if typing.TYPE_CHECKING:
     from werkzeug.datastructures import FileStorage
 
     from dlboard import models
-    from dlboard.models._ids import ExperimentId, RunId, ViewId
+    from dlboard.models._ids import ExperimentId, ProjectId, RunId, ViewId
     from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary
     from dlboard.serve._backend._series_marks import FamilyMark, SeriesKind, SeriesMark
 
@@ -90,7 +90,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def list_project_grants(
-        self, project_ids: Collection[int], *, user_ids: Collection[int] | None = None
+        self, project_ids: Collection[ProjectId], *, user_ids: Collection[int] | None = None
     ) -> list[models.ProjectGrant]:
         """Every grant on any of `project_ids` (only those naming one of `user_ids`, if given)."""
         ...
@@ -103,7 +103,7 @@ class DataStore(typing.Protocol[_P]):
         """Grant a role on a project, replacing whatever role that same user/group already had there."""
         ...
 
-    def delete_project_grant(self, project_id: int, grant_id: int) -> None:
+    def delete_project_grant(self, project_id: ProjectId, grant_id: int) -> None:
         """Remove one of `project_id`'s grants."""
         ...
 
@@ -111,11 +111,11 @@ class DataStore(typing.Protocol[_P]):
         """Invite an email to a project: replaces the project's earlier invite of the same address."""
         ...
 
-    def list_project_invites(self, project_ids: Collection[int]) -> list[models.ProjectInvite]:
+    def list_project_invites(self, project_ids: Collection[ProjectId]) -> list[models.ProjectInvite]:
         """The invites still waiting on `project_ids`, expired ones included."""
         ...
 
-    def delete_project_invite(self, project_id: int, invite_id: int) -> None:
+    def delete_project_invite(self, project_id: ProjectId, invite_id: int) -> None:
         """Withdraw one of `project_id`'s invites."""
         ...
 
@@ -196,7 +196,7 @@ class DataStore(typing.Protocol[_P]):
         """Get the project named `name`, creating it (with `description`) if it doesn't exist yet."""
         ...
 
-    def get_project(self, database_id: int) -> models.Project | None:
+    def get_project(self, database_id: models.ProjectId) -> models.Project | None:
         """A (non-deleted) project by id."""
         ...
 
@@ -204,7 +204,7 @@ class DataStore(typing.Protocol[_P]):
         """Get all projects."""
         ...
 
-    def get_project_stats(self) -> dict[int, models.ProjectStats]:
+    def get_project_stats(self) -> dict[ProjectId, models.ProjectStats]:
         """Every (non-deleted) project's activity, keyed by project id -- in one read, for a listing."""
         ...
 
@@ -218,7 +218,7 @@ class DataStore(typing.Protocol[_P]):
 
     def get_or_create_experiment(
         self,
-        project_id: int,
+        project_id: ProjectId,
         name: str = "default",
         created_by: int | None = None,
         source: models.ExperimentSource | None = None,
@@ -235,13 +235,13 @@ class DataStore(typing.Protocol[_P]):
         """Get an experiment by id."""
         ...
 
-    def get_experiments(self, project_id: int) -> typing.Iterator[models.Experiment]:
+    def get_experiments(self, project_id: ProjectId) -> typing.Iterator[models.Experiment]:
         """Get all experiments for a project."""
         ...
 
     def search_experiments(
         self,
-        project_id: int,
+        project_id: ProjectId,
         *,
         name_contains: str = "",
         limit: int = 24,
@@ -258,7 +258,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def search_experiments_in(
-        self, project_ids: Collection[int], *, name_contains: str, limit: int
+        self, project_ids: Collection[ProjectId], *, name_contains: str, limit: int
     ) -> list[models.Experiment]:
         """
         The newest `limit` (non-deleted) experiments of any of `project_ids` that match, as `search_experiments`'s do.
@@ -272,7 +272,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def get_experiment_stats(
-        self, project_id: int, experiment_ids: Collection[ExperimentId] | None = None
+        self, project_id: ProjectId, experiment_ids: Collection[ExperimentId] | None = None
     ) -> dict[ExperimentId, models.ActivityStats]:
         """
         Each of a project's (non-deleted) experiments' activity, keyed by experiment id -- in one read.
@@ -504,7 +504,7 @@ class DataStore(typing.Protocol[_P]):
         """Each of `run_ids`' tags, by name in order; a run with none is left out."""
         ...
 
-    def search_tags(self, project_id: int, *, search: str = "", limit: int) -> list[str]:
+    def search_tags(self, project_id: ProjectId, *, search: str = "", limit: int) -> list[str]:
         """A project's tags with `search` in their name, in order, at most `limit`."""
         ...
 
@@ -536,7 +536,7 @@ class DataStore(typing.Protocol[_P]):
         *,
         run_id: RunId | None = None,
         experiment_id: ExperimentId | None = None,
-        project_id: int | None = None,
+        project_id: ProjectId | None = None,
         new_page_type: type[models.NewPage[_Dataframe, _Chart]] | None = None,
     ) -> models.Page[_Dataframe, _Chart]:
         """Fetch the pages for a run, experiment, or project."""
@@ -605,13 +605,13 @@ class DataStore(typing.Protocol[_P]):
         """Take `run_ids` out of a comparison; a run that is not a member is ignored."""
         ...
 
-    def list_comparisons(self, project_id: int, viewer_id: int) -> list[models.ComparisonSummary]:
+    def list_comparisons(self, project_id: ProjectId, viewer_id: int) -> list[models.ComparisonSummary]:
         """The comparisons of a project visible to `viewer_id`: their own first, then anyone's shared ones, by name."""
         ...
 
     def search_comparisons(  # noqa: PLR0913 -- one keyword per filter of a comparison list, and its page
         self,
-        project_id: int,
+        project_id: ProjectId,
         viewer_id: int,
         *,
         name_contains: str = "",
@@ -627,7 +627,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def search_comparisons_in(
-        self, project_ids: Collection[int], viewer_id: int, *, name_contains: str, limit: int
+        self, project_ids: Collection[ProjectId], viewer_id: int, *, name_contains: str, limit: int
     ) -> list[models.ComparisonSummary]:
         """
         The first `limit` comparisons `viewer_id` may see of any of `project_ids` that match, as `search_comparisons`'s do.
@@ -689,7 +689,7 @@ class DataStore(typing.Protocol[_P]):
 
     def list_pinned_runs(  # noqa: PLR0913 -- one keyword per filter of the pinned-runs list
         self,
-        project_id: int,
+        project_id: ProjectId,
         *,
         colors: frozenset[PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
@@ -707,13 +707,13 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def pin_counts(self, project_id: int) -> dict[PinColor, int]:
+    def pin_counts(self, project_id: ProjectId) -> dict[PinColor, int]:
         """How many of a project's (non-deleted) runs are pinned in each colour by anyone; a colour nobody used is left out."""
         ...
 
     def pinned_run_ids(  # noqa: PLR0913 -- the filters of `list_pinned_runs`, and how many runs
         self,
-        project_id: int,
+        project_id: ProjectId,
         *,
         colors: frozenset[PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
@@ -728,7 +728,7 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def list_pinners(self, project_id: int) -> list[models.Pinner]:
+    def list_pinners(self, project_id: ProjectId) -> list[models.Pinner]:
         """Who has pinned a run of a project (not a deleted one), by username: the people a pinned-runs filter can offer."""
         ...
 
@@ -748,18 +748,18 @@ class DataStore(typing.Protocol[_P]):
         """Which of an experiment's (non-deleted) runs are kept: only of `run_ids` if given, `None` being any of them."""
         ...
 
-    def get_scoped_settings(self, key: str, project_id: int) -> models.ScopedSettings:
+    def get_scoped_settings(self, key: str, project_id: ProjectId) -> models.ScopedSettings:
         """A plugin's setting `key` for a project, and for each of its (non-deleted) experiments that has its own."""
         ...
 
-    def all_scoped_settings(self, key: str) -> dict[int, models.ScopedSettings]:
+    def all_scoped_settings(self, key: str) -> dict[ProjectId, models.ScopedSettings]:
         """A plugin's setting `key` of every project that has any (its own, or an experiment's), in one read."""
         ...
 
     def put_scoped_setting(  # noqa: PLR0913 -- the scope, the value, who writes it, and what it replaces
         self,
         key: str,
-        project_id: int,
+        project_id: ProjectId,
         experiment_id: ExperimentId | None,
         value: dict[str, typing.Any] | None,
         actor: models.User,
@@ -907,15 +907,15 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def delete_project(self, project_id: int, actor: models.User) -> None:
+    def delete_project(self, project_id: ProjectId, actor: models.User) -> None:
         """Soft-delete a project and cascade to its experiments, runs, and artifacts. Requires `Scope.PROJECT_DELETE`."""
         ...
 
-    def restore_project(self, project_id: int, actor: models.User) -> None:
+    def restore_project(self, project_id: ProjectId, actor: models.User) -> None:
         """Restore a soft-deleted project and everything deleted with it. Requires `Scope.RESTORE`."""
         ...
 
-    def purge_project(self, project_id: int, actor: models.User, *, pace: Pace | None = None) -> None:
+    def purge_project(self, project_id: ProjectId, actor: models.User, *, pace: Pace | None = None) -> None:
         """
         Permanently delete an already soft-deleted project. Requires `Scope.PURGE`.
 
@@ -938,7 +938,9 @@ class DataStore(typing.Protocol[_P]):
         """Permanently delete an already soft-deleted experiment, in chunks as `purge_project` does. Requires `Scope.PURGE`."""
         ...
 
-    def merge_projects(self, source_id: int, target_id: int, actor: models.User) -> None:
+    def merge_projects(
+        self, source_id: models.ProjectId, target_id: models.ProjectId, actor: models.User
+    ) -> None:
         """
         Move everything of project `source_id` into `target_id`, then delete the emptied source for good.
 

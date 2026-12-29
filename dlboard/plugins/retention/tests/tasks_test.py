@@ -73,7 +73,7 @@ def admin(store: SQLStoreBase[Any]) -> models.User:
 
 def _project(
     store: SQLStoreBase[Any], admin: models.User, runs: int, rule: RetentionRule
-) -> tuple[int, list[models.RunId]]:
+) -> tuple[models.ProjectId, list[models.RunId]]:
     """A project held to `rule` (already in effect), with an experiment of `runs` finished runs, oldest first."""
     project_id = store.create_project(models.NewProject(name=f"p{runs}", description="")).id
     experiment_id = store.create_experiment(models.NewExperiment(project_id=project_id)).id
@@ -96,7 +96,7 @@ def _live(store: SQLStoreBase[Any], run_ids: list[models.RunId]) -> list[models.
     return [run_id for run_id in run_ids if store.get_run(run_id) is not None]
 
 
-def _status(store: SQLStoreBase[Any], project_id: int) -> RetentionStatus:
+def _status(store: SQLStoreBase[Any], project_id: models.ProjectId) -> RetentionStatus:
     found = store.get_scoped_settings(RetentionKey.STATUS, project_id).project
     assert found is not None
     return RetentionStatus.model_validate(found.value)
@@ -178,7 +178,7 @@ def test_a_project_past_a_lowered_cap_is_given_the_default_after_the_grace_perio
 
     run_task(app, RetentionTask.SCHEDULE)
 
-    def pending(project_id: int) -> RetentionRule | None:
+    def pending(project_id: models.ProjectId) -> RetentionRule | None:
         found = store.get_scoped_settings(RetentionKey.RULE, project_id).project
         assert found is not None
         latest = RetentionSetting.model_validate(found.value).pending

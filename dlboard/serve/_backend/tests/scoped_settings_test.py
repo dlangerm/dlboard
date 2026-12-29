@@ -19,7 +19,7 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
 
 
 def _values(
-    store: SQLStoreBase[Any], project_id: int, key: str = "plugin.rule"
+    store: SQLStoreBase[Any], project_id: models.ProjectId, key: str = "plugin.rule"
 ) -> tuple[Any, dict[int, Any]]:
     settings = store.get_scoped_settings(key, project_id)
     own = settings.project.value if settings.project is not None else None

@@ -58,7 +58,12 @@ def _write(
     experiment_id: models.ExperimentId | None = None,
 ) -> SettingWrite:
     return SettingWrite(
-        project_id=1, experiment_id=experiment_id, value=value, stored=stored, admin=False, actor_id=1
+        project_id=models.ProjectId(1),
+        experiment_id=experiment_id,
+        value=value,
+        stored=stored,
+        admin=False,
+        actor_id=1,
     )
 
 

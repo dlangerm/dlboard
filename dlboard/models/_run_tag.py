@@ -8,7 +8,7 @@ from typing import Annotated, Final
 import pendulum
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StringConstraints
 
-from dlboard.models._ids import ExperimentId, RunId
+from dlboard.models._ids import ExperimentId, ProjectId, RunId
 
 MAX_TAG_LENGTH: Final = 64
 
@@ -27,7 +27,7 @@ TagName = Annotated[
 class NewTag(BaseModel, frozen=True, extra="ignore"):
     """A tag of a project's runs, made the first time a run of the project is given it."""
 
-    project_id: int
+    project_id: ProjectId
     name: TagName
     created_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
 

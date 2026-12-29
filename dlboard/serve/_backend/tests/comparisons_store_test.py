@@ -21,7 +21,7 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
 
 
 class _World(NamedTuple):
-    project_id: int
+    project_id: models.ProjectId
     first: models.ExperimentId
     """An experiment of `alpha` and `beta`."""
     second: models.ExperimentId
@@ -197,7 +197,7 @@ def test_a_user_lists_their_own_comparisons_first_then_shared_ones_and_never_a_p
     ]
     assert listed[1].id == mine.id
     assert listed[2].id == theirs.id
-    assert store.list_comparisons(world.project_id + 100, world.bob) == []
+    assert store.list_comparisons(models.ProjectId(world.project_id + 100), world.bob) == []
 
     # A page of them is a page of that list, and a search keeps its order and counts only what matched.
     page = store.search_comparisons(world.project_id, world.bob, limit=2, offset=1)
@@ -217,10 +217,15 @@ def test_a_user_lists_their_own_comparisons_first_then_shared_ones_and_never_a_p
 
     # A search of several projects (the Ctrl+K palette's) sees the same ones, in the same order (#590).
     everywhere = store.search_comparisons_in(
-        [world.project_id, world.project_id + 100], world.bob, name_contains="a", limit=2
+        [world.project_id, models.ProjectId(world.project_id + 100)], world.bob, name_contains="a", limit=2
     )
     assert [c.name for c in everywhere] == ["alpha", "zeta"]
-    assert store.search_comparisons_in([world.project_id + 100], world.bob, name_contains="", limit=10) == []
+    assert (
+        store.search_comparisons_in(
+            [models.ProjectId(world.project_id + 100)], world.bob, name_contains="", limit=10
+        )
+        == []
+    )
 
 
 @pytest.mark.parametrize("delete", ["run", "experiment"])

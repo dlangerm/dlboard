@@ -29,7 +29,7 @@ def _project(store: SQLLiteStore, name: str = "p") -> models.Project:
     return store.create_project(models.NewProject(name=name, description=""))
 
 
-def _experiment(store: SQLLiteStore, project_id: int, name: str = "exp") -> models.Experiment:
+def _experiment(store: SQLLiteStore, project_id: models.ProjectId, name: str = "exp") -> models.Experiment:
     return store.create_experiment(models.NewExperiment(project_id=project_id, name=name))
 
 

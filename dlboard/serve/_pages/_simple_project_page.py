@@ -9,7 +9,7 @@ import dash_mantine_components as dmc
 from dash import Dash, Input, NoUpdate, Output, State, no_update
 from dash.exceptions import PreventUpdate
 
-from dlboard.models import ActivityStats, NewExperiment, ProjectRole, Scope, has_scope
+from dlboard.models import ActivityStats, NewExperiment, ProjectId, ProjectRole, Scope, has_scope
 from dlboard.serve import Icon, get_current_user, get_data_store, get_project_role, icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, ValueId
@@ -78,7 +78,7 @@ def _experiment_card(experiment: Experiment, stats: ActivityStats) -> Component:
 
 
 def _read_experiments(
-    store: DataStore[...], project_id: int, name_contains: str, offset: int
+    store: DataStore[...], project_id: ProjectId, name_contains: str, offset: int
 ) -> _card_grid.Cards:
     found = store.search_experiments(
         project_id, name_contains=name_contains, limit=_card_grid.PAGE_SIZE, offset=offset
@@ -89,7 +89,7 @@ def _read_experiments(
     )
 
 
-def _no_experiments(project_id: int, query: _card_grid.CardQuery) -> Component:
+def _no_experiments(project_id: ProjectId, query: _card_grid.CardQuery) -> Component:
     """None matches the filter; or there are none yet, so how to log the first."""
     if query.q:
         return dmc.Text("No experiment matches.", c="dimmed", size="sm")
@@ -110,7 +110,7 @@ _MERGE_BODY: typing.Final = (
 )
 
 
-def _merge_targets(store: DataStore[...], project_id: int) -> list[dict[str, str]]:
+def _merge_targets(store: DataStore[...], project_id: ProjectId) -> list[dict[str, str]]:
     """The projects this one can be merged into: the other ones the viewer owns, as `merge_projects` asks."""
     admin = has_scope(get_current_user(), Scope.ALL)
     return [
@@ -120,7 +120,7 @@ def _merge_targets(store: DataStore[...], project_id: int) -> list[dict[str, str
     ]
 
 
-def _visible_project(project_id: int) -> Project:
+def _visible_project(project_id: ProjectId) -> Project:
     project = get_data_store().get_project(project_id)
     if project is None:
         msg = f"Project {project_id} doesn't exist, or you don't have access to it"
@@ -128,7 +128,7 @@ def _visible_project(project_id: int) -> Project:
     return project
 
 
-def render_project_page(project_id: int, query: Mapping[str, str]) -> list[Component]:
+def render_project_page(project_id: ProjectId, query: Mapping[str, str]) -> list[Component]:
     """
     The whole project page, rendered in the page's own `layout()` -- no callback round trip -- as its URL's `query` asks.
 
@@ -268,7 +268,7 @@ def register(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def create_experiment(
-        n_clicks: int | None, n_submit: int | None, project_id: int, name: str | None
+        n_clicks: int | None, n_submit: int | None, project_id: ProjectId, name: str | None
     ) -> _Created:
         if not n_clicks and not n_submit:
             raise PreventUpdate
@@ -282,11 +282,13 @@ def register(app: Dash) -> None:
         cards = _card_grid.redraw_cards(EXPERIMENT_CARDS, store, project_id, _card_grid.CardQuery())
         return _Created(*cards, filter_text="", name="", tab=str(ProjectPageTab.EXPERIMENTS))
 
-    def _fetch_project_header(project_id: int) -> tuple[str, str]:
+    def _fetch_project_header(project_id: ProjectId) -> tuple[str, str]:
         project = _visible_project(project_id)
         return project.name, project.description
 
-    def _save_project_description(project_id: int, _name: str | None, description: str) -> tuple[str, str]:
+    def _save_project_description(
+        project_id: ProjectId, _name: str | None, description: str
+    ) -> tuple[str, str]:
         project = _visible_project(project_id)
         updated = get_data_store().update_project(project.model_copy(update={"description": description}))
         return updated.name, updated.description
@@ -299,7 +301,7 @@ def register(app: Dash) -> None:
         save=_save_project_description,
     )
 
-    def _delete_project(project_id: int) -> str:
+    def _delete_project(project_id: ProjectId) -> str:
         store = get_data_store()
         store.delete_project(project_id, get_current_user())
         return relative_path("/")
@@ -311,8 +313,8 @@ def register(app: Dash) -> None:
         on_confirm=_delete_project,
     )
 
-    def _merge_project(project_id: int, target_id: int) -> str:
-        get_data_store().merge_projects(project_id, target_id, get_current_user())
+    def _merge_project(project_id: ProjectId, target_id: int) -> str:
+        get_data_store().merge_projects(project_id, ProjectId(target_id), get_current_user())
         return relative_path(f"/project/{target_id}")
 
     register_merge_callbacks(

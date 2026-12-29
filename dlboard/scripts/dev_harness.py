@@ -156,7 +156,7 @@ def stop(*, directory: Annotated[Path, cyclopts.Parameter(name="--dir")]) -> Non
 class SeedResult:
     """IDs `seed` created/reused, so a caller can build URLs or chain further API calls."""
 
-    project_id: int
+    project_id: models.ProjectId
     experiment_id: models.ExperimentId
     run_ids: list[models.RunId]
     metric_rows: int

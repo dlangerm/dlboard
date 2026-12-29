@@ -69,10 +69,10 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._setting_rules = setting_rules or {}
         self._run_guards = run_guards
         # Loaded lazily, once per request (one of these never outlives the request it was made for).
-        self._projects: dict[int, models.Project] | None = None
-        self._project_rows: dict[int, models.Project | None] = {}
-        self._granted: dict[int, ProjectRole] | None = None
-        self._experiment_projects: dict[models.ExperimentId, int | None] = {}
+        self._projects: dict[models.ProjectId, models.Project] | None = None
+        self._project_rows: dict[models.ProjectId, models.Project | None] = {}
+        self._granted: dict[models.ProjectId, ProjectRole] | None = None
+        self._experiment_projects: dict[models.ExperimentId, models.ProjectId | None] = {}
         self._settings: dict[tuple[str, int], models.ScopedSettings] = {}
 
     @classmethod
@@ -93,12 +93,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     # -- Resolving roles ----------------------------------------------------------------------------
 
-    def _all_projects(self) -> dict[int, models.Project]:
+    def _all_projects(self) -> dict[models.ProjectId, models.Project]:
         if self._projects is None:
             self._projects = {p.id: p for p in self._inner.get_projects()}
         return self._projects
 
-    def _project(self, project_id: int) -> models.Project | None:
+    def _project(self, project_id: models.ProjectId) -> models.Project | None:
         """
         One (non-deleted) project's row: of every project if this request read them, else read alone, once.
 
@@ -116,7 +116,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._project_rows.clear()
         self._experiment_projects.clear()
 
-    def _granted_roles(self) -> dict[int, ProjectRole]:
+    def _granted_roles(self) -> dict[models.ProjectId, ProjectRole]:
         if self._granted is None:
             self._granted = {}
             for grant in self._inner.grants_for(self._actor):
@@ -125,7 +125,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
                     self._granted[grant.project_id] = grant.role
         return self._granted
 
-    def role_on(self, project_id: int | None) -> ProjectRole | None:
+    def role_on(self, project_id: models.ProjectId | None) -> ProjectRole | None:
         """The actor's effective role on `project_id`, or `None` if they can't see it at all."""
         if not self._enforce:
             return ProjectRole.EDITOR
@@ -138,16 +138,18 @@ class AuthorizingDataStore(models.DataStore[[]]):
         roles = [r for r in (self._granted_roles().get(project_id), everyone_role) if r]
         return max(roles, key=list(ProjectRole).index, default=None)
 
-    def _can(self, project_id: int | None, role: ProjectRole) -> bool:
+    def _can(self, project_id: models.ProjectId | None, role: ProjectRole) -> bool:
         held = self.role_on(project_id)
         return held is not None and held.includes(role)
 
-    def _require(self, project_id: int | None, role: ProjectRole) -> None:
+    def _require(self, project_id: models.ProjectId | None, role: ProjectRole) -> None:
         if not self._can(project_id, role):
             msg = f"User {self._actor.id} needs the {role} role on project {project_id}"
             raise PermissionError(msg)
 
-    def _require_scope_or_role(self, scope: Scope, project_id: int | None, role: ProjectRole) -> None:
+    def _require_scope_or_role(
+        self, scope: Scope, project_id: models.ProjectId | None, role: ProjectRole
+    ) -> None:
         """Deletes: the site-wide scope always suffices; a project role only does when grants are enforced."""
         if not (has_scope(self._actor, scope) or (self._enforce and self._can(project_id, role))):
             require_scope(self._actor, scope)
@@ -163,7 +165,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         if user_id != self._actor.id:
             require_scope(self._actor, scope)
 
-    def _experiment_project(self, experiment_id: models.ExperimentId) -> int | None:
+    def _experiment_project(self, experiment_id: models.ExperimentId) -> models.ProjectId | None:
         if experiment_id not in self._experiment_projects:
             experiment = self._inner.get_experiment(experiment_id)
             self._experiment_projects[experiment_id] = experiment.project_id if experiment else None
@@ -174,8 +176,8 @@ class AuthorizingDataStore(models.DataStore[[]]):
         *,
         run_id: models.RunId | None,
         experiment_id: models.ExperimentId | None,
-        project_id: int | None,
-    ) -> int | None:
+        project_id: models.ProjectId | None,
+    ) -> models.ProjectId | None:
         if run_id is not None:
             return self._run_project(run_id)
         if experiment_id is not None:
@@ -217,7 +219,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
             self._project_rows[place.project.id] = place.project
         return places
 
-    def _run_project(self, run_id: models.RunId) -> int | None:
+    def _run_project(self, run_id: models.RunId) -> models.ProjectId | None:
         place = self._places(frozenset({run_id})).get(run_id)
         return place.project.id if place else None
 
@@ -322,11 +324,11 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     # -- Projects and their grants ----------------------------------------------------------------
 
-    def _visible_project_ids(self) -> Iterator[int]:
+    def _visible_project_ids(self) -> Iterator[models.ProjectId]:
         return (pid for pid in self._all_projects() if self._can(pid, ProjectRole.VIEWER))
 
     def list_project_grants(
-        self, project_ids: Collection[int], *, user_ids: Collection[int] | None = None
+        self, project_ids: Collection[models.ProjectId], *, user_ids: Collection[int] | None = None
     ) -> list[models.ProjectGrant]:
         return self._inner.list_project_grants(
             [p for p in project_ids if self._can(p, ProjectRole.VIEWER)], user_ids=user_ids
@@ -340,7 +342,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(grant.project_id, ProjectRole.OWNER)
         return self._inner.set_project_grant(grant)
 
-    def delete_project_grant(self, project_id: int, grant_id: int) -> None:
+    def delete_project_grant(self, project_id: models.ProjectId, grant_id: int) -> None:
         self._require(project_id, ProjectRole.OWNER)
         self._inner.delete_project_grant(project_id, grant_id)
 
@@ -348,11 +350,11 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(invite.project_id, ProjectRole.OWNER)
         return self._inner.set_project_invite(invite.model_copy(update={"invited_by": self._actor.id}))
 
-    def list_project_invites(self, project_ids: Collection[int]) -> list[models.ProjectInvite]:
+    def list_project_invites(self, project_ids: Collection[models.ProjectId]) -> list[models.ProjectInvite]:
         # An owner's alone, unlike the grants: an invite is an email address, which a viewer has no need of.
         return self._inner.list_project_invites([p for p in project_ids if self._can(p, ProjectRole.OWNER)])
 
-    def delete_project_invite(self, project_id: int, invite_id: int) -> None:
+    def delete_project_invite(self, project_id: models.ProjectId, invite_id: int) -> None:
         self._require(project_id, ProjectRole.OWNER)
         self._inner.delete_project_invite(project_id, invite_id)
 
@@ -411,14 +413,14 @@ class AuthorizingDataStore(models.DataStore[[]]):
                 msg = f"You can write to more than one project named {name!r}; refer to one by id instead"
                 raise models.AmbiguousProjectError(msg)
 
-    def get_project(self, database_id: int) -> models.Project | None:
+    def get_project(self, database_id: models.ProjectId) -> models.Project | None:
         return self._inner.get_project(database_id) if self._can(database_id, ProjectRole.VIEWER) else None
 
     def get_projects(self) -> Iterator[models.Project]:
         projects = self._all_projects()
         return (projects[pid] for pid in self._visible_project_ids())
 
-    def get_project_stats(self) -> dict[int, models.ProjectStats]:
+    def get_project_stats(self) -> dict[models.ProjectId, models.ProjectStats]:
         stats = self._inner.get_project_stats()
         return {pid: stats[pid] for pid in self._visible_project_ids() if pid in stats}
 
@@ -438,7 +440,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     def get_or_create_experiment(
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         name: str = "default",
         created_by: int | None = None,
         source: models.ExperimentSource | None = None,
@@ -450,13 +452,13 @@ class AuthorizingDataStore(models.DataStore[[]]):
         experiment = self._inner.get_experiment(database_id)
         return experiment if experiment and self._can(experiment.project_id, ProjectRole.VIEWER) else None
 
-    def get_experiments(self, project_id: int) -> Iterator[models.Experiment]:
+    def get_experiments(self, project_id: models.ProjectId) -> Iterator[models.Experiment]:
         self._require(project_id, ProjectRole.VIEWER)
         return self._inner.get_experiments(project_id)
 
     def search_experiments(
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         *,
         name_contains: str = "",
         limit: int = 24,
@@ -469,7 +471,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         )
 
     def search_experiments_in(
-        self, project_ids: Collection[int], *, name_contains: str, limit: int
+        self, project_ids: Collection[models.ProjectId], *, name_contains: str, limit: int
     ) -> list[models.Experiment]:
         """Of the projects asked for, only those the viewer sees are searched."""
         return self._inner.search_experiments_in(
@@ -489,7 +491,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         ]
 
     def get_experiment_stats(
-        self, project_id: int, experiment_ids: Collection[models.ExperimentId] | None = None
+        self, project_id: models.ProjectId, experiment_ids: Collection[models.ExperimentId] | None = None
     ) -> dict[models.ExperimentId, models.ActivityStats]:
         self._require(project_id, ProjectRole.VIEWER)
         return self._inner.get_experiment_stats(project_id, experiment_ids)
@@ -777,7 +779,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         *,
         run_id: models.RunId | None = None,
         experiment_id: models.ExperimentId | None = None,
-        project_id: int | None = None,
+        project_id: models.ProjectId | None = None,
         new_page_type: type[models.NewPage[Dataframe, Chart]] | None = None,
     ) -> models.Page[Dataframe, Chart]:
         owner = self._page_project(run_id=run_id, experiment_id=experiment_id, project_id=project_id)
@@ -858,7 +860,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
             _forbid("there is no such comparison, or it is not yours to see")
         return page
 
-    def _may_change_runs(self, owner_id: int, project_id: int | None, *, shared: bool) -> bool:
+    def _may_change_runs(self, owner_id: int, project_id: models.ProjectId | None, *, shared: bool) -> bool:
         """The one rule of who changes a comparison's runs: its owner, or an editor of the project if it is shared."""
         return owner_id == self._actor.id or (shared and self._can(project_id, ProjectRole.EDITOR))
 
@@ -897,14 +899,16 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._editable_comparison(page_id)
         self._inner.remove_comparison_runs(page_id, run_ids)
 
-    def list_comparisons(self, project_id: int, viewer_id: int) -> list[models.ComparisonSummary]:
+    def list_comparisons(
+        self, project_id: models.ProjectId, viewer_id: int
+    ) -> list[models.ComparisonSummary]:
         self._require_self_or(viewer_id, Scope.ALL)
         self._require(project_id, ProjectRole.VIEWER)
         return self._inner.list_comparisons(project_id, viewer_id)
 
     def search_comparisons(  # noqa: PLR0913 -- one keyword per filter of a comparison list, and its page
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         viewer_id: int,
         *,
         name_contains: str = "",
@@ -924,7 +928,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         )
 
     def search_comparisons_in(
-        self, project_ids: Collection[int], viewer_id: int, *, name_contains: str, limit: int
+        self, project_ids: Collection[models.ProjectId], viewer_id: int, *, name_contains: str, limit: int
     ) -> list[models.ComparisonSummary]:
         """As `search_comparisons`, of only the projects asked for that the viewer sees."""
         self._require_self_or(viewer_id, Scope.ALL)
@@ -1014,7 +1018,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     def pinned_run_ids(  # noqa: PLR0913 -- the filters of `list_pinned_runs`, and how many runs
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         *,
         colors: frozenset[models.PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
@@ -1032,13 +1036,13 @@ class AuthorizingDataStore(models.DataStore[[]]):
             limit=limit,
         )
 
-    def list_pinners(self, project_id: int) -> list[models.Pinner]:
+    def list_pinners(self, project_id: models.ProjectId) -> list[models.Pinner]:
         self._require(project_id, ProjectRole.VIEWER)
         return self._inner.list_pinners(project_id)
 
     def list_pinned_runs(  # noqa: PLR0913 -- one keyword per filter of the pinned-runs list
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         *,
         colors: frozenset[models.PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
@@ -1058,7 +1062,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
             offset=offset,
         )
 
-    def pin_counts(self, project_id: int) -> dict[models.PinColor, int]:
+    def pin_counts(self, project_id: models.ProjectId) -> dict[models.PinColor, int]:
         self._require(project_id, ProjectRole.VIEWER)
         return self._inner.pin_counts(project_id)
 
@@ -1068,14 +1072,14 @@ class AuthorizingDataStore(models.DataStore[[]]):
     # is an owner's, or else an editor could undo what keeping is for. An admin (`Scope.ALL`) is an owner everywhere,
     # also where grants are not enforced, as a local deployment's one user is.
 
-    def _require_owner(self, project_id: int | None) -> None:
+    def _require_owner(self, project_id: models.ProjectId | None) -> None:
         self._require_scope_or_role(Scope.ALL, project_id, ProjectRole.OWNER)
 
     def _run_projects(
         self, experiments: Mapping[models.RunId, models.ExperimentId]
-    ) -> dict[int, set[models.RunId]]:
+    ) -> dict[models.ProjectId, set[models.RunId]]:
         """The project of each run (by the experiment each is of) that exists, with which of them are of it."""
-        by_project: dict[int, set[models.RunId]] = {}
+        by_project: dict[models.ProjectId, set[models.RunId]] = {}
         for run_id, experiment_id in experiments.items():
             project_id = self._experiment_project(experiment_id)
             if project_id is not None:
@@ -1121,7 +1125,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
             self._require(project_id, ProjectRole.VIEWER)
         return self._inner.run_tags(run_ids)
 
-    def search_tags(self, project_id: int, *, search: str = "", limit: int) -> list[str]:
+    def search_tags(self, project_id: models.ProjectId, *, search: str = "", limit: int) -> list[str]:
         self._require(project_id, ProjectRole.VIEWER)
         return self._inner.search_tags(project_id, search=search, limit=limit)
 
@@ -1146,29 +1150,29 @@ class AuthorizingDataStore(models.DataStore[[]]):
             _forbid(f"the setting {key!r}, which no plugin lets a request use")
         return rule
 
-    def _require_role_or_admin(self, project_id: int | None, role: ProjectRole) -> None:
+    def _require_role_or_admin(self, project_id: models.ProjectId | None, role: ProjectRole) -> None:
         """An owner's role takes an admin's scope where grants are not enforced, as everything an owner does there does."""
         if role is ProjectRole.OWNER:
             self._require_owner(project_id)
         else:
             self._require(project_id, role)
 
-    def _read_settings(self, key: str, project_id: int) -> models.ScopedSettings:
+    def _read_settings(self, key: str, project_id: models.ProjectId) -> models.ScopedSettings:
         """A project's settings under `key`, read once per request: the header and a section of a page share one read."""
         if (key, project_id) not in self._settings:
             self._settings[key, project_id] = self._inner.get_scoped_settings(key, project_id)
         return self._settings[key, project_id]
 
-    def get_scoped_settings(self, key: str, project_id: int) -> models.ScopedSettings:
+    def get_scoped_settings(self, key: str, project_id: models.ProjectId) -> models.ScopedSettings:
         # As a write: a setting only its owners read (one with a secret in it) is an admin's to read where grants are
         # not enforced, where everyone else is an editor.
         self._require_role_or_admin(project_id, self._setting_rule(key).read)
         return self._read_settings(key, project_id)
 
-    def all_scoped_settings(self, key: str) -> dict[int, models.ScopedSettings]:
+    def all_scoped_settings(self, key: str) -> dict[models.ProjectId, models.ScopedSettings]:
         rule = self._setting_rule(key)
 
-        def readable(project_id: int) -> bool:
+        def readable(project_id: models.ProjectId) -> bool:
             try:
                 self._require_role_or_admin(project_id, rule.read)
             except PermissionError:
@@ -1184,7 +1188,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
     def put_scoped_setting(  # noqa: PLR0913 -- the scope, the value, who writes it, and what it replaces
         self,
         key: str,
-        project_id: int,
+        project_id: models.ProjectId,
         experiment_id: models.ExperimentId | None,
         value: dict[str, Any] | None,
         actor: models.User,
@@ -1230,19 +1234,21 @@ class AuthorizingDataStore(models.DataStore[[]]):
     # The `actor` every one of these takes must be the one this store is bound to (see `_bound`) --
     # a caller can't act as anyone but who the request gate authenticated.
 
-    def _artifact_project(self, artifact_id: int) -> int | None:
+    def _artifact_project(self, artifact_id: int) -> models.ProjectId | None:
         artifact = self._inner.get_artifact(artifact_id)
         return self._experiment_project(artifact.experiment_id) if artifact else None
 
-    def delete_project(self, project_id: int, actor: models.User) -> None:
+    def delete_project(self, project_id: models.ProjectId, actor: models.User) -> None:
         self._require_scope_or_role(Scope.PROJECT_DELETE, project_id, ProjectRole.OWNER)
         self._inner.delete_project(project_id, self._bound(actor))
 
-    def restore_project(self, project_id: int, actor: models.User) -> None:
+    def restore_project(self, project_id: models.ProjectId, actor: models.User) -> None:
         require_scope(self._actor, Scope.RESTORE)
         self._inner.restore_project(project_id, self._bound(actor))
 
-    def purge_project(self, project_id: int, actor: models.User, *, pace: models.Pace | None = None) -> None:
+    def purge_project(
+        self, project_id: models.ProjectId, actor: models.User, *, pace: models.Pace | None = None
+    ) -> None:
         require_scope(self._actor, Scope.PURGE)
         self._inner.purge_project(project_id, self._bound(actor), pace=pace)
 
@@ -1264,7 +1270,9 @@ class AuthorizingDataStore(models.DataStore[[]]):
         require_scope(self._actor, Scope.PURGE)
         self._inner.purge_experiment(experiment_id, self._bound(actor), pace=pace)
 
-    def merge_projects(self, source_id: int, target_id: int, actor: models.User) -> None:
+    def merge_projects(
+        self, source_id: models.ProjectId, target_id: models.ProjectId, actor: models.User
+    ) -> None:
         """An owner's of both: the source goes, and its members are given roles on the target."""
         for project_id in (source_id, target_id):
             self._require_owner(project_id)
@@ -1298,7 +1306,9 @@ class AuthorizingDataStore(models.DataStore[[]]):
         # refuse.
         experiments = self._inner.run_experiments(run_ids)
         kept = frozenset() if spare_kept else self._kept_among(experiments)
-        by_project: dict[int | None, set[models.RunId]] = {**self._run_projects(experiments)} or {None: set()}
+        by_project: dict[models.ProjectId | None, set[models.RunId]] = {
+            **self._run_projects(experiments)
+        } or {None: set()}
         for project_id, runs in by_project.items():
             self._require_scope_or_role(Scope.RUN_DELETE, project_id, ProjectRole.EDITOR)
             if runs & kept:

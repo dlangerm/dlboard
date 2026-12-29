@@ -13,7 +13,7 @@ from dlboard.serve._url import relative_path
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
-    from dlboard.models import ComparisonSummary, DataStore
+    from dlboard.models import ComparisonSummary, DataStore, ProjectId
     from dlboard.serve._pages._card_grid import CardQuery
 
 
@@ -41,7 +41,7 @@ def _card(comparison: ComparisonSummary, *, mine: bool) -> Component:
     )
 
 
-def _read(store: DataStore[...], project_id: int, name_contains: str, offset: int) -> Cards:
+def _read(store: DataStore[...], project_id: ProjectId, name_contains: str, offset: int) -> Cards:
     me = get_current_user().id
     found = store.search_comparisons(
         project_id, me, name_contains=name_contains, limit=PAGE_SIZE, offset=offset
@@ -49,7 +49,7 @@ def _read(store: DataStore[...], project_id: int, name_contains: str, offset: in
     return Cards(found.total, [_card(c, mine=c.owner_id == me) for c in found.comparisons])
 
 
-def _empty(_project_id: int, query: CardQuery) -> Component:
+def _empty(_project_id: ProjectId, query: CardQuery) -> Component:
     """No comparison matches the filter; or there are none yet, so how to make the first (the Comparisons tab is always there)."""
     if query.q:
         return dmc.Text("No comparison matches.", c="dimmed", size="sm")

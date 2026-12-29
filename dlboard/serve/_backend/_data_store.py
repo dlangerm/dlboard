@@ -20,7 +20,7 @@ from dlboard.serve._backend._run_guards import RUN_GUARDS
 from dlboard.serve._backend._setting_rules import SETTING_RULES
 
 if TYPE_CHECKING:
-    from dlboard.models import ArtifactStore, DataStore, ProjectRole
+    from dlboard.models import ArtifactStore, DataStore, ProjectId, ProjectRole
 
 DATA_STORE: AppSlot[DataStore[...]] = AppSlot("data store")
 ARTIFACT_STORE: AppSlot[ArtifactStore[...]] = AppSlot("artifact store")
@@ -62,6 +62,6 @@ def get_artifact_store() -> ArtifactStore[...]:
     return AuthorizingArtifactStore(ARTIFACT_STORE.get(current_dash_app()), _authorizer())
 
 
-def get_project_role(project_id: int) -> ProjectRole | None:
+def get_project_role(project_id: ProjectId) -> ProjectRole | None:
     """The in-flight request's user's effective role on `project_id` -- for showing or hiding controls."""
     return _authorizer().role_on(project_id)

@@ -25,6 +25,7 @@ from dlboard.serve._url import relative_path
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
+    from dlboard.models import ProjectId
     from dlboard.serve._pages._comparison import _ids as ids
 
 NEW_NAME_ID: ValueId[ids.ComparisonPage] = ValueId("new-comparison-name")
@@ -67,7 +68,7 @@ def register_new_comparison(app: Dash) -> None:
         running=busy_while_running(NEW_BUTTON_ID),
     )
     def start(
-        n_clicks: int | None, n_submit: int | None, project_id: int, name: str | None
+        n_clicks: int | None, n_submit: int | None, project_id: ProjectId, name: str | None
     ) -> tuple[str | NoUpdate, str | None]:
         if not n_clicks and not n_submit:
             raise PreventUpdate

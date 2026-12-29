@@ -10,6 +10,9 @@ from typing import NewType
 ExperimentId = NewType("ExperimentId", int)
 """An experiment's id."""
 
+ProjectId = NewType("ProjectId", int)
+"""A project's id."""
+
 RunId = NewType("RunId", int)
 """A run's id."""
 

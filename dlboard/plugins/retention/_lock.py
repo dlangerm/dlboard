@@ -19,7 +19,7 @@ _REFUSED = Counter[NoAttributes](
 )
 
 
-def refuse_new_runs_while_locked(store: DataStore[...], project_id: int) -> None:
+def refuse_new_runs_while_locked(store: DataStore[...], project_id: models.ProjectId) -> None:
     """
     Refuse a new run in a project that has held runs its rule says to delete for `DLBOARD_RETENTION_LOCK_AFTER_HOURS`.
 

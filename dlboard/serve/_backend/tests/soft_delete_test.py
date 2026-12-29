@@ -46,7 +46,7 @@ def test_delete_project_twice_is_a_noop_error(store: SQLLiteStore, admin: models
 
 def test_delete_project_on_unknown_id_raises(store: SQLLiteStore, admin: models.User) -> None:
     with pytest.raises(ValueError, match="does not exist"):
-        store.delete_project(999_999, admin)
+        store.delete_project(models.ProjectId(999_999), admin)
 
 
 def test_restore_project_restores_cascaded_children(store: SQLLiteStore, admin: models.User) -> None:

@@ -101,7 +101,7 @@ def ref_of(page: BasicExperimentPage) -> PageRef:
             raise ValueError(msg)
 
 
-def project_of(comparison: BasicExperimentPage) -> int:
+def project_of(comparison: BasicExperimentPage) -> models.ProjectId:
     """The project a comparison is of: every comparison is one project's, which it is stored under."""
     if comparison.project_id is None:
         msg = f"Page {comparison.id} is not a project's comparison"
@@ -136,7 +136,7 @@ def unique_view_name(store: DataStore[...], experiment_id: models.ExperimentId, 
     return _unused_name(_FORK_NAME, {view.name for view in store.list_views(experiment_id, viewer_id)})
 
 
-def unique_comparison_name(store: DataStore[...], project_id: int, viewer_id: int) -> str:
+def unique_comparison_name(store: DataStore[...], project_id: models.ProjectId, viewer_id: int) -> str:
     """The first of "My comparison", "My comparison 2", ... not already listed to `viewer_id` in the project (`list_comparisons`)."""
     return _unused_name(
         _FORK_COMPARISON_NAME, {c.name for c in store.list_comparisons(project_id, viewer_id)}

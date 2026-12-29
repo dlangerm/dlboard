@@ -306,7 +306,7 @@ def test_a_search_of_every_project_and_a_read_of_experiments_by_id_seek_their_ta
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
     me = store.get_or_create_user(models.Principal.unverified("me"))
-    projects = [experiment.project_id, experiment.project_id + 1]
+    projects = [experiment.project_id, models.ProjectId(experiment.project_id + 1)]
 
     statements = _recorded(
         store,

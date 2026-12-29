@@ -16,7 +16,7 @@ import dash_mantine_components as dmc
 from dash import Dash, Input, NoUpdate, Output, State, no_update
 from dash.exceptions import PreventUpdate
 
-from dlboard.models import ExperimentId, PinColor, RunId
+from dlboard.models import ExperimentId, PinColor, ProjectId, RunId
 from dlboard.serve import ClientsideScript, get_current_user, get_data_store
 from dlboard.serve import _constants as constants
 from dlboard.serve._backend._comparison_settings import ComparisonSettings
@@ -60,7 +60,7 @@ def _count_text(found: int, colors: Collection[PinColor]) -> str:
     return f"{found} run{'s' if found != 1 else ''} pinned" + (" in these colours" if colors else "")
 
 
-def add_runs_modal(store: DataStore[...], project_id: int, *, opened: bool) -> Component:
+def add_runs_modal(store: DataStore[...], project_id: ProjectId, *, opened: bool) -> Component:
     """The modal to add runs in, in the page itself: what it adds them to is drawn again around it."""
     counts = store.pin_counts(project_id)
     found = len(store.pinned_run_ids(project_id, limit=ComparisonSettings().max_comparison_runs + 1))

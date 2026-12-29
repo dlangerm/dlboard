@@ -14,6 +14,7 @@ import pendulum
 from pydantic import AfterValidator, AwareDatetime, BaseModel, EmailStr, Field, model_validator
 
 from dlboard._compat import StrEnum
+from dlboard.models._ids import ProjectId
 
 if TYPE_CHECKING:
     from typing_extensions import Self
@@ -40,7 +41,7 @@ class ProjectRole(StrEnum):
 class NewProjectGrant(BaseModel, frozen=True, extra="forbid"):
     """A role on a project, granted to exactly one user or one IdP group."""
 
-    project_id: int
+    project_id: ProjectId
     role: ProjectRole
     user_id: int | None = None
     """The user this grants `role` to, or `None` for a group grant."""
@@ -79,7 +80,7 @@ class NewProjectInvite(BaseModel, frozen=True, extra="forbid"):
     It becomes a grant to them at that sign-in, and is gone. Until `expires_at`: an address can pass to someone else.
     """
 
-    project_id: int
+    project_id: ProjectId
     email: InviteEmail
     role: ProjectRole
     invited_by: int | None = None

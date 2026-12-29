@@ -135,7 +135,7 @@ def projects() -> Response:
     return page(*_paged(found[: size + 1], size, lambda project: _IdAfter(id=project.id)))
 
 
-def project_experiments(entity_id: int) -> Response:
+def project_experiments(entity_id: models.ProjectId) -> Response:
     """A project's experiments, newest first, sought from the `(created_at, id)` of the last one of the page before."""
     query = _Query.of_request()
     after, size = query.after(_CreatedAfter), query.size(MAX_EXPERIMENTS)

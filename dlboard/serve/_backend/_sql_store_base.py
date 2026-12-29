@@ -318,7 +318,10 @@ PAGE_SCOPE_FIELDS: tuple[PageScopeField, ...] = ("run_id", "experiment_id", "pro
 
 
 def _resolve_page_scope(
-    *, run_id: models.RunId | None, experiment_id: models.ExperimentId | None, project_id: int | None
+    *,
+    run_id: models.RunId | None,
+    experiment_id: models.ExperimentId | None,
+    project_id: models.ProjectId | None,
 ) -> tuple[PageScopeField, int]:
     """
     Resolve the single scope (run, experiment, or project) a page belongs to.
@@ -1080,7 +1083,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             for note in self._seen(seen, wrote) if seen else ():
                 conn.execute(note, execution_options=uncached)
 
-    def get_project_stats(self) -> dict[int, models.ProjectStats]:
+    def get_project_stats(self) -> dict[models.ProjectId, models.ProjectStats]:
         """Every (non-deleted) project's activity; a project with no experiments is simply absent."""
         p, e, r = (self._tables[m] for m in (models.Project, models.Experiment, models.Run))
         rows = self._execute(
@@ -1106,7 +1109,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         }
 
     def get_experiment_stats(
-        self, project_id: int, experiment_ids: Collection[models.ExperimentId] | None = None
+        self, project_id: models.ProjectId, experiment_ids: Collection[models.ExperimentId] | None = None
     ) -> dict[models.ExperimentId, models.ActivityStats]:
         """
         Each of a project's (non-deleted) experiments' activity, keyed by experiment id: of `experiment_ids`, if given.
@@ -1221,7 +1224,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return updated
 
     def list_project_grants(
-        self, project_ids: Collection[int], *, user_ids: Collection[int] | None = None
+        self, project_ids: Collection[models.ProjectId], *, user_ids: Collection[int] | None = None
     ) -> list[models.ProjectGrant]:
         """Every grant on any of `project_ids` (only those naming one of `user_ids`, if given)."""
         grants = self._tables[models.ProjectGrant]
@@ -1251,7 +1254,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         return stored
 
-    def delete_project_grant(self, project_id: int, grant_id: int) -> None:
+    def delete_project_grant(self, project_id: models.ProjectId, grant_id: int) -> None:
         """Remove one of `project_id`'s grants."""
         grants = self._tables[models.ProjectGrant]
         self._execute(sa.delete(grants).where(grants.c.id == grant_id, grants.c.project_id == project_id))
@@ -1264,7 +1267,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         (stored,) = self._fetch(models.ProjectInvite, sa.select(invites).where(*same))
         return stored
 
-    def list_project_invites(self, project_ids: Collection[int]) -> list[models.ProjectInvite]:
+    def list_project_invites(self, project_ids: Collection[models.ProjectId]) -> list[models.ProjectInvite]:
         """The invites still waiting on `project_ids`, expired ones included."""
         invites = self._tables[models.ProjectInvite]
         return self._fetch(
@@ -1272,7 +1275,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             sa.select(invites).where(invites.c.project_id.in_(project_ids)).order_by(invites.c.id),
         )
 
-    def delete_project_invite(self, project_id: int, invite_id: int) -> None:
+    def delete_project_invite(self, project_id: models.ProjectId, invite_id: int) -> None:
         """Withdraw one of `project_id`'s invites."""
         invites = self._tables[models.ProjectInvite]
         self._execute(sa.delete(invites).where(invites.c.id == invite_id, invites.c.project_id == project_id))
@@ -1460,7 +1463,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             models.NewProject(name=name, description=description, created_by=created_by)
         )
 
-    def get_project(self, database_id: int) -> models.Project | None:
+    def get_project(self, database_id: models.ProjectId) -> models.Project | None:
         """A (non-deleted) project by id, or `None` if it doesn't exist (or has been deleted)."""
         _log.debug("getting project %s", database_id)
         return next(iter(self._by_id(models.Project, database_id)), None)
@@ -1486,7 +1489,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def get_or_create_experiment(
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         name: str = "default",
         created_by: int | None = None,
         source: models.ExperimentSource | None = None,
@@ -1530,7 +1533,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         _log.debug("Getting experiment id %s", database_id)
         return next(iter(self._by_id(models.Experiment, database_id)), None)
 
-    def get_experiments(self, project_id: int) -> Iterator[models.Experiment]:
+    def get_experiments(self, project_id: models.ProjectId) -> Iterator[models.Experiment]:
         """Get all (non-deleted) experiments belonging to a project."""
         _log.debug("Get experiments for project %s", project_id)
         experiments = self._tables[models.Experiment]
@@ -1545,7 +1548,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def search_experiments(
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         *,
         name_contains: str = "",
         limit: int = 24,
@@ -1575,7 +1578,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return models.ExperimentList(total=total, experiments=page)
 
     def search_experiments_in(
-        self, project_ids: Collection[int], *, name_contains: str, limit: int
+        self, project_ids: Collection[models.ProjectId], *, name_contains: str, limit: int
     ) -> list[models.Experiment]:
         """The newest `limit` (non-deleted) experiments of any of `project_ids` whose name or id matches."""
         if not project_ids:
@@ -2999,7 +3002,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         *,
         run_id: models.RunId | None = None,
         experiment_id: models.ExperimentId | None = None,
-        project_id: int | None = None,
+        project_id: models.ProjectId | None = None,
         new_page_type: type[models.NewPage[D, C]] | None = None,
     ) -> models.Page[D, C]:
         field, value = _resolve_page_scope(run_id=run_id, experiment_id=experiment_id, project_id=project_id)
@@ -3063,7 +3066,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         with self._begin() as conn:
             row = conn.execute(sql.insert(self._tables[models.Page], comparison)).mappings().one()
             created = sql.construct(page_type, row)
-            self._add_members(conn, created.id, project_id, run_ids, added_by=comparison.owner_id)
+            self._add_members(
+                conn, created.id, models.ProjectId(project_id), run_ids, added_by=comparison.owner_id
+            )
         return created
 
     def comparison_runs(self, page_id: models.ViewId) -> list[models.Run]:
@@ -3119,7 +3124,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         self,
         conn: sa.Connection,
         page_id: models.ViewId,
-        project_id: int,
+        project_id: models.ProjectId,
         run_ids: frozenset[models.RunId],
         *,
         added_by: int,
@@ -3231,13 +3236,15 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             for id_, name, project_id, owner_id, owner_name, shared, count in rows
         ]
 
-    def list_comparisons(self, project_id: int, viewer_id: int) -> list[models.ComparisonSummary]:
+    def list_comparisons(
+        self, project_id: models.ProjectId, viewer_id: int
+    ) -> list[models.ComparisonSummary]:
         """`viewer_id`'s own comparisons of a project, then anyone's shared ones, by name."""
         return self._comparison_summaries(self._visible_comparisons(project_id, viewer_id), viewer_id)
 
     def search_comparisons(  # noqa: PLR0913 -- one keyword per filter of a comparison list, and its page
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         viewer_id: int,
         *,
         name_contains: str = "",
@@ -3273,7 +3280,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
 
     def search_comparisons_in(
-        self, project_ids: Collection[int], viewer_id: int, *, name_contains: str, limit: int
+        self, project_ids: Collection[models.ProjectId], viewer_id: int, *, name_contains: str, limit: int
     ) -> list[models.ComparisonSummary]:
         """The first `limit` comparisons `viewer_id` may see of any of `project_ids` whose name or id matches."""
         if not project_ids:
@@ -3286,7 +3293,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         ]
         return self._comparison_summaries(matching, viewer_id, limit=limit)
 
-    def _visible_comparisons(self, project_id: int, viewer_id: int) -> list[sa.ColumnElement[bool]]:
+    def _visible_comparisons(
+        self, project_id: models.ProjectId, viewer_id: int
+    ) -> list[sa.ColumnElement[bool]]:
         """What keeps a project's comparisons `viewer_id` may see: their own, and anyone's shared ones."""
         return [self._tables[models.Page].c.project_id == project_id, *self._seen_by(viewer_id)]
 
@@ -3470,7 +3479,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def _pins_of_project(
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         colors: frozenset[models.PinColor] | None,
         pinned_by: frozenset[int] | None,
         experiment_id: models.ExperimentId | None,
@@ -3505,7 +3514,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def _pinned_run_page(  # noqa: PLR0913 -- the filters of the pinned-runs list, and its page
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         colors: frozenset[models.PinColor] | None,
         pinned_by: frozenset[int] | None,
         experiment_id: models.ExperimentId | None,
@@ -3535,7 +3544,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def list_pinned_runs(  # noqa: PLR0913 -- one keyword per filter of the pinned-runs list
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         *,
         colors: frozenset[models.PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
@@ -3583,7 +3592,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             ],
         )
 
-    def pin_counts(self, project_id: int) -> dict[models.PinColor, int]:
+    def pin_counts(self, project_id: models.ProjectId) -> dict[models.PinColor, int]:
         """How many of a project's (non-deleted) runs are pinned in each colour by anyone."""
         pins = self._tables[models.RunPin]
         selected, conditions = self._pins_of_project(project_id, None, None, None, "")
@@ -3597,7 +3606,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def pinned_run_ids(  # noqa: PLR0913 -- the filters of `list_pinned_runs`, and how many runs
         self,
-        project_id: int,
+        project_id: models.ProjectId,
         *,
         colors: frozenset[models.PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
@@ -3608,7 +3617,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         """The runs `list_pinned_runs` would list for these filters, the one pinned last first; at most `limit`."""
         return self._pinned_run_page(project_id, colors, pinned_by, experiment_id, name_contains, limit, 0)[1]
 
-    def list_pinners(self, project_id: int) -> list[models.Pinner]:
+    def list_pinners(self, project_id: models.ProjectId) -> list[models.Pinner]:
         """Who has pinned a run of a project (not a deleted one), by username."""
         pins, users = self._tables[models.RunPin], self._tables[models.User]
         selected, conditions = self._pins_of_project(project_id, None, None, None, "")
@@ -3697,7 +3706,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 found.setdefault(run, []).append(name)
         return found
 
-    def search_tags(self, project_id: int, *, search: str = "", limit: int) -> list[str]:
+    def search_tags(self, project_id: models.ProjectId, *, search: str = "", limit: int) -> list[str]:
         """A project's tags with `search` in their name, in order, at most `limit`: found by the unique `(project_id, name)`."""
         tags = self._tables[models.Tag]
         needle = models.normalize_tag(search)
@@ -3745,7 +3754,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     # -- Plugins' scoped settings ---------------------------------------------------------------------
 
-    def get_scoped_settings(self, key: str, project_id: int) -> models.ScopedSettings:
+    def get_scoped_settings(self, key: str, project_id: models.ProjectId) -> models.ScopedSettings:
         """A project's setting `key`, and each of its live experiments' own: a row a scope, found by its unique index."""
         settings, experiments = self._tables[models.ScopedSetting], self._tables[models.Experiment]
         live = sa.select(experiments.c.id).where(
@@ -3761,7 +3770,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         return _scopes(rows)
 
-    def all_scoped_settings(self, key: str) -> dict[int, models.ScopedSettings]:
+    def all_scoped_settings(self, key: str) -> dict[models.ProjectId, models.ScopedSettings]:
         """Setting `key` of every project that has it or any of its experiments does (live ones only): one statement."""
         settings, projects, experiments = (
             self._tables[models.ScopedSetting],
@@ -3779,7 +3788,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 sa.or_(settings.c.experiment_id.is_(None), experiments.c.deleted_at.is_(None)),
             ),
         )
-        by_project: dict[int, list[models.ScopedSetting]] = {}
+        by_project: dict[models.ProjectId, list[models.ScopedSetting]] = {}
         for row in rows:
             by_project.setdefault(row.project_id, []).append(row)
         return {project_id: _scopes(found) for project_id, found in by_project.items()}
@@ -3787,7 +3796,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     def put_scoped_setting(  # noqa: PLR0913 -- the scope, the value, who writes it, and what it replaces
         self,
         key: str,
-        project_id: int,
+        project_id: models.ProjectId,
         experiment_id: models.ExperimentId | None,
         value: dict[str, Any] | None,
         actor: models.User,
@@ -4507,7 +4516,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                     )
                 )
 
-    def delete_project(self, project_id: int, actor: models.User) -> None:
+    def delete_project(self, project_id: models.ProjectId, actor: models.User) -> None:
         """Soft-delete a project and cascade to its experiments, runs, and artifacts. Requires `Scope.PROJECT_DELETE`."""
         self._mark_deleted(
             models.Project,
@@ -4517,7 +4526,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             action=models.AuditAction.SOFT_DELETE,
         )
 
-    def restore_project(self, project_id: int, actor: models.User) -> None:
+    def restore_project(self, project_id: models.ProjectId, actor: models.User) -> None:
         """Restore a soft-deleted project and every experiment/run/artifact deleted with it. Requires `Scope.RESTORE`."""
         self._mark_deleted(
             models.Project,
@@ -4527,7 +4536,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             action=models.AuditAction.RESTORE,
         )
 
-    def purge_project(self, project_id: int, actor: models.User, *, pace: models.Pace | None = None) -> None:
+    def purge_project(
+        self, project_id: models.ProjectId, actor: models.User, *, pace: models.Pace | None = None
+    ) -> None:
         """Permanently delete an already soft-deleted project and everything under it, in chunks (`_drain_big_tables`)."""
         self._purge(models.Project, project_id, actor, entity_type=models.EntityType.PROJECT, pace=pace)
 
@@ -4567,7 +4578,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     # its layout and plugin settings dropped. It rewrites every row logged to the source: one statement a table, so a very
     # large experiment holds the database for as long as that takes.
 
-    def merge_projects(self, source_id: int, target_id: int, actor: models.User) -> None:
+    def merge_projects(
+        self, source_id: models.ProjectId, target_id: models.ProjectId, actor: models.User
+    ) -> None:
         """See `DataStore.merge_projects`."""
         experiments, settings = self._tables[models.Experiment], self._tables[models.ScopedSetting]
         live = experiments.c.deleted_at.is_(None)

@@ -32,6 +32,7 @@ from dlboard.serve._url import relative_path
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
+    from dlboard import models
     from dlboard.models import Project, ProjectInvite, User
 
 
@@ -195,7 +196,9 @@ def render_members_section(project: Project) -> Component | None:
     )
 
 
-def _new_grant(project_id: int, grantee: str, role: ProjectRole) -> NewProjectGrant | NewProjectInvite | str:
+def _new_grant(
+    project_id: models.ProjectId, grantee: str, role: ProjectRole
+) -> NewProjectGrant | NewProjectInvite | str:
     """
     The grant or invite `grantee` describes (a username, `group:<name>`, or an email nobody is named), or why not.
 
@@ -231,7 +234,7 @@ def register_members_callbacks(app: Dash) -> None:
         State(constants.STATE_PROJECT_ID, "data"),
         prevent_initial_call=True,
     )
-    def set_everyone_role(value: str, project_id: int) -> str:
+    def set_everyone_role(value: str, project_id: models.ProjectId) -> str:
         store = get_data_store()
         project = store.get_project(project_id)
         if project is None:
@@ -246,7 +249,7 @@ def register_members_callbacks(app: Dash) -> None:
         State(constants.STATE_PROJECT_ID, "data"),
         prevent_initial_call=True,
     )
-    def change_role(_values: list[str], project_id: int) -> str:
+    def change_role(_values: list[str], project_id: models.ProjectId) -> str:
         grant_id = require_triggered_id(_GrantControl).grant
         store = get_data_store()
         grant = next((g for g in store.list_project_grants([project_id]) if g.id == grant_id), None)
@@ -264,7 +267,7 @@ def register_members_callbacks(app: Dash) -> None:
         State(constants.STATE_PROJECT_ID, "data"),
         prevent_initial_call=True,
     )
-    def remove_member(_clicks: list[int], project_id: int) -> tuple[str, bool]:
+    def remove_member(_clicks: list[int], project_id: models.ProjectId) -> tuple[str, bool]:
         grant_id = require_triggered_id(_GrantControl).grant
         get_data_store().delete_project_grant(project_id, grant_id)
         return relative_path(f"/project/{project_id}?tab={ProjectPageTab.SHARING}"), True
@@ -280,7 +283,11 @@ def register_members_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def add_member(
-        n_clicks: int | None, n_submit: int | None, grantee: str | None, role: str, project_id: int
+        n_clicks: int | None,
+        n_submit: int | None,
+        grantee: str | None,
+        role: str,
+        project_id: models.ProjectId,
     ) -> tuple[Any, Any, str]:
         if not n_clicks and not n_submit:
             raise PreventUpdate
@@ -311,7 +318,7 @@ def _register_withdraw_invite(app: Dash, reload_outputs: tuple[Output, Output]) 
         State(constants.STATE_PROJECT_ID, "data"),
         prevent_initial_call=True,
     )
-    def withdraw_invite(clicks: list[int | None], project_id: int) -> tuple[str, bool]:
+    def withdraw_invite(clicks: list[int | None], project_id: models.ProjectId) -> tuple[str, bool]:
         if not any(clicks):
             raise PreventUpdate
         get_data_store().delete_project_invite(project_id, require_triggered_id(_InviteControl).invite)

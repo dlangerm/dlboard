@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 
-def _experiment(store: SQLLiteStore, project_id: int, runs: int) -> models.ExperimentId:
+def _experiment(store: SQLLiteStore, project_id: models.ProjectId, runs: int) -> models.ExperimentId:
     experiment = store.create_experiment(models.NewExperiment(project_id=project_id))
     for _ in range(runs):
         store.create_run(models.NewRun(experiment_id=experiment.id))

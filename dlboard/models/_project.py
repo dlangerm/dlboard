@@ -6,7 +6,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard.models._access import ProjectRole
-from dlboard.models._ids import ExperimentId
+from dlboard.models._ids import ExperimentId, ProjectId
 
 
 class NewProject(BaseModel, frozen=True, extra="ignore"):
@@ -35,7 +35,7 @@ class NewProject(BaseModel, frozen=True, extra="ignore"):
 class Project(NewProject, frozen=True, extra="ignore"):
     """A project stored in the database. `extra="ignore"`: this crosses the wire -- see `dlboard._wire`."""
 
-    id: int
+    id: ProjectId
     """The ID for a project if it exists in the databse, otherwise none."""
 
     deleted_by: int | None = None

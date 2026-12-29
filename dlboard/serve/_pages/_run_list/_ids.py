@@ -8,7 +8,7 @@ from dlboard._compat import StrEnum
 from dlboard.serve._component_ids import ButtonId, DivId, PatternId, StoreId
 
 if TYPE_CHECKING:
-    from dlboard.models import PinColor, ViewId
+    from dlboard.models import PinColor, ProjectId, ViewId
     from dlboard.serve._pages._run_list._model import RunAction
 
 
@@ -61,7 +61,7 @@ class TagPicker(PatternId[RunList]):
 
     KEYS: ClassVar[tuple[str, ...]] = ("project_id",)
 
-    def of(self, project_id: int) -> dict[str, str]:
+    def of(self, project_id: ProjectId) -> dict[str, str]:
         return {"type": self.type, "project_id": str(project_id)}
 
 

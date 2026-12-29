@@ -132,7 +132,7 @@ class Candidates:
             case _rules.RunAge(max_age_days=max_age_days):
                 return self._age_cutoff(experiment_id, max_age_days)
 
-    def cutoffs(self, project_id: int, rules: Rules) -> dict[models.ExperimentId, _Cutoff]:
+    def cutoffs(self, project_id: models.ProjectId, rules: Rules) -> dict[models.ExperimentId, _Cutoff]:
         """
         Where each experiment's runs are cut under `rules`: the strictest cutoff of the rules past their slack.
 
@@ -207,10 +207,10 @@ class Candidates:
                 break
         return total
 
-    def find(self, project_id: int, rules: Rules, *, limit: int) -> list[models.RunId]:
+    def find(self, project_id: models.ProjectId, rules: Rules, *, limit: int) -> list[models.RunId]:
         """The first batch `rules` say to delete (a check reads batch after batch from `cutoffs` instead)."""
         return self.read(self.cutoffs(project_id, rules), limit=limit)
 
-    def overdue(self, project_id: int, rules: Rules, *, limit: int) -> int:
+    def overdue(self, project_id: models.ProjectId, rules: Rules, *, limit: int) -> int:
         """How many runs `rules` say to delete now, up to `limit`: for a preview, which has no batches to read."""
         return self.count(self.cutoffs(project_id, rules), limit=limit)

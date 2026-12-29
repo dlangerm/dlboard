@@ -185,7 +185,7 @@ def store_backend() -> StoreBackend:
 
 
 def _train(
-    store: PostgresStore, project_id: int, steps: int, runs: int = _RUNS, keys: int = 0
+    store: PostgresStore, project_id: models.ProjectId, steps: int, runs: int = _RUNS, keys: int = 0
 ) -> models.ExperimentId:
     """
     A new experiment whose `runs` runs logged two metrics (and `keys` more), a histogram and an image at each step.
@@ -556,7 +556,9 @@ def test_a_load_over_many_keys_reads_no_more_pages_for_an_experiment_that_traine
     )
 
 
-def _stray_only_in_a_deleted_run(store: PostgresStore, project_id: int, runs: int) -> models.ExperimentId:
+def _stray_only_in_a_deleted_run(
+    store: PostgresStore, project_id: models.ProjectId, runs: int
+) -> models.ExperimentId:
     """
     An experiment of `runs` live runs, each logging `loss` at 20 steps; one more run, soft-deleted, is the only one to log `stray`.
 

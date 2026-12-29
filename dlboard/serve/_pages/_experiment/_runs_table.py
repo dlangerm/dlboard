@@ -264,7 +264,7 @@ def _render_hparam_panel(
     )
 
 
-def _project_of(store: DataStore[...], experiment_id: models.ExperimentId) -> int:
+def _project_of(store: DataStore[...], experiment_id: models.ExperimentId) -> models.ProjectId:
     """The project an experiment is of."""
     experiment = store.get_experiment(experiment_id)
     if experiment is None:

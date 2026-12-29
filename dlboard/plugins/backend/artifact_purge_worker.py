@@ -132,7 +132,7 @@ def _chunk_of_a_purge(ctx: TaskContext) -> Generator[None]:
 def _purge(store: DataStore[...], purge: EntityPurge, actor: models.User, pace: models.Pace) -> None:
     match purge.entity_type:
         case models.EntityType.PROJECT:
-            store.purge_project(purge.entity_id, actor, pace=pace)
+            store.purge_project(models.ProjectId(purge.entity_id), actor, pace=pace)
         case models.EntityType.EXPERIMENT:
             store.purge_experiment(models.ExperimentId(purge.entity_id), actor, pace=pace)
         case models.EntityType.RUN:

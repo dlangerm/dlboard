@@ -20,7 +20,7 @@ import pendulum
 from dash import Dash, Input, Output, State, html, no_update
 from dash.exceptions import PreventUpdate
 
-from dlboard.models import ExperimentId, ProjectRole, Scope, has_scope
+from dlboard.models import ExperimentId, ProjectId, ProjectRole, Scope, has_scope
 from dlboard.plugins.retention import _rules
 from dlboard.plugins.retention._candidates import Candidates, Rules
 from dlboard.plugins.retention._settings import OVERDUE_COUNTED, RetentionSettings
@@ -89,7 +89,7 @@ class _Standing:
     status: _rules.RetentionStatus | None
 
     @classmethod
-    def of(cls, store: DataStore[...], project_id: int) -> _Standing:
+    def of(cls, store: DataStore[...], project_id: ProjectId) -> _Standing:
         rules = store.get_scoped_settings(_rules.RetentionKey.RULE, project_id)
         status = store.get_scoped_settings(_rules.RetentionKey.STATUS, project_id).project
         return cls(
@@ -220,13 +220,13 @@ def _hints(settings: RetentionSettings) -> list[Component]:
     return [dmc.Text(hint, size="xs", c="dimmed") for hint in hints]
 
 
-def _owns(project_id: int) -> bool:
+def _owns(project_id: ProjectId) -> bool:
     """Whether the viewer may set the project's own rule: its owner, or an admin."""
     return has_scope(get_current_user(), Scope.ALL) or get_project_role(project_id) is ProjectRole.OWNER
 
 
 def _scopes(
-    store: DataStore[...], project_id: int, *, search: str = "", keep: str | None = None
+    store: DataStore[...], project_id: ProjectId, *, search: str = "", keep: str | None = None
 ) -> list[dict[str, str]]:
     """
     What the form can set a rule for: the project, if the viewer owns it, and its experiments.
@@ -409,7 +409,7 @@ class _Form(CallbackStates):
     kind: Annotated[_rules.RetentionKind, State(KIND_ID, "value")]
     amount: Annotated[float | str | None, State(AMOUNT_ID, "value")]
     unit: Annotated[_rules.RetentionUnit, State(UNIT_ID, "value")]
-    project_id: Annotated[int, State(constants.STATE_PROJECT_ID, "data")]
+    project_id: Annotated[ProjectId, State(constants.STATE_PROJECT_ID, "data")]
 
 
 class _Saved(CallbackStates):
@@ -420,7 +420,7 @@ class _Saved(CallbackStates):
     kind: Annotated[_rules.RetentionKind, State(KIND_ID, "value")]
     amount: Annotated[float | str | None, State(AMOUNT_ID, "value")]
     unit: Annotated[_rules.RetentionUnit, State(UNIT_ID, "value")]
-    project_id: Annotated[int, State(constants.STATE_PROJECT_ID, "data")]
+    project_id: Annotated[ProjectId, State(constants.STATE_PROJECT_ID, "data")]
 
 
 def _with(rules: Rules, experiment_id: ExperimentId | None, rule: _rules.RetentionRule) -> Rules:
@@ -506,7 +506,7 @@ def _save(form: _Saved) -> str | None:
     return None
 
 
-def _cancel(project_id: int, scope: str | None) -> str | None:
+def _cancel(project_id: ProjectId, scope: str | None) -> str | None:
     """Drop the selected scope's pending rule; why not, if it is refused."""
     store, user, now = get_data_store(), get_current_user(), pendulum.now(pendulum.UTC)
     standing = _Standing.of(store, project_id)
@@ -532,7 +532,7 @@ def _cancel(project_id: int, scope: str | None) -> str | None:
     return None
 
 
-def _redrawn(project_id: int) -> Component:
+def _redrawn(project_id: ProjectId) -> Component:
     project = get_data_store().get_project(project_id)
     if project is None:
         raise PreventUpdate
@@ -559,7 +559,7 @@ def register_retention_callbacks(app: Dash) -> None:
         State(constants.STATE_PROJECT_ID, "data"),
         prevent_initial_call=True,
     )
-    def search_scopes(search: str | None, scope: str | None, project_id: int) -> list[dict[str, str]]:
+    def search_scopes(search: str | None, scope: str | None, project_id: ProjectId) -> list[dict[str, str]]:
         """The experiments the form can set a rule for that a search finds, as someone types (#590)."""
         return _scopes(get_data_store(), project_id, search=search or "", keep=scope)
 
@@ -595,7 +595,7 @@ def register_retention_callbacks(app: Dash) -> None:
         State(constants.STATE_PROJECT_ID, "data"),
         prevent_initial_call=True,
     )
-    def cancel(clicks: int | None, scope: str | None, project_id: int) -> tuple[Any, Any]:
+    def cancel(clicks: int | None, scope: str | None, project_id: ProjectId) -> tuple[Any, Any]:
         if not clicks:
             raise PreventUpdate
         refused = _cancel(project_id, scope)

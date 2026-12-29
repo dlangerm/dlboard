@@ -17,7 +17,7 @@ from pydantic import HttpUrl, ValidationError
 
 from dlboard import serve
 from dlboard._compat import StrEnum
-from dlboard.models import ProjectRole, Scope, SettingConflictError, has_scope
+from dlboard.models import ProjectId, ProjectRole, Scope, SettingConflictError, has_scope
 from dlboard.plugins.webhooks import _hooks
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ValueId
@@ -60,7 +60,7 @@ class _ActionButton(TriggeredId):
     action: _Action
 
 
-def _owns(project_id: int) -> bool:
+def _owns(project_id: ProjectId) -> bool:
     return (
         has_scope(serve.get_current_user(), Scope.ALL)
         or serve.get_project_role(project_id) is ProjectRole.OWNER
@@ -75,11 +75,11 @@ class _NotSavedError(Exception):
 class _Stored:
     """A project's webhooks as this request read them: what a change is made from, and saved over only if still there."""
 
-    project_id: int
+    project_id: ProjectId
     setting: ScopedSetting | None
 
     @classmethod
-    def read(cls, project_id: int) -> _Stored:
+    def read(cls, project_id: ProjectId) -> _Stored:
         return cls(
             project_id,
             serve.get_data_store().get_scoped_settings(_hooks.WebhookKey.HOOKS, project_id).project,
@@ -220,7 +220,7 @@ class _Added(CallbackStates):
     clicks: Annotated[int | None, Input(ADD_ID, "n_clicks")]
     url: Annotated[str | None, State(URL_ID, "value")]
     events: Annotated[list[_hooks.WebhookEvent] | None, State(EVENTS_ID, "value")]
-    project_id: Annotated[int, State(constants.STATE_PROJECT_ID, "data")]
+    project_id: Annotated[ProjectId, State(constants.STATE_PROJECT_ID, "data")]
 
 
 def _add(form: _Added) -> _hooks.Webhook:
@@ -247,7 +247,7 @@ def _add(form: _Added) -> _hooks.Webhook:
     return hook
 
 
-def _redrawn(project_id: int) -> Component:
+def _redrawn(project_id: ProjectId) -> Component:
     project = serve.get_data_store().get_project(project_id)
     if project is None:
         raise PreventUpdate
@@ -279,7 +279,7 @@ def register_webhook_callbacks(app: Dash) -> None:
         State(constants.STATE_PROJECT_ID, "data"),
         prevent_initial_call=True,
     )
-    def act(_clicks: list[int | None], project_id: int) -> tuple[Any, Any, Any]:
+    def act(_clicks: list[int | None], project_id: ProjectId) -> tuple[Any, Any, Any]:
         pressed = require_triggered_id(_ActionButton)
         stored = _Stored.read(project_id)
         hooks = stored.hooks

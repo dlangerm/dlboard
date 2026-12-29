@@ -21,7 +21,7 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
 
 
 class _World(NamedTuple):
-    project_id: int
+    project_id: models.ProjectId
     first: models.ExperimentId
     """An experiment of `alpha` and `beta`."""
     second: models.ExperimentId
@@ -254,7 +254,7 @@ def test_the_runs_pinned_are_each_one_run_the_last_pinned_first_whatever_the_col
         world.run["alpha"]
     ]
     assert store.pinned_run_ids(world.project_id, name_contains="BET", limit=10) == [world.run["beta"]]
-    assert store.pinned_run_ids(world.project_id + 100, limit=10) == []
+    assert store.pinned_run_ids(models.ProjectId(world.project_id + 100), limit=10) == []
 
 
 def test_a_pin_knows_its_runs_experiment_and_runs_experiments_are_told_whether_deleted(
@@ -296,7 +296,7 @@ def test_a_project_counts_its_runs_pinned_in_each_colour_once_whoever_pinned(
     store.delete_run(world.run["gamma"], world.admin)
 
     assert store.pin_counts(world.project_id) == {_RED: 2, _GREEN: 1}
-    assert store.pin_counts(world.project_id + 100) == {}
+    assert store.pin_counts(models.ProjectId(world.project_id + 100)) == {}
 
 
 def test_a_pin_moves_the_revision_of_its_experiment_on_so_a_live_page_finds_it_but_is_not_activity(

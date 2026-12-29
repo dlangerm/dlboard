@@ -16,9 +16,9 @@ if TYPE_CHECKING:
 
     from dash import Dash
 
-    from dlboard.models import DataStore
+    from dlboard.models import DataStore, ProjectId
 
-type RunGuard = Callable[[DataStore[...], int], None]
+type RunGuard = Callable[[DataStore[...], ProjectId], None]
 """Asked, with the system's store (no user is behind it) and the project, before a run is created: raises `ProjectLockedError` to refuse it."""
 
 RUN_GUARDS: AppSlot[list[RunGuard]] = AppSlot("run guards")

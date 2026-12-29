@@ -8,6 +8,7 @@ import pytest
 from dash import html
 
 from dlboard.conftest import find_props
+from dlboard.models import ProjectId
 from dlboard.serve._pages._card_grid import PAGE_SIZE, CardGrid, CardQuery, Cards, CardSource, card_grid
 
 if TYPE_CHECKING:
@@ -18,7 +19,7 @@ _NO_STORE = cast("DataStore[...]", None)  # the stub source below reads none
 
 
 def _source(names: list[str], empty: str | None = "none yet") -> CardSource:
-    def read(_store: object, _project_id: int, name_contains: str, offset: int) -> Cards:
+    def read(_store: object, _project_id: ProjectId, name_contains: str, offset: int) -> Cards:
         matching = [n for n in names if name_contains in n]
         return Cards(len(matching), [html.Div(n) for n in matching[offset : offset + PAGE_SIZE]])
 
@@ -52,7 +53,7 @@ def test_a_grid_reads_its_own_filter_and_page_from_the_url(
 def test_a_page_past_the_last_shows_the_last() -> None:
     names = [f"n{i:02}" for i in range(PAGE_SIZE + 5)]
 
-    grid = card_grid(_source(names), _NO_STORE, 1, CardQuery(page=9))
+    grid = card_grid(_source(names), _NO_STORE, ProjectId(1), CardQuery(page=9))
 
     assert _shown(grid) == names[PAGE_SIZE:]
     assert (find_props(grid, _GRID.pager_id) or {})["value"] == 2
@@ -66,7 +67,7 @@ def test_a_page_past_the_last_shows_the_last() -> None:
 def test_the_filter_and_pager_show_only_once_there_is_more_than_a_page_or_a_filter(
     count: int, query: CardQuery, *, controls: bool
 ) -> None:
-    grid = card_grid(_source([f"n{i}" for i in range(count)]), _NO_STORE, 1, query)
+    grid = card_grid(_source([f"n{i}" for i in range(count)]), _NO_STORE, ProjectId(1), query)
 
     shown: bool = (find_props(grid, _GRID.filter_id) or {})["style"]["display"] != "none"
     assert shown is controls
@@ -74,5 +75,5 @@ def test_the_filter_and_pager_show_only_once_there_is_more_than_a_page_or_a_filt
 
 
 def test_a_grid_with_nothing_to_show_or_say_is_not_drawn() -> None:
-    assert card_grid(_source([], empty=None), _NO_STORE, 1, CardQuery()) is None
-    assert card_grid(_source([], empty="none yet"), _NO_STORE, 1, CardQuery()) is not None
+    assert card_grid(_source([], empty=None), _NO_STORE, ProjectId(1), CardQuery()) is None
+    assert card_grid(_source([], empty="none yet"), _NO_STORE, ProjectId(1), CardQuery()) is not None

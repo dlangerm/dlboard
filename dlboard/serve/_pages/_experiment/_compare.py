@@ -37,7 +37,7 @@ OFFERED_COMPARISONS: typing.Final = 10
 """How many comparisons the menu offers to add runs to: the first few, the rest being a click on the project page away."""
 
 
-def addable_comparisons(store: DataStore[...], project_id: int) -> list[ComparisonSummary]:
+def addable_comparisons(store: DataStore[...], project_id: models.ProjectId) -> list[ComparisonSummary]:
     """
     The comparisons `compare_menu` offers to add runs to: the first of those whose runs the viewer may change.
 
@@ -222,7 +222,7 @@ def _add_here(run_ids: Collection[models.RunId], comparison_id: models.ViewId) -
 
 
 def _own_comparison_of(
-    store: DataStore[...], project_id: int, me: int, run_ids: frozenset[models.RunId]
+    store: DataStore[...], project_id: models.ProjectId, me: int, run_ids: frozenset[models.RunId]
 ) -> int | None:
     """The id of a comparison of the viewer's in the project with exactly `run_ids` as its runs, if there is one."""
     for summary in store.list_comparisons(project_id, me):
@@ -235,7 +235,7 @@ def _own_comparison_of(
 
 def start_comparison(
     store: DataStore[...],
-    project_id: int,
+    project_id: models.ProjectId,
     name: str,
     run_ids: frozenset[models.RunId],
     *,
@@ -258,7 +258,9 @@ def start_comparison(
 
 
 def _start(
-    run_ids: Collection[models.RunId], project_id: int, layout: page_model.BasicExperimentPage | None
+    run_ids: Collection[models.RunId],
+    project_id: models.ProjectId,
+    layout: page_model.BasicExperimentPage | None,
 ) -> Compared:
     """
     A new comparison of `run_ids`, named for the viewer, starting from `layout`'s panels and columns (never its runs).
@@ -308,7 +310,7 @@ def _add(run_ids: Collection[models.RunId], comparison_id: models.ViewId) -> Com
 def compare(
     request: _run_list.RunActionRequest,
     *,
-    project_id: int,
+    project_id: models.ProjectId,
     layout: page_model.BasicExperimentPage | None,
     here: models.ViewId | None = None,
 ) -> Compared:

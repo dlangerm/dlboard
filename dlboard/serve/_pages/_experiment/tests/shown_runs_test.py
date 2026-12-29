@@ -118,7 +118,7 @@ def test_the_charts_of_an_experiment_of_many_runs_are_drawn_from_only_the_newest
 
 
 def _comparison(
-    store: SQLLiteStore, project_id: int, run_ids: set[models.RunId]
+    store: SQLLiteStore, project_id: models.ProjectId, run_ids: set[models.RunId]
 ) -> page_model.BasicExperimentPage:
     comparison = store.create_comparison(
         page_model.BasicExperimentPage,

@@ -23,7 +23,7 @@ from dash.exceptions import PreventUpdate
 from pydantic import BeforeValidator, Field
 
 from dlboard._comma_separated import split_commas
-from dlboard.models import ExperimentId, PinColor, RunId
+from dlboard.models import ExperimentId, PinColor, ProjectId, RunId
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import DivId, StoreId, ValueId
@@ -121,7 +121,7 @@ _SYNC_URL: typing.Final = ClientsideScript(Path(__file__).with_name("sync_pins_u
 """Writes the list's filters to the address, under the params `PinFilter` reads them from."""
 
 
-def _fetch(store: DataStore[...], project_id: int, flt: PinFilter) -> tuple[PinnedRuns, int]:
+def _fetch(store: DataStore[...], project_id: ProjectId, flt: PinFilter) -> tuple[PinnedRuns, int]:
     """The page of runs `flt` asks for (the last one, if it asks past the end), and how many pages there are."""
 
     def page_of(number: int) -> PinnedRuns:
@@ -183,7 +183,7 @@ def pinned_runs_list(store: DataStore[...], found: PinnedRuns, me: int, flt: Pin
     )
 
 
-def render_pinned_runs(store: DataStore[...], project_id: int, flt: PinFilter) -> Component:
+def render_pinned_runs(store: DataStore[...], project_id: ProjectId, flt: PinFilter) -> Component:
     """The project page's sidebar, showing the pinned runs `flt` asks for."""
     found, pages = _fetch(store, project_id, flt)
     me = get_current_user().id
@@ -309,7 +309,7 @@ def render_pinned_runs(store: DataStore[...], project_id: int, flt: PinFilter) -
     )
 
 
-def pinned_runs_shells(project_id: int) -> list[Component]:
+def pinned_runs_shells(project_id: ProjectId) -> list[Component]:
     """What the sidebar needs in the project page itself: the project, and the stores and the modal its actions use."""
     return [
         Store(id=PINNED_PROJECT_ID, data=project_id),
@@ -329,7 +329,7 @@ class _Redraw(CallbackStates):
     experiment: Annotated[ExperimentId | None, Input(PINNED_EXPERIMENT_ID, "value", allow_optional=True)]
     q: Annotated[str | None, Input(PINNED_SEARCH_ID, "value", allow_optional=True)]
     page: Annotated[int | None, Input(PINNED_PAGER_ID, "value", allow_optional=True)]
-    project_id: Annotated[int | None, State(PINNED_PROJECT_ID, "data", allow_optional=True)]
+    project_id: Annotated[ProjectId | None, State(PINNED_PROJECT_ID, "data", allow_optional=True)]
 
 
 class _Act(CallbackStates):
@@ -339,7 +339,7 @@ class _Act(CallbackStates):
         dict[str, Any] | None,
         Input(_run_list.request_store_id(_run_list.RunListSurface.PROJECT), "data", allow_optional=True),
     ]
-    project_id: Annotated[int | None, State(PINNED_PROJECT_ID, "data", allow_optional=True)]
+    project_id: Annotated[ProjectId | None, State(PINNED_PROJECT_ID, "data", allow_optional=True)]
 
 
 class _Outputs(NamedTuple):
@@ -415,7 +415,7 @@ def register(app: Dash) -> None:
         State(constants.LOCATION_ID, "search"),
         prevent_initial_call=True,
     )
-    def draw_pinned_runs(project_id: int | None, search: str | None) -> Component:
+    def draw_pinned_runs(project_id: ProjectId | None, search: str | None) -> Component:
         if project_id is None:
             raise PreventUpdate
         return render_pinned_runs(get_data_store(), project_id, PinFilter.from_search(search))

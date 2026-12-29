@@ -41,7 +41,9 @@ def test_a_logdir_becomes_an_experiment_of_a_run_for_each_directory_of_event_fil
     report = import_logdir(api, _logdir(tmp_path), project="imported")
 
     store = backend_server.store
-    (experiment,) = (e for e in store.search_experiments(1, limit=10).experiments if e.name == "my-sweep")
+    (experiment,) = (
+        e for e in store.search_experiments(models.ProjectId(1), limit=10).experiments if e.name == "my-sweep"
+    )
     runs = _runs(backend_server, experiment.id)
     assert experiment.source is models.ExperimentSource.TENSORBOARD
     assert sorted(runs) == ["baseline", "sweep/lr=0.01"]
@@ -134,7 +136,9 @@ def test_importing_again_brings_only_what_a_run_wrote_since(
     third = import_logdir(api, logdir, project="followed")
 
     (experiment,) = (
-        e for e in backend_server.store.search_experiments(1, limit=10).experiments if e.name == "my-sweep"
+        e
+        for e in backend_server.store.search_experiments(models.ProjectId(1), limit=10).experiments
+        if e.name == "my-sweep"
     )
     run = _runs(backend_server, experiment.id)["sweep/lr=0.01"]
     metrics = backend_server.store.fetch_metrics(experiment.id, run_ids=frozenset({run.id}))

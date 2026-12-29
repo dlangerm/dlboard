@@ -35,7 +35,7 @@ def _slack(monkeypatch: pytest.MonkeyPatch, clock: Clock) -> None:
 
 
 class _Project(NamedTuple):
-    id: int
+    id: models.ProjectId
     experiments: tuple[models.ExperimentId, models.ExperimentId]
     log: Callable[..., list[models.RunId]]
     """`log(experiment_index, count, days_ago=..., status=...)`: runs, oldest first, a second apart."""

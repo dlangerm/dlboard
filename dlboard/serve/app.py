@@ -471,7 +471,7 @@ def _experiment_switcher(
 
 
 def _breadcrumbs(
-    _: str, project_id: int | None, experiment_id: models.ExperimentId | None
+    _: str, project_id: models.ProjectId | None, experiment_id: models.ExperimentId | None
 ) -> list[Component]:
     """Where the current page sits: Projects > project > experiment, the last one emphasized (and the experiment a menu)."""
     trail = [("Projects", relative_path("/"))]

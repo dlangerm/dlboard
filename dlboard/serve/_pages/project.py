@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import dash
 from dash import dcc
 
+from dlboard.models import ProjectId
 from dlboard.serve import _constants as constants
 from dlboard.serve._pages._simple_project_page import render_project_page
 
@@ -22,7 +23,7 @@ def layout(project_id: str, **query: str) -> list[Component]:
     (`PinFilter`), so the page itself has no use for them; they must not be refused, though.
     """
     return [
-        *render_project_page(int(project_id), query),
+        *render_project_page(ProjectId(int(project_id)), query),
         dcc.Store(id=constants.STATE_PROJECT_ID, data=int(project_id)),
     ]
 

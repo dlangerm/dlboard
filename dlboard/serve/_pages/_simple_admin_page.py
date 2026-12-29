@@ -89,7 +89,7 @@ def _list_deleted(store: DataStore[...], entity_type: models.EntityType, limit: 
 def _restore(store: DataStore[...], entity_type: models.EntityType, entity_id: int, actor: User) -> None:
     match entity_type:
         case models.EntityType.PROJECT:
-            store.restore_project(entity_id, actor)
+            store.restore_project(models.ProjectId(entity_id), actor)
         case models.EntityType.EXPERIMENT:
             store.restore_experiment(models.ExperimentId(entity_id), actor)
         case models.EntityType.RUN:
