@@ -25,7 +25,12 @@ from pydantic import BaseModel, Field
 
 from dlboard.models import PanelInstance
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import busy_while_running, require_triggered_id
+from dlboard.serve._pages._dash_helpers import (
+    busy_while_running,
+    dialog_buttons,
+    register_open_on_click,
+    require_triggered_id,
+)
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
@@ -129,13 +134,7 @@ def _rename_panel_modal() -> dmc.Modal:
                 [
                     dmc.TextInput(id=RENAME_PANEL_NAME_INPUT_ID, label="Panel name"),
                     dmc.Text(id=RENAME_PANEL_ERROR_ID, c="red", size="sm"),
-                    dmc.Group(
-                        [
-                            dmc.Button("Cancel", id=RENAME_PANEL_CANCEL_ID, variant="default"),
-                            dmc.Button("Save", id=RENAME_PANEL_SAVE_ID),
-                        ],
-                        justify="flex-end",
-                    ),
+                    dialog_buttons(RENAME_PANEL_CANCEL_ID, dmc.Button("Save", id=RENAME_PANEL_SAVE_ID)),
                 ],
             ),
         ],
@@ -158,14 +157,7 @@ def _delete_confirm_modal(  # noqa: PLR0913
         children=[
             Store(id=target_id),
             body,
-            dmc.Group(
-                [
-                    dmc.Button("Cancel", id=cancel_id, variant="default"),
-                    dmc.Button("Delete", id=confirm_id, color="red"),
-                ],
-                justify="flex-end",
-                mt="sm",
-            ),
+            dialog_buttons(cancel_id, dmc.Button("Delete", id=confirm_id, color="red"), mt="sm"),
         ],
     )
 
@@ -276,15 +268,7 @@ def _register_delete_chart(app: Dash) -> None:
         )
         return container, page.model_dump_json(), False
 
-    @app.callback(
-        Output(DELETE_CHART_MODAL_ID, "opened", allow_duplicate=True),
-        Input(DELETE_CHART_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_delete_chart(n_clicks: int) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    register_open_on_click(app, DELETE_CHART_MODAL_ID, DELETE_CHART_CANCEL_ID, opened=False)
 
 
 def _delete_question(panels: list[PanelInstance[Any, Any]]) -> tuple[str, str]:
@@ -348,15 +332,7 @@ def _register_delete_panel(app: Dash) -> None:
         )
         return container, page.model_dump_json(), False
 
-    @app.callback(
-        Output(DELETE_PANEL_MODAL_ID, "opened", allow_duplicate=True),
-        Input(DELETE_PANEL_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_delete_panel(n_clicks: int) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    register_open_on_click(app, DELETE_PANEL_MODAL_ID, DELETE_PANEL_CANCEL_ID, opened=False)
 
 
 def _register_reorder(app: Dash) -> None:
@@ -558,15 +534,7 @@ def _register_rename(app: Dash) -> None:
         )
         return container, page.model_dump_json(), False, ""
 
-    @app.callback(
-        Output(RENAME_PANEL_MODAL_ID, "opened", allow_duplicate=True),
-        Input(RENAME_PANEL_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_rename_panel(n_clicks: int) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    register_open_on_click(app, RENAME_PANEL_MODAL_ID, RENAME_PANEL_CANCEL_ID, opened=False)
 
 
 def register_panel_controls_callbacks(app: Dash) -> None:

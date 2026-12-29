@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from dlboard.models import PanelInstance
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import busy_while_running
+from dlboard.serve._pages._dash_helpers import busy_while_running, dialog_buttons, register_open_on_click
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
@@ -106,13 +106,7 @@ def _new_tab_modal() -> dmc.Modal:
                         searchable=True,
                     ),
                     dmc.Text(id=NEW_TAB_ERROR_ID, c="red", size="sm"),
-                    dmc.Group(
-                        [
-                            dmc.Button("Cancel", id=NEW_TAB_CANCEL_ID, variant="default"),
-                            dmc.Button("Create", id=NEW_TAB_SAVE_ID),
-                        ],
-                        justify="flex-end",
-                    ),
+                    dialog_buttons(NEW_TAB_CANCEL_ID, dmc.Button("Create", id=NEW_TAB_SAVE_ID)),
                 ],
             ),
         ],
@@ -131,13 +125,7 @@ def _rename_tab_modal() -> dmc.Modal:
                 [
                     dmc.TextInput(id=RENAME_TAB_NAME_INPUT_ID, label="Tab name"),
                     dmc.Text(id=RENAME_TAB_ERROR_ID, c="red", size="sm"),
-                    dmc.Group(
-                        [
-                            dmc.Button("Cancel", id=RENAME_TAB_CANCEL_ID, variant="default"),
-                            dmc.Button("Save", id=RENAME_TAB_SAVE_ID),
-                        ],
-                        justify="flex-end",
-                    ),
+                    dialog_buttons(RENAME_TAB_CANCEL_ID, dmc.Button("Save", id=RENAME_TAB_SAVE_ID)),
                 ],
             ),
         ],
@@ -340,15 +328,7 @@ def _register_new_tab(app: Dash) -> None:
         )
         return container, page.model_dump_json(), False, ""
 
-    @app.callback(
-        Output(NEW_TAB_MODAL_ID, "opened", allow_duplicate=True),
-        Input(NEW_TAB_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_new_tab(n_clicks: int) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    register_open_on_click(app, NEW_TAB_MODAL_ID, NEW_TAB_CANCEL_ID, opened=False)
 
 
 def _rename_tab_error(old_name: str, new_name: str, panels: list[PanelInstance[Any, Any]]) -> str | None:
@@ -413,15 +393,7 @@ def _register_rename_tab(app: Dash) -> None:
         )
         return container, page.model_dump_json(), False, ""
 
-    @app.callback(
-        Output(RENAME_TAB_MODAL_ID, "opened", allow_duplicate=True),
-        Input(RENAME_TAB_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_rename_tab(n_clicks: int) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    register_open_on_click(app, RENAME_TAB_MODAL_ID, RENAME_TAB_CANCEL_ID, opened=False)
 
 
 def register_tab_controls_callbacks(app: Dash) -> None:

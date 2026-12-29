@@ -17,7 +17,7 @@ from dash.exceptions import PreventUpdate
 
 from dlboard.serve import Icon
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, ValueId
-from dlboard.serve._pages._dash_helpers import tooltipped_action_icon
+from dlboard.serve._pages._dash_helpers import dialog_buttons, register_open_on_click, tooltipped_action_icon
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -121,14 +121,7 @@ def _edit_modal[P](ids: PageHeaderIds[P], *, title: str, description: str) -> dm
                 else []
             ),
             dmc.Textarea(id=ids.textarea, label="Description", value=description, minRows=3, autosize=True),
-            dmc.Group(
-                [
-                    dmc.Button("Cancel", id=ids.cancel, variant="default"),
-                    dmc.Button("Save", id=ids.save),
-                ],
-                justify="flex-end",
-                mt="md",
-            ),
+            dialog_buttons(ids.cancel, dmc.Button("Save", id=ids.save), mt="md"),
         ],
     )
 
@@ -182,12 +175,4 @@ def register_page_header[P, I: int](
         saved_name, saved_description = save(entity_id, name, (description or "").strip())
         return False, saved_name, saved_description or NO_DESCRIPTION
 
-    @app.callback(
-        Output(ids.modal, "opened", allow_duplicate=True),
-        Input(ids.cancel, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_edit(n_clicks: int | None) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    register_open_on_click(app, ids.modal, ids.cancel, opened=False)

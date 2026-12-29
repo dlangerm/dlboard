@@ -16,7 +16,7 @@ from dash.exceptions import PreventUpdate
 
 from dlboard.serve import Icon, get_current_user, get_data_store, icon
 from dlboard.serve import _constants as constants
-from dlboard.serve._component_ids import ButtonId, DivId, ModalId, ValueId
+from dlboard.serve._component_ids import ButtonId, DivId, ValueId
 from dlboard.serve._pages._comparison import _ids as ids
 from dlboard.serve._pages._delete_confirm import (
     DeleteConfirmIds,
@@ -43,12 +43,7 @@ SHARE_ID: ValueId[ids.ComparisonPage] = ValueId("comparison-share")
 """The comparison's Private/Shared switch (`sharing_switch`), for its owner."""
 DUPLICATE_ID: ButtonId[ids.ComparisonPage] = ButtonId("comparison-duplicate")
 
-DELETE_IDS = DeleteConfirmIds(
-    button=ButtonId[ids.ComparisonPage]("comparison-delete"),
-    modal=ModalId[ids.ComparisonPage]("comparison-delete-modal"),
-    confirm=ButtonId[ids.ComparisonPage]("comparison-delete-confirm"),
-    cancel=ButtonId[ids.ComparisonPage]("comparison-delete-cancel"),
-)
+DELETE_IDS = DeleteConfirmIds[ids.ComparisonPage].of("comparison")
 
 
 def _shared_text(*, shared: bool) -> str:

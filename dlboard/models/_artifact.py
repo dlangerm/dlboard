@@ -19,6 +19,8 @@ if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Set
     from pathlib import Path
 
+    from typing_extensions import Self
+
 _log = get_logger(__name__)
 
 FILE_KIND_TAG: Final = "file_kind"
@@ -251,6 +253,20 @@ class NewArtifact(BaseModel, frozen=True, extra="ignore"):
 
     created_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
     """When this artifact was logged."""
+
+    @classmethod
+    def of(
+        cls, logged: AnyArtifact, fname: str, run_id: RunId, experiment_id: ExperimentId, **tags: TagValue
+    ) -> Self:
+        """What a run sends for `logged`, whose file is called `fname`: tagged with its own tags, and `tags`."""
+        return cls(
+            key=logged.key,
+            fname=fname,
+            run_id=run_id,
+            experiment_id=experiment_id,
+            step=logged.step,
+            tags={**logged.tags, **tags},
+        )
 
 
 class NewArtifactLink(NewArtifact, frozen=True, extra="ignore"):

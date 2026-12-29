@@ -23,7 +23,7 @@ from dlboard.serve._backend._api_tokens import has_api_key
 from dlboard.serve._backend._auth import get_auth_settings
 from dlboard.serve._component_ids import ButtonId, DivId
 from dlboard.serve._pages._account_page import new_token_notice
-from dlboard.serve._pages._dash_helpers import busy_while_running
+from dlboard.serve._pages._dash_helpers import busy_while_running, copy_button
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
@@ -146,16 +146,7 @@ def onboarding_card(*, title: str, snippet: str) -> dmc.Paper:
             dmc.Box(
                 [
                     dmc.Code(snippet, block=True, className="dl-snippet"),
-                    dmc.CopyButton(
-                        value=snippet,
-                        children=[icon(Icon.COPY), " Copy"],
-                        copiedChildren=[icon(Icon.COPIED), " Copied"],
-                        color="gray",
-                        copiedColor="green",
-                        variant="subtle",
-                        size="compact-xs",
-                        className="dl-snippet-copy",
-                    ),
+                    copy_button(snippet, className="dl-snippet-copy"),
                 ],
                 pos="relative",
                 mt="md",

@@ -50,12 +50,7 @@ PROJECT_TABS_ID: typing.Final = ValueId[_ProjectPage]("project-tabs")
 
 PROJECT_HEADER_IDS = PageHeaderIds[_ProjectPage].of("project")
 
-PROJECT_DELETE_IDS = DeleteConfirmIds(
-    button=ButtonId[_ProjectPage]("delete-project-button"),
-    modal=ModalId[_ProjectPage]("delete-project-modal"),
-    confirm=ButtonId[_ProjectPage]("delete-project-confirm"),
-    cancel=ButtonId[_ProjectPage]("delete-project-cancel"),
-)
+PROJECT_DELETE_IDS = DeleteConfirmIds[_ProjectPage].of("project")
 
 PROJECT_MERGE_IDS = MergeIds(
     button=ButtonId[_ProjectPage]("merge-project-button"),

@@ -82,12 +82,4 @@ class Figure(BaseModel, frozen=True, extra="forbid"):
         """Convert this artifact."""
         target = (local_temp / str(uuid.uuid4())).with_suffix(f".{self.format}")
         target.write_bytes(self.data)
-        obj = NewArtifact(
-            key=self.key,
-            fname=target.name,
-            run_id=run_id,
-            experiment_id=experiment_id,
-            step=self.step,
-            tags=dict(self.tags),
-        )
-        return obj, target
+        return NewArtifact.of(self, target.name, run_id, experiment_id), target

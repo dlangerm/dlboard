@@ -19,7 +19,12 @@ from dash.exceptions import PreventUpdate
 from pydantic import BaseModel
 
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId
-from dlboard.serve._pages._dash_helpers import busy_while_running, notice
+from dlboard.serve._pages._dash_helpers import (
+    busy_while_running,
+    dialog_buttons,
+    notice,
+    register_open_on_click,
+)
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
@@ -60,12 +65,9 @@ def bulk_chart_modals() -> list[Any]:
             children=[
                 Store(id=BULK_DELETE_TARGET_ID),
                 dmc.Text(id=BULK_DELETE_BODY_ID),
-                dmc.Group(
-                    [
-                        dmc.Button("Cancel", id=BULK_DELETE_CANCEL_ID, variant="default"),
-                        dmc.Button("Delete", id=BULK_DELETE_CONFIRM_ID, color="red"),
-                    ],
-                    justify="flex-end",
+                dialog_buttons(
+                    BULK_DELETE_CANCEL_ID,
+                    dmc.Button("Delete", id=BULK_DELETE_CONFIRM_ID, color="red"),
                     mt="sm",
                 ),
             ],
@@ -169,12 +171,4 @@ def register_bulk_chart_edits(app: Dash) -> None:
         )
         return container, page.model_dump_json(), False
 
-    @app.callback(
-        Output(BULK_DELETE_MODAL_ID, "opened", allow_duplicate=True),
-        Input(BULK_DELETE_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_bulk_delete(n_clicks: int) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    register_open_on_click(app, BULK_DELETE_MODAL_ID, BULK_DELETE_CANCEL_ID, opened=False)

@@ -13,7 +13,7 @@ from dash.exceptions import PreventUpdate
 from dlboard.serve import ClientsideScript, get_current_user, get_data_store
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId
-from dlboard.serve._pages._dash_helpers import NoticeColor, notice
+from dlboard.serve._pages._dash_helpers import NoticeColor, dialog_buttons, notice, register_open_on_click
 from dlboard.serve._pages._run_list._bar import register_click_gate
 
 if TYPE_CHECKING:
@@ -64,13 +64,8 @@ def delete_shells(surface: RunListSurface) -> list[Component]:
             opened=False,
             children=[
                 dmc.Text(id=_body(surface)),
-                dmc.Group(
-                    [
-                        dmc.Button("Cancel", id=_cancel(surface), variant="default"),
-                        dmc.Button("Delete", id=_confirm(surface), color="red"),
-                    ],
-                    justify="flex-end",
-                    mt="sm",
+                dialog_buttons(
+                    _cancel(surface), dmc.Button("Delete", id=_confirm(surface), color="red"), mt="sm"
                 ),
             ],
         ),
@@ -119,16 +114,7 @@ def register_delete(app: Dash, surface: RunListSurface, *, notify: str) -> None:
     which says why a delete was refused. The confirmation reaches the server through a store (`click_gate.js`), not the
     button: a callback that writes the app shell's `location` and listens to a button the page draws is called as the page is.
     """
-
-    @app.callback(
-        Output(_modal(surface), "opened", allow_duplicate=True),
-        Input(_cancel(surface), "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_delete(n_clicks: int) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    register_open_on_click(app, _modal(surface), _cancel(surface), opened=False)
 
     register_click_gate(app, _confirm(surface), _confirmed(surface))
 

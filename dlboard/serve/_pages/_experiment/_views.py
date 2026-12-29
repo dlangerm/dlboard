@@ -36,7 +36,7 @@ from dlboard import models
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon, tooltip
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import NoticeColor, busy_while_running, notice
+from dlboard.serve._pages import _dash_helpers
 from dlboard.serve._pages._delete_confirm import (
     DeleteConfirmIds,
     delete_confirm_modal,
@@ -118,15 +118,9 @@ IMPORT_VIEW_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("import-view-modal")
 IMPORT_VIEW_JSON_ID: ValueId[ids.ExperimentPage] = ValueId("import-view-json")
 IMPORT_VIEW_CONFIRM_ID: ButtonId[ids.ExperimentPage] = ButtonId("import-view-confirm")
 
-DELETE_VIEW_IDS = DeleteConfirmIds(
-    button=ButtonId[ids.ExperimentPage]("delete-view-button"),
-    modal=ModalId[ids.ExperimentPage]("delete-view-modal"),
-    confirm=ButtonId[ids.ExperimentPage]("delete-view-confirm"),
-    cancel=ButtonId[ids.ExperimentPage]("delete-view-cancel"),
-)
+DELETE_VIEW_IDS = DeleteConfirmIds[ids.ExperimentPage].of("view")
 
 _NAVIGATE_JS = ClientsideScript(Path(__file__).with_name("view_navigate.js"))
-_OPEN_ON_CLICK_JS = ClientsideScript(Path(__file__).with_name("open_on_click.js"))
 _SYNC_VIEW_URL_JS = ClientsideScript(Path(__file__).with_name("sync_view_url.js"))
 _GATE_VIEW_SYNC_JS = ClientsideScript(Path(__file__).with_name("gate_view_sync.js"))
 
@@ -506,12 +500,7 @@ def _register_switching(app: Dash) -> None:
         (IMPORT_VIEW_OPEN_ID, IMPORT_VIEW_MODAL_ID),
         (PUBLISH_VIEW_OPEN_ID, PUBLISH_VIEW_MODAL_ID),
     ]:
-        app.clientside_callback(
-            _OPEN_ON_CLICK_JS.source,
-            Output(modal, "opened", allow_duplicate=True),
-            Input(opener, "n_clicks"),
-            prevent_initial_call=True,
-        )
+        _dash_helpers.register_open_on_click(app, modal, opener)
 
 
 class _Duplicated(NamedTuple):
@@ -613,7 +602,7 @@ def _register_share_toggle(app: Dash) -> None:
         State(ids.STATE_VIEW_ID, "data"),
         prevent_initial_call=True,
     )
-    def toggle_share(checked: bool | None, view_id: models.ViewId | None) -> Any:  # noqa: ANN401, FBT001 -- a notice, or none
+    def toggle_share(checked: bool | None, view_id: models.ViewId | None) -> Any:  # noqa: ANN401, FBT001 -- a _dash_helpers.notice, or none
         """
         Share the view on screen, or stop: whichever way the switch was flipped.
 
@@ -627,7 +616,7 @@ def _register_share_toggle(app: Dash) -> None:
         # but the callback itself is reachable regardless, so it checks again before writing.
         view = store.get_view(page_model.BasicExperimentPage, view_id)
         if view is None or view.owner_id != get_current_user().id:
-            return notice("Not shared", "This view is gone, or no longer yours to share.")
+            return _dash_helpers.notice("Not shared", "This view is gone, or no longer yours to share.")
         if view.shared == checked:
             raise PreventUpdate
         store.update_page(view.model_copy(update={"shared": checked}))
@@ -642,7 +631,7 @@ def _register_publish(app: Dash) -> None:
         State(ids.STATE_VIEW_ID, "data"),
         State(constants.STATE_EXPERIMENT_ID, "data"),
         prevent_initial_call=True,
-        running=busy_while_running(PUBLISH_VIEW_CONFIRM_ID),
+        running=_dash_helpers.busy_while_running(PUBLISH_VIEW_CONFIRM_ID),
     )
     def publish_view(
         n_clicks: int | None, view_id: models.ViewId | None, experiment_id: models.ExperimentId
@@ -654,15 +643,19 @@ def _register_publish(app: Dash) -> None:
         # A view that has gone loads as the shared page, which nobody owns.
         view = page_repository.load_page(store, page_repository.ExperimentRef(experiment_id, view_id))
         if view.owner_id != get_current_user().id:
-            return False, notice("Shared view not changed", "This view is gone, or no longer yours.")
+            return False, _dash_helpers.notice(
+                "Shared view not changed", "This view is gone, or no longer yours."
+            )
         try:
             page_repository.make_shared(store, experiment_id, view)
         except PermissionError:
-            return False, notice("Shared view not changed", "Only an editor of the project can change it.")
-        return False, notice(
+            return False, _dash_helpers.notice(
+                "Shared view not changed", "Only an editor of the project can change it."
+            )
+        return False, _dash_helpers.notice(
             "Shared view changed",
             f"Everyone who opens this experiment now sees what “{view.name}” shows.",
-            color=NoticeColor.GREEN,
+            color=_dash_helpers.NoticeColor.GREEN,
         )
 
 
@@ -687,16 +680,7 @@ def _register_export_import(app: Dash) -> None:
         return True, html.Div(
             [
                 dmc.Code(exported, block=True, className="dl-snippet", mah=420, style={"overflow": "auto"}),
-                dmc.CopyButton(
-                    value=exported,
-                    children=[icon(Icon.COPY), " Copy"],
-                    copiedChildren=[icon(Icon.COPIED), " Copied"],
-                    color="gray",
-                    copiedColor="green",
-                    variant="subtle",
-                    size="compact-xs",
-                    className="dl-snippet-copy",
-                ),
+                _dash_helpers.copy_button(exported, className="dl-snippet-copy"),
             ],
             style={"position": "relative"},
         )
@@ -830,15 +814,7 @@ def _register_sync_after_edit(app: Dash) -> None:
             return synced._replace(forked_opened=True, forked_text=said, forked=forked.model_dump())
         return synced
 
-    @app.callback(
-        Output(VIEW_FORKED_MODAL_ID, "opened", allow_duplicate=True),
-        Input(VIEW_FORK_KEEP_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def keep_fork(n_clicks: int | None) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    _dash_helpers.register_open_on_click(app, VIEW_FORKED_MODAL_ID, VIEW_FORK_KEEP_ID, opened=False)
 
     @app.callback(
         Output(VIEW_FORKED_MODAL_ID, "opened", allow_duplicate=True),

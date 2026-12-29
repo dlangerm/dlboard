@@ -9,7 +9,6 @@ whole addition, and says so.
 from __future__ import annotations
 
 import typing
-from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 import dash_mantine_components as dmc
@@ -17,13 +16,13 @@ from dash import Dash, Input, NoUpdate, Output, State, no_update
 from dash.exceptions import PreventUpdate
 
 from dlboard.models import ExperimentId, PinColor, ProjectId, RunId
-from dlboard.serve import ClientsideScript, get_current_user, get_data_store
 from dlboard.serve import _constants as constants
+from dlboard.serve import get_current_user, get_data_store
 from dlboard.serve._backend._comparison_settings import ComparisonSettings
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, ValueId
+from dlboard.serve._pages import _dash_helpers
 from dlboard.serve._pages._comparison import _ids as ids
 from dlboard.serve._pages._comparison._members import membership_changed
-from dlboard.serve._pages._dash_helpers import CallbackStates, NoticeColor, notice, section_label
 from dlboard.serve._pages._experiment import _ids as experiment_ids
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _page_repository as repo
@@ -70,7 +69,7 @@ def add_runs_modal(store: DataStore[...], project_id: ProjectId, *, opened: bool
         opened=opened,
         size="lg",
         children=[
-            section_label("Pinned runs"),
+            _dash_helpers.section_label("Pinned runs"),
             dmc.Text(
                 "Every run of this project pinned in the colours you pick, whoever pinned it: none picked means any pinned run.",
                 size="sm",
@@ -106,7 +105,7 @@ def add_runs_modal(store: DataStore[...], project_id: ProjectId, *, opened: bool
                 wrap="nowrap",
             ),
             dmc.Divider(my="md"),
-            section_label("From an experiment"),
+            _dash_helpers.section_label("From an experiment"),
             dmc.Select(
                 id=EXPERIMENT_ID,
                 # The newest; the rest are searched on the server as someone types (#590).
@@ -138,21 +137,21 @@ def add_runs_modal(store: DataStore[...], project_id: ProjectId, *, opened: bool
     )
 
 
-class _Add(CallbackStates):
+class _Add(_dash_helpers.CallbackStates):
     clicks: Annotated[int | None, Input(ADD_PINNED_ID, "n_clicks")]
     colors: Annotated[list[PinColor], State(PIN_COLORS_ID, "value")]
     page_json: Annotated[str, State(experiment_ids.STATE_PAGE_STORAGE, "data")]
     paging_json: Annotated[str, State(experiment_ids.PANEL_PAGING_ID, "data")]
 
 
-class _AddPicked(CallbackStates):
+class _AddPicked(_dash_helpers.CallbackStates):
     clicks: Annotated[int | None, Input(ADD_PICKED_ID, "n_clicks")]
     runs: Annotated[list[RunId], State(RUNS_ID, "value")]
     page_json: Annotated[str, State(experiment_ids.STATE_PAGE_STORAGE, "data")]
     paging_json: Annotated[str, State(experiment_ids.PANEL_PAGING_ID, "data")]
 
 
-class _Count(CallbackStates):
+class _Count(_dash_helpers.CallbackStates):
     colors: Annotated[list[PinColor], Input(PIN_COLORS_ID, "value")]
     page_json: Annotated[str, State(experiment_ids.STATE_PAGE_STORAGE, "data")]
 
@@ -190,16 +189,24 @@ def _add(run_ids: Collection[RunId], page_json: str, paging_json: str) -> _Added
         added = store.add_comparison_runs(held.id, frozenset(run_ids), added_by=get_current_user().id)
     except PermissionError:
         refusal = "Only its owner, or an editor of a shared comparison, can add runs to it."
-        return _Added(notice("Not yours to change", refusal, color=NoticeColor.RED), opened=False)
+        return _Added(
+            _dash_helpers.notice("Not yours to change", refusal, color=_dash_helpers.NoticeColor.RED),
+            opened=False,
+        )
     except ValueError as refused:
-        return _Added(notice("Not added", str(refused), color=NoticeColor.RED), opened=False)
+        return _Added(
+            _dash_helpers.notice("Not added", str(refused), color=_dash_helpers.NoticeColor.RED), opened=False
+        )
     if not added:
         return _Added(
-            notice("Nothing new", "Those runs are already in it.", color=NoticeColor.YELLOW), opened=False
+            _dash_helpers.notice(
+                "Nothing new", "Those runs are already in it.", color=_dash_helpers.NoticeColor.YELLOW
+            ),
+            opened=False,
         )
     container, page, revision = membership_changed(page_json, paging_json)
     return _Added(
-        notice("Runs added", f"Added {added} run{'s' if added != 1 else ''}."),
+        _dash_helpers.notice("Runs added", f"Added {added} run{'s' if added != 1 else ''}."),
         opened=True,
         container=container,
         page_json=page,
@@ -207,18 +214,10 @@ def _add(run_ids: Collection[RunId], page_json: str, paging_json: str) -> _Added
     )
 
 
-_OPEN_ON_CLICK_JS = ClientsideScript(Path(__file__).with_name("open_on_click.js"))
-
-
 def register_add_runs_callbacks(app: Dash) -> None:
     """Open the modal, offer an experiment's runs, say how many a colour would add, and add pinned or picked runs."""
     register_experiment_search(app, EXPERIMENT_ID, constants.STATE_PROJECT_ID)
-    app.clientside_callback(
-        _OPEN_ON_CLICK_JS.source,
-        Output(ADD_RUNS_MODAL_ID, "opened"),
-        Input(ids.ADD_RUNS_OPEN_ID, "n_clicks", allow_optional=True),
-        prevent_initial_call=True,
-    )
+    _dash_helpers.register_open_on_click(app, ADD_RUNS_MODAL_ID, ids.ADD_RUNS_OPEN_ID, allow_optional=True)
 
     @app.callback(
         Output(PINNED_COUNT_ID, "children"),

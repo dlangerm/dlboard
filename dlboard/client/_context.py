@@ -67,15 +67,7 @@ class Diff(BaseModel, frozen=True, extra="forbid"):
         """Write the diff under `local_temp`, to upload."""
         path = local_temp / Path(self.key).name
         path.write_bytes(self.data)
-        new = NewArtifact(
-            key=self.key,
-            fname=path.name,
-            run_id=run_id,
-            experiment_id=experiment_id,
-            step=self.step,
-            tags=dict(self.tags),
-        )
-        return new, path
+        return NewArtifact.of(self, path.name, run_id, experiment_id), path
 
 
 def _git(*args: str, most: int | None = None) -> bytes | None:

@@ -8,7 +8,7 @@ from dlboard.conftest import props
 from dlboard.serve import Icon
 from dlboard.serve._pages._delete_confirm import DeleteConfirmIds, render_delete_control
 
-_IDS = DeleteConfirmIds(button="btn", modal="modal", confirm="confirm", cancel="cancel")
+_IDS: DeleteConfirmIds[None] = DeleteConfirmIds.of("run")
 
 
 def test_render_delete_control_returns_a_button_and_a_closed_modal() -> None:
@@ -16,9 +16,9 @@ def test_render_delete_control_returns_a_button_and_a_closed_modal() -> None:
         cast("Any", c) for c in render_delete_control(_IDS, label="Delete project", entity_noun="project")
     )
 
-    assert button.id == "btn"
+    assert button.id == _IDS.button
     assert button.children == "Delete project"
-    assert modal.id == "modal"
+    assert modal.id == _IDS.modal
     assert modal.opened is False
 
 
@@ -38,7 +38,7 @@ def test_render_delete_control_icon_only_renders_a_tooltipped_trash_icon() -> No
 
     assert props(hinted)["data-dl-hint"] == "Delete project"
     button = props(hinted.children)  # pyrefly: ignore [unknown-argument-type]
-    assert button["id"] == "btn"
+    assert button["id"] == _IDS.button
     assert button["aria-label"] == "Delete project"
     assert Icon.DELETE.class_name in button["children"].className
-    assert modal.id == "modal"
+    assert modal.id == _IDS.modal

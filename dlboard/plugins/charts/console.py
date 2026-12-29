@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, JsonValue
 
 from dlboard import models, serve
 from dlboard.plugins.charts._artifact_tags import parse_tags
+from dlboard.plugins.charts._grouping import run_names
 from dlboard.plugins.charts._instance import chart_instance
 from dlboard.serve._pages._dash_helpers import require_triggered_id
 
@@ -171,15 +172,6 @@ def opening_chunks(parameters: ConsoleChartSettings, dataframe: pd.DataFrame) ->
     return {run: found[run] for run in sorted(found, reverse=True)}
 
 
-def _run_names(dataframe: pd.DataFrame) -> dict[models.RunId, str]:
-    if models.RUN_NAME_COLUMN not in dataframe.columns:
-        return {}
-    named = dataframe.drop_duplicates(models.MetricColumn.RUN_ID)[
-        [models.MetricColumn.RUN_ID, models.RUN_NAME_COLUMN]
-    ].dropna()
-    return {models.RunId(int(run)): str(name) for run, name in named.itertuples(index=False)}
-
-
 def paged(store: DataStore[...], shown: Shown, way: _PageWay) -> Shown | None:
     """
     The chunk `way` goes to from the one on show, of its run, or `None` if there is none (nearby, for Older and Newer).
@@ -258,7 +250,7 @@ class ConsoleChart(
         if not opening:
             return dmc.Stack([dmc.Text("Nothing was printed in the runs shown", c="dimmed")])
         instance = chart_instance(context.chart_id, parameters)
-        names = _run_names(dataframe)
+        names = run_names(dataframe)
         first = next(iter(opening.values()))
         at = cast("dict[str, Any]", {"data-dl-instance": instance})
 

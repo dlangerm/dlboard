@@ -68,15 +68,7 @@ class ConsoleChunk(BaseModel, frozen=True, extra="forbid"):
         """Write the chunk under `local_temp`, to upload."""
         path = local_temp / f"console-{self.step:06d}.txt"
         path.write_bytes(self.data)
-        new = NewArtifact(
-            key=self.key,
-            fname=path.name,
-            run_id=run_id,
-            experiment_id=experiment_id,
-            step=self.step,
-            tags=dict(self.tags),
-        )
-        return new, path
+        return NewArtifact.of(self, path.name, run_id, experiment_id), path
 
 
 _DRAWING: Final = re.compile(r"(\n|\r|\x1b\[2K|\x1b\[\d*A)")

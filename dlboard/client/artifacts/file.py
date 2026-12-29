@@ -36,12 +36,6 @@ class File(BaseModel, frozen=True, extra="forbid"):
         experiment_id: ExperimentId,
     ) -> tuple[NewArtifact, Path]:
         """Pair this file's metadata with its path -- nothing is written under `local_temp`."""
-        obj = NewArtifact(
-            key=self.key,
-            fname=self.path.name,
-            run_id=run_id,
-            experiment_id=experiment_id,
-            step=self.step,
-            tags={**self.tags, FILE_KIND_TAG: self.kind.value},
-        )
-        return obj, self.path
+        return NewArtifact.of(
+            self, self.path.name, run_id, experiment_id, **{FILE_KIND_TAG: self.kind.value}
+        ), self.path

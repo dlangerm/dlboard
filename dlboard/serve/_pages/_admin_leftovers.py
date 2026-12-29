@@ -28,7 +28,7 @@ from dlboard.serve._backend._setting_rules import SETTING_RULES
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId
 from dlboard.serve._custodian import get_task_store, registered_tasks
 from dlboard.serve._custodian._store import RUN_END_WORK, WORK_RULES
-from dlboard.serve._pages._dash_helpers import TriggeredId, busy_while_running, require_triggered_id
+from dlboard.serve._pages import _dash_helpers
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
@@ -72,7 +72,7 @@ def _label(kind: LeftoverKind) -> str:
             return "Task record"
 
 
-class _DeleteButton(TriggeredId):
+class _DeleteButton(_dash_helpers.TriggeredId):
     """A leftover's Delete button, and the delete it asks to confirm."""
 
     kind: LeftoverKind
@@ -193,13 +193,8 @@ def leftovers_panel() -> Component:
                 opened=False,
                 children=[
                     html.Div(id=_MODAL_TEXT_ID),
-                    dmc.Group(
-                        [
-                            dmc.Button("Cancel", id=_CANCEL_ID, variant="default"),
-                            dmc.Button("Delete", id=_CONFIRM_ID, color="red"),
-                        ],
-                        justify="flex-end",
-                        mt="sm",
+                    _dash_helpers.dialog_buttons(
+                        _CANCEL_ID, dmc.Button("Delete", id=_CONFIRM_ID, color="red"), mt="sm"
                     ),
                 ],
             ),
@@ -228,7 +223,7 @@ def register_leftovers_tab(app: Dash, tabs: ValueId[Any]) -> None:
         prevent_initial_call=True,
     )
     def ask(_clicks: list[int | None]) -> tuple[bool, Component, dict[str, Any]]:
-        asked = require_triggered_id(_DeleteButton)
+        asked = _dash_helpers.require_triggered_id(_DeleteButton)
         what = dmc.Text(
             [
                 f"{_label(asked.kind)} named ",
@@ -242,15 +237,7 @@ def register_leftovers_tab(app: Dash, tabs: ValueId[Any]) -> None:
         )
         return True, what, asked.model_dump(mode="json")
 
-    @app.callback(
-        Output(_MODAL_ID, "opened", allow_duplicate=True),
-        Input(_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel(clicks: int | None) -> bool:
-        if not clicks:
-            raise PreventUpdate
-        return False
+    _dash_helpers.register_open_on_click(app, _MODAL_ID, _CANCEL_ID, opened=False)
 
     @app.callback(
         Output(_MODAL_ID, "opened", allow_duplicate=True),
@@ -258,7 +245,7 @@ def register_leftovers_tab(app: Dash, tabs: ValueId[Any]) -> None:
         Input(_CONFIRM_ID, "n_clicks"),
         State(_PENDING_ID, "data"),
         prevent_initial_call=True,
-        running=busy_while_running(_CONFIRM_ID),
+        running=_dash_helpers.busy_while_running(_CONFIRM_ID),
     )
     def confirm(clicks: int | None, pending: dict[str, Any] | None) -> tuple[bool, Component]:
         if not clicks or pending is None:

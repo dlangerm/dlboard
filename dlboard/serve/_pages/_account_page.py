@@ -11,12 +11,7 @@ from dash.exceptions import PreventUpdate
 from dlboard.serve import Icon, get_auth_provider, get_current_user, get_data_store, icon, mint_api_token
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import (
-    TriggeredId,
-    busy_while_running,
-    require_triggered_id,
-    section_label,
-)
+from dlboard.serve._pages import _dash_helpers
 from dlboard.serve._url import relative_path
 
 if TYPE_CHECKING:
@@ -45,7 +40,7 @@ REVOKING_ID: StoreId[_AccountPage] = StoreId("account-revoking")
 REVOKE_TOKEN_TYPE: Final = "account-revoke-token"
 
 
-class _TokenButton(TriggeredId):
+class _TokenButton(_dash_helpers.TriggeredId):
     token: int
 
 
@@ -84,15 +79,7 @@ def new_token_notice(raw_token: str) -> Component:
             dmc.Group(
                 [
                     dmc.Code(snippet, block=True, style={"flex": 1, "wordBreak": "break-all"}),
-                    dmc.CopyButton(
-                        value=snippet,
-                        children=[icon(Icon.COPY), " Copy"],
-                        copiedChildren=[icon(Icon.COPIED), " Copied"],
-                        color="gray",
-                        copiedColor="green",
-                        variant="subtle",
-                        size="compact-xs",
-                    ),
+                    _dash_helpers.copy_button(snippet),
                 ],
                 wrap="nowrap",
             ),
@@ -110,7 +97,7 @@ def render_account_page() -> Component:
         [
             dmc.Title("Account", order=2, fw=700),
             dmc.Text(f"Signed in as {user.username} via {provider.display_name}", c="dimmed", mb="xl"),
-            section_label("API tokens"),
+            _dash_helpers.section_label("API tokens"),
             dmc.Text(
                 "A training script authenticates with a token: set it as DLBOARD_API_KEY wherever "
                 "DLBoardLogger runs. It acts as you, with access to everything you can access.",
@@ -142,13 +129,8 @@ def render_account_page() -> Component:
                     dmc.Text(
                         "Every script that logs in with it stops being able to, at once. This cannot be undone."
                     ),
-                    dmc.Group(
-                        [
-                            dmc.Button("Cancel", id=REVOKE_CANCEL_ID, variant="default"),
-                            dmc.Button("Revoke", id=REVOKE_CONFIRM_ID, color="red"),
-                        ],
-                        justify="flex-end",
-                        mt="sm",
+                    _dash_helpers.dialog_buttons(
+                        REVOKE_CANCEL_ID, dmc.Button("Revoke", id=REVOKE_CONFIRM_ID, color="red"), mt="sm"
                     ),
                 ],
             ),
@@ -186,7 +168,9 @@ def register(app: Dash) -> None:
         Input(CREATE_TOKEN_ID, "n_clicks"),
         Input(TOKEN_NAME_ID, "n_submit"),
         State(TOKEN_NAME_ID, "value"),
-        running=busy_while_running(CREATE_TOKEN_ID),  # one token a click, however fast the clicks
+        running=_dash_helpers.busy_while_running(
+            CREATE_TOKEN_ID
+        ),  # one token a click, however fast the clicks
         prevent_initial_call=True,
     )
     def create_token(
@@ -211,24 +195,16 @@ def register(app: Dash) -> None:
     def ask_to_revoke(clicks: list[int | None]) -> tuple[bool, int]:
         if not any(clicks):  # the table drawn again (a token created), not a click
             raise PreventUpdate
-        return True, require_triggered_id(_TokenButton).token
+        return True, _dash_helpers.require_triggered_id(_TokenButton).token
 
-    @app.callback(
-        Output(REVOKE_MODAL_ID, "opened", allow_duplicate=True),
-        Input(REVOKE_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_revoke(n_clicks: int | None) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    _dash_helpers.register_open_on_click(app, REVOKE_MODAL_ID, REVOKE_CANCEL_ID, opened=False)
 
     @app.callback(
         Output(constants.LOCATION_ID, "href", allow_duplicate=True),
         Output(constants.LOCATION_ID, "refresh", allow_duplicate=True),
         Input(REVOKE_CONFIRM_ID, "n_clicks"),
         State(REVOKING_ID, "data"),
-        running=busy_while_running(REVOKE_CONFIRM_ID),
+        running=_dash_helpers.busy_while_running(REVOKE_CONFIRM_ID),
         prevent_initial_call=True,
     )
     def revoke_token(n_clicks: int | None, token_id: int | None) -> tuple[str, bool]:

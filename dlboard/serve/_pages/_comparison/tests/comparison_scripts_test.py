@@ -1,4 +1,4 @@
-"""A comparison page's scripts: `follow_fork.js` and `open_on_click.js`."""
+"""A comparison page's script, `follow_fork.js`."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from urllib.parse import unquote
 import pytest
 
 from dlboard.conftest import NO_UPDATE
-from dlboard.serve._pages._comparison._add_runs import _OPEN_ON_CLICK_JS
 from dlboard.serve._pages._comparison._members import _FOLLOW_FORK_JS
 
 if TYPE_CHECKING:
@@ -37,10 +36,3 @@ def test_a_comparison_branched_into_the_viewers_own_is_gone_to(
     assert unquote(script_page.page.evaluate("location.pathname + location.search")) == at
     followed = held not in {shown, None} and shown is not None
     assert [unquote(address) for address in script_page.pushes] == ([at] if followed else [])
-
-
-@pytest.mark.parametrize(("clicks", "opened"), [(None, NO_UPDATE), (0, NO_UPDATE), (1, True), (5, True)])
-def test_a_menu_item_opens_its_modal_once_clicked(
-    script_page: ScriptPage, clicks: int | None, opened: object
-) -> None:
-    assert script_page.call(_OPEN_ON_CLICK_JS.source, clicks) == opened

@@ -16,8 +16,7 @@ from dash.exceptions import PreventUpdate
 
 from dlboard import models
 from dlboard.serve import Icon
-from dlboard.serve._pages._dash_helpers import tooltipped_action_icon
-from dlboard.serve._pages._delete_confirm import register_modal_toggle
+from dlboard.serve._pages._dash_helpers import dialog_buttons, register_open_on_click, tooltipped_action_icon
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -67,14 +66,7 @@ def render_merge_control(
                 ),
                 dmc.Text(id=ids.error, c="red", size="sm", mt="xs"),
                 dcc.Location(id=ids.location, refresh=True),
-                dmc.Group(
-                    [
-                        dmc.Button("Cancel", id=ids.cancel, variant="default"),
-                        dmc.Button("Merge", id=ids.confirm, color="red"),
-                    ],
-                    justify="flex-end",
-                    mt="sm",
-                ),
+                dialog_buttons(ids.cancel, dmc.Button("Merge", id=ids.confirm, color="red"), mt="sm"),
             ],
         ),
     ]
@@ -92,7 +84,8 @@ def register_merge_callbacks[I: int](
     It navigates with the control's own `dcc.Location` (a hard reload, `refresh=True`), not the app shell's: every output
     is then drawn with the page, so Dash honours `prevent_initial_call`, and the page's load costs no round trip for it.
     """
-    register_modal_toggle(app, ids.modal, opener=ids.button, closer=ids.cancel)
+    register_open_on_click(app, ids.modal, ids.button)
+    register_open_on_click(app, ids.modal, ids.cancel, opened=False)
 
     @app.callback(
         Output(ids.location, "href"),

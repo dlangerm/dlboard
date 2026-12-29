@@ -24,6 +24,7 @@ from dlboard.serve._custodian import TaskStore, get_task_store, registered_tasks
 from dlboard.serve._pages import _dash_helpers
 from dlboard.serve._pages._admin_leftovers import LEFTOVERS_TAB, leftovers_panel, register_leftovers_tab
 from dlboard.serve._pages._admin_tasks import render_background_tasks
+from dlboard.serve._pages._dash_helpers import dialog_buttons, register_open_on_click
 from dlboard.serve._url import relative_path
 
 if TYPE_CHECKING:
@@ -572,12 +573,9 @@ def _admin_layout(tab: str) -> Component:
                         "This cannot be undone -- the item and everything under it will be "
                         "permanently removed, not just hidden."
                     ),
-                    dmc.Group(
-                        [
-                            dmc.Button("Cancel", id=ADMIN_PURGE_CANCEL_ID, variant="default"),
-                            dmc.Button("Purge permanently", id=ADMIN_PURGE_CONFIRM_ID, color="red"),
-                        ],
-                        justify="flex-end",
+                    dialog_buttons(
+                        ADMIN_PURGE_CANCEL_ID,
+                        dmc.Button("Purge permanently", id=ADMIN_PURGE_CONFIRM_ID, color="red"),
                         mt="sm",
                     ),
                 ],
@@ -695,15 +693,7 @@ def _register_purge_callbacks(app: Dash) -> None:
     def open_purge_modal(_n_clicks_list: list[int]) -> tuple[bool, dict[str, Any]]:
         return True, _dash_helpers.require_triggered_id(_TrashItem).model_dump(mode="json")
 
-    @app.callback(
-        Output(ADMIN_PURGE_MODAL_ID, "opened", allow_duplicate=True),
-        Input(ADMIN_PURGE_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_purge(n_clicks: int) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    register_open_on_click(app, ADMIN_PURGE_MODAL_ID, ADMIN_PURGE_CANCEL_ID, opened=False)
 
     # Hard-reloads back to the Trash rather than re-rendering the trash list in place -- keeps this
     # symmetric with `restore_entity`, and avoids any similar reliance on in-place reconciliation

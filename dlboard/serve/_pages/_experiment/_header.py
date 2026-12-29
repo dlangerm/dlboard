@@ -44,12 +44,7 @@ if TYPE_CHECKING:
 
 EXPERIMENT_HEADER_IDS = PageHeaderIds[ids.ExperimentPage].of("experiment")
 
-EXPERIMENT_DELETE_IDS = DeleteConfirmIds(
-    button=ButtonId[ids.ExperimentPage]("delete-experiment-button"),
-    modal=ModalId[ids.ExperimentPage]("delete-experiment-modal"),
-    confirm=ButtonId[ids.ExperimentPage]("delete-experiment-confirm"),
-    cancel=ButtonId[ids.ExperimentPage]("delete-experiment-cancel"),
-)
+EXPERIMENT_DELETE_IDS = DeleteConfirmIds[ids.ExperimentPage].of("experiment")
 
 EXPERIMENT_MERGE_IDS = MergeIds(
     button=ButtonId[ids.ExperimentPage]("merge-experiment-button"),

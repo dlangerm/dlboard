@@ -182,12 +182,6 @@ class Overlay(BaseModel, frozen=True, extra="forbid"):
         target = (local_temp / str(uuid.uuid4())).with_suffix(".json")
         target.write_text(OverlayFile(shapes=self.shapes).model_dump_json())
 
-        obj = NewArtifact(
-            key=self.key,
-            fname=target.name,
-            run_id=run_id,
-            experiment_id=experiment_id,
-            step=self.step,
-            tags={**self.tags, LAYER_KIND_TAG: LayerKind.SHAPES.value},
-        )
-        return obj, target
+        return NewArtifact.of(
+            self, target.name, run_id, experiment_id, **{LAYER_KIND_TAG: LayerKind.SHAPES.value}
+        ), target

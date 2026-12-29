@@ -8,15 +8,16 @@ Reused wherever a soft-deletable entity needs a delete affordance (project, expe
 from __future__ import annotations
 
 import typing
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import dash_mantine_components as dmc
-from dash import Input, Output, State, ctx
+from dash import Input, Output, State
 from dash.exceptions import PreventUpdate
 
 from dlboard.serve import Icon
 from dlboard.serve import _constants as constants
-from dlboard.serve._pages._dash_helpers import tooltipped_action_icon
+from dlboard.serve._component_ids import ButtonId, ModalId
+from dlboard.serve._pages._dash_helpers import dialog_buttons, register_open_on_click, tooltipped_action_icon
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,16 +26,28 @@ if TYPE_CHECKING:
     from dash.development.base_component import Component
 
 
-class DeleteConfirmIds(typing.NamedTuple):
+class DeleteConfirmIds[P](typing.NamedTuple):
     """Component ids for one delete-with-confirmation control."""
 
-    button: str
-    modal: str
-    confirm: str
-    cancel: str
+    button: ButtonId[P]
+    modal: ModalId[P]
+    confirm: ButtonId[P]
+    cancel: ButtonId[P]
+
+    @classmethod
+    def of(cls, noun: str) -> DeleteConfirmIds[P]:
+        """The ids of the control that deletes a page's `noun`."""
+        return cls(
+            button=ButtonId(f"delete-{noun}-button"),
+            modal=ModalId(f"delete-{noun}-modal"),
+            confirm=ButtonId(f"delete-{noun}-confirm"),
+            cancel=ButtonId(f"delete-{noun}-cancel"),
+        )
 
 
-def delete_confirm_modal(ids: DeleteConfirmIds, *, entity_noun: str, body: str | None = None) -> dmc.Modal:
+def delete_confirm_modal(
+    ids: DeleteConfirmIds[Any], *, entity_noun: str, body: str | None = None
+) -> dmc.Modal:
     """
     The confirmation modal on its own, for a trigger that isn't a plain button (e.g. a menu item).
 
@@ -50,20 +63,13 @@ def delete_confirm_modal(ids: DeleteConfirmIds, *, entity_noun: str, body: str |
                 or f"This soft-deletes the {entity_noun} and everything under it. It can be "
                 "restored from the admin Trash until it's permanently purged."
             ),
-            dmc.Group(
-                [
-                    dmc.Button("Cancel", id=ids.cancel, variant="default"),
-                    dmc.Button("Delete", id=ids.confirm, color="red"),
-                ],
-                justify="flex-end",
-                mt="sm",
-            ),
+            dialog_buttons(ids.cancel, dmc.Button("Delete", id=ids.confirm, color="red"), mt="sm"),
         ],
     )
 
 
 def render_delete_control(
-    ids: DeleteConfirmIds, *, label: str, entity_noun: str, icon_only: bool = False
+    ids: DeleteConfirmIds[Any], *, label: str, entity_noun: str, icon_only: bool = False
 ) -> list[Component]:
     """A delete button (or, with `icon_only`, a tooltipped trash icon) plus its confirmation modal."""
     trigger = (
@@ -74,24 +80,9 @@ def render_delete_control(
     return [trigger, delete_confirm_modal(ids, entity_noun=entity_noun)]
 
 
-def register_modal_toggle(app: Dash, modal: str, *, opener: str, closer: str) -> None:
-    """Open `modal` when `opener` is clicked, and close it when `closer` is."""
-
-    @app.callback(
-        Output(modal, "opened", allow_duplicate=True),
-        Input(opener, "n_clicks"),
-        Input(closer, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def toggle_modal(opened: int | None, closed: int | None) -> bool:
-        if not opened and not closed:
-            raise PreventUpdate
-        return ctx.triggered_id == opener
-
-
 def register_delete_callbacks[I: int](
     app: Dash,
-    ids: DeleteConfirmIds,
+    ids: DeleteConfirmIds[Any],
     entity_id_state: State,
     *,
     on_confirm: Callable[[I], str],
@@ -110,7 +101,8 @@ def register_delete_callbacks[I: int](
     instead of depending on `dcc.Location`'s client-side pathname routing picking up a bare `href`
     update.
     """
-    register_modal_toggle(app, ids.modal, opener=ids.button, closer=ids.cancel)
+    register_open_on_click(app, ids.modal, ids.button)
+    register_open_on_click(app, ids.modal, ids.cancel, opened=False)
 
     @app.callback(
         Output(constants.LOCATION_ID, "href", allow_duplicate=True),

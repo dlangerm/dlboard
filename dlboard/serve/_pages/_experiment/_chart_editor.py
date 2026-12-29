@@ -29,12 +29,7 @@ from structlog.stdlib import get_logger
 from dlboard import models
 from dlboard.serve import ClientsideScript, get_data_store
 from dlboard.serve._component_ids import ButtonId, DivId, PaneId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import (
-    ONCE_TYPING_PAUSES_JS,
-    TriggeredId,
-    busy_while_running,
-    require_triggered_id,
-)
+from dlboard.serve._pages import _dash_helpers
 from dlboard.serve._pages._experiment import _chart_settings_form
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as ids
@@ -104,7 +99,7 @@ EditorTarget = Annotated[EditChart | AddChart, Field(discriminator="kind")]
 """What the editor is open on, as it is kept in `CHART_EDITOR_TARGET_ID`."""
 
 
-class _OpenedFrom(TriggeredId):
+class _OpenedFrom(_dash_helpers.TriggeredId):
     """The button that opened the editor: a panel's "Add chart" (no `index`), or a chart's own edit button."""
 
     panel: str
@@ -132,6 +127,17 @@ class _FormValues(_FormStates):
     checked_values: Annotated[list[Any], State(_chart_settings_form.CHART_PARAM.all(), "checked")]
     table_values: Annotated[list[Any], State(_chart_settings_form.CHART_PARAM_TABLE_DATA.all(), "data")]
 
+    def parameters(self, chart_type_name: str) -> dict[str, Any]:
+        """What the fields make of the settings of a chart of that type."""
+        return _chart_settings_form.merge_chart_param_values(
+            self.values,
+            self.checked_values,
+            self.field_ids,
+            models.ChartTypeRegistry.get_registered_chart_types().get(chart_type_name, {}),
+            table_ids=self.table_ids,
+            table_values=self.table_values,
+        )
+
 
 class _DraftStates(_FormValues):
     """What drawing the form's chart in its card reads: the form, and the cards' drafts."""
@@ -157,12 +163,9 @@ def chart_editor_dock() -> html.Aside:
                     html.Div(id=CHART_EDITOR_PARAMS_ID, style=_chart_settings_form.FIELDS_ROW),
                     html.Div(id=CHART_EDITOR_PREVIEW_ID, className="dl-chart-editor-preview"),
                     dmc.Text(id=CHART_EDITOR_ERROR_ID, c="red", size="sm"),
-                    dmc.Group(
-                        [
-                            dmc.Button("Cancel", id=CHART_EDITOR_CANCEL_ID, variant="default"),
-                            dmc.Button("Save changes", id=CHART_EDITOR_SAVE_ID),
-                        ],
-                        justify="flex-end",
+                    _dash_helpers.dialog_buttons(
+                        CHART_EDITOR_CANCEL_ID,
+                        dmc.Button("Save changes", id=CHART_EDITOR_SAVE_ID),
                         className="dl-chart-editor-actions",
                     ),
                 ],
@@ -269,15 +272,7 @@ def _draw_form(  # noqa: PLR0913
     chart_type_name = values.chart_type_name
     if not chart_type_name:
         return None, ""
-    fields = models.ChartTypeRegistry.get_registered_chart_types().get(chart_type_name, {})
-    parameters = _chart_settings_form.merge_chart_param_values(
-        values.values,
-        values.checked_values,
-        values.field_ids,
-        fields,
-        table_ids=values.table_ids,
-        table_values=values.table_values,
-    )
+    parameters = values.parameters(chart_type_name)
     try:
         page = page_model.BasicExperimentPage.model_validate_json(values.page_json)
         held = page_model.locate_chart(page.panels, chart_id) if chart_id is not None else None
@@ -398,7 +393,7 @@ def _register_open_and_cancel(app: Dash) -> None:
     )
     def open_chart_editor(_add_clicks: list[int], _edit_clicks: list[int], page_json: str) -> _OpenedEditor:
         """Opens the editor, with its form built in this same round trip: it is what the person is waiting for."""
-        opened = require_triggered_id(_OpenedFrom)
+        opened = _dash_helpers.require_triggered_id(_OpenedFrom)
 
         if opened.type == panel_view.OPEN_CHART_BUTTON.type:
             adding = AddChart(panel=opened.panel).model_dump()
@@ -499,7 +494,7 @@ def _register_form_and_draft(app: Dash) -> None:
     # Not listening to the chart type: a type chosen rebuilds the form, and the form's own fields then say so. Listening to
     # both drew the chart once with the previous form's values (the wrong chart) before the right one.
     app.clientside_callback(
-        ONCE_TYPING_PAUSES_JS.bind(TYPING_PAUSE_MS),
+        _dash_helpers.ONCE_TYPING_PAUSES_JS.bind(TYPING_PAUSE_MS),
         Output(CHART_EDITOR_REDRAW_ID, "data"),
         Input(_chart_settings_form.CHART_PARAM.all(), "value"),
         Input(_chart_settings_form.CHART_PARAM.all(), "checked"),
@@ -586,7 +581,7 @@ def _register_save(app: Dash) -> None:
         Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
         Input(CHART_EDITOR_SAVING_ID, "data"),
         _FormValues.states(),
-        running=busy_while_running(CHART_EDITOR_SAVE_ID),
+        running=_dash_helpers.busy_while_running(CHART_EDITOR_SAVE_ID),
         prevent_initial_call=True,
     )
     def save_chart(n_clicks: int, states: dict[str, Any]) -> _Saved:
@@ -595,15 +590,7 @@ def _register_save(app: Dash) -> None:
         if not n_clicks or not chart_type_name or target is None:
             raise PreventUpdate
 
-        fields = models.ChartTypeRegistry.get_registered_chart_types().get(chart_type_name, {})
-        parameters = _chart_settings_form.merge_chart_param_values(
-            form.values,
-            form.checked_values,
-            form.field_ids,
-            fields,
-            table_ids=form.table_ids,
-            table_values=form.table_values,
-        )
+        parameters = form.parameters(chart_type_name)
         # An edit keeps each chart's id, so a link to it still opens it; a new chart gets one of its own, so two charts
         # of one config are not one chart to a link or to anything keyed by id.
         match target:
@@ -647,7 +634,7 @@ def _register_key_search(app: Dash) -> None:
         search: str | None, value: str | list[str] | None, chart_type_name: str | None, page_json: str
     ) -> list[str]:
         """A key picker's options for what is typed in it, searched on the server: it lists a page of them (#416)."""
-        field_name = require_triggered_id(_chart_settings_form.FieldID).field
+        field_name = _dash_helpers.require_triggered_id(_chart_settings_form.FieldID).field
         field = (
             models.ChartTypeRegistry.get_registered_chart_types()
             .get(chart_type_name or "", {})

@@ -1,4 +1,4 @@
-"""Scripts any page uses: `navigate.js`, `once_typing_pauses.js` and `experiment_search.js`."""
+"""Scripts any page uses: `navigate.js`, `open_on_click.js`, `once_typing_pauses.js` and `experiment_search.js`."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from urllib.parse import unquote
 import pytest
 
 from dlboard.conftest import NO_UPDATE, dom_id
-from dlboard.serve._pages._dash_helpers import _NAVIGATE_JS, ONCE_TYPING_PAUSES_JS
+from dlboard.serve._pages._dash_helpers import _NAVIGATE_JS, _OPEN_ON_CLICK_JS, ONCE_TYPING_PAUSES_JS
 from dlboard.serve._pages._experiment_picker import _SEARCH_JS
 
 if TYPE_CHECKING:
@@ -29,6 +29,14 @@ def test_a_stored_address_is_gone_to_as_an_in_app_link_goes(
     assert [unquote(address) for address in script_page.pushes] == went
     assert unquote(script_page.page.evaluate("location.pathname + location.search")) == at
     assert script_page.page.evaluate("history.length") == steps + len(went)
+
+
+@pytest.mark.parametrize("opened", [True, False])
+@pytest.mark.parametrize("clicks", [None, 0, 1, 5])
+def test_a_button_opens_or_closes_its_dialog_once_clicked(
+    script_page: ScriptPage, clicks: int | None, opened: bool
+) -> None:
+    assert script_page.call(_OPEN_ON_CLICK_JS.bind(opened), clicks) == (opened if clicks else NO_UPDATE)
 
 
 _FIELD = {"type": "field", "is": "NumberInput"}

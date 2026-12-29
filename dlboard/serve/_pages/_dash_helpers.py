@@ -187,6 +187,42 @@ def require_triggered_id[M: BaseModel](shape: type[M]) -> M:
     return shape.model_validate(ctx.triggered_id)
 
 
+def copy_button(value: str, **extra: Any) -> dmc.CopyButton:  # noqa: ANN401
+    """A button that copies `value`, and says so."""
+    return dmc.CopyButton(
+        value=value,
+        children=[icon(Icon.COPY), " Copy"],
+        copiedChildren=[icon(Icon.COPIED), " Copied"],
+        color="gray",
+        copiedColor="green",
+        variant="subtle",
+        size="compact-xs",
+        **extra,
+    )
+
+
+def dialog_buttons(cancel: str, action: dmc.Button, **extra: Any) -> dmc.Group:  # noqa: ANN401
+    """The row a dialog ends in: the button that leaves it (see `register_open_on_click`), then what it is for."""
+    return dmc.Group(
+        [dmc.Button("Cancel", id=cancel, variant="default"), action], justify="flex-end", **extra
+    )
+
+
+_OPEN_ON_CLICK_JS = ClientsideScript(Path(__file__).with_name("open_on_click.js"))
+
+
+def register_open_on_click(
+    app: Dash, dialog: str, button: str, *, opened: bool = True, allow_optional: bool = False
+) -> None:
+    """Open `dialog` (close it, if not `opened`) as `button` is clicked, in the browser: the server is not asked."""
+    app.clientside_callback(
+        _OPEN_ON_CLICK_JS.bind(opened),
+        Output(dialog, "opened", allow_duplicate=True),
+        Input(button, "n_clicks", allow_optional=allow_optional),
+        prevent_initial_call=True,
+    )
+
+
 _NAVIGATE_JS = ClientsideScript(Path(__file__).with_name("navigate.js"))
 
 

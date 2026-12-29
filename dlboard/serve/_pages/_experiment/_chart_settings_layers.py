@@ -30,7 +30,7 @@ from pydantic import BaseModel
 from dlboard import models
 from dlboard.serve import ClientsideScript, Icon, get_data_store, icon, tooltip
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId
-from dlboard.serve._pages._dash_helpers import busy_while_running, notice, require_triggered_id
+from dlboard.serve._pages import _dash_helpers
 from dlboard.serve._pages._experiment import _chart_settings_form
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as ids
@@ -95,12 +95,8 @@ def chart_settings_modal() -> dmc.Modal:
                 [
                     html.Div(id=SETTINGS_BODY_ID),
                     html.Div(id=SETTINGS_FORM_ID),
-                    dmc.Group(
-                        [
-                            dmc.Button("Cancel", id=SETTINGS_CANCEL_ID, variant="default"),
-                            dmc.Button("Apply", id=SETTINGS_APPLY_ID),
-                        ],
-                        justify="flex-end",
+                    _dash_helpers.dialog_buttons(
+                        SETTINGS_CANCEL_ID, dmc.Button("Apply", id=SETTINGS_APPLY_ID)
                     ),
                 ]
             ),
@@ -363,7 +359,7 @@ def _scope(target: SettingsTarget, reached: list[models.ChartInstance[Any, Any]]
 
 
 class _Opened(NamedTuple):
-    """The modal opened, or a notice why it was not, in the order of the opening callbacks' outputs."""
+    """The modal opened, or a _dash_helpers.notice why it was not, in the order of the opening callbacks' outputs."""
 
     opened: bool
     target: dict[str, Any] | NoUpdate = no_update
@@ -384,7 +380,7 @@ def _opened(page_json: str, target: SettingsTarget) -> _Opened:
             if target.query and not reached
             else "No chart here has a setting to set."
         )
-        return _Opened(opened=False, notices=notice("No settings to set", why))
+        return _Opened(opened=False, notices=_dash_helpers.notice("No settings to set", why))
     catalog = ColumnCatalog.of_page(get_data_store(), page)
     unlocked = [chart for chart in reached if not chart.locked]
     form = _form(fields, _current(page, target), catalog, unlocked)
@@ -517,7 +513,7 @@ def _register_apply(app: Dash) -> None:
         Input(SETTINGS_APPLY_ID, "n_clicks"),
         _ApplyCtx.states(),
         prevent_initial_call=True,
-        running=busy_while_running(SETTINGS_APPLY_ID),
+        running=_dash_helpers.busy_while_running(SETTINGS_APPLY_ID),
     )
     def apply_settings(n_clicks: int | None, states: dict[str, Any]) -> tuple[html.Div, str, bool]:
         ctx = _ApplyCtx.model_validate(states)
@@ -526,15 +522,7 @@ def _register_apply(app: Dash) -> None:
         saved, container = edits.commit(ctx.page_json, ctx.paging_json, _applied(ctx, ctx.target))
         return container, saved.model_dump_json(), False
 
-    @app.callback(
-        Output(SETTINGS_MODAL_ID, "opened", allow_duplicate=True),
-        Input(SETTINGS_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_settings(n_clicks: int | None) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    _dash_helpers.register_open_on_click(app, SETTINGS_MODAL_ID, SETTINGS_CANCEL_ID, opened=False)
 
 
 def _register_key_search(app: Dash) -> None:
@@ -555,7 +543,7 @@ def _register_key_search(app: Dash) -> None:
         It lists a page of the names: a name past the first page (`epoch`, of an experiment of more metrics than that)
         could not be picked at all without it. The field is the form's own, of the charts the form is for.
         """
-        field_name = require_triggered_id(_chart_settings_form.FieldID).field
+        field_name = _dash_helpers.require_triggered_id(_chart_settings_form.FieldID).field
         page = page_model.BasicExperimentPage.model_validate_json(page_json)
         reached = _reached(page, SettingsTarget.model_validate(target))
         field = layerable_fields(chart.chart_type for chart in reached).get(field_name)
@@ -578,7 +566,7 @@ def _register_lock(app: Dash) -> None:
     def toggle_lock(clicks: list[int | None], states: dict[str, Any]) -> tuple[html.Div | NoUpdate, str]:
         """Lock the chart, so it is drawn with its own settings whatever its panel's and page's say; or unlock it."""
         ctx = edits.EditCtx.model_validate(states)
-        at = require_triggered_id(chart_view.ChartID)
+        at = _dash_helpers.require_triggered_id(chart_view.ChartID)
         if not any(clicks) or at.index is None:
             raise PreventUpdate
         saved, container = edits.commit(

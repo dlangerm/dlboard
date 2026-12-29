@@ -22,12 +22,7 @@ from pydantic import TypeAdapter
 from dlboard.models import ColumnKind, PanelInstance
 from dlboard.serve import ClientsideScript, Icon, get_data_store, icon
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, PatternId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import (
-    ONCE_TYPING_PAUSES_JS,
-    CallbackStates,
-    TriggeredId,
-    require_triggered_id,
-)
+from dlboard.serve._pages import _dash_helpers
 from dlboard.serve._pages._experiment import _chart_autogen
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
@@ -104,7 +99,7 @@ class _SuggestionPattern(PatternId[ids.ExperimentPage]):
 _ADD_SUGGESTION: Final = _SuggestionPattern("add-suggestion")
 
 
-class _SuggestionID(TriggeredId):
+class _SuggestionID(_dash_helpers.TriggeredId):
     kind: ColumnKind
     key: str
 
@@ -232,12 +227,9 @@ def _auto_populate_modal() -> dmc.Modal:
                 Store(id=AUTO_POPULATE_PAGE_ID, data=1),
                 Store(id=AUTO_POPULATE_FILTERED_ID),
                 html.Div(id=AUTO_POPULATE_PREVIEW_ID),
-                dmc.Group(
-                    [
-                        dmc.Button("Cancel", id=AUTO_POPULATE_CANCEL_ID, variant="default"),
-                        dmc.Button("Create charts", id=AUTO_POPULATE_BUTTON_ID, n_clicks=0),
-                    ],
-                    justify="flex-end",
+                _dash_helpers.dialog_buttons(
+                    AUTO_POPULATE_CANCEL_ID,
+                    dmc.Button("Create charts", id=AUTO_POPULATE_BUTTON_ID, n_clicks=0),
                 ),
             ]
         ),
@@ -258,7 +250,7 @@ class _AutoPopulateCtx(edits.EditCtx):
     exclude: Annotated[str | None, State(AUTO_POPULATE_EXCLUDE_ID, "value")]
 
 
-class _AutoPreviewCtx(CallbackStates):
+class _AutoPreviewCtx(_dash_helpers.CallbackStates):
     """The same, each of which updates the preview (what is typed, once it pauses), and the modal and page it previews."""
 
     delimiter: Annotated[str | None, Input(AUTO_POPULATE_DELIMITER_ID, "value")]
@@ -403,7 +395,7 @@ def _render_suggestions(
     )
 
 
-class _Listing(CallbackStates):
+class _Listing(_dash_helpers.CallbackStates):
     """How the drawer groups and narrows its suggestions: the delimiter and mode of the grouping, and the panel in scope."""
 
     delimiter: Annotated[str | None, State(SUGGEST_DELIMITER_ID, "value")]
@@ -411,7 +403,7 @@ class _Listing(CallbackStates):
     scope: Annotated[str | None, State(SUGGEST_SCOPE_STORE_ID, "data")]
 
 
-class _View(CallbackStates):
+class _View(_dash_helpers.CallbackStates):
     """What the drawer's list shows of its suggestions: the filter, the exclude patterns, the sort, and the page."""
 
     filter_text: Annotated[str | None, State(SUGGEST_FILTER_ID, "value")]
@@ -691,15 +683,7 @@ def _register_auto_preview(app: Dash) -> None:
 
 
 def _register_auto_populate(app: Dash) -> None:
-    @app.callback(
-        Output(AUTO_POPULATE_MODAL_ID, "opened", allow_duplicate=True),
-        Input(AUTO_POPULATE_CANCEL_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_auto_populate(n_clicks: int | None) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    _dash_helpers.register_open_on_click(app, AUTO_POPULATE_MODAL_ID, AUTO_POPULATE_CANCEL_ID, opened=False)
 
     # The modal is always on the page (`chart_suggestion_shells`), not inside the empty view this
     # replaces, so creating the charts closes it here rather than by unmounting it.
@@ -964,7 +948,7 @@ def _register_suggestion_adds(app: Dash) -> None:
     )
     def add_suggested_chart(_n_clicks_list: list[int], states: dict[str, Any]) -> _AddedCharts:
         drawer = _DrawerEdit.model_validate(states)
-        clicked = require_triggered_id(_SuggestionID)
+        clicked = _dash_helpers.require_triggered_id(_SuggestionID)
         picked = frozenset({(clicked.kind, clicked.key)})
         catalog, chosen = _suggestions_to_add(drawer.page_json, drawer, picked)
         container, saved_page = _add_charts(drawer.page_json, drawer.paging_json, chosen)
@@ -1013,7 +997,7 @@ def _register_filter_pauses(app: Dash) -> None:
         (AUTO_POPULATE_FILTER_ID, AUTO_POPULATE_EXCLUDE_ID, AUTO_POPULATE_FILTERED_ID),
     ):
         app.clientside_callback(
-            ONCE_TYPING_PAUSES_JS.bind(FILTER_PAUSE_MS),
+            _dash_helpers.ONCE_TYPING_PAUSES_JS.bind(FILTER_PAUSE_MS),
             Output(filtered_id, "data"),
             Input(filter_id, "value"),
             Input(exclude_id, "value"),

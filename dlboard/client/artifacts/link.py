@@ -38,12 +38,6 @@ class Link(BaseModel, frozen=True, extra="forbid"):
         experiment_id: ExperimentId,
     ) -> tuple[NewArtifact, AnyUrl]:
         """Pair this link's metadata with its ref -- nothing is written under `local_temp`."""
-        obj = NewArtifact(
-            key=self.key,
-            fname=PurePosixPath(str(self.ref.path or self.ref)).name,
-            run_id=run_id,
-            experiment_id=experiment_id,
-            step=self.step,
-            tags=dict(self.tags),
-        )
-        return obj, self.ref
+        return NewArtifact.of(
+            self, PurePosixPath(str(self.ref.path or self.ref)).name, run_id, experiment_id
+        ), self.ref

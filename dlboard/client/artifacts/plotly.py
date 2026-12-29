@@ -191,15 +191,7 @@ class PlotlyFigure(pydantic.BaseModel, frozen=True, extra="forbid"):
         """Convert this artifact."""
         target = local_temp / f"{uuid.uuid4()}{models.PLOTLY_FIGURE_EXTENSION}"
         target.write_bytes(self.data)
-        obj = models.NewArtifact(
-            key=self.key,
-            fname=target.name,
-            run_id=run_id,
-            experiment_id=experiment_id,
-            step=self.step,
-            tags=dict(self.tags),
-        )
-        return obj, target
+        return models.NewArtifact.of(self, target.name, run_id, experiment_id), target
 
 
 def _column(name: str, values: ArrayLike | Sequence[str] | float) -> np.ndarray:
@@ -250,12 +242,4 @@ class PlotlyData(pydantic.BaseModel, frozen=True, extra="forbid"):
         """Convert this artifact."""
         target = local_temp / f"{uuid.uuid4()}{models.PLOTLY_DATA_EXTENSION}"
         target.write_bytes(_encoded({"columns": dict(self.columns)}))
-        obj = models.NewArtifact(
-            key=self.key,
-            fname=target.name,
-            run_id=run_id,
-            experiment_id=experiment_id,
-            step=self.step,
-            tags=dict(self.tags),
-        )
-        return obj, target
+        return models.NewArtifact.of(self, target.name, run_id, experiment_id), target

@@ -1,6 +1,6 @@
 """
 The experiment page's panels and address: `active_tab_disables_rename.js`, `gate_view_sync.js`, `live_switch_state.js`,
-`live_last_fetch_label.js`, `open_on_click.js`, `paging_side_effects.js`, `view_navigate.js`, `chart_deep_link.js` and
+`live_last_fetch_label.js`, `paging_side_effects.js`, `view_navigate.js`, `chart_deep_link.js` and
 `_experiment_page_dragdrop.js`.
 """
 
@@ -16,7 +16,6 @@ import pytest
 from dlboard.conftest import NO_UPDATE
 from dlboard.serve._pages._experiment import _panel_area
 from dlboard.serve._pages._experiment._live_updates import _LIVE_LAST_FETCH_LABEL_JS, _LIVE_SWITCH_STATE_JS
-from dlboard.serve._pages._experiment._notes import _OPEN_ON_CLICK_JS
 from dlboard.serve._pages._experiment._paging import ChartPaging, Paging
 from dlboard.serve._pages._experiment._panel_area_controls import (
     _ACTIVE_TAB_DISABLES_RENAME_JS,
@@ -59,8 +58,6 @@ _HERE = Path(_panel_area.__file__).parent
         (_GATE_VIEW_SYNC_JS.source, [None], NO_UPDATE),
         (_LIVE_SWITCH_STATE_JS.source, [True], [False, {}, {"display": "none"}]),
         (_LIVE_SWITCH_STATE_JS.source, [False], [True, {"display": "none"}, {}]),
-        (_OPEN_ON_CLICK_JS.source, [None], NO_UPDATE),
-        (_OPEN_ON_CLICK_JS.source, [2], True),
     ],
     ids=[
         "ungrouped-tab-no-rename",
@@ -70,8 +67,6 @@ _HERE = Path(_panel_area.__file__).parent
         "nothing-held",
         "live-on",
         "live-off",
-        "notes-unclicked",
-        "notes-clicked",
     ],
 )
 def test_a_small_page_script_answers_as_its_control_needs(

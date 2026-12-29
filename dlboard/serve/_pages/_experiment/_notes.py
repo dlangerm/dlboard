@@ -11,7 +11,6 @@ changed.
 from __future__ import annotations
 
 import typing
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import dash_mantine_components as dmc
@@ -21,15 +20,10 @@ from dash.dcc import Store
 from dash.exceptions import PreventUpdate
 
 from dlboard import models
-from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon, series_swatch_class
+from dlboard.serve import Icon, get_current_user, get_data_store, icon, series_swatch_class
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import (
-    TriggeredId,
-    busy_while_running,
-    require_triggered_id,
-    tooltipped_action_icon,
-)
+from dlboard.serve._pages import _dash_helpers
 from dlboard.serve._pages._dataframe_helpers import run_display_name
 from dlboard.serve._pages._delete_confirm import DeleteConfirmIds, delete_confirm_modal
 from dlboard.serve._pages._experiment._run_picker import register_run_search, run_options
@@ -56,25 +50,14 @@ NOTES_MENTIONS_ID: ValueId[ids.ExperimentPage] = ValueId("notes-mentions")
 NOTES_POST_ID: ButtonId[ids.ExperimentPage] = ButtonId("notes-post")
 MENTION_LIMIT: typing.Final = 50
 """The most people the mention picker lists at once: the first by name, or the ones its search finds."""
-_DELETE_NOTE_TYPE: typing.Final = "delete-note"
-_DELETE_NOTE_MODAL: ModalId[ids.ExperimentPage] = ModalId("notes-delete-modal")
-_DELETE_NOTE_CONFIRM: ButtonId[ids.ExperimentPage] = ButtonId("notes-delete-confirm")
-_DELETE_NOTE_CANCEL: ButtonId[ids.ExperimentPage] = ButtonId("notes-delete-cancel")
-_DELETE_NOTE = DeleteConfirmIds(
-    button=_DELETE_NOTE_TYPE,  # the type of each note's own button, which are pattern-matched
-    modal=_DELETE_NOTE_MODAL,
-    confirm=_DELETE_NOTE_CONFIRM,
-    cancel=_DELETE_NOTE_CANCEL,
-)
+_DELETE_NOTE: DeleteConfirmIds[ids.ExperimentPage] = DeleteConfirmIds.of("note")
+"""Its `button` is the type of each note's own button, which are pattern-matched."""
 _DELETING_NOTE: StoreId[ids.ExperimentPage] = StoreId("notes-deleting")
 """The note a delete button was clicked for, until its confirmation is answered."""
 
 
-class _NoteButton(TriggeredId):
+class _NoteButton(_dash_helpers.TriggeredId):
     note: int
-
-
-_OPEN_ON_CLICK_JS = ClientsideScript(Path(__file__).with_name("open_on_click.js"))
 
 
 def notes_button(count: int) -> dmc.Button:
@@ -169,9 +152,9 @@ def _note(
                     dmc.Avatar(name=author, color="initials", size="sm", radius="xl"),
                     dmc.Text(author, size="sm", fw=600),
                     dmc.Text(f"{written} ago", size="xs", c="dimmed", style={"flex": 1}),
-                    tooltipped_action_icon(
+                    _dash_helpers.tooltipped_action_icon(
                         Icon.DELETE,
-                        component_id={"type": _DELETE_NOTE_TYPE, "note": comment.id},
+                        component_id={"type": _DELETE_NOTE.button, "note": comment.id},
                         label="Delete this note",
                         color="red",
                         size="xs",
@@ -234,12 +217,7 @@ class _Posted(NamedTuple):
 def register_notes_callbacks(app: Dash) -> None:
     """Wire the notes drawer: open, load/refresh, post, delete."""
     register_run_search(app, NOTES_RUNS_ID)
-    app.clientside_callback(
-        _OPEN_ON_CLICK_JS.source,
-        Output(NOTES_DRAWER_ID, "opened"),
-        Input(NOTES_OPEN_ID, "n_clicks"),
-        prevent_initial_call=True,
-    )
+    _dash_helpers.register_open_on_click(app, NOTES_DRAWER_ID, NOTES_OPEN_ID)
 
     @app.callback(
         Output(NOTES_THREAD_ID, "children"),
@@ -286,7 +264,7 @@ def register_notes_callbacks(app: Dash) -> None:
         State(NOTES_RUNS_ID, "value"),
         State(NOTES_MENTIONS_ID, "value"),
         State(constants.STATE_EXPERIMENT_ID, "data"),
-        running=busy_while_running(NOTES_POST_ID),  # one note a click, however fast the clicks
+        running=_dash_helpers.busy_while_running(NOTES_POST_ID),  # one note a click, however fast the clicks
         prevent_initial_call=True,
     )
     def post_note(
@@ -322,32 +300,24 @@ def _register_note_deletion(app: Dash) -> None:
     @app.callback(
         Output(_DELETE_NOTE.modal, "opened", allow_duplicate=True),
         Output(_DELETING_NOTE, "data"),
-        Input({"type": _DELETE_NOTE_TYPE, "note": ALL}, "n_clicks"),
+        Input({"type": _DELETE_NOTE.button, "note": ALL}, "n_clicks"),
         prevent_initial_call=True,
     )
     def ask_to_delete_note(clicks: list[int | None]) -> tuple[bool, int]:
         if not any(clicks):  # the thread drawn again (a note posted or deleted), not a click
             raise PreventUpdate
-        return True, require_triggered_id(_NoteButton).note
+        return True, _dash_helpers.require_triggered_id(_NoteButton).note
 
-    @app.callback(
-        Output(_DELETE_NOTE.modal, "opened", allow_duplicate=True),
-        Input(_DELETE_NOTE.cancel, "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def cancel_delete_note(n_clicks: int | None) -> bool:
-        if not n_clicks:
-            raise PreventUpdate
-        return False
+    _dash_helpers.register_open_on_click(app, _DELETE_NOTE.modal, _DELETE_NOTE.cancel, opened=False)
 
     @app.callback(
         Output(NOTES_THREAD_ID, "children", allow_duplicate=True),
         Output(NOTES_COUNT_ID, "children", allow_duplicate=True),
         Output(_DELETE_NOTE.modal, "opened", allow_duplicate=True),
-        Input(_DELETE_NOTE_CONFIRM, "n_clicks"),
+        Input(_DELETE_NOTE.confirm, "n_clicks"),
         State(_DELETING_NOTE, "data"),
         State(constants.STATE_EXPERIMENT_ID, "data"),
-        running=busy_while_running(_DELETE_NOTE_CONFIRM),
+        running=_dash_helpers.busy_while_running(_DELETE_NOTE.confirm),
         prevent_initial_call=True,
     )
     def delete_note(
