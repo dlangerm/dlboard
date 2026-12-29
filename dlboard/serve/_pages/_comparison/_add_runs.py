@@ -26,6 +26,7 @@ from dlboard.serve._pages._comparison._members import membership_changed
 from dlboard.serve._pages._dash_helpers import CallbackStates, NoticeColor, notice, section_label
 from dlboard.serve._pages._experiment import _ids as experiment_ids
 from dlboard.serve._pages._experiment import _page_model as page_model
+from dlboard.serve._pages._experiment import _page_repository as repo
 from dlboard.serve._pages._experiment._run_picker import run_options
 from dlboard.serve._pages._experiment._views import VIEW_NOTIFY_ID
 from dlboard.serve._pages._experiment_picker import (
@@ -162,10 +163,9 @@ def _pinned_runs(colors: Collection[PinColor], page_json: str) -> set[int]:
 
     That many is enough to refuse the addition, which says how many fit; no use reading further to say so.
     """
-    project_id = typing.cast("int", page_model.BasicExperimentPage.model_validate_json(page_json).project_id)
     return set(
         get_data_store().pinned_run_ids(
-            project_id,
+            repo.project_of(page_model.BasicExperimentPage.model_validate_json(page_json)),
             colors=frozenset(colors) or None,
             limit=ComparisonSettings().max_comparison_runs + 1,
         )

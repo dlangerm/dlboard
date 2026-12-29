@@ -101,6 +101,14 @@ def ref_of(page: BasicExperimentPage) -> PageRef:
             raise ValueError(msg)
 
 
+def project_of(comparison: BasicExperimentPage) -> int:
+    """The project a comparison is of: every comparison is one project's, which it is stored under."""
+    if comparison.project_id is None:
+        msg = f"Page {comparison.id} is not a project's comparison"
+        raise ValueError(msg)
+    return comparison.project_id
+
+
 _FORK_NAME: typing.Final = "My view"
 """
 What a view an edit branched into is called (numbered if you already have one). Named for whose it
@@ -180,7 +188,7 @@ def make_shared(store: DataStore[...], experiment_id: int, view: models.Page[Any
 
 def copy_comparison(store: DataStore[...], comparison: BasicExperimentPage) -> BasicExperimentPage:
     """A comparison of your own with `comparison`'s panels, settings and runs: what an edit that is not yours branches into."""
-    project_id = cast("int", comparison.project_id)
+    project_id = project_of(comparison)
     user_id = get_current_user().id
     return cast(
         "BasicExperimentPage",

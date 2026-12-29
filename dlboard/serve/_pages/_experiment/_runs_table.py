@@ -727,9 +727,10 @@ def _register_newest_runs(app: Dash) -> None:
         store = get_data_store()
         ref = repo.ref_of(page_model.BasicExperimentPage.model_validate_json(newest.page_json))
         before = repo.load_page(store, ref)
-        if before.document.selected_runs is None:
+        experiment_id = before.experiment_id
+        # Nothing to go back from; or a comparison, whose runs are the ones added to it, never the newest.
+        if before.document.selected_runs is None or experiment_id is None:
             raise PreventUpdate
-        experiment_id = typing.cast("int", before.experiment_id)
         paging = Paging.model_validate_json(newest.paging_json)
         shown_before = shown_run_ids(store, experiment_id, before.document, paging.focus)
         page = edits.save_edit(
