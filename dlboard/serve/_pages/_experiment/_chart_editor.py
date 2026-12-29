@@ -164,9 +164,9 @@ def chart_editor_dock() -> html.Aside:
                     html.Div(id=CHART_EDITOR_PREVIEW_ID, className="dl-chart-editor-preview"),
                     dmc.Text(id=CHART_EDITOR_ERROR_ID, c="red", size="sm"),
                     _dash_helpers.dialog_buttons(
-                        CHART_EDITOR_CANCEL_ID,
                         dmc.Button("Save changes", id=CHART_EDITOR_SAVE_ID),
-                        className="dl-chart-editor-actions",
+                        cancel=CHART_EDITOR_CANCEL_ID,
+                        class_name="dl-chart-editor-actions",
                     ),
                 ],
                 gap="sm",

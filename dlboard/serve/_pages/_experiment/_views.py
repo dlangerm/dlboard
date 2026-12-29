@@ -344,26 +344,21 @@ def view_controls(
 
 
 def _duplicate_modal() -> dmc.Modal:
-    return dmc.Modal(
-        id=DUPLICATE_VIEW_MODAL_ID,
-        title="Duplicate this view",
-        opened=False,
-        children=dmc.Stack(
-            [
-                dmc.Text(
-                    "Copies the page as it looks now into a new view of your own. Changes you make in the "
-                    "copy won't affect the original.",
-                    size="sm",
-                    c="dimmed",
-                ),
-                dmc.TextInput(
-                    id=DUPLICATE_VIEW_NAME_ID,
-                    placeholder="View name",
-                    **cast("dict[str, Any]", {"data-autofocus": True, "aria-label": "View name"}),
-                ),
-                dmc.Group(dmc.Button("Duplicate", id=DUPLICATE_VIEW_CONFIRM_ID), justify="flex-end"),
-            ]
+    return _dash_helpers.dialog(
+        DUPLICATE_VIEW_MODAL_ID,
+        "Duplicate this view",
+        dmc.Text(
+            "Copies the page as it looks now into a new view of your own. Changes you make in the "
+            "copy won't affect the original.",
+            size="sm",
+            c="dimmed",
         ),
+        dmc.TextInput(
+            id=DUPLICATE_VIEW_NAME_ID,
+            placeholder="View name",
+            **cast("dict[str, Any]", {"data-autofocus": True, "aria-label": "View name"}),
+        ),
+        action=dmc.Button("Duplicate", id=DUPLICATE_VIEW_CONFIRM_ID),
     )
 
 
@@ -391,46 +386,34 @@ def _forked_modal() -> dmc.Modal:
 
 
 def _rename_modal() -> dmc.Modal:
-    return dmc.Modal(
-        id=RENAME_VIEW_MODAL_ID,
-        title="Rename this view",
-        opened=False,
-        children=dmc.Stack(
-            [
-                dmc.TextInput(
-                    id=RENAME_VIEW_NAME_ID,
-                    placeholder="View name",
-                    **cast("dict[str, Any]", {"data-autofocus": True, "aria-label": "View name"}),
-                ),
-                dmc.Group(dmc.Button("Save name", id=RENAME_VIEW_CONFIRM_ID), justify="flex-end"),
-            ]
+    return _dash_helpers.dialog(
+        RENAME_VIEW_MODAL_ID,
+        "Rename this view",
+        dmc.TextInput(
+            id=RENAME_VIEW_NAME_ID,
+            placeholder="View name",
+            **cast("dict[str, Any]", {"data-autofocus": True, "aria-label": "View name"}),
         ),
+        action=dmc.Button("Save name", id=RENAME_VIEW_CONFIRM_ID),
     )
 
 
 def _publish_modal() -> dmc.Modal:
-    return dmc.Modal(
-        id=PUBLISH_VIEW_MODAL_ID,
-        title="Make this the shared view?",
-        opened=False,
-        children=dmc.Stack(
-            [
-                dmc.Text(
-                    "Everyone who opens this experiment will see what this view shows: its panels and charts, the runs "
-                    "it leaves out, and its columns. It replaces the shared view as it is now, which can't be brought "
-                    "back: duplicate that one first to keep it.",
-                    size="sm",
-                ),
-                dmc.Text(
-                    "This view stays yours, and changing it later leaves the shared one as it is.",
-                    size="sm",
-                    c="dimmed",
-                ),
-                dmc.Group(
-                    dmc.Button("Replace the shared view", id=PUBLISH_VIEW_CONFIRM_ID), justify="flex-end"
-                ),
-            ]
+    return _dash_helpers.dialog(
+        PUBLISH_VIEW_MODAL_ID,
+        "Make this the shared view?",
+        dmc.Text(
+            "Everyone who opens this experiment will see what this view shows: its panels and charts, the runs "
+            "it leaves out, and its columns. It replaces the shared view as it is now, which can't be brought "
+            "back: duplicate that one first to keep it.",
+            size="sm",
         ),
+        dmc.Text(
+            "This view stays yours, and changing it later leaves the shared one as it is.",
+            size="sm",
+            c="dimmed",
+        ),
+        action=dmc.Button("Replace the shared view", id=PUBLISH_VIEW_CONFIRM_ID),
     )
 
 
@@ -445,24 +428,19 @@ def _export_modal() -> dmc.Modal:
 
 
 def _import_modal() -> dmc.Modal:
-    return dmc.Modal(
-        id=IMPORT_VIEW_MODAL_ID,
-        title="Import a view from JSON",
-        size="lg",
-        opened=False,
-        children=dmc.Stack(
-            [
-                dmc.Textarea(
-                    id=IMPORT_VIEW_JSON_ID,
-                    placeholder="Paste an exported view here",
-                    autosize=True,
-                    minRows=6,
-                    maxRows=16,
-                    ff="monospace",
-                ),
-                dmc.Group(dmc.Button("Import as a new view", id=IMPORT_VIEW_CONFIRM_ID), justify="flex-end"),
-            ]
+    return _dash_helpers.dialog(
+        IMPORT_VIEW_MODAL_ID,
+        "Import a view from JSON",
+        dmc.Textarea(
+            id=IMPORT_VIEW_JSON_ID,
+            placeholder="Paste an exported view here",
+            autosize=True,
+            minRows=6,
+            maxRows=16,
+            ff="monospace",
         ),
+        action=dmc.Button("Import as a new view", id=IMPORT_VIEW_CONFIRM_ID),
+        size="lg",
     )
 
 

@@ -27,7 +27,7 @@ from dlboard.models import PanelInstance
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
 from dlboard.serve._pages._dash_helpers import (
     busy_while_running,
-    dialog_buttons,
+    dialog,
     register_open_on_click,
     require_triggered_id,
 )
@@ -124,41 +124,14 @@ class _RenamePanelCtx(edits.EditCtx):
 
 
 def _rename_panel_modal() -> dmc.Modal:
-    return dmc.Modal(
-        id=RENAME_PANEL_MODAL_ID,
-        title="Rename panel",
-        opened=False,
-        children=[
-            Store(id=RENAME_PANEL_TARGET_ID),
-            dmc.Stack(
-                [
-                    dmc.TextInput(id=RENAME_PANEL_NAME_INPUT_ID, label="Panel name"),
-                    dmc.Text(id=RENAME_PANEL_ERROR_ID, c="red", size="sm"),
-                    dialog_buttons(RENAME_PANEL_CANCEL_ID, dmc.Button("Save", id=RENAME_PANEL_SAVE_ID)),
-                ],
-            ),
-        ],
-    )
-
-
-def _delete_confirm_modal(  # noqa: PLR0913
-    *,
-    modal_id: ModalId[ids.ExperimentPage],
-    target_id: StoreId[ids.ExperimentPage],
-    confirm_id: ButtonId[ids.ExperimentPage],
-    cancel_id: ButtonId[ids.ExperimentPage],
-    title: str,
-    body: dmc.Text,
-) -> dmc.Modal:
-    return dmc.Modal(
-        id=modal_id,
-        title=title,
-        opened=False,
-        children=[
-            Store(id=target_id),
-            body,
-            dialog_buttons(cancel_id, dmc.Button("Delete", id=confirm_id, color="red"), mt="sm"),
-        ],
+    return dialog(
+        RENAME_PANEL_MODAL_ID,
+        "Rename panel",
+        Store(id=RENAME_PANEL_TARGET_ID),
+        dmc.TextInput(id=RENAME_PANEL_NAME_INPUT_ID, label="Panel name"),
+        dmc.Text(id=RENAME_PANEL_ERROR_ID, c="red", size="sm"),
+        action=dmc.Button("Save", id=RENAME_PANEL_SAVE_ID),
+        cancel=RENAME_PANEL_CANCEL_ID,
     )
 
 
@@ -166,21 +139,23 @@ def panel_control_modals() -> list[Component]:
     """The rename-panel, delete and bulk-edit modals, for the experiment page to render once, beside the panel area."""
     return [
         _rename_panel_modal(),
-        _delete_confirm_modal(
-            modal_id=DELETE_PANEL_MODAL_ID,
-            target_id=DELETE_PANEL_TARGET_ID,
-            confirm_id=DELETE_PANEL_CONFIRM_ID,
-            cancel_id=DELETE_PANEL_CANCEL_ID,
-            title="",  # says which with the question, as it opens
-            body=dmc.Text(id=DELETE_PANEL_QUESTION_ID),
+        dialog(
+            DELETE_PANEL_MODAL_ID,
+            "",  # says which with the question, as it opens
+            Store(id=DELETE_PANEL_TARGET_ID),
+            dmc.Text(id=DELETE_PANEL_QUESTION_ID),
+            action=dmc.Button("Delete", id=DELETE_PANEL_CONFIRM_ID, color="red"),
+            cancel=DELETE_PANEL_CANCEL_ID,
+            gap="sm",
         ),
-        _delete_confirm_modal(
-            modal_id=DELETE_CHART_MODAL_ID,
-            target_id=DELETE_CHART_TARGET_ID,
-            confirm_id=DELETE_CHART_CONFIRM_ID,
-            cancel_id=DELETE_CHART_CANCEL_ID,
-            title="Delete this chart?",
-            body=dmc.Text("This can't be undone."),
+        dialog(
+            DELETE_CHART_MODAL_ID,
+            "Delete this chart?",
+            Store(id=DELETE_CHART_TARGET_ID),
+            dmc.Text("This can't be undone."),
+            action=dmc.Button("Delete", id=DELETE_CHART_CONFIRM_ID, color="red"),
+            cancel=DELETE_CHART_CANCEL_ID,
+            gap="sm",
         ),
         *bulk_chart_modals(),
         chart_settings_modal(),

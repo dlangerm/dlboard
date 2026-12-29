@@ -24,7 +24,7 @@ from dlboard.serve._custodian import TaskStore, get_task_store, registered_tasks
 from dlboard.serve._pages import _dash_helpers
 from dlboard.serve._pages._admin_leftovers import LEFTOVERS_TAB, leftovers_panel, register_leftovers_tab
 from dlboard.serve._pages._admin_tasks import render_background_tasks
-from dlboard.serve._pages._dash_helpers import dialog_buttons, register_open_on_click
+from dlboard.serve._pages._dash_helpers import register_open_on_click
 from dlboard.serve._url import relative_path
 
 if TYPE_CHECKING:
@@ -564,21 +564,16 @@ def _admin_layout(tab: str) -> Component:
                 id=ADMIN_TABS_ID,
                 value=tab,
             ),
-            dmc.Modal(
-                id=ADMIN_PURGE_MODAL_ID,
-                title="Permanently delete this?",
-                opened=False,
-                children=[
-                    dmc.Text(
-                        "This cannot be undone -- the item and everything under it will be "
-                        "permanently removed, not just hidden."
-                    ),
-                    dialog_buttons(
-                        ADMIN_PURGE_CANCEL_ID,
-                        dmc.Button("Purge permanently", id=ADMIN_PURGE_CONFIRM_ID, color="red"),
-                        mt="sm",
-                    ),
-                ],
+            _dash_helpers.dialog(
+                ADMIN_PURGE_MODAL_ID,
+                "Permanently delete this?",
+                dmc.Text(
+                    "This cannot be undone -- the item and everything under it will be "
+                    "permanently removed, not just hidden."
+                ),
+                action=dmc.Button("Purge permanently", id=ADMIN_PURGE_CONFIRM_ID, color="red"),
+                cancel=ADMIN_PURGE_CANCEL_ID,
+                gap="sm",
             ),
             Store(id=ADMIN_PENDING_PURGE_STORE_ID),
             dmc.NotificationContainer(id=ADMIN_NOTIFY_ID),

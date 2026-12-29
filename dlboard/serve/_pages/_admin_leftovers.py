@@ -187,16 +187,13 @@ def leftovers_panel() -> Component:
     return html.Div(
         [
             html.Div(id=LEFTOVERS_CONTENT_ID),
-            dmc.Modal(
-                id=_MODAL_ID,
-                title="Delete what a removed plugin left?",
-                opened=False,
-                children=[
-                    html.Div(id=_MODAL_TEXT_ID),
-                    _dash_helpers.dialog_buttons(
-                        _CANCEL_ID, dmc.Button("Delete", id=_CONFIRM_ID, color="red"), mt="sm"
-                    ),
-                ],
+            _dash_helpers.dialog(
+                _MODAL_ID,
+                "Delete what a removed plugin left?",
+                html.Div(id=_MODAL_TEXT_ID),
+                action=dmc.Button("Delete", id=_CONFIRM_ID, color="red"),
+                cancel=_CANCEL_ID,
+                gap="sm",
             ),
             Store(id=_PENDING_ID),
         ]

@@ -66,7 +66,7 @@ def render_merge_control(
                 ),
                 dmc.Text(id=ids.error, c="red", size="sm", mt="xs"),
                 dcc.Location(id=ids.location, refresh=True),
-                dialog_buttons(ids.cancel, dmc.Button("Merge", id=ids.confirm, color="red"), mt="sm"),
+                dialog_buttons(dmc.Button("Merge", id=ids.confirm, color="red"), cancel=ids.cancel, mt="sm"),
             ],
         ),
     ]

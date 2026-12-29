@@ -17,7 +17,7 @@ from dash.exceptions import PreventUpdate
 from dlboard.serve import Icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, ModalId
-from dlboard.serve._pages._dash_helpers import dialog_buttons, register_open_on_click, tooltipped_action_icon
+from dlboard.serve._pages._dash_helpers import dialog, register_open_on_click, tooltipped_action_icon
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -53,18 +53,17 @@ def delete_confirm_modal(
 
     `body` defaults to the soft-delete wording; pass one for an entity that's deleted for good.
     """
-    return dmc.Modal(
-        id=ids.modal,
-        title=f"Delete this {entity_noun}?",
-        opened=False,
-        children=[
-            dmc.Text(
-                body
-                or f"This soft-deletes the {entity_noun} and everything under it. It can be "
-                "restored from the admin Trash until it's permanently purged."
-            ),
-            dialog_buttons(ids.cancel, dmc.Button("Delete", id=ids.confirm, color="red"), mt="sm"),
-        ],
+    return dialog(
+        ids.modal,
+        f"Delete this {entity_noun}?",
+        dmc.Text(
+            body
+            or f"This soft-deletes the {entity_noun} and everything under it. It can be "
+            "restored from the admin Trash until it's permanently purged."
+        ),
+        action=dmc.Button("Delete", id=ids.confirm, color="red"),
+        cancel=ids.cancel,
+        gap="sm",
     )
 
 

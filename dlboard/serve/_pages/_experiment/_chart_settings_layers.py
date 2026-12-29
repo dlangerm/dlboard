@@ -84,23 +84,15 @@ class _ApplyCtx(edits.EditCtx):
 
 def chart_settings_modal() -> dmc.Modal:
     """The form, for the page to render once, beside the panel area."""
-    return dmc.Modal(
-        id=SETTINGS_MODAL_ID,
-        title=dmc.Text("Chart settings", fw=600),
+    return _dash_helpers.dialog(
+        SETTINGS_MODAL_ID,
+        dmc.Text("Chart settings", fw=600),
+        Store(id=SETTINGS_TARGET_ID),
+        html.Div(id=SETTINGS_BODY_ID),
+        html.Div(id=SETTINGS_FORM_ID),
+        action=dmc.Button("Apply", id=SETTINGS_APPLY_ID),
+        cancel=SETTINGS_CANCEL_ID,
         size=680,
-        opened=False,
-        children=[
-            Store(id=SETTINGS_TARGET_ID),
-            dmc.Stack(
-                [
-                    html.Div(id=SETTINGS_BODY_ID),
-                    html.Div(id=SETTINGS_FORM_ID),
-                    _dash_helpers.dialog_buttons(
-                        SETTINGS_CANCEL_ID, dmc.Button("Apply", id=SETTINGS_APPLY_ID)
-                    ),
-                ]
-            ),
-        ],
     )
 
 

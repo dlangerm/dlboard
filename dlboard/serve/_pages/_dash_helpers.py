@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import dash_mantine_components as dmc
 import pendulum
@@ -201,11 +201,30 @@ def copy_button(value: str, **extra: Any) -> dmc.CopyButton:  # noqa: ANN401
     )
 
 
-def dialog_buttons(cancel: str, action: dmc.Button, **extra: Any) -> dmc.Group:  # noqa: ANN401
-    """The row a dialog ends in: the button that leaves it (see `register_open_on_click`), then what it is for."""
-    return dmc.Group(
-        [dmc.Button("Cancel", id=cancel, variant="default"), action], justify="flex-end", **extra
-    )
+type Spacing = Literal["sm", "md", "lg"]
+"""One of Mantine's own sizes, as the dialogs use them."""
+
+
+def dialog_buttons(
+    action: dmc.Button, *, cancel: str | None, mt: Spacing | Literal[0] = 0, class_name: str = ""
+) -> dmc.Group:
+    """The row a dialog ends in: the button that leaves it (see `register_open_on_click`), if any, and what it is for."""
+    leave: list[Component] = [] if cancel is None else [dmc.Button("Cancel", id=cancel, variant="default")]
+    return dmc.Group([*leave, action], justify="flex-end", mt=mt, className=class_name)
+
+
+def dialog(  # noqa: PLR0913 -- its id and title, then each part a dialog can have
+    dialog_id: str,
+    title: str | Component,
+    *body: Component,
+    action: dmc.Button,
+    cancel: str | None = None,
+    gap: Spacing = "md",
+    size: Spacing | int = "md",
+) -> dmc.Modal:
+    """A dialog, closed until something opens it: `body`, then its buttons (`dialog_buttons`), `gap` apart."""
+    content = dmc.Stack([*body, dialog_buttons(action, cancel=cancel)], gap=gap)
+    return dmc.Modal(id=dialog_id, title=title, opened=False, children=content, size=size)
 
 
 _OPEN_ON_CLICK_JS = ClientsideScript(Path(__file__).with_name("open_on_click.js"))

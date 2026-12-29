@@ -121,18 +121,15 @@ def render_account_page() -> Component:
             ),
             html.Div(id=NEW_TOKEN_ID),
             html.Div(_token_table(tokens), id=TOKEN_TABLE_ID),
-            dmc.Modal(
-                id=REVOKE_MODAL_ID,
-                title="Revoke this token?",
-                opened=False,
-                children=[
-                    dmc.Text(
-                        "Every script that logs in with it stops being able to, at once. This cannot be undone."
-                    ),
-                    _dash_helpers.dialog_buttons(
-                        REVOKE_CANCEL_ID, dmc.Button("Revoke", id=REVOKE_CONFIRM_ID, color="red"), mt="sm"
-                    ),
-                ],
+            _dash_helpers.dialog(
+                REVOKE_MODAL_ID,
+                "Revoke this token?",
+                dmc.Text(
+                    "Every script that logs in with it stops being able to, at once. This cannot be undone."
+                ),
+                action=dmc.Button("Revoke", id=REVOKE_CONFIRM_ID, color="red"),
+                cancel=REVOKE_CANCEL_ID,
+                gap="sm",
             ),
             dcc.Store(id=REVOKING_ID),
         ],

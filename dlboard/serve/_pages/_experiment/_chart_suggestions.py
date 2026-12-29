@@ -191,48 +191,41 @@ def _suggest_charts_drawer() -> dmc.Drawer:
 
 def _auto_populate_modal() -> dmc.Modal:
     """The confirm modal behind an empty view's "Auto-generate charts": a preview of the panels it would make."""
-    return dmc.Modal(
-        id=AUTO_POPULATE_MODAL_ID,
-        title="Auto-generate charts",
-        size="lg",
-        opened=False,
-        children=dmc.Stack(
-            [
-                dmc.Text(
-                    "Each metric and artifact name is split on the delimiter, and grouped into a "
-                    "panel by its first part (prefix) or last part (suffix).",
-                    size="sm",
-                    c="dimmed",
-                ),
-                dmc.Group(
-                    [
-                        dmc.TextInput(
-                            id=AUTO_POPULATE_DELIMITER_ID,
-                            label="Delimiter",
-                            value=_DEFAULT_DELIMITER,
-                            w=90,
-                            size="sm",
-                        ),
-                        dmc.Stack(
-                            [
-                                dmc.Text("Group by", size="sm", fw=500),
-                                _split_mode_control(AUTO_POPULATE_MODE_ID),
-                            ],
-                            gap=4,
-                        ),
-                    ],
-                    align="flex-end",
-                ),
-                *_filter_inputs(AUTO_POPULATE_FILTER_ID, AUTO_POPULATE_EXCLUDE_ID),
-                Store(id=AUTO_POPULATE_PAGE_ID, data=1),
-                Store(id=AUTO_POPULATE_FILTERED_ID),
-                html.Div(id=AUTO_POPULATE_PREVIEW_ID),
-                _dash_helpers.dialog_buttons(
-                    AUTO_POPULATE_CANCEL_ID,
-                    dmc.Button("Create charts", id=AUTO_POPULATE_BUTTON_ID, n_clicks=0),
-                ),
-            ]
+    return _dash_helpers.dialog(
+        AUTO_POPULATE_MODAL_ID,
+        "Auto-generate charts",
+        dmc.Text(
+            "Each metric and artifact name is split on the delimiter, and grouped into a "
+            "panel by its first part (prefix) or last part (suffix).",
+            size="sm",
+            c="dimmed",
         ),
+        dmc.Group(
+            [
+                dmc.TextInput(
+                    id=AUTO_POPULATE_DELIMITER_ID,
+                    label="Delimiter",
+                    value=_DEFAULT_DELIMITER,
+                    w=90,
+                    size="sm",
+                ),
+                dmc.Stack(
+                    [
+                        dmc.Text("Group by", size="sm", fw=500),
+                        _split_mode_control(AUTO_POPULATE_MODE_ID),
+                    ],
+                    gap=4,
+                ),
+            ],
+            align="flex-end",
+        ),
+        *_filter_inputs(AUTO_POPULATE_FILTER_ID, AUTO_POPULATE_EXCLUDE_ID),
+        Store(id=AUTO_POPULATE_PAGE_ID, data=1),
+        Store(id=AUTO_POPULATE_FILTERED_ID),
+        html.Div(id=AUTO_POPULATE_PREVIEW_ID),
+        action=dmc.Button("Create charts", id=AUTO_POPULATE_BUTTON_ID, n_clicks=0),
+        cancel=AUTO_POPULATE_CANCEL_ID,
+        size="lg",
     )
 
 

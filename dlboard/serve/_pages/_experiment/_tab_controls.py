@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from dlboard.models import PanelInstance
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import busy_while_running, dialog_buttons, register_open_on_click
+from dlboard.serve._pages._dash_helpers import busy_while_running, dialog, register_open_on_click
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
@@ -89,46 +89,34 @@ def _new_tab_modal() -> dmc.Modal:
     single chart into an existing tab, is drag-and-drop (`.dl-tab-target`), not this modal, which
     only ever creates a brand-new tab.
     """
-    return dmc.Modal(
-        id=NEW_TAB_MODAL_ID,
-        title="New tab",
-        opened=False,
-        children=[
-            dmc.Stack(
-                [
-                    dmc.TextInput(id=NEW_TAB_NAME_INPUT_ID, label="Tab name"),
-                    dmc.MultiSelect(
-                        id=NEW_TAB_PANELS_SELECT_ID,
-                        label="Panels",
-                        description="Which panels should move into this tab (optional -- leave "
-                        "empty to start with a new, empty panel)",
-                        data=[],
-                        searchable=True,
-                    ),
-                    dmc.Text(id=NEW_TAB_ERROR_ID, c="red", size="sm"),
-                    dialog_buttons(NEW_TAB_CANCEL_ID, dmc.Button("Create", id=NEW_TAB_SAVE_ID)),
-                ],
-            ),
-        ],
+    return dialog(
+        NEW_TAB_MODAL_ID,
+        "New tab",
+        dmc.TextInput(id=NEW_TAB_NAME_INPUT_ID, label="Tab name"),
+        dmc.MultiSelect(
+            id=NEW_TAB_PANELS_SELECT_ID,
+            label="Panels",
+            description="Which panels should move into this tab (optional -- leave "
+            "empty to start with a new, empty panel)",
+            data=[],
+            searchable=True,
+        ),
+        dmc.Text(id=NEW_TAB_ERROR_ID, c="red", size="sm"),
+        action=dmc.Button("Create", id=NEW_TAB_SAVE_ID),
+        cancel=NEW_TAB_CANCEL_ID,
     )
 
 
 def _rename_tab_modal() -> dmc.Modal:
     """Renames whichever tab is active when `RENAME_TAB_BUTTON_ID` is clicked -- disabled on "General"."""
-    return dmc.Modal(
-        id=RENAME_TAB_MODAL_ID,
-        title="Rename tab",
-        opened=False,
-        children=[
-            Store(id=RENAME_TAB_TARGET_ID),
-            dmc.Stack(
-                [
-                    dmc.TextInput(id=RENAME_TAB_NAME_INPUT_ID, label="Tab name"),
-                    dmc.Text(id=RENAME_TAB_ERROR_ID, c="red", size="sm"),
-                    dialog_buttons(RENAME_TAB_CANCEL_ID, dmc.Button("Save", id=RENAME_TAB_SAVE_ID)),
-                ],
-            ),
-        ],
+    return dialog(
+        RENAME_TAB_MODAL_ID,
+        "Rename tab",
+        Store(id=RENAME_TAB_TARGET_ID),
+        dmc.TextInput(id=RENAME_TAB_NAME_INPUT_ID, label="Tab name"),
+        dmc.Text(id=RENAME_TAB_ERROR_ID, c="red", size="sm"),
+        action=dmc.Button("Save", id=RENAME_TAB_SAVE_ID),
+        cancel=RENAME_TAB_CANCEL_ID,
     )
 
 

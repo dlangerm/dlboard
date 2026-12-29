@@ -121,7 +121,7 @@ def _edit_modal[P](ids: PageHeaderIds[P], *, title: str, description: str) -> dm
                 else []
             ),
             dmc.Textarea(id=ids.textarea, label="Description", value=description, minRows=3, autosize=True),
-            dialog_buttons(ids.cancel, dmc.Button("Save", id=ids.save), mt="md"),
+            dialog_buttons(dmc.Button("Save", id=ids.save), cancel=ids.cancel, mt="md"),
         ],
     )
 

@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId
 from dlboard.serve._pages._dash_helpers import (
     busy_while_running,
-    dialog_buttons,
+    dialog,
     notice,
     register_open_on_click,
 )
@@ -58,19 +58,14 @@ class _BulkDeleteCtx(edits.EditCtx):
 def bulk_chart_modals() -> list[Any]:
     """The confirmation of a bulk delete, for the page to render once, beside the panel area."""
     return [
-        dmc.Modal(
-            id=BULK_DELETE_MODAL_ID,
-            title="Delete these charts?",
-            opened=False,
-            children=[
-                Store(id=BULK_DELETE_TARGET_ID),
-                dmc.Text(id=BULK_DELETE_BODY_ID),
-                dialog_buttons(
-                    BULK_DELETE_CANCEL_ID,
-                    dmc.Button("Delete", id=BULK_DELETE_CONFIRM_ID, color="red"),
-                    mt="sm",
-                ),
-            ],
+        dialog(
+            BULK_DELETE_MODAL_ID,
+            "Delete these charts?",
+            Store(id=BULK_DELETE_TARGET_ID),
+            dmc.Text(id=BULK_DELETE_BODY_ID),
+            action=dmc.Button("Delete", id=BULK_DELETE_CONFIRM_ID, color="red"),
+            cancel=BULK_DELETE_CANCEL_ID,
+            gap="sm",
         ),
     ]
 

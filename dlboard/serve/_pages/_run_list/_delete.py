@@ -13,7 +13,7 @@ from dash.exceptions import PreventUpdate
 from dlboard.serve import ClientsideScript, get_current_user, get_data_store
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId
-from dlboard.serve._pages._dash_helpers import NoticeColor, dialog_buttons, notice, register_open_on_click
+from dlboard.serve._pages._dash_helpers import NoticeColor, dialog, notice, register_open_on_click
 from dlboard.serve._pages._run_list._bar import register_click_gate
 
 if TYPE_CHECKING:
@@ -58,16 +58,13 @@ def delete_shells(surface: RunListSurface) -> list[Component]:
         Store(id=_pending(surface)),
         Store(id=_confirmed(surface)),
         Store(id=_reload(surface)),
-        dmc.Modal(
-            id=_modal(surface),
-            title="Delete these runs?",
-            opened=False,
-            children=[
-                dmc.Text(id=_body(surface)),
-                dialog_buttons(
-                    _cancel(surface), dmc.Button("Delete", id=_confirm(surface), color="red"), mt="sm"
-                ),
-            ],
+        dialog(
+            _modal(surface),
+            "Delete these runs?",
+            dmc.Text(id=_body(surface)),
+            action=dmc.Button("Delete", id=_confirm(surface), color="red"),
+            cancel=_cancel(surface),
+            gap="sm",
         ),
     ]
 
