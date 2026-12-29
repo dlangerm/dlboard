@@ -3395,6 +3395,7 @@
   "dlboard/tests/bring_in_test.py::test_a_pass_that_fails_is_followed_by_the_next[failure1]": 0.049391476990422234,
   "dlboard/tests/bring_in_test.py::test_a_pass_that_fails_is_followed_by_the_next[failure2]": 0.02248728700214997,
   "dlboard/tests/bring_in_test.py::test_run_once_a_failure_is_the_commands": 0.0010606019932311028,
+  "dlboard/tests/browser_test.py::test_a_button_pressed_right_after_a_filter_is_typed_acts_on_what_it_leaves[chromium]": 8.005094364000058,
   "dlboard/tests/browser_test.py::test_a_chart_being_edited_is_drawn_in_its_own_card_beside_the_page_and_cancelling_restores_it[chromium]": 9.124666582996724,
   "dlboard/tests/browser_test.py::test_a_chart_is_added_from_the_dock_with_its_preview_there_and_lands_at_the_end_of_its_panel[chromium]": 9.237962913994124,
   "dlboard/tests/browser_test.py::test_a_chart_tooltip_near_the_windows_right_edge_turns_to_stay_in_it[chromium]": 5.538176532999955,

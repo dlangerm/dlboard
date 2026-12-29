@@ -22,7 +22,12 @@ from pydantic import TypeAdapter
 from dlboard.models import ColumnKind, PanelInstance
 from dlboard.serve import ClientsideScript, Icon, get_data_store, icon
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, PatternId, StoreId, ValueId
-from dlboard.serve._pages._dash_helpers import CallbackStates, TriggeredId, require_triggered_id
+from dlboard.serve._pages._dash_helpers import (
+    ONCE_TYPING_PAUSES_JS,
+    CallbackStates,
+    TriggeredId,
+    require_triggered_id,
+)
 from dlboard.serve._pages._experiment import _chart_autogen
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
@@ -50,6 +55,8 @@ SUGGEST_CONTENT_ID: DivId[ids.ExperimentPage] = DivId("suggest-charts-content")
 SUGGEST_SCOPE_STORE_ID: StoreId[ids.ExperimentPage] = StoreId("suggest-charts-scope")
 SUGGEST_FILTER_ID: ValueId[ids.ExperimentPage] = ValueId("suggest-charts-filter")
 SUGGEST_EXCLUDE_ID: ValueId[ids.ExperimentPage] = ValueId("suggest-charts-exclude")
+SUGGEST_FILTERED_ID: StoreId[ids.ExperimentPage] = StoreId("suggest-charts-filtered")
+"""Changes when the filter or exclude did, once typing in them pauses (`FILTER_PAUSE_MS`), so the list follows."""
 SUGGEST_PAGE_ID: StoreId[ids.ExperimentPage] = StoreId("suggest-charts-page")
 SUGGEST_PREV_ID: ButtonId[ids.ExperimentPage] = ButtonId("suggest-charts-prev")
 SUGGEST_NEXT_ID: ButtonId[ids.ExperimentPage] = ButtonId("suggest-charts-next")
@@ -65,6 +72,8 @@ AUTO_POPULATE_DELIMITER_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate
 AUTO_POPULATE_MODE_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate-mode")
 AUTO_POPULATE_FILTER_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate-filter")
 AUTO_POPULATE_EXCLUDE_ID: ValueId[ids.ExperimentPage] = ValueId("auto-populate-exclude")
+AUTO_POPULATE_FILTERED_ID: StoreId[ids.ExperimentPage] = StoreId("auto-populate-filtered")
+"""As `SUGGEST_FILTERED_ID`, for the preview."""
 AUTO_POPULATE_PREVIEW_ID: DivId[ids.ExperimentPage] = DivId("auto-populate-preview")
 AUTO_POPULATE_PAGE_ID: StoreId[ids.ExperimentPage] = StoreId("auto-populate-page")
 AUTO_POPULATE_PREV_ID: ButtonId[ids.ExperimentPage] = ButtonId("auto-populate-prev")
@@ -77,6 +86,8 @@ _SPLIT_MODE_DATA: Final = [{"label": mode.title(), "value": mode} for mode in _S
 _SPLIT_MODE: Final = TypeAdapter(_chart_autogen.SplitMode)
 """Checks a mode the browser sent is one the control offers, instead of quietly falling back to the first."""
 _DEFAULT_DELIMITER: Final = "/"
+FILTER_PAUSE_MS: Final = 300
+"""How long after the last key in a filter or exclude box what it filters is listed again: each listing is a fetch."""
 _SUGGESTIONS_PER_PAGE: Final = 25
 """How many suggestions the drawer lists on a page: the browser mounts one page of rows, and Previous/Next turn the rest."""
 
@@ -107,8 +118,8 @@ def _filter_inputs(
 ) -> list[Component]:
     """What to look for and what to leave out (`_chart_autogen.KeyFilter`), the same in the suggestions drawer and auto-generate."""
     return [
-        dmc.TextInput(id=filter_id, placeholder="Filter by name or panel", debounce=300, size="sm"),
-        dmc.TextInput(id=exclude_id, placeholder="Exclude, e.g. grad, val/*", debounce=300, size="sm"),
+        dmc.TextInput(id=filter_id, placeholder="Filter by name or panel", size="sm"),
+        dmc.TextInput(id=exclude_id, placeholder="Exclude, e.g. grad, val/*", size="sm"),
     ]
 
 
@@ -122,6 +133,7 @@ def _suggest_charts_drawer() -> dmc.Drawer:
         children=[
             Store(id=SUGGEST_SCOPE_STORE_ID, data=None),
             Store(id=SUGGEST_PAGE_ID, data=1),
+            Store(id=SUGGEST_FILTERED_ID),
             dmc.Group(
                 [
                     dmc.TextInput(
@@ -218,6 +230,7 @@ def _auto_populate_modal() -> dmc.Modal:
                 ),
                 *_filter_inputs(AUTO_POPULATE_FILTER_ID, AUTO_POPULATE_EXCLUDE_ID),
                 Store(id=AUTO_POPULATE_PAGE_ID, data=1),
+                Store(id=AUTO_POPULATE_FILTERED_ID),
                 html.Div(id=AUTO_POPULATE_PREVIEW_ID),
                 dmc.Group(
                     [
@@ -246,12 +259,13 @@ class _AutoPopulateCtx(edits.EditCtx):
 
 
 class _AutoPreviewCtx(CallbackStates):
-    """The same, each of which updates the preview, and the modal and page it previews."""
+    """The same, each of which updates the preview (what is typed, once it pauses), and the modal and page it previews."""
 
     delimiter: Annotated[str | None, Input(AUTO_POPULATE_DELIMITER_ID, "value")]
     mode: Annotated[str | None, Input(AUTO_POPULATE_MODE_ID, "value")]
-    filter_text: Annotated[str | None, Input(AUTO_POPULATE_FILTER_ID, "value")]
-    exclude: Annotated[str | None, Input(AUTO_POPULATE_EXCLUDE_ID, "value")]
+    filtered: Annotated[int | None, Input(AUTO_POPULATE_FILTERED_ID, "data")]
+    filter_text: Annotated[str | None, State(AUTO_POPULATE_FILTER_ID, "value")]
+    exclude: Annotated[str | None, State(AUTO_POPULATE_EXCLUDE_ID, "value")]
     opened: Annotated[bool, State(AUTO_POPULATE_MODAL_ID, "opened")]
     page_json: Annotated[str, State(ids.STATE_PAGE_STORAGE, "data")]
 
@@ -718,13 +732,15 @@ def _register_auto_populate(app: Dash) -> None:
             keep=_chart_autogen.KeyFilter.of(auto_populate_ctx.filter_text, auto_populate_ctx.exclude),
             single_value=lambda keys: single_value_metrics(store, experiments, keys),
         )
+        if not panels:  # pressed before the preview could say that nothing matches, and disable the button
+            raise PreventUpdate
         page, container = edits.commit(
             auto_populate_ctx.page_json,
             auto_populate_ctx.paging_json,
             edits.PageEdit(
                 panels=lambda _panels: panels,
                 # An experiment of artifacts alone has nothing on the default tab: it opens on its first panel's.
-                tab=panels[0].tab if panels else None,
+                tab=panels[0].tab,
                 open_panels=_chart_autogen.panel_to_open(panels),
             ),
         )
@@ -855,24 +871,18 @@ def _register_suggestions(app: Dash) -> None:
     @app.callback(
         Output(SUGGEST_CONTENT_ID, "children", allow_duplicate=True),
         Output(SUGGEST_PAGE_ID, "data", allow_duplicate=True),
-        Input(SUGGEST_FILTER_ID, "value"),
-        Input(SUGGEST_EXCLUDE_ID, "value"),
+        Input(SUGGEST_FILTERED_ID, "data"),
         Input(SUGGEST_SORT_ID, "value"),
-        State(ids.STATE_PAGE_STORAGE, "data"),
-        _Listing.states(),
+        _Drawer.states(),
         prevent_initial_call=True,
     )
     def filter_and_sort_suggestions(
-        filter_text: str | None,
-        exclude: str | None,
-        sort: str | None,
-        page_json: str,
-        listing: dict[str, Any],
+        _filtered: int | None, _sort: str | None, states: dict[str, Any]
     ) -> tuple[Component, int]:
         """Re-list the uncharted keys the filter and exclude leave, from their first page: the ticked boxes survive."""
-        _catalog, suggestions = _listed(page_json, _Listing.model_validate(listing))
-        view = _View(filter_text=filter_text, exclude=exclude, sort=sort, page=1)
-        return _listing(suggestions, view), 1
+        drawer = _Drawer.model_validate(states).model_copy(update={"page": 1})
+        _catalog, suggestions = _listed(drawer.page_json, drawer)
+        return _listing(suggestions, drawer), 1
 
     @app.callback(
         Output(SUGGEST_CONTENT_ID, "children", allow_duplicate=True),
@@ -997,7 +1007,22 @@ def _register_suggestion_adds(app: Dash) -> None:
         )
 
 
+def _register_filter_pauses(app: Dash) -> None:
+    for filter_id, exclude_id, filtered_id in (
+        (SUGGEST_FILTER_ID, SUGGEST_EXCLUDE_ID, SUGGEST_FILTERED_ID),
+        (AUTO_POPULATE_FILTER_ID, AUTO_POPULATE_EXCLUDE_ID, AUTO_POPULATE_FILTERED_ID),
+    ):
+        app.clientside_callback(
+            ONCE_TYPING_PAUSES_JS.bind(FILTER_PAUSE_MS),
+            Output(filtered_id, "data"),
+            Input(filter_id, "value"),
+            Input(exclude_id, "value"),
+            prevent_initial_call=True,
+        )
+
+
 def register_chart_suggestions_callbacks(app: Dash) -> None:
+    _register_filter_pauses(app)
     _register_auto_preview(app)
     _register_auto_populate(app)
     _register_suggestions(app)

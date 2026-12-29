@@ -2523,6 +2523,52 @@ def test_auto_generate_charts_only_what_its_filter_and_exclude_keep(page: Page, 
     expect(page.locator(".dl-panel-item-header")).to_contain_text("train")
 
 
+def test_a_button_pressed_right_after_a_filter_is_typed_acts_on_what_it_leaves(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    """The boxes waited to say what was typed: "Create charts" and "Select all" acted on what they had said before."""
+    _create_project_and_experiment(page, live_server_url, "Quick Filter Experiment")
+    page.locator(".experiment-card").click()
+    _log_two_metrics(live_server_url, experiment_on(page))
+    page.reload()
+    listings: list[str] = []
+    page.on(
+        "request",
+        lambda request: (
+            listings.append(request.url)
+            if re.search(r'"changedPropIds":\["[a-z-]+-filtered\.data"\]', request.post_data or "")
+            else None
+        ),
+    )
+    page.get_by_role("button", name="Auto-generate charts").click()
+    dialog = page.get_by_role("dialog")
+    # Pressed below by the event alone: a `click` first waits for the button to settle, long enough to hide the bug.
+    expect(dialog.get_by_text("1 panel · 2 charts")).to_be_visible()
+
+    dialog.get_by_placeholder("Filter by name or panel").fill("nothing")
+    dialog.get_by_role("button", name="Create charts").dispatch_event("click")
+    expect(dialog.get_by_text("Nothing matches that filter or exclude.")).to_be_visible()  # and none is made
+
+    listings.clear()
+    dialog.get_by_placeholder("Filter by name or panel").fill("")
+    dialog.get_by_placeholder("Filter by name or panel").press_sequentially("train", delay=50)
+    expect(dialog.get_by_text("1 panel · 2 charts")).to_be_visible()
+    assert len(listings) == 1  # not one for each letter
+
+    dialog.get_by_placeholder("Exclude, e.g. grad, val/*").fill("acc")
+    dialog.get_by_role("button", name="Create charts").dispatch_event("click")
+    expect(dialog).to_have_count(0)
+    expect(page.locator(".dl-chart-item")).to_have_count(1)
+
+    page.get_by_role("button", name="Suggest charts").first.click()
+    expect(dialog.get_by_text("train/acc", exact=True)).to_be_visible()
+    dialog.get_by_placeholder("Filter by name or panel").fill("nothing")
+    dialog.get_by_role("button", name="Select all").dispatch_event("click")
+    expect(dialog.get_by_text("train/acc", exact=True)).to_have_count(0)
+    expect(dialog.get_by_role("button", name="Add selected (0)")).to_be_disabled()
+    assert console_errors == []
+
+
 def test_auto_generate_preview_scrolls_and_turns_pages_of_panels(page: Page, live_server_url: str) -> None:
     """Its list did not scroll and stopped at 20 panels: it scrolls, and pages through every panel as Suggest charts does."""
     _create_project_and_experiment(page, live_server_url, "Paged Auto-generate Experiment")

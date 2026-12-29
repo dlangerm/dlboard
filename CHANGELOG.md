@@ -24,6 +24,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Fixed
 
+* **Auto-generate charts and Suggest charts go by the filter as typed, however soon a button is pressed**.
+  **Create charts** or **Select all** pressed within 300 ms of the last key used to act on the filter as it was before.
 * **A cell typed in a chart setting's table is saved when Save is pressed straight after it**, such as the name of a new layer.
   A quick press used to save the chart without it.
 * **A number or a name typed in the chart editor is saved however soon Save is pressed**, such as a new height.
