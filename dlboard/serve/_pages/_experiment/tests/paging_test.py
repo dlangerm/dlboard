@@ -308,9 +308,8 @@ def test_a_page_with_nothing_on_the_default_tab_opens_on_the_first_tab_with_a_pa
     assert paging.Paging().shown_tab([]) == ""
 
 
-def test_a_focus_is_in_the_address_and_is_cleared_with_none() -> None:
+def test_a_focus_is_in_the_address_and_no_focus_is_not() -> None:
     focused = paging.Paging.from_request({"run": "17"}, None)
 
     assert (focused.focus, focused.query["run"]) == (17, "17")
-    assert focused.with_focus(None).focus is None
-    assert focused.with_focus(None).query["run"] == ""
+    assert paging.Paging().query["run"] == ""

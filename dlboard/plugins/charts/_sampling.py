@@ -53,35 +53,6 @@ def _numeric(x: pd.Series) -> np.ndarray:
     )
 
 
-def downsample_series(
-    df: pd.DataFrame, x_col: str, y_col: str, max_points: int = DEFAULT_MAX_POINTS
-) -> pd.DataFrame:
-    """Downsample one (x, y) series to at most `max_points` rows, keeping its peaks and valleys."""
-    if len(df) <= max_points:
-        return df
-    return df.iloc[_sample_indices(_numeric(df[x_col]), df[y_col].to_numpy(dtype=float), max_points)]
-
-
-def downsample_grouped(
-    df: pd.DataFrame, x_col: str, y_col: str, group_col: str, max_points: int = DEFAULT_MAX_POINTS
-) -> pd.DataFrame:
-    """Downsample each group's series (e.g. one line per run) independently, so every line keeps its shape."""
-    if df.empty:
-        return df
-    ordered = df.sort_values([group_col, x_col], ignore_index=True)
-    x, y, groups = (
-        _numeric(ordered[x_col]),
-        ordered[y_col].to_numpy(dtype=float),
-        ordered[group_col].to_numpy(),
-    )
-    starts = np.flatnonzero(np.concatenate(([True], groups[1:] != groups[:-1])))
-    picks = [
-        start + _sample_indices(x[start:end], y[start:end], max_points)
-        for start, end in zip(starts, [*starts[1:], len(ordered)], strict=True)
-    ]
-    return ordered.iloc[np.concatenate(picks)].reset_index(drop=True)
-
-
 def shared_sample_grid(
     df: pd.DataFrame, x_col: str, group_col: str, value_cols: list[str], max_points: int = DEFAULT_MAX_POINTS
 ) -> pd.DataFrame:

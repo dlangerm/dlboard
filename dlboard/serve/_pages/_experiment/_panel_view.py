@@ -78,8 +78,6 @@ def tab_from_component_value(value: str) -> str:
 
 LOADED_PANELS_STORE_ID: StoreId[ExperimentPage] = StoreId("loaded-panels-store")
 
-FIRST_PAGE: typing.Final = _paging.Paging()
-"""Every panel list's first page, unfiltered -- what a render with no particular paging shows."""
 
 PANEL_AREA_ID: DivId[ExperimentPage] = DivId("panel-area")
 """What a page flip re-renders: the panel pagers and the active tab's accordion, and nothing else."""

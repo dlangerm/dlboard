@@ -27,6 +27,7 @@ from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _panel_view as panel_view
+from dlboard.serve._pages._experiment._paging import Paging
 from dlboard.serve._pages._experiment._panel_actions import PanelActions, PanelSettings
 
 if TYPE_CHECKING:
@@ -235,7 +236,7 @@ def test_render_with_no_tabbed_panels_shows_no_tabs_chrome(
     page = store.update_page(page.model_copy(update={"panels": [PanelInstance[Any, Any](name="a")]}))
 
     typed = cast("page_model.BasicExperimentPage", page)
-    rendered = panel_view._page_view({}, typed, panel_view.FIRST_PAGE)
+    rendered = panel_view._page_view({}, typed, Paging())
     assert not isinstance(rendered, dmc.Tabs)
     assert _find_props(rendered, panel_view.PANEL_ACCORDION.of("")) is not None
 
@@ -257,7 +258,7 @@ def test_render_groups_panels_into_tabs_by_the_tab_field(
     )
 
     typed = cast("page_model.BasicExperimentPage", page)
-    rendered = panel_view._page_view({}, typed, panel_view.FIRST_PAGE)
+    rendered = panel_view._page_view({}, typed, Paging())
     assert isinstance(rendered, dmc.Tabs)
     tabs_row = rendered.children[0]  # pyrefly: ignore [unsupported-operation]
     tabs_and_buttons = tabs_row.children[0]

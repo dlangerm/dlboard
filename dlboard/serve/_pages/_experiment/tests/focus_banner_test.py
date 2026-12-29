@@ -28,7 +28,7 @@ def test_the_banner_names_the_run_and_its_tags_and_links_back_to_the_view(
     store.tag_runs(frozenset({run.id}), frozenset({"paper-fig-3"}), admin)
     page = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
 
-    banner = focus_banner(store, page, Paging().with_focus(run.id))
+    banner = focus_banner(store, page, Paging(focus=run.id))
 
     assert banner is not None
     assert "fluffy-otter" in str(banner.to_plotly_json())
@@ -44,7 +44,7 @@ def test_there_is_no_banner_without_a_focus_or_for_a_run_that_is_not_the_experim
     page = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
 
     assert focus_banner(store, page, Paging()) is None
-    assert focus_banner(store, page, Paging().with_focus(models.RunId(999_999))) is None
+    assert focus_banner(store, page, Paging(focus=models.RunId(999_999))) is None
 
 
 @pytest.mark.parametrize(

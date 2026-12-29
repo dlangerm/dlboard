@@ -215,10 +215,6 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
         """A copy for a page that draws `runs` runs (at least one counts), which decides how many of a panel's charts fit a page."""
         return self.model_copy(update={"runs_drawn": max(runs, 1)})
 
-    def with_focus(self, run_id: RunId | None) -> Paging:
-        """A copy drawing just the run `run_id`, or the view's own runs for `None`."""
-        return self.model_copy(update={"focus": run_id})
-
     def with_hidden(self, run_ids: frozenset[RunId]) -> Paging:
         """A copy with exactly `run_ids` hidden."""
         return self.model_copy(update={"hidden": run_ids})

@@ -24,8 +24,7 @@ from dlboard.plugins.charts._axis_label import (
 )
 from dlboard.plugins.charts._sampling import (
     MIN_MAX_POINTS,
-    downsample_grouped,
-    downsample_series,
+    _sample_indices,
     shared_sample_grid,
 )
 from dlboard.plugins.charts.bar_chart import BarChart, BarChartSettings
@@ -57,36 +56,13 @@ _YS = st.floats(-1e6, 1e6)
 
 
 @given(ys=st.lists(_YS, min_size=1, max_size=200), max_points=st.integers(MIN_MAX_POINTS, 60))
-def test_downsample_series_keeps_max_points_of_its_rows_in_order_with_both_ends(
-    ys: list[float], max_points: int
-) -> None:
+def test_a_sampled_series_keeps_max_points_in_order_with_both_ends(ys: list[float], max_points: int) -> None:
     """A series within the budget is kept whole."""
-    df = pd.DataFrame({"x": range(len(ys)), "y": ys})
+    picked = _sample_indices(np.arange(len(ys), dtype=float), np.array(ys), max_points)
 
-    out = downsample_series(df, "x", "y", max_points=max_points)
-
-    assert len(out) == min(len(df), max_points)
-    assert (out["x"].iloc[0], out["x"].iloc[-1]) == (0, len(df) - 1)
-    assert out["x"].is_monotonic_increasing
-    pd.testing.assert_frame_equal(out, df.loc[out.index])
-
-
-@given(sizes=st.lists(st.integers(1, 80), max_size=3), max_points=st.integers(MIN_MAX_POINTS, 30))
-def test_downsample_grouped_downsamples_each_group_on_its_own(sizes: list[int], max_points: int) -> None:
-    df = pd.DataFrame(
-        [
-            {"run_id": run, "x": x, "y": float((x * 7919 + run) % 101)}
-            for run, size in enumerate(sizes)
-            for x in range(size)
-        ],
-        columns=["run_id", "x", "y"],
-    )
-
-    out = downsample_grouped(df, "x", "y", "run_id", max_points=max_points)
-
-    assert {run: list(group["x"]) for run, group in out.groupby("run_id")} == {
-        run: list(downsample_series(group, "x", "y", max_points)["x"]) for run, group in df.groupby("run_id")
-    }
+    assert len(picked) == min(len(ys), max_points)
+    assert (picked[0], picked[-1]) == (0, len(ys) - 1)
+    assert (np.diff(picked) > 0).all()
 
 
 def test_a_line_chart_samples_to_no_fewer_points_than_sampling_can_pick() -> None:
@@ -116,11 +92,6 @@ def test_a_thinned_line_over_the_steps_or_their_times_reads_a_long_series_in_sli
     assert LineChart.data_request(settings).reductions.default is reduction
 
 
-def test_downsample_grouped_empty_df_is_noop() -> None:
-    df = pd.DataFrame(columns=["x", "y", "run_id"])
-    assert downsample_grouped(df, "x", "y", "run_id", max_points=10).empty
-
-
 def test_shared_sample_grid_empty_df_is_noop() -> None:
     df = pd.DataFrame(columns=["x", "y", "run_id"])
     assert shared_sample_grid(df, "x", "run_id", ["y"], max_points=10).empty
@@ -136,7 +107,8 @@ def _per_column_shared_sample_grid(
         for col in value_cols:
             sub = g.loc[g[col].notna(), [x_col, col]]
             if not sub.empty:
-                selected_x.update(downsample_series(sub, x_col, col, max_points)[x_col].tolist())
+                picks = _sample_indices(sub[x_col].to_numpy(float), sub[col].to_numpy(float), max_points)
+                selected_x.update(sub[x_col].iloc[picks])
         if selected_x:
             parts.append(g.loc[g[x_col].isin(selected_x), [group_col, x_col]].drop_duplicates())
     return pd.concat(parts, ignore_index=True) if parts else df.loc[:, [group_col, x_col]].drop_duplicates()
