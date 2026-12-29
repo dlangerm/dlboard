@@ -3092,7 +3092,9 @@ def test_a_plotly_template_draws_the_metrics_its_traces_are_bound_to(
             tmp_path, run.id, experiment_id
         ),
         PlotlyFigure.from_figure(
-            {"data": [{"type": "scatter"}]}, "aligned", bind={0: {"x": "lr", "y": metric("loss")}}
+            {"data": [{"type": "scatter"}]},
+            "aligned",
+            bind={models.RunId(0): {"x": "lr", "y": metric("loss")}},
         ).to_artifact(tmp_path, run.id, experiment_id),
         *(
             PlotlyData(template="aligned", step=step, columns={"lr": step / 10}).to_artifact(
@@ -3273,11 +3275,11 @@ def test_a_plotly_template_is_drawn_with_the_data_each_run_logged_into_it(
         ]
     }
     artifacts = [
-        PlotlyFigure.from_figure(curve, "curve", bind={0: {"x": "x", "y": "y"}}).to_artifact(
+        PlotlyFigure.from_figure(curve, "curve", bind={models.RunId(0): {"x": "x", "y": "y"}}).to_artifact(
             tmp_path, runs[0].id, experiment_id
         ),
         PlotlyFigure.from_figure(
-            {"data": [{"type": "heatmap"}]}, "confusion", bind={0: {"z": "z"}}
+            {"data": [{"type": "heatmap"}]}, "confusion", bind={models.RunId(0): {"z": "z"}}
         ).to_artifact(tmp_path, runs[0].id, experiment_id),
         *(
             record.to_artifact(tmp_path, run.id, experiment_id)

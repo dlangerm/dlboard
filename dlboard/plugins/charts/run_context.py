@@ -70,7 +70,7 @@ class RunContextSettings(BaseModel, frozen=True, extra="forbid", use_attribute_d
 class _Run(typing.NamedTuple):
     """One run's column: its id, what it is called, its context, and its uncommitted changes' download, if it logged them."""
 
-    id: int
+    id: models.RunId
     name: str
     context: models.RunContext
     diff_url: str | None
@@ -83,20 +83,20 @@ def _runs(dataframe: pd.DataFrame) -> list[_Run]:
     diff_column = models.artifact_column(models.RUN_CONTEXT_DIFF_KEY)
     diffs = (
         {
-            int(run): str(url)
+            models.RunId(int(run)): str(url)
             for run, url in dataframe.loc[
                 dataframe[diff_column].notna(), [models.MetricColumn.RUN_ID, diff_column]
             ].itertuples(index=False)
         }
         if diff_column in dataframe.columns
-        else dict[int, str]()
+        else dict[models.RunId, str]()
     )
     recorded = dataframe[dataframe[models.RUN_CONTEXT_COLUMN].notna()].drop_duplicates(
         models.MetricColumn.RUN_ID
     )
     runs: list[_Run] = []
     for row in recorded.to_dict("records"):
-        run_id = int(row[models.MetricColumn.RUN_ID])
+        run_id = models.RunId(int(row[models.MetricColumn.RUN_ID]))
         name = row.get(models.RUN_NAME_COLUMN)
         runs.append(
             _Run(
@@ -109,7 +109,7 @@ def _runs(dataframe: pd.DataFrame) -> list[_Run]:
     return runs
 
 
-def _field(run_id: int) -> str:
+def _field(run_id: models.RunId) -> str:
     return f"run_{run_id}"
 
 

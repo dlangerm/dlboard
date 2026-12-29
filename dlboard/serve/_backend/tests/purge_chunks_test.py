@@ -52,7 +52,7 @@ class _Pace:
         yield
 
 
-def _trashed_large_run(store: SQLStoreBase[Any], admin: models.User) -> tuple[int, int]:
+def _trashed_large_run(store: SQLStoreBase[Any], admin: models.User) -> tuple[int, models.RunId]:
     """An experiment and its run, with `_STEPS` of metrics and artifacts logged, in the Trash."""
     chain = create_entity_chain(store)
     now = pendulum.now(pendulum.UTC)

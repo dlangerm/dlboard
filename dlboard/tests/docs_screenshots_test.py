@@ -298,7 +298,7 @@ _CLASSES = 12
 
 
 def _per_class_accuracy(
-    index: int, config: _Sweep, experiment_id: models.ExperimentId, run_id: int
+    index: int, config: _Sweep, experiment_id: models.ExperimentId, run_id: models.RunId
 ) -> list[models.LoggedMetrics]:
     """
     A sweep run's validation accuracy of each class (`acc/class_0` ...), each class learned at a pace of its own.
@@ -325,7 +325,7 @@ def _per_class_accuracy(
 
 
 def _system_samples(
-    index: int, experiment_id: models.ExperimentId, run_id: int
+    index: int, experiment_id: models.ExperimentId, run_id: models.RunId
 ) -> list[models.LoggedMetrics]:
     """
     A sweep run's system metrics, a window every two minutes as it trained: its GPU's utilization and its process's memory.
@@ -595,7 +595,7 @@ def _open_view(
     page.goto(f"{demo.url}/experiment/{demo.experiment_id}?view={view.id}")
 
 
-def _sweep_runs(dlboard_app: Dash, demo: Demo) -> dict[str, int]:
+def _sweep_runs(dlboard_app: Dash, demo: Demo) -> dict[str, models.RunId]:
     """The demo sweep's runs' ids, by name."""
     store = get_system_data_store(dlboard_app)
     return {

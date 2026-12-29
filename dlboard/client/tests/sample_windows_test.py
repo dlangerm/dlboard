@@ -47,7 +47,7 @@ _DEPTH = "system/dlboard.metrics.queue_depth"
 
 
 def _window(window_s: float = 60.0) -> SampleWindow:
-    return SampleWindow(window_s, experiment_id=models.ExperimentId(2), run_id=99)
+    return SampleWindow(window_s, experiment_id=models.ExperimentId(2), run_id=models.RunId(99))
 
 
 def _sample(at: float, value: float = 1.0, step: int = 0) -> Samples:

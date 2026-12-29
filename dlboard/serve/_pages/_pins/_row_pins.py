@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import dash_mantine_components as dmc
 
-from dlboard.models import ExperimentId, PinColor
+from dlboard.models import ExperimentId, PinColor, RunId
 from dlboard.serve import get_current_user, get_data_store
 from dlboard.serve._grid import PINS_RENDERER, PINS_TOOLTIP
 from dlboard.serve._pages._pins._pin_view import PinCell, pin_cells, pin_css_color, pin_glyph
@@ -55,9 +55,11 @@ def pin_column_def() -> dict[str, Any]:
     }
 
 
-def pin_cells_by_run(store: DataStore[...], run_ids: Collection[int], me: int) -> dict[int, list[PinCell]]:
+def pin_cells_by_run(
+    store: DataStore[...], run_ids: Collection[RunId], me: int
+) -> dict[RunId, list[PinCell]]:
     """The colours each run of `run_ids` that is pinned is pinned in, by run: the pins of each run's experiment, read once."""
-    by_experiment: dict[ExperimentId, set[int]] = {}
+    by_experiment: dict[ExperimentId, set[RunId]] = {}
     for run_id, experiment_id in store.run_experiments(frozenset(run_ids)).items():
         by_experiment.setdefault(experiment_id, set()).add(run_id)
     return {
@@ -157,6 +159,6 @@ def pin_or_unpin(request: RunActionRequest, grid: str, surface: RunListSurface) 
 
 def experiment_pin_cells(
     store: DataStore[...], experiment_id: ExperimentId, me: int
-) -> dict[int, list[PinCell]]:
+) -> dict[RunId, list[PinCell]]:
     """The colours each pinned run of an experiment is pinned in, by run."""
     return {run: pin_cells(pins, me) for run, pins in store.pins_of(experiment_id, run_ids=None).items()}

@@ -156,7 +156,7 @@ class ExperimentReads:
     are read. The viewer's, so it has no default to fall back on unnoticed.
     """
     _keys: dict[models.ExperimentId, list[str]] = field(default_factory=dict)
-    _names: dict[tuple[models.ExperimentId, frozenset[int] | None], pd.DataFrame] = field(
+    _names: dict[tuple[models.ExperimentId, frozenset[models.RunId] | None], pd.DataFrame] = field(
         default_factory=dict
     )
 
@@ -168,7 +168,9 @@ class ExperimentReads:
             )
         return self._keys[experiment_id]
 
-    def run_names(self, experiment_id: models.ExperimentId, run_ids: frozenset[int] | None) -> pd.DataFrame:
+    def run_names(
+        self, experiment_id: models.ExperimentId, run_ids: frozenset[models.RunId] | None
+    ) -> pd.DataFrame:
         """Each of `run_ids` (every run, if `None`) of the experiment, by its id: its name and its experiment."""
         key = (experiment_id, run_ids)
         if key not in self._names:
@@ -508,7 +510,7 @@ def fetch_panel_data(
     store: DataStore[...],
     experiment_id: models.ExperimentId,
     panel: models.PanelInstance[Any, Any],
-    run_ids: frozenset[int] | None,
+    run_ids: frozenset[models.RunId] | None,
     reads: ExperimentReads | None = None,
 ) -> PanelData:
     """
@@ -646,13 +648,17 @@ def fetch_panel_data(
 
 
 def _listed_runs(
-    reads: ExperimentReads, experiment_id: models.ExperimentId, run_ids: frozenset[int] | None
-) -> frozenset[int]:
+    reads: ExperimentReads, experiment_id: models.ExperimentId, run_ids: frozenset[models.RunId] | None
+) -> frozenset[models.RunId]:
     """`run_ids`, or for `None` every run of the experiment: what a read that needs the runs named is given."""
     if run_ids is not None:
         return run_ids
     listed = reads.run_names(experiment_id, None)
-    return frozenset() if listed.empty else frozenset(int(run) for run in listed[models.MetricColumn.RUN_ID])
+    return (
+        frozenset()
+        if listed.empty
+        else frozenset(models.RunId(int(run)) for run in listed[models.MetricColumn.RUN_ID])
+    )
 
 
 def build_run_contexts_dataframe(contexts: Iterable[models.RunContext]) -> pd.DataFrame:
@@ -670,7 +676,7 @@ def _artifacts_frame(
     store: DataStore[...],
     experiment_id: models.ExperimentId,
     requests: Sequence[models.DataRequest],
-    run_ids: frozenset[int] | None,
+    run_ids: frozenset[models.RunId] | None,
     *,
     latest: bool = False,
 ) -> pd.DataFrame:
@@ -689,7 +695,7 @@ def _artifacts_frame(
         if not latest:
             every = store.fetch_artifacts(experiment_id, keys=keys, key_prefixes=prefixes, run_ids=run_ids)
             return build_artifacts_dataframe(every)
-        steps: dict[int, set[int]] = {}
+        steps: dict[models.RunId, set[int]] = {}
         ends = store.artifact_ends(experiment_id, keys=keys, key_prefixes=prefixes, run_ids=run_ids)
         for (run_id, _), logged in ends.items():
             steps.setdefault(run_id, set()).add(logged.last)
@@ -703,7 +709,7 @@ def _histograms_frame(
     store: DataStore[...],
     experiment_id: models.ExperimentId,
     keys: frozenset[str],
-    run_ids: frozenset[int] | None,
+    run_ids: frozenset[models.RunId] | None,
     most_runs: int,
 ) -> pd.DataFrame:
     """
@@ -716,7 +722,7 @@ def _histograms_frame(
         return pd.DataFrame()
 
     def fetch() -> pd.DataFrame:
-        logged: dict[str, list[int]] = {}
+        logged: dict[str, list[models.RunId]] = {}
         for mark in sorted(
             store.series_marks(experiment_id, SeriesKind.HISTOGRAMS, keys, run_ids=run_ids), reverse=True
         ):
@@ -746,7 +752,7 @@ def _artifact_window_frames(
     store: DataStore[...],
     experiment_id: models.ExperimentId,
     windows: Collection[models.ArtifactWindow],
-    run_ids: frozenset[int] | None,
+    run_ids: frozenset[models.RunId] | None,
 ) -> dict[models.ArtifactWindow, pd.DataFrame]:
     """
     For each window, a row for each step its key logged, by run, and its artifacts at the steps it selects alone.
@@ -756,9 +762,9 @@ def _artifact_window_frames(
     read a window.
     """
 
-    def steps_logged() -> dict[models.ArtifactWindow, dict[int, list[int]]]:
+    def steps_logged() -> dict[models.ArtifactWindow, dict[models.RunId, list[int]]]:
         at_an_end = {window.key for window in windows if window.at_an_end}
-        ends: dict[str, dict[int, list[int]]] = {key: {} for key in at_an_end}
+        ends: dict[str, dict[models.RunId, list[int]]] = {key: {} for key in at_an_end}
         for (run_id, key), reached in store.artifact_ends(
             experiment_id, keys=frozenset(at_an_end), run_ids=run_ids
         ).items():
@@ -803,7 +809,7 @@ def build_series_band_dataframe(
     request: models.SeriesBandRequest, bands: typing.Iterable[models.SeriesBand]
 ) -> pd.DataFrame:
     """One row per (run_id, step), with `request.column` holding that step's `SeriesBand`s, one per group."""
-    by_row: dict[tuple[int, int], list[models.SeriesBand]] = {}
+    by_row: dict[tuple[models.RunId, int], list[models.SeriesBand]] = {}
     for band in bands:
         by_row.setdefault((band.run_id, band.step), []).append(band)
     return pd.DataFrame.from_records(
@@ -817,7 +823,7 @@ def _series_band_frames(
     experiment_id: models.ExperimentId,
     requests: Sequence[models.SeriesBandRequest],
     known_keys: typing.Sequence[str],
-    run_ids: frozenset[int] | None,
+    run_ids: frozenset[models.RunId] | None,
 ) -> dict[str, pd.DataFrame]:
     """
     The spread of the metrics each of `requests` asks for, by its column, over its newest runs of `run_ids`.
@@ -960,7 +966,7 @@ def _marks_of(
     store: DataStore[...],
     experiment_id: models.ExperimentId,
     marked: Collection[_Marked],
-    run_ids: frozenset[int] | None,
+    run_ids: frozenset[models.RunId] | None,
 ) -> tuple[dict[SeriesKind, list[SeriesMark]], dict[str, list[FamilyMark]]]:
     """The marks of all that is `marked`, in order: each kind of series', and each family of artifacts' by its prefix."""
     series = {
@@ -1020,7 +1026,7 @@ def chart_stamps(
         hparams = (
             sorted((h.run_id, h.raw_hparams) for h in store.fetch_hyperparams(experiment_id, run_ids=run_ids))
             if any(r.hparams or r.hparam_patterns for r in hashes)
-            else list[tuple[int, str]]()
+            else list[tuple[models.RunId, str]]()
         )
         runs = (
             reads.run_names(experiment_id, run_ids)
@@ -1028,14 +1034,16 @@ def chart_stamps(
             else pd.DataFrame()
         )
         called = (
-            dict[int, str]() if runs.empty else runs.set_index("run_id")[models.RUN_NAME_COLUMN].to_dict()
+            dict[models.RunId, str]()
+            if runs.empty
+            else runs.set_index("run_id")[models.RUN_NAME_COLUMN].to_dict()
         )
         # Which runs a spread is of moves as a run starts or is deleted, whether or not it has logged.
         most = {request: max((spread.runs for spread in request.series), default=0) for request in hashes}
         newest = (
             [run.id for run in store.get_runs(experiment_id, limit=limit_runs, run_ids=run_ids)]
             if (limit_runs := max(most.values(), default=0))
-            else list[int]()
+            else list[models.RunId]()
         )
         # What is said of each series, and of the hyperparameters, is put together once, not anew by each
         # chart that reads it.

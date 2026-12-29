@@ -140,7 +140,7 @@ def notes_drawer() -> dmc.Drawer:
 def _note(
     comment: models.Comment,
     users: dict[int, models.User],
-    runs: dict[int, models.Run],
+    runs: dict[models.RunId, models.Run],
     me: models.User,
 ) -> Component:
     author = users[comment.author_id].username if comment.author_id in users else "unknown"
@@ -306,7 +306,7 @@ def register_notes_callbacks(app: Dash) -> None:
                 experiment_id=experiment_id,
                 author_id=get_current_user().id,
                 body=body.strip(),
-                run_ids=[int(r) for r in run_ids or []],
+                run_ids=[models.RunId(int(r)) for r in run_ids or []],
                 mentioned_user_ids=[int(u) for u in user_ids or []],
             )
         )

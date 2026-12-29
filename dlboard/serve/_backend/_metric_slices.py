@@ -54,7 +54,7 @@ class SliceRow(NamedTuple):
     """One slice of one series, as the database reduces it; a sum for each average read follows."""
 
     key: str
-    run_id: int
+    run_id: models.RunId
     at: int
     """Which slice, from 0."""
     low: float
@@ -103,7 +103,7 @@ def sliced_rows(
     rows: Iterable[AnyRow],
     smoothings: Mapping[str, Sequence[float]],
     slices: Mapping[str, Slices],
-    ends: Mapping[tuple[int, str], tuple[int, int]],
+    ends: Mapping[tuple[models.RunId, str], tuple[int, int]],
 ) -> pd.DataFrame:
     """
     The `MetricRow`s of what the database sent back of the `slices` of each key.

@@ -40,7 +40,7 @@ _BATCH: Final = 500
 
 
 class _RunState(BaseModel, extra="forbid"):
-    run_id: int
+    run_id: models.RunId
     read: dict[str, int] = Field(default_factory=dict)
     """How far each of the run's event files was read, in bytes, by file name."""
 
@@ -150,7 +150,7 @@ class _Importing:
         self,
         api: BasicDlboardAPI,
         experiment_id: models.ExperimentId,
-        run_id: int,
+        run_id: models.RunId,
         scratch: Path,
         report: ImportReport,
     ) -> None:

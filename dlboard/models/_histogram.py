@@ -16,7 +16,7 @@ import typing
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, PositiveInt, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dlboard.models._ids import ExperimentId
+from dlboard.models._ids import ExperimentId, RunId
 
 
 class HistogramLimits(BaseSettings):
@@ -109,7 +109,7 @@ class UnderlyingHistogramTableEntry(BaseModel, frozen=True, extra="forbid"):
     """Name of the histogram."""
     experiment_id: ExperimentId
     """Experiment Id for the histogram."""
-    run_id: int
+    run_id: RunId
     """Run Id for the histogram."""
     step: int
     """Step the histogram was taken at."""

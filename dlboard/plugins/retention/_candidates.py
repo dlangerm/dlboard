@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from dlboard.plugins.retention._settings import RetentionSettings
 
 type _Cutoff = tuple[datetime, int]
+"""A place in the order runs are listed in: a time, and what settles ties at it, a run's id or 0 (before any)."""
 
 _OLDEST_LOOKED_AT: Final = 50
 """How many of an experiment's oldest runs an age looks through for the oldest it may delete (past ones still running)."""
@@ -72,7 +73,7 @@ class Candidates:
 
     def _newest(self, experiment_ids: Sequence[models.ExperimentId], count: int) -> list[_Cutoff]:
         """The `count` newest runs of these experiments that a count counts (not kept), newest first, merged."""
-        per_experiment = [
+        per_experiment: list[list[_Cutoff]] = [
             [
                 (r.created_at, r.id)
                 for r in self._store.get_runs(e, limit=count, run_ids=None, include_kept=False)
@@ -154,7 +155,7 @@ class Candidates:
                     cutoffs[experiment_id] = max(cutoffs.get(experiment_id, cutoff), cutoff)
         return cutoffs
 
-    def read(self, cutoffs: dict[models.ExperimentId, _Cutoff], *, limit: int) -> list[int]:
+    def read(self, cutoffs: dict[models.ExperimentId, _Cutoff], *, limit: int) -> list[models.RunId]:
         """
         The runs past `cutoffs` to delete next, oldest first within an experiment: at most `limit`.
 
@@ -162,7 +163,7 @@ class Candidates:
         only what is still wanted, and a batch reads about `limit` runs however many experiments there are. An
         experiment with nothing more to delete is dropped from `cutoffs`, so the next batch does not ask it again.
         """
-        found: list[_Cutoff] = []
+        found: list[tuple[datetime, models.RunId]] = []
         for experiment_id, cut in list(cutoffs.items()):
             wanted = limit - len(found)
             if wanted <= 0:
@@ -206,7 +207,7 @@ class Candidates:
                 break
         return total
 
-    def find(self, project_id: int, rules: Rules, *, limit: int) -> list[int]:
+    def find(self, project_id: int, rules: Rules, *, limit: int) -> list[models.RunId]:
         """The first batch `rules` say to delete (a check reads batch after batch from `cutoffs` instead)."""
         return self.read(self.cutoffs(project_id, rules), limit=limit)
 

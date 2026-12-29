@@ -28,7 +28,7 @@ from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog, sing
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 
 if TYPE_CHECKING:
-    from dlboard.models import ExperimentId
+    from dlboard.models import ExperimentId, RunId
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 _TS = pendulum.datetime(2026, 1, 1, tz="UTC")
@@ -174,7 +174,7 @@ def _logged(
     experiment_id: ExperimentId,
     metrics: dict[str, list[float]],
     **hparams: ValidJsonTypes,
-) -> int:
+) -> RunId:
     """A run of `experiment_id` that logged `metrics` (a value a step) and `hparams`; its id."""
     run = store.create_run(NewRun(experiment_id=experiment_id))
     for key, values in metrics.items():

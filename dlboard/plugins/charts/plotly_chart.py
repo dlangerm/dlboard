@@ -98,11 +98,11 @@ class _RunFigures(BaseModel, frozen=True, extra="forbid"):
     """Each bound metric's value at each of `metric_steps`, `None` where it logged none."""
 
 
-type _Series = dict[int, tuple[list[int], dict[str, list[float | None]]]]
+type _Series = dict[models.RunId, tuple[list[int], dict[str, list[float | None]]]]
 """Each run's steps, and each metric's value at each of them (`None` where it has none)."""
 
 
-def _metric_series(dataframe: pd.DataFrame, metrics: list[str], at: dict[int, list[int]]) -> _Series:
+def _metric_series(dataframe: pd.DataFrame, metrics: list[str], at: dict[models.RunId, list[int]]) -> _Series:
     """
     Each run's series of the metrics a template binds (#620), as the browser fills a binding with it.
 
@@ -132,7 +132,7 @@ def _metric_series(dataframe: pd.DataFrame, metrics: list[str], at: dict[int, li
     every = pd.concat([sampled, aligned]).drop_duplicates(keys).sort_values(models.MetricColumn.STEP)
     for run_id, group in every.groupby(models.MetricColumn.RUN_ID):
         values = group[present].astype(float).to_numpy()
-        series[int(cast("int", run_id))] = (  # pyrefly: ignore [unnecessary-type-conversion]
+        series[models.RunId(int(cast("int", run_id)))] = (  # pyrefly: ignore [unnecessary-type-conversion]
             group[models.MetricColumn.STEP].astype(int).tolist(),
             {m: [None if math.isnan(v) else v for v in values[:, i].tolist()] for i, m in enumerate(present)},
         )
@@ -162,8 +162,8 @@ class _Figures(BaseModel, frozen=True, extra="forbid"):
     remote: RemoteResources = Field(default_factory=RemoteResources)
     """What the figures may load from other servers, so a map whose own style the page would refuse is drawn on what is allowed."""
 
-    runs: dict[int, _RunFigures]
-    order: list[int]
+    runs: dict[models.RunId, _RunFigures]
+    order: list[models.RunId]
     """The runs, in the order the combined figure lists them."""
     steps: list[int]
     """The steps the slider goes to; one, and no slider, for a template drawn whole."""
@@ -191,7 +191,7 @@ class _LoadedWindow(_step_window.LoadedSteps, frozen=True, extra="forbid"):
     """The key the slider goes over the steps of: the figures', or for a scrubbed template its data's."""
 
 
-def _logged_steps(dataframe: pd.DataFrame, key: str) -> dict[int, list[int]]:
+def _logged_steps(dataframe: pd.DataFrame, key: str) -> dict[models.RunId, list[int]]:
     """
     Each run's steps `key` logged at, in order: every one for a frame read through a window, though not every one's URL.
 
@@ -201,9 +201,9 @@ def _logged_steps(dataframe: pd.DataFrame, key: str) -> dict[int, list[int]]:
     if column not in dataframe.columns:
         return {run: list(urls) for run, urls in _logged(dataframe, key).items()}
     rows = dataframe.loc[dataframe[column].notna(), [models.MetricColumn.RUN_ID, models.MetricColumn.STEP]]
-    steps: dict[int, list[int]] = {}
+    steps: dict[models.RunId, list[int]] = {}
     for run_id, step in rows.drop_duplicates().sort_values(models.MetricColumn.STEP).itertuples(index=False):
-        steps.setdefault(int(run_id), []).append(int(step))
+        steps.setdefault(models.RunId(int(run_id)), []).append(int(step))
     return steps
 
 
@@ -218,31 +218,35 @@ _WINDOW_ASKED: Final = "plotly-chart-window-asked"
 _GRAPH_CONFIG: Final = {"displaylogo": False, "responsive": True}
 
 
-def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
+def _run_names(dataframe: pd.DataFrame) -> dict[models.RunId, str]:
     """What to call each run of the frame that has a name; a run with none is called by its id."""
     if models.RUN_NAME_COLUMN not in dataframe.columns:
         return {}
     rows = dataframe.drop_duplicates(models.MetricColumn.RUN_ID)[
         [models.MetricColumn.RUN_ID, models.RUN_NAME_COLUMN]
     ]
-    return {int(run_id): name for run_id, name in rows.itertuples(index=False) if isinstance(name, str)}
+    return {
+        models.RunId(int(run_id)): name
+        for run_id, name in rows.itertuples(index=False)
+        if isinstance(name, str)
+    }
 
 
-def _logged(dataframe: pd.DataFrame, key: str) -> dict[int, dict[int, str]]:
+def _logged(dataframe: pd.DataFrame, key: str) -> dict[models.RunId, dict[int, str]]:
     """The URL of each run's artifact under `key` at each step it logged one, by run and step, in step order."""
     col = models.artifact_column(key)
     if col not in dataframe.columns:
         return {}
-    urls: dict[int, dict[int, str]] = {}
+    urls: dict[models.RunId, dict[int, str]] = {}
     rows = dataframe.loc[dataframe[col].notna(), [models.MetricColumn.RUN_ID, models.MetricColumn.STEP, col]]
     for run_id, step, url in rows.sort_values(models.MetricColumn.STEP).itertuples(index=False):
-        urls.setdefault(int(run_id), {})[int(step)] = str(url)
+        urls.setdefault(models.RunId(int(run_id)), {})[int(step)] = str(url)
     return urls
 
 
 def _streamed(
-    data: dict[int, dict[int, str]], parameters: PlotlySettings, *, windowed: bool
-) -> dict[int, dict[int, str]]:
+    data: dict[models.RunId, dict[int, str]], parameters: PlotlySettings, *, windowed: bool
+) -> dict[models.RunId, dict[int, str]]:
     """
     Each run's data at the steps `parameters.data_steps` draws.
 
@@ -303,7 +307,7 @@ def _figures(
     # The slider goes over every step logged, though the URLs read are a window's.
     scrubbed = template is None or parameters.data_steps is StreamMode.SCRUB
     slider_key = parameters.key if template is None else data_key
-    logged = _logged_steps(dataframe, slider_key) if scrubbed else dict[int, list[int]]()
+    logged = _logged_steps(dataframe, slider_key) if scrubbed else dict[models.RunId, list[int]]()
     read = sorted({step for urls in by_run.values() for step in urls})
     # A template bound to metrics alone has no steps of data: it is drawn once, at the template's.
     steps = sorted({step for run_steps in logged.values() for step in run_steps}) or read or [max(newest)]
@@ -377,7 +381,7 @@ def _run_grids(
         figures.order[i : i + context.page_size] for i in range(0, len(figures.order), context.page_size)
     ]
 
-    def run_block(run_id: int) -> dmc.Stack:
+    def run_block(run_id: models.RunId) -> dmc.Stack:
         run = figures.runs[run_id]
         return dmc.Stack(
             [

@@ -24,7 +24,7 @@ def _rgb_array() -> np.ndarray:
 def test_to_artifact_writes_the_requested_format(tmp_path: Path, fmt: ImageFormat) -> None:
     img = Image(key="frame", image=_rgb_array(), step=3, tags={"split": "val"}, format=fmt)
 
-    artifact, target = img.to_artifact(tmp_path, run_id=1, experiment_id=models.ExperimentId(2))
+    artifact, target = img.to_artifact(tmp_path, run_id=models.RunId(1), experiment_id=models.ExperimentId(2))
 
     assert target.exists()
     assert target.suffix == f".{fmt}"
@@ -43,7 +43,9 @@ def test_to_artifact_moves_a_torch_tensor_to_cpu_and_converts(tmp_path: Path) ->
     assert isinstance(img.image, torch.Tensor)
     assert not img.image.is_cuda
 
-    _artifact, target = img.to_artifact(tmp_path, run_id=1, experiment_id=models.ExperimentId(1))
+    _artifact, target = img.to_artifact(
+        tmp_path, run_id=models.RunId(1), experiment_id=models.ExperimentId(1)
+    )
     assert target.exists()
 
 
@@ -52,7 +54,7 @@ def test_the_default_encoding_keeps_a_hard_edged_mask_pixel_exact(tmp_path: Path
     mask[4:12, 4:12] = (255, 0, 0)
 
     _artifact, target = Image(key="mask", image=mask, step=0).to_artifact(
-        tmp_path, run_id=1, experiment_id=models.ExperimentId(1)
+        tmp_path, run_id=models.RunId(1), experiment_id=models.ExperimentId(1)
     )
 
     assert target.suffix == ".png"

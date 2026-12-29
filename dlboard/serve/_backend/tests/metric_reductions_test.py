@@ -243,7 +243,7 @@ def test_a_key_with_quotes_percents_colons_and_backslashes_is_read_by_every_read
     _log(store, second, 2, **{_AWKWARD: math.nan})
     keys = frozenset({_AWKWARD})
 
-    def read(reduction: models.MetricReduction) -> dict[int, dict[str, float]]:
+    def read(reduction: models.MetricReduction) -> dict[models.RunId, dict[str, float]]:
         return store.fetch_metrics(
             experiment_id, keys=keys, run_ids=None, reduction=reduction
         ).latest_per_run()
@@ -263,11 +263,11 @@ def test_a_missing_last_value_is_looked_for_only_in_the_runs_and_keys_that_miss_
         _log(store, run, 1, x=3.0, y=4.0)
     _log(store, first, 2, x=math.nan, y=5.0)
     _log(store, second, 2, x=6.0, y=math.nan)
-    asked: list[Sequence[tuple[int, str]]] = []
+    asked: list[Sequence[tuple[models.RunId, str]]] = []
     settle = store._settled_ends
 
     def spy(
-        experiment: models.ExperimentId, pairs: Sequence[tuple[int, str]], *, latest: bool
+        experiment: models.ExperimentId, pairs: Sequence[tuple[models.RunId, str]], *, latest: bool
     ) -> list[MetricRow]:
         asked.append(pairs)
         return settle(experiment, pairs, latest=latest)

@@ -11,7 +11,7 @@ import PIL.Image
 from pydantic import BaseModel, field_validator
 
 from dlboard.client._arrays import TensorLike, to_host, to_numpy
-from dlboard.models import ExperimentId, NewArtifact, TagValue
+from dlboard.models import ExperimentId, NewArtifact, RunId, TagValue
 
 DEFAULT_FORMAT: Final = "png"
 ImageFormat = Literal["png", "jpg"]
@@ -39,7 +39,7 @@ class Image(BaseModel, frozen=True, extra="forbid"):
         return to_host(image)
 
     def to_artifact(
-        self, local_temp: Path, run_id: int, experiment_id: ExperimentId
+        self, local_temp: Path, run_id: RunId, experiment_id: ExperimentId
     ) -> tuple[NewArtifact, Path]:
         """Convert this artifact."""
         pil_img = PIL.Image.fromarray(to_numpy(self.image))

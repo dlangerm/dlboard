@@ -25,7 +25,9 @@ def _figure() -> matplotlib.figure.Figure:
 def test_to_artifact_writes_the_image_with_the_figures_metadata(tmp_path: Path) -> None:
     figure = Figure.from_figure(_figure(), "curve", step=3, tags={"split": "val"}, save_kwargs={"dpi": 100})
 
-    artifact, target = figure.to_artifact(tmp_path, run_id=1, experiment_id=models.ExperimentId(2))
+    artifact, target = figure.to_artifact(
+        tmp_path, run_id=models.RunId(1), experiment_id=models.ExperimentId(2)
+    )
 
     with PIL.Image.open(target) as written:
         assert (written.format, written.size) == ("PNG", (200, 100))
@@ -66,7 +68,9 @@ def test_the_format_comes_from_the_key_extension_else_png(
 ) -> None:
     figure = Figure.from_figure(_figure(), key, step=0, save_kwargs=save_kwargs)
 
-    _artifact, target = figure.to_artifact(tmp_path, run_id=1, experiment_id=models.ExperimentId(1))
+    _artifact, target = figure.to_artifact(
+        tmp_path, run_id=models.RunId(1), experiment_id=models.ExperimentId(1)
+    )
 
     assert figure.format == expected
     assert target.suffix == f".{expected}"

@@ -57,7 +57,7 @@ _BATCHES = st.lists(
 
 
 def _family(
-    store: SQLLiteStore, experiment_id: models.ExperimentId, *, run_ids: frozenset[int] | None
+    store: SQLLiteStore, experiment_id: models.ExperimentId, *, run_ids: frozenset[models.RunId] | None
 ) -> list[FamilyMark]:
     return store.artifact_family_marks(experiment_id, frozenset({"f/"}), run_ids=run_ids)["f/"]
 

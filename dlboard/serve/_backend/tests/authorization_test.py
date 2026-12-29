@@ -144,7 +144,7 @@ def _shared_chain(store: SQLLiteStore, role: ProjectRole | None) -> tuple[models
     return bob, (project, experiment, run)
 
 
-def _metric(experiment_id: models.ExperimentId, run_id: int) -> models.LoggedMetrics:
+def _metric(experiment_id: models.ExperimentId, run_id: models.RunId) -> models.LoggedMetrics:
     return models.LoggedMetrics(
         metrics={"loss": 1.0},
         step=0,
@@ -159,13 +159,15 @@ _OPERATIONS: dict[str, tuple[ProjectRole, Callable[[AuthorizingDataStore, _Chain
     "read metrics": (ProjectRole.VIEWER, lambda s, c: s.fetch_metrics(c[1].id, run_ids=None)),
     "read histograms": (
         ProjectRole.VIEWER,
-        lambda s, c: s.fetch_histograms(c[1].id, runs={"grad": {1}}, max_steps=10),
+        lambda s, c: s.fetch_histograms(c[1].id, runs={"grad": {models.RunId(1)}}, max_steps=10),
     ),
     "list histogram keys": (ProjectRole.VIEWER, lambda s, c: s.summarize_histogram_keys(c[1].id)),
     "list metric keys": (ProjectRole.VIEWER, lambda s, c: s.summarize_metric_keys(c[1].id)),
     "read series band": (
         ProjectRole.VIEWER,
-        lambda s, c: s.fetch_series_bands(c[1].id, [models.SeriesBandRead({"loss": ""}, frozenset({1}), 4)]),
+        lambda s, c: s.fetch_series_bands(
+            c[1].id, [models.SeriesBandRead({"loss": ""}, frozenset({models.RunId(1)}), 4)]
+        ),
     ),
     "read how far series were written": (
         ProjectRole.VIEWER,
@@ -187,7 +189,7 @@ _OPERATIONS: dict[str, tuple[ProjectRole, Callable[[AuthorizingDataStore, _Chain
     "read artifacts at some steps": (
         ProjectRole.VIEWER,
         lambda s, c: s.fetch_artifacts_at(
-            c[1].id, [models.ArtifactRead(frozenset({"img"}), frozenset(), {1: {0}})]
+            c[1].id, [models.ArtifactRead(frozenset({"img"}), frozenset(), {models.RunId(1): {0}})]
         ),
     ),
     "list an artifact key's steps": (
@@ -302,7 +304,7 @@ def test_pinning_many_runs_authorizes_with_a_fixed_number_of_reads_and_which_exp
 
     as_bob.pin_runs(bob.id, frozenset(runs))
 
-    assert as_bob.run_experiments(frozenset({*runs, hidden.id, 999_999})) == dict.fromkeys(
+    assert as_bob.run_experiments(frozenset({*runs, hidden.id, models.RunId(999_999)})) == dict.fromkeys(
         runs, experiment.id
     )
     with pytest.raises(PermissionError):

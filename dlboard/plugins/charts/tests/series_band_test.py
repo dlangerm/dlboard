@@ -10,6 +10,7 @@ import pytest
 from dash._utils import to_json
 from pydantic import ValidationError
 
+from dlboard import models
 from dlboard.models import (
     RUN_NAME_COLUMN,
     SERIES_BAND_COLUMN_PREFIX,
@@ -97,15 +98,15 @@ def _request(settings: SeriesBandSettings) -> SeriesBandRequest:
 
 def _flat(run: int, group: str = "", low: float = 1.0) -> SeriesBand:
     """A band at step 0 from `low` (its median too) to `low + 2`, its mean between."""
-    return SeriesBand(run, group, 0, 2, low, low, low, low + 2, low + 2, low + 1, "a", "b")
+    return SeriesBand(models.RunId(run), group, 0, 2, low, low, low, low + 2, low + 2, low + 1, "a", "b")
 
 
 def test_a_band_draws_a_median_between_its_quartiles_inside_its_extremes_per_run() -> None:
     traces = _render(
         SeriesBandSettings(metrics=["m*"], grid=8, runs=1),
         [
-            SeriesBand(1, "", 0, 4, 1.0, 2.0, 3.0, 4.0, 5.0, 3.0, "a", "e"),
-            SeriesBand(1, "", 2, 4, 0.5, 1.5, 2.5, 3.5, 4.5, 2.5, "a", "e"),
+            SeriesBand(models.RunId(1), "", 0, 4, 1.0, 2.0, 3.0, 4.0, 5.0, 3.0, "a", "e"),
+            SeriesBand(models.RunId(1), "", 2, 4, 0.5, 1.5, 2.5, 3.5, 4.5, 2.5, "a", "e"),
         ],
     )
     medians = [trace for trace in traces if trace["line"].get("width") == 2]
@@ -119,8 +120,12 @@ def test_the_tooltip_is_told_each_steps_spread_and_the_keys_at_its_extremes_and_
     None
 ):
     settings = SeriesBandSettings(metrics=["m*"], show_mean=True)
-    hover = _hover(settings, [SeriesBand(1, "", 0, 4, 1.0, 2.0, 3.0, 4.0, 5.0, 3.5, "low<b>", "high")])
-    traces = _render(settings, [SeriesBand(1, "", 0, 4, 1.0, 2.0, 3.0, 4.0, 5.0, 3.5, "low<b>", "high")])
+    hover = _hover(
+        settings, [SeriesBand(models.RunId(1), "", 0, 4, 1.0, 2.0, 3.0, 4.0, 5.0, 3.5, "low<b>", "high")]
+    )
+    traces = _render(
+        settings, [SeriesBand(models.RunId(1), "", 0, 4, 1.0, 2.0, 3.0, 4.0, 5.0, 3.5, "low<b>", "high")]
+    )
 
     (line,) = hover.lines
     assert hover.title == "m*"
@@ -143,7 +148,8 @@ def test_the_tooltip_is_told_each_steps_spread_and_the_keys_at_its_extremes_and_
 
 def test_each_group_is_a_band_of_its_own_in_the_color_its_name_has_on_every_chart() -> None:
     traces = _render(
-        SeriesBandSettings(metrics=["acc/#/*"], group_by=1), [_flat(1, "cat"), _flat(1, "dog", 5.0)]
+        SeriesBandSettings(metrics=["acc/#/*"], group_by=1),
+        [_flat(models.RunId(1), "cat"), _flat(models.RunId(1), "dog", 5.0)],
     )
     medians = [trace for trace in traces if trace.get("name")]
     slots = group_slots(["cat", "dog"])
@@ -159,7 +165,9 @@ def test_each_group_is_a_band_of_its_own_in_the_color_its_name_has_on_every_char
 
 def test_a_run_is_drawn_in_the_color_every_other_chart_draws_it_in() -> None:
     """The theme's own `series_color` for its run id, which the browser resolves; Plotly's palette never appears."""
-    traces = _render(SeriesBandSettings(metrics=["m*"], runs=2), [_flat(3), _flat(12)])
+    traces = _render(
+        SeriesBandSettings(metrics=["m*"], runs=2), [_flat(models.RunId(3)), _flat(models.RunId(12))]
+    )
     medians = [trace for trace in traces if trace.get("name")]
 
     assert [trace["line"]["color"] for trace in medians] == [series_color(3), series_color(12)]
@@ -207,7 +215,7 @@ def test_with_several_groups_the_groups_take_the_colors_and_the_runs_are_told_ap
 
 
 def test_every_color_the_figure_names_is_a_theme_variable_for_the_browser_to_resolve() -> None:
-    figure = _drawn(SeriesBandSettings(metrics=["m*"], show_mean=True), [_flat(5)])
+    figure = _drawn(SeriesBandSettings(metrics=["m*"], show_mean=True), [_flat(models.RunId(5))])
 
     colors: list[str] = []
 
@@ -227,8 +235,8 @@ def test_every_color_the_figure_names_is_a_theme_variable_for_the_browser_to_res
 
 
 def test_the_mean_is_a_thinner_dotted_line_only_if_asked_for() -> None:
-    plain = _render(SeriesBandSettings(metrics=["m*"]), [_flat(1)])
-    with_mean = _render(SeriesBandSettings(metrics=["m*"], show_mean=True), [_flat(1)])
+    plain = _render(SeriesBandSettings(metrics=["m*"]), [_flat(models.RunId(1))])
+    with_mean = _render(SeriesBandSettings(metrics=["m*"], show_mean=True), [_flat(models.RunId(1))])
 
     assert not [trace for trace in plain if trace["line"].get("width") == _MEAN_WIDTH]
     (mean,) = [trace for trace in with_mean if trace["line"].get("width") == _MEAN_WIDTH]
@@ -239,7 +247,7 @@ def test_the_chart_is_titled_by_its_patterns_and_says_how_many_metrics_it_spread
     settings = SeriesBandSettings(metrics=["acc/#/*", "loss"], group_by=1)
     frame = build_series_band_dataframe(
         _request(settings),
-        [SeriesBand(1, group, 0, 6, 1, 1, 1, 1, 1, 1, "a", "b") for group in ("cat", "dog")],
+        [SeriesBand(models.RunId(1), group, 0, 6, 1, 1, 1, 1, 1, 1, "a", "b") for group in ("cat", "dog")],
     )
 
     text = json.dumps(json.loads(cast("str", to_json(SeriesBandChart.render(settings, frame)))))
@@ -291,14 +299,18 @@ def test_lines_of_every_value_each_have_one_at_their_lowest_and_highest_however_
 
 
 def test_a_run_of_one_step_is_a_dot_where_a_line_would_be_nothing() -> None:
-    traces = _render(SeriesBandSettings(metrics=["m*"]), [_flat(1)])
+    traces = _render(SeriesBandSettings(metrics=["m*"]), [_flat(models.RunId(1))])
 
     assert [trace["mode"] for trace in traces if trace.get("name")] == ["markers"]
 
 
 def test_a_chart_of_every_value_says_how_many_and_names_the_runs_it_leaves_out() -> None:
     settings = SeriesBandSettings(metrics=["loss"], every_value=True, runs=2)
-    bands = [_flat(1), _flat(1)._replace(step=1), SeriesBand.unread(2, "", 0)]
+    bands = [
+        _flat(models.RunId(1)),
+        _flat(models.RunId(1))._replace(step=1),
+        SeriesBand.unread(models.RunId(2), "", 0),
+    ]
     frame = build_series_band_dataframe(_request(settings), bands)
     frame[RUN_NAME_COLUMN] = frame[MetricColumn.RUN_ID].map({1: "drawn", 2: "left out"})
 

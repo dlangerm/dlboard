@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, get_args
 
 from pydantic import BaseModel
 
-from dlboard.models import ExperimentId, NewArtifact, TagValue
+from dlboard.models import ExperimentId, NewArtifact, RunId, TagValue
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -77,7 +77,7 @@ class Figure(BaseModel, frozen=True, extra="forbid"):
         )
 
     def to_artifact(
-        self, local_temp: Path, run_id: int, experiment_id: ExperimentId
+        self, local_temp: Path, run_id: RunId, experiment_id: ExperimentId
     ) -> tuple[NewArtifact, Path]:
         """Convert this artifact."""
         target = (local_temp / str(uuid.uuid4())).with_suffix(f".{self.format}")

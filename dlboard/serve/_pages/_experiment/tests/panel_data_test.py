@@ -66,13 +66,15 @@ def _frame(
     return panel_data.fetch_panel_data(store, experiment_id, panel, run_ids=None).for_chart(chart)
 
 
-def _artifact(run_id: int, step: int, key: str, ref: str, tags: dict[str, str] | None = None) -> Artifact:
+def _artifact(
+    run_id: models.RunId, step: int, key: str, ref: str, tags: dict[str, str] | None = None
+) -> Artifact:
     return Artifact(
         id=1, key=key, fname=f"{key}.bin", run_id=run_id, experiment_id=1, step=step, ref=ref, tags=tags or {}
     )
 
 
-def _hparams(hparam_id: int, run_id: int, **values: ValidJsonTypes) -> HyperParams:
+def _hparams(hparam_id: int, run_id: models.RunId, **values: ValidJsonTypes) -> HyperParams:
     return HyperParams(
         id=hparam_id,
         run_id=run_id,
@@ -84,8 +86,10 @@ def _hparams(hparam_id: int, run_id: int, **values: ValidJsonTypes) -> HyperPara
 @pytest.mark.usefixtures("_plain_artifact_urls")
 def test_build_artifacts_dataframe_pivots_url_and_tags() -> None:
     """The pivoted column holds a fetchable `/artifact/<id>` URL, not the artifact's own `ref`."""
-    first = _artifact(1, 0, "img", "ref://a", tags={"split": "train"}).model_copy(update={"id": 1})
-    second = _artifact(1, 1, "img", "ref://b").model_copy(update={"id": 2})
+    first = _artifact(models.RunId(1), 0, "img", "ref://a", tags={"split": "train"}).model_copy(
+        update={"id": 1}
+    )
+    second = _artifact(models.RunId(1), 1, "img", "ref://b").model_copy(update={"id": 2})
     df = panel_data.build_artifacts_dataframe([first, second])
     assert list(df.loc[df["step"] == 0, artifact_column("img")]) == [artifact_url(first)]
     assert list(df.loc[df["step"] == 1, artifact_column("img")]) == [artifact_url(second)]
@@ -118,7 +122,9 @@ def test_merge_by_step(*, metrics_empty: bool, artifacts_empty: bool, expected_c
     assert set(merged.columns) == expected_columns
 
 
-def _histogram_entry(run_id: int, step: int, key: str, count: int) -> models.UnderlyingHistogramTableEntry:
+def _histogram_entry(
+    run_id: models.RunId, step: int, key: str, count: int
+) -> models.UnderlyingHistogramTableEntry:
     return models.UnderlyingHistogramTableEntry(
         id=1,
         key=key,
@@ -135,9 +141,9 @@ def _histogram_entry(run_id: int, step: int, key: str, count: int) -> models.Und
 def test_histograms_are_pivoted_to_a_column_per_key_and_merged_by_step() -> None:
     histograms_df = panel_data.build_histograms_dataframe(
         [
-            _histogram_entry(1, 0, "grad", 5),
-            _histogram_entry(1, 0, "weights", 6),
-            _histogram_entry(1, 2, "grad", 7),
+            _histogram_entry(models.RunId(1), 0, "grad", 5),
+            _histogram_entry(models.RunId(1), 0, "weights", 6),
+            _histogram_entry(models.RunId(1), 2, "grad", 7),
         ]
     )
     metrics_df = pd.DataFrame({"run_id": [1, 1], "step": [0, 1], "loss": [0.5, 0.4]})
@@ -228,7 +234,10 @@ def test_a_charts_fingerprint_follows_only_the_histograms_it_shows() -> None:
 
     def fingerprint(grad_count: int, weights_count: int) -> str:
         histograms = panel_data.build_histograms_dataframe(
-            [_histogram_entry(1, 0, "grad", grad_count), _histogram_entry(1, 0, "weights", weights_count)]
+            [
+                _histogram_entry(models.RunId(1), 0, "grad", grad_count),
+                _histogram_entry(models.RunId(1), 0, "weights", weights_count),
+            ]
         )
         read = panel_data.PanelData({}, pd.DataFrame(), pd.DataFrame(), histograms, {}, pd.DataFrame())
         return panel_data.chart_data_fingerprint(read.for_chart(grad_chart))
@@ -238,13 +247,15 @@ def test_a_charts_fingerprint_follows_only_the_histograms_it_shows() -> None:
 
 
 def test_build_hyperparams_dataframe_prefixes_columns() -> None:
-    df = panel_data.build_hyperparams_dataframe([_hparams(1, run_id=1, lr=0.1, batch_size=32)])
+    df = panel_data.build_hyperparams_dataframe([_hparams(1, run_id=models.RunId(1), lr=0.1, batch_size=32)])
     assert set(df.columns) == {"run_id", f"{HPARAM_COLUMN_PREFIX}lr", f"{HPARAM_COLUMN_PREFIX}batch_size"}
     assert df.loc[df["run_id"] == 1, f"{HPARAM_COLUMN_PREFIX}lr"].iloc[0] == 0.1
 
 
 def test_build_hyperparams_dataframe_filters_by_keys() -> None:
-    df = panel_data.build_hyperparams_dataframe([_hparams(1, run_id=1, lr=0.1, batch_size=32)], keys={"lr"})
+    df = panel_data.build_hyperparams_dataframe(
+        [_hparams(1, run_id=models.RunId(1), lr=0.1, batch_size=32)], keys={"lr"}
+    )
     assert set(df.columns) == {"run_id", f"{HPARAM_COLUMN_PREFIX}lr"}
 
 
@@ -255,7 +266,7 @@ def test_build_hyperparams_dataframe_empty() -> None:
 def test_merge_hyperparams_broadcasts_per_run_values_onto_every_step_row() -> None:
     df = pd.DataFrame({"run_id": [1, 1, 2], "step": [0, 1, 0], "loss": [0.5, 0.4, 0.9]})
     hparams_df = panel_data.build_hyperparams_dataframe(
-        [_hparams(1, run_id=1, lr=0.1), _hparams(2, run_id=2, lr=0.2)]
+        [_hparams(1, run_id=models.RunId(1), lr=0.1), _hparams(2, run_id=models.RunId(2), lr=0.2)]
     )
 
     merged = panel_data.merge_hyperparams(df, hparams_df)
@@ -271,7 +282,7 @@ def test_merge_hyperparams_empty_hparams_is_noop() -> None:
 
 
 def test_merge_hyperparams_empty_df_returns_hparams_df() -> None:
-    hparams_df = panel_data.build_hyperparams_dataframe([_hparams(1, run_id=1, lr=0.1)])
+    hparams_df = panel_data.build_hyperparams_dataframe([_hparams(1, run_id=models.RunId(1), lr=0.1)])
     merged = panel_data.merge_hyperparams(pd.DataFrame(), hparams_df)
     pd.testing.assert_frame_equal(merged, hparams_df)
 
@@ -279,13 +290,13 @@ def test_merge_hyperparams_empty_df_returns_hparams_df() -> None:
 @pytest.mark.usefixtures("_plain_artifact_urls")
 def test_build_artifacts_dataframe_carries_each_artifacts_file_name() -> None:
     """The URL has no extension, so a chart tells an image from a file by this."""
-    artifact = _artifact(1, 0, "img", "ref://a").model_copy(update={"id": 1, "fname": "a.png"})
+    artifact = _artifact(models.RunId(1), 0, "img", "ref://a").model_copy(update={"id": 1, "fname": "a.png"})
     df = panel_data.build_artifacts_dataframe([artifact])
     assert df[artifact_fname_column("img")].iloc[0] == "a.png"
 
 
 def _log_a_metric(
-    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int, key: str, step: int = 0
+    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: models.RunId, key: str, step: int = 0
 ) -> None:
     store.log_metrics(
         [
@@ -636,11 +647,11 @@ def test_a_series_band_panel_reads_a_band_for_each_group_of_a_family_in_one_read
     assert [(band.group, band.count, band.mean) for band in cell] == [("cat", 1, 10.0), ("dog", 2, 2.0)]
 
 
-def _two_experiments(store: SQLLiteStore) -> tuple[dict[str, models.ExperimentId], dict[str, int]]:
+def _two_experiments(store: SQLLiteStore) -> tuple[dict[str, models.ExperimentId], dict[str, models.RunId]]:
     """A "baseline" and a "sweep" experiment of one project, each with a run called "fluffy" that logged a loss."""
     project = store.create_project(models.NewProject(name="p", description="d"))
     experiments: dict[str, models.ExperimentId] = {}
-    runs: dict[str, int] = {}
+    runs: dict[str, models.RunId] = {}
     for offset, (name, extra) in enumerate((("baseline", None), ("sweep", "acc"))):
         experiment = store.create_experiment(models.NewExperiment(project_id=project.id, name=name))
         run = store.create_run(models.NewRun(experiment_id=experiment.id, name="fluffy"))

@@ -99,7 +99,7 @@ def _paged[T](
     return shown, base64.urlsafe_b64encode(cursor_of(shown[-1]).model_dump_json().encode()).decode()
 
 
-def _run(run_id: int) -> models.Run:
+def _run(run_id: models.RunId) -> models.Run:
     """The run a read of it names: 404 for one that is gone, or never was, or is not the caller's to see."""
     run = get_data_store().get_run(run_id)
     if run is None:
@@ -174,14 +174,14 @@ def experiment_artifact_keys(entity_id: models.ExperimentId) -> Response:
     return page(*_key_page(keys, _Query.of_request()))
 
 
-def run_hyperparams(entity_id: int) -> Response:
+def run_hyperparams(entity_id: models.RunId) -> Response:
     """A run's hyperparameters, as it logged them: one object, empty if it logged none."""
     run = _run(entity_id)
     logged = get_data_store().fetch_hyperparams(run.experiment_id, run_ids=frozenset({run.id}))
     return answer(_wire.RunHyperparams(next((hyperparams.hparams_dict for hyperparams in logged), {})))
 
 
-def run_summary(entity_id: int) -> Response:
+def run_summary(entity_id: models.RunId) -> Response:
     """A run's latest value under each of a page of its experiment's keys: a probe per key, never its rows."""
     run, store, query = _run(entity_id), get_data_store(), _Query.of_request()
     keys, next_cursor = _key_page(store.summarize_metric_keys(run.experiment_id), query)
@@ -198,7 +198,7 @@ def run_summary(entity_id: int) -> Response:
     return page([_wire.LatestValue(key=key, value=latest[key]) for key in keys if key in latest], next_cursor)
 
 
-def run_series(entity_id: int) -> Response:
+def run_series(entity_id: models.RunId) -> Response:
     """Every value a run logged under `key`, by step: a page sought from the `(step, id)` of the last value before it."""
     run, query = _run(entity_id), _Query.of_request()
     after, size = query.after(_ValueAfter), query.size(MAX_VALUES)
@@ -216,7 +216,7 @@ def run_series(entity_id: int) -> Response:
     return page(points, next_cursor)
 
 
-def run_artifacts(entity_id: int) -> Response:
+def run_artifacts(entity_id: models.RunId) -> Response:
     """A run's artifacts under `key`, without their bytes: those logged at a step by step, then those logged at none."""
     run, query = _run(entity_id), _Query.of_request()
     after, size = query.after(_ArtifactAfter), query.size(MAX_ARTIFACTS)

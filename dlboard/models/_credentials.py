@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Annotated, NamedTuple
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field, PlainSerializer, SecretStr
 
+from dlboard.models._ids import RunId
+
 if TYPE_CHECKING:
     from dlboard.models._user import User
 
@@ -47,7 +49,7 @@ class NewApiToken(BaseModel, frozen=True, extra="forbid"):
     expires_at: AwareDatetime | None = None
     """When the token stops working, or `None` for never."""
 
-    run_id: int | None = None
+    run_id: RunId | None = None
     """
     The one run a run token logs to, or `None` for a full token.
 

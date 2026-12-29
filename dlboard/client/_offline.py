@@ -194,7 +194,12 @@ class OfflineAPI:
         raise NotImplementedError(msg)
 
     def mark_run(
-        self, run_id: int, *, pin: models.PinColor | None = None, keep: bool = False, tags: Sequence[str] = ()
+        self,
+        run_id: int,
+        *,
+        pin: models.PinColor | None = None,
+        keep: bool = False,
+        tags: Sequence[str] = (),
     ) -> models.Run:
         self._append(run_id, _Mark(body=MarkRun(pin=pin, keep=keep, tags=list(tags))))
         return models.Run(id=run_id, experiment_id=0)
@@ -243,7 +248,7 @@ class OfflineAPI:
 
 
 class _RunSync(BaseModel, extra="forbid"):
-    run_id: int
+    run_id: models.RunId
     experiment_id: models.ExperimentId
     read: dict[str, int] = Field(default_factory=dict)
     """How far each segment was read, in bytes, by file name."""

@@ -184,7 +184,7 @@ class ArtifactInfo(BaseModel, frozen=True, extra="ignore"):
     key: str
     fname: str
     step: int | None
-    run_id: int
+    run_id: models.RunId
     created_at: AwareDatetime
     tags: dict[str, models.TagValue] = {}
 
@@ -202,7 +202,7 @@ class Identity(BaseModel, frozen=True, extra="ignore"):
     api_version: int = API_VERSION
     """The REST API major this server speaks. A client that doesn't recognize it should refuse to
     proceed rather than guess -- see `DLBoardLogger.__init__`."""
-    run_id: int | None = None
+    run_id: models.RunId | None = None
     """The one run the request's run token logs to, or `None` for any other credential (and from an older server)."""
     accepted_encodings: tuple[ContentEncoding, ...] = ()
     """The `Content-Encoding`s this server takes a request body in that this client knows; none from an older server."""
@@ -226,7 +226,7 @@ class RunToken(BaseModel, frozen=True, extra="ignore"):
     """
 
     token: str
-    run_id: int
+    run_id: models.RunId
     expires_at: AwareDatetime
 
 

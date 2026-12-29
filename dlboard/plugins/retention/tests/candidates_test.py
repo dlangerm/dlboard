@@ -37,7 +37,7 @@ def _slack(monkeypatch: pytest.MonkeyPatch, clock: Clock) -> None:
 class _Project(NamedTuple):
     id: int
     experiments: tuple[models.ExperimentId, models.ExperimentId]
-    log: Callable[..., list[int]]
+    log: Callable[..., list[models.RunId]]
     """`log(experiment_index, count, days_ago=..., status=...)`: runs, oldest first, a second apart."""
 
 
@@ -59,7 +59,7 @@ def _new_project(store: SQLStoreBase[Any]) -> _Project:
         *,
         days_ago: float = 0,
         status: RunStatus = RunStatus.FINISHED,
-    ) -> list[int]:
+    ) -> list[models.RunId]:
         start = pendulum.now("UTC") - pendulum.duration(days=days_ago)
         return [
             store.create_run(
@@ -77,7 +77,7 @@ def _new_project(store: SQLStoreBase[Any]) -> _Project:
 
 def _find(
     store: SQLStoreBase[Any], project: _Project, rule: RetentionRule, **experiments: RetentionRule
-) -> list[int]:
+) -> list[models.RunId]:
     """What `rule` says to delete, with the experiments' own rules by index (`e0=`, `e1=`)."""
     own = {project.experiments[int(name[1:])]: r for name, r in experiments.items()}
     return Candidates(store, RetentionSettings(), pendulum.now("UTC")).find(

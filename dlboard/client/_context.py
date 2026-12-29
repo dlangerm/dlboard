@@ -62,7 +62,7 @@ class Diff(BaseModel, frozen=True, extra="forbid"):
     tags: Mapping[str, TagValue] = Field(default_factory=lambda: {FILE_KIND_TAG: FileKind.DIFF.value})
 
     def to_artifact(
-        self, local_temp: Path, run_id: int, experiment_id: models.ExperimentId
+        self, local_temp: Path, run_id: models.RunId, experiment_id: models.ExperimentId
     ) -> tuple[NewArtifact, Path]:
         """Write the diff under `local_temp`, to upload."""
         path = local_temp / Path(self.key).name
@@ -186,7 +186,7 @@ def _cuda() -> tuple[list[str], str | None]:
 
 
 def collect(
-    run_id: int, experiment_id: models.ExperimentId, settings: ContextSettings
+    run_id: models.RunId, experiment_id: models.ExperimentId, settings: ContextSettings
 ) -> tuple[models.NewRunContext, Diff | None]:
     """What produced this run, as far as `settings` allows; plus its uncommitted changes, when there are some to log."""
     commit = _text(_git("rev-parse", "HEAD")) if settings.git else None

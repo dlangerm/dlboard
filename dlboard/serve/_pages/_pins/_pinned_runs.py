@@ -23,7 +23,7 @@ from dash.exceptions import PreventUpdate
 from pydantic import BeforeValidator, Field
 
 from dlboard._comma_separated import split_commas
-from dlboard.models import ExperimentId, PinColor
+from dlboard.models import ExperimentId, PinColor, RunId
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import DivId, StoreId, ValueId
@@ -349,7 +349,7 @@ class _Outputs(NamedTuple):
     notices: list[dict[str, Any]] | NoUpdate = no_update
     delete_opened: bool | NoUpdate = no_update
     delete_body: str | NoUpdate = no_update
-    delete_pending: list[int] | NoUpdate = no_update
+    delete_pending: list[RunId] | NoUpdate = no_update
     destination: str | NoUpdate = no_update
 
 

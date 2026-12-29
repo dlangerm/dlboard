@@ -168,7 +168,7 @@ def _message_table(text: str, parameters: TableChartSettings, context: models.Re
     )
 
 
-def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
+def _run_names(dataframe: pd.DataFrame) -> dict[models.RunId, str]:
     """Each run's display name, for the runs the dataframe carries one for."""
     if models.RUN_NAME_COLUMN not in dataframe.columns:
         return {}
@@ -176,7 +176,7 @@ def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
         subset=[models.MetricColumn.RUN_ID]
     )
     return {
-        int(run_id): str(name)
+        models.RunId(int(run_id)): str(name)
         for run_id, name in zip(named[models.MetricColumn.RUN_ID], named[models.RUN_NAME_COLUMN], strict=True)
     }
 
@@ -202,7 +202,7 @@ def _run_column() -> dict[str, Any]:
     }
 
 
-def _run_cells(run_id: int, names: dict[int, str]) -> dict[str, Any]:
+def _run_cells(run_id: models.RunId, names: dict[models.RunId, str]) -> dict[str, Any]:
     """What every row of a run carries: its name, swatch and row identity (the last is the caller's to refine)."""
     return {
         models.MetricColumn.RUN_ID: run_id,
@@ -278,7 +278,7 @@ def _artifact_cells(field: str, row: pd.Series[Any], key: str, source: _Source) 
     thumbnail = models.is_inlineable_artifact(name)
     label = _markdown_text(name)
     raw_tags = row.get(models.artifact_tags_column(key))
-    run_id, step = int(row[models.MetricColumn.RUN_ID]), row.get(models.MetricColumn.STEP)
+    run_id, step = models.RunId(int(row[models.MetricColumn.RUN_ID])), row.get(models.MetricColumn.STEP)
     picture = (
         _ShownPicture(
             href=url,
@@ -333,7 +333,7 @@ class _Source:
     context: models.RenderContext
     ordered: pd.DataFrame
     columns: _Columns
-    names: dict[int, str]
+    names: dict[models.RunId, str]
 
     def layer_keys(self, key: str) -> list[str]:
         """The overlays the dataframe has for the picture under `key`: the layers drawn over it wherever it is shown."""
@@ -435,7 +435,7 @@ def _render_by_group(source: _Source) -> html.Div:
         group = tuple(record[c] for c in by)
         rows[group] = {
             **record,
-            **_run_cells(int(record[models.MetricColumn.RUN_ID]), source.names),
+            **_run_cells(models.RunId(int(record[models.MetricColumn.RUN_ID])), source.names),
             _ROW_ID_FIELD: "/".join(map(str, group)),
         }
 
@@ -512,7 +512,7 @@ def _render_spread_by_run(source: _Source) -> html.Div:
     parameters, columns = source.parameters, source.columns
     by = [parameters.row_field, models.MetricColumn.RUN_ID]
 
-    def cell(run_id: int, field: str) -> str:
+    def cell(run_id: models.RunId, field: str) -> str:
         return f"{run_id}::{field}"
 
     rows: dict[Any, dict[str, Any]] = {}
@@ -520,7 +520,7 @@ def _render_spread_by_run(source: _Source) -> html.Div:
         value = record[parameters.row_field]
         row = rows.setdefault(value, {parameters.row_field: value, _ROW_ID_FIELD: str(value)})
         for metric in columns.metrics:
-            row[cell(int(record[models.MetricColumn.RUN_ID]), metric)] = record[metric]
+            row[cell(models.RunId(int(record[models.MetricColumn.RUN_ID])), metric)] = record[metric]
 
     thumbnails = False
     for key in columns.artifacts:
@@ -529,7 +529,7 @@ def _render_spread_by_run(source: _Source) -> html.Div:
             # A run's value of the row field is not an artifact's tags to compare: only its link is shown.
             found = _artifact_cells(field, artifact, key, source)
             if (row := rows.get(artifact[parameters.row_field])) is not None:
-                run_field = cell(int(artifact[models.MetricColumn.RUN_ID]), field)
+                run_field = cell(models.RunId(int(artifact[models.MetricColumn.RUN_ID])), field)
                 row[run_field] = found.cells[field]
                 row[f"{run_field}{_LINK_SUFFIX}"] = found.cells[f"{field}{_LINK_SUFFIX}"]
             thumbnails |= found.thumbnail
@@ -552,7 +552,9 @@ def _render_spread_by_run(source: _Source) -> html.Div:
             minWidth=100,
         )
     ]
-    for run_id in sorted({int(run_id) for run_id in source.ordered[models.MetricColumn.RUN_ID]}):
+    for run_id in sorted(
+        {models.RunId(int(run_id)) for run_id in source.ordered[models.MetricColumn.RUN_ID]}
+    ):
         leaves = [
             _grid.column_def(
                 cell(run_id, metric),
@@ -598,7 +600,10 @@ def _render_artifact_rows(source: _Source) -> html.Div:
         beside: list[dict[str, Any]] = _records(logged[beside_cols]) if beside_cols else [{}] * len(logged)
         for (_, artifact), values in zip(logged.iterrows(), beside, strict=True):
             found = _artifact_cells(_ARTIFACT_FIELD, artifact, key, source)
-            run_id, step = int(artifact[models.MetricColumn.RUN_ID]), int(artifact[models.MetricColumn.STEP])
+            run_id, step = (
+                models.RunId(int(artifact[models.MetricColumn.RUN_ID])),
+                int(artifact[models.MetricColumn.STEP]),
+            )
             rows.append(
                 {
                     **values,

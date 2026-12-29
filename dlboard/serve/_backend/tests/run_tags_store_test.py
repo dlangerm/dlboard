@@ -20,7 +20,7 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
     return request.param
 
 
-def _runs(store: SQLLiteStore, experiment_id: models.ExperimentId, count: int) -> list[int]:
+def _runs(store: SQLLiteStore, experiment_id: models.ExperimentId, count: int) -> list[models.RunId]:
     return [store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(count)]
 
 
@@ -45,7 +45,7 @@ def test_a_list_finds_the_runs_with_any_of_the_tags_it_is_filtered_to(
     store.tag_runs(frozenset({baseline}), frozenset({"baseline"}), admin)
     store.tag_runs(frozenset({ablation}), frozenset({"ablation"}), admin)
 
-    def tagged(*tags: str) -> set[int]:
+    def tagged(*tags: str) -> set[models.RunId]:
         return {run.id for run in store.get_runs(experiment_id, run_ids=None, tags=frozenset(tags))}
 
     assert tagged("Baseline") == {baseline}

@@ -13,6 +13,7 @@ import pendulum
 import pytest
 import sqlalchemy as sa
 
+from dlboard import models
 from dlboard._telemetry.traces import flush
 from dlboard.conftest import recorded_statements
 from dlboard.serve._custodian import NewWorkItem, Task, TaskContext, TaskMode, TaskOutcome
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
     from dlboard.conftest import Clock
+    from dlboard.models import RunId
     from dlboard.serve import SQLStoreBase
 
 
@@ -134,10 +136,10 @@ class _Die(BaseException):
 
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_a_task_thread_that_dies_is_started_again(store: SQLStoreBase[Any]) -> None:
-    runs: list[int] = []
+    runs: list[RunId] = []
 
     def run_once(_ctx: TaskContext) -> None:
-        runs.append(1)
+        runs.append(models.RunId(1))
         if len(runs) == 1:
             raise _Die
 
@@ -150,10 +152,10 @@ def test_a_task_thread_that_dies_is_started_again(store: SQLStoreBase[Any]) -> N
 def test_a_failed_run_is_recorded_and_the_task_runs_again_when_due(
     store: SQLStoreBase[Any], clock: Clock
 ) -> None:
-    runs: list[int] = []
+    runs: list[RunId] = []
 
     def run_once(_ctx: TaskContext) -> None:
-        runs.append(1)
+        runs.append(models.RunId(1))
         msg = "boom"
         raise ValueError(msg)
 

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, State
 
-from dlboard.models import ExperimentId, Run
+from dlboard.models import ExperimentId, Run, RunId
 from dlboard.serve import _constants as constants
 from dlboard.serve import get_data_store
 from dlboard.serve._pages._dataframe_helpers import run_display_name
@@ -43,7 +43,7 @@ def run_options(
         else ()
     )
     found = list({run.id: run for run in [*tagged, *named]}.values())[:RUN_PICKER_LIMIT]
-    kept = frozenset(int(value) for value in keep) - {run.id for run in found}
+    kept = frozenset(RunId(int(value)) for value in keep) - {run.id for run in found}
     picked = list(store.get_runs(experiment_id, limit=None, run_ids=kept)) if kept else list[Run]()
     listed = [*picked, *found]
     tags = store.run_tags(frozenset(run.id for run in listed))

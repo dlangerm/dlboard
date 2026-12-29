@@ -45,7 +45,7 @@ def _write(backend: BlobBackend, key: str, content: bytes, tmp_path: Path) -> An
     """Place `content` at `key` through the backend's own `write`, as if a prior upload had."""
     staged = tmp_path / "staged"
     staged.write_bytes(content)
-    ref = backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, key))
+    ref = backend.ref_for(blob_key(models.ExperimentId(1), models.RunId(1), "img", 0, key))
     backend.write(staged, ref)
     return ref
 
@@ -65,7 +65,9 @@ def test_delete_artifact_is_a_noop_for_a_blob_that_is_already_gone(
     blob_backend: BlobBackend, make_blob_store: MakeBlobStore
 ) -> None:
     store = make_blob_store(blob_backend, 1)
-    ref = blob_backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, "never-existed.png"))
+    ref = blob_backend.ref_for(
+        blob_key(models.ExperimentId(1), models.RunId(1), "img", 0, "never-existed.png")
+    )
 
     store.delete_artifact(ref)  # must not raise
 
@@ -107,7 +109,7 @@ def test_link_artifacts_rejects_a_ref_nothing_is_actually_stored_at(
     """A ref inside the store's own space that no blob was ever written to still isn't linkable."""
     store = make_blob_store(blob_backend, 10)
     new_artifact = models.NewArtifact(key="img", fname="missing.png", run_id=1, experiment_id=1, step=0)
-    ref = blob_backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, "missing.png"))
+    ref = blob_backend.ref_for(blob_key(models.ExperimentId(1), models.RunId(1), "img", 0, "missing.png"))
 
     with pytest.raises(models.UnservableArtifactRefError):
         store.link_artifacts([(new_artifact, ref)])
@@ -130,7 +132,8 @@ def test_read_artifact_reads_nothing_of_a_blob_that_is_gone(
 
     assert (
         store.read_artifact(
-            blob_backend.ref_for(blob_key(models.ExperimentId(1), 1, "d", 0, "gone.diff")), limit=10
+            blob_backend.ref_for(blob_key(models.ExperimentId(1), models.RunId(1), "d", 0, "gone.diff")),
+            limit=10,
         )
         is None
     )

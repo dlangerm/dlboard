@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from dlboard.models import FILE_KIND_TAG, ExperimentId, FileKind, NewArtifact, TagValue
+from dlboard.models import FILE_KIND_TAG, ExperimentId, FileKind, NewArtifact, RunId, TagValue
 
 
 class File(BaseModel, frozen=True, extra="forbid"):
@@ -32,7 +32,7 @@ class File(BaseModel, frozen=True, extra="forbid"):
     def to_artifact(
         self,
         local_temp: Path,  # noqa: ARG002
-        run_id: int,
+        run_id: RunId,
         experiment_id: ExperimentId,
     ) -> tuple[NewArtifact, Path]:
         """Pair this file's metadata with its path -- nothing is written under `local_temp`."""

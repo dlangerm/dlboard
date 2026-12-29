@@ -39,9 +39,9 @@ class DocumentSettings(BaseModel, frozen=True, extra="ignore", populate_by_name=
     every other key a page holds is left as it is.
     """
 
-    selected_runs: list[int] | None = None
+    selected_runs: list[models.RunId] | None = None
     """The run ids the run-comparison table has selected, which every panel fetches. `None` is the newest few (`shown_run_ids`)."""
-    excluded_runs: list[int] = Field(default_factory=list)
+    excluded_runs: list[models.RunId] = Field(default_factory=list)
     """The run ids a comparison hides (it draws its members but these), and which a view saved before `selected_runs` left out of the newest few."""
     description: str = ""
     """What a comparison is for, in its owner's words. An experiment has its own description, stored with it."""

@@ -44,7 +44,7 @@ def test_there_is_no_banner_without_a_focus_or_for_a_run_that_is_not_the_experim
     page = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
 
     assert focus_banner(store, page, Paging()) is None
-    assert focus_banner(store, page, Paging().with_focus(999_999)) is None
+    assert focus_banner(store, page, Paging().with_focus(models.RunId(999_999))) is None
 
 
 @pytest.mark.parametrize(
@@ -56,6 +56,6 @@ def test_there_is_no_banner_without_a_focus_or_for_a_run_that_is_not_the_experim
     ],
 )
 def test_a_link_to_an_experiment_keeps_its_view_and_run(
-    view_id: models.ViewId | None, run_id: int | None, expected: str
+    view_id: models.ViewId | None, run_id: models.RunId | None, expected: str
 ) -> None:
     assert experiment_href(models.ExperimentId(3), view_id=view_id, run_id=run_id) == expected

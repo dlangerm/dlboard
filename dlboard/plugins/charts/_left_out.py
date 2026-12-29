@@ -20,7 +20,7 @@ _NAMED: typing.Final = 8
 """How many of the runs it leaves out a chart names."""
 
 
-def _names(dataframe: pd.DataFrame, run_ids: Collection[int]) -> str:
+def _names(dataframe: pd.DataFrame, run_ids: Collection[models.RunId]) -> str:
     """The newest of `run_ids` by name, and how many more there are."""
     names = run_names(dataframe)
     named = ", ".join(names.get(run_id, f"Run {run_id}") for run_id in sorted(run_ids, reverse=True)[:_NAMED])
@@ -31,12 +31,14 @@ def _note(text: str, why: str) -> html.Span:
     return tooltip(dmc.Text(text, size="xs", c="orange"), label=why, multiline=True, width=320)
 
 
-def unread_runs(dataframe: pd.DataFrame, metric: str, x_col: str | None) -> set[int]:
+def unread_runs(dataframe: pd.DataFrame, metric: str, x_col: str | None) -> set[models.RunId]:
     """The runs with a value of `metric` to draw, had it been read, or what it is drawn against been (`left_out_column`)."""
 
-    def runs_with(*columns: str) -> set[int]:
+    def runs_with(*columns: str) -> set[models.RunId]:
         present = [column for column in columns if column in dataframe.columns]
-        return set[int](dataframe.loc[dataframe[present].notna().any(axis=1), models.MetricColumn.RUN_ID])
+        return set[models.RunId](
+            dataframe.loc[dataframe[present].notna().any(axis=1), models.MetricColumn.RUN_ID]
+        )
 
     unread = models.left_out_column(metric)
     if x_col is None or x_col in models.MetricColumn:
@@ -47,7 +49,7 @@ def unread_runs(dataframe: pd.DataFrame, metric: str, x_col: str | None) -> set[
 
 def left_out_note(
     dataframe: pd.DataFrame,
-    left_out: Collection[tuple[int, str]],
+    left_out: Collection[tuple[models.RunId, str]],
     drawn: int,
     *,
     unit: typing.Literal["runs", "lines", "bars"] = "runs",
@@ -93,7 +95,7 @@ def cut_note(
     """A note of how many of a chart's rows, bars or files are `shown`, given the run of each, naming the runs that have none; none if all are."""
     if shown.all():
         return []
-    whole = set(runs) - set(runs[shown])
+    whole = {models.RunId(run) for run in set(runs) - set(runs[shown])}
     others = f"Show fewer runs to see the others: {_names(dataframe, whole)}. " if whole else ""
     of_these = f"Sorting and filtering are of these {unit} alone. " if unit != "bars" else ""
     return [

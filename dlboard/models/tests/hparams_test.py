@@ -24,7 +24,9 @@ def test_from_raw_preserves_each_value_exactly_as_given(hparams: FlatHparamDict)
     numeric-looking string logged on purpose (or by an upstream bug, e.g. an unparsed argparse
     `Namespace`) stays a string.
     """
-    result = NewHyperParams.from_raw(run_id=1, experiment_id=models.ExperimentId(1), hparams=hparams)
+    result = NewHyperParams.from_raw(
+        run_id=models.RunId(1), experiment_id=models.ExperimentId(1), hparams=hparams
+    )
 
     assert result.hparams_dict == hparams
     for key, value in hparams.items():
@@ -52,7 +54,7 @@ def test_from_raw_rejects_non_flat_or_non_json_scalar_values(hparams: dict[str, 
     """
     with pytest.raises(ValidationError):
         NewHyperParams.from_raw(
-            run_id=1,
+            run_id=models.RunId(1),
             experiment_id=models.ExperimentId(1),
             hparams=hparams,  # pyrefly: ignore [bad-argument-type]
         )

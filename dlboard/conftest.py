@@ -541,7 +541,7 @@ def store(
             postgres.dispose()
 
 
-def seed_runs(store: SQLStoreBase[Any], runs: Iterable[models.NewRun]) -> list[int]:
+def seed_runs(store: SQLStoreBase[Any], runs: Iterable[models.NewRun]) -> list[models.RunId]:
     """
     Insert `runs` in one statement per thousand, returning their ids in order.
 
@@ -551,7 +551,7 @@ def seed_runs(store: SQLStoreBase[Any], runs: Iterable[models.NewRun]) -> list[i
     """
     table = store.tables[models.Run]
     rows = [_sql.row_values(run) for run in runs]
-    ids: list[int] = []
+    ids: list[models.RunId] = []
     with store._engine.begin() as conn:  # noqa: SLF001 -- the store has no bulk insert that returns the ids
         for start in range(0, len(rows), _SEED_CHUNK):
             chunk = [
@@ -676,7 +676,7 @@ class EntityChain(typing.NamedTuple):
 
     project_id: int
     experiment_id: models.ExperimentId
-    run_id: int
+    run_id: models.RunId
     artifact_id: int | None
 
 

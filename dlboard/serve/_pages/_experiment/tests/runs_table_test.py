@@ -31,11 +31,11 @@ def _plain_run_links(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("dlboard.serve._pages._experiment._focus.relative_path", str)
 
 
-def _run(run_id: int, name: str | None = None) -> Run:
+def _run(run_id: models.RunId, name: str | None = None) -> Run:
     return Run(id=run_id, experiment_id=1, name=name, created_at=_TS)
 
 
-def _fields(run_id: int, *, drawn: bool = False, focused: bool = False) -> dict[str, object]:
+def _fields(run_id: models.RunId, *, drawn: bool = False, focused: bool = False) -> dict[str, object]:
     """The fields every row of a running run has besides its id and name: how it is drawn, and where it links."""
     return {
         "_drawn": drawn,
@@ -55,57 +55,61 @@ def _listed(
     runs: list[Run],
     hparams: list[HyperParams] | None = None,
     *,
-    shown: frozenset[int] = frozenset(),
-    focus: int | None = None,
+    shown: frozenset[models.RunId] = frozenset(),
+    focus: models.RunId | None = None,
 ) -> run_table._Listed:
     selection = run_table._Selection(shown, chosen=False, focus=focus, newer_hidden=0)
     return run_table._Listed(runs, hparams or [], selection, None)
 
 
 def test_build_hparam_rows_merges_hparams_and_latest_metrics() -> None:
-    runs = [_run(1), _run(2)]
+    runs = [_run(models.RunId(1)), _run(models.RunId(2))]
     hparams_by_run = {
-        1: HyperParams(
+        models.RunId(1): HyperParams(
             id=1,
             run_id=1,
             experiment_id=1,
-            raw_hparams=NewHyperParams.from_raw(1, models.ExperimentId(1), {"lr": 0.1}).raw_hparams,
+            raw_hparams=NewHyperParams.from_raw(
+                models.RunId(1), models.ExperimentId(1), {"lr": 0.1}
+            ).raw_hparams,
         ),
-        2: HyperParams(
+        models.RunId(2): HyperParams(
             id=2,
             run_id=2,
             experiment_id=1,
-            raw_hparams=NewHyperParams.from_raw(2, models.ExperimentId(1), {"lr": 0.2}).raw_hparams,
+            raw_hparams=NewHyperParams.from_raw(
+                models.RunId(2), models.ExperimentId(1), {"lr": 0.2}
+            ).raw_hparams,
         ),
     }
-    latest_metrics = {1: {"loss": 0.5}}
+    latest_metrics = {models.RunId(1): {"loss": 0.5}}
 
     rows = run_table._build_hparam_rows(
         models.ExperimentId(1), _listed(runs), hparams_by_run, latest_metrics, {}
     )
 
     assert rows == [
-        {"run_id": 1, "run_name": "Run 1", **_fields(1), "lr": 0.1, "loss": 0.5},
-        {"run_id": 2, "run_name": "Run 2", **_fields(2), "lr": 0.2},
+        {"run_id": 1, "run_name": "Run 1", **_fields(models.RunId(1)), "lr": 0.1, "loss": 0.5},
+        {"run_id": 2, "run_name": "Run 2", **_fields(models.RunId(2)), "lr": 0.2},
     ]
 
 
 def test_build_hparam_rows_includes_runs_with_no_logged_hyperparameters() -> None:
     """A run that hasn't called `log_hyperparams` yet must still show up, not disappear."""
-    runs = [_run(1, name="baseline"), _run(2)]
+    runs = [_run(models.RunId(1), name="baseline"), _run(models.RunId(2))]
 
     rows = run_table._build_hparam_rows(
         models.ExperimentId(1), _listed(runs), hparams_by_run={}, latest_metrics={}, pins={}
     )
 
     assert rows == [
-        {"run_id": 1, "run_name": "baseline", **_fields(1)},
-        {"run_id": 2, "run_name": "Run 2", **_fields(2)},
+        {"run_id": 1, "run_name": "baseline", **_fields(models.RunId(1))},
+        {"run_id": 2, "run_name": "Run 2", **_fields(models.RunId(2))},
     ]
 
 
 def _log_a_metric(
-    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int, key: str, step: int = 0
+    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: models.RunId, key: str, step: int = 0
 ) -> None:
     store.log_metrics(
         [
@@ -221,7 +225,7 @@ def test_build_hparam_rows_shows_how_a_run_ended_and_how_long_it_took(
     status: models.RunStatus | None, ran_for_s: int | None, expected: tuple[str | None, int | None, str, str]
 ) -> None:
     ended_at = None if ran_for_s is None else _TS.add(seconds=ran_for_s)
-    run = _run(1).model_copy(update={"status": status, "ended_at": ended_at})
+    run = _run(models.RunId(1)).model_copy(update={"status": status, "ended_at": ended_at})
 
     (row,) = run_table._build_hparam_rows(
         models.ExperimentId(1), _listed([run]), hparams_by_run={}, latest_metrics={}, pins={}
@@ -232,7 +236,7 @@ def test_build_hparam_rows_shows_how_a_run_ended_and_how_long_it_took(
 
 def test_the_runs_table_redraws_when_a_run_finishes() -> None:
     """Its signature is what gates a redraw, so a status or end time has to be part of it."""
-    running = _run(1)
+    running = _run(models.RunId(1))
     finished = running.model_copy(
         update={"status": models.RunStatus.FINISHED, "ended_at": _TS.add(minutes=1)}
     )
@@ -247,22 +251,22 @@ def test_the_runs_table_redraws_when_a_run_finishes() -> None:
 def test_newer_hidden_counts_the_runs_logged_after_the_newest_one_a_selection_draws() -> None:
     """A selection made earlier leaves out every run logged after the newest it drew, and no others."""
     runs = [
-        _run(1).model_copy(update={"created_at": _TS.subtract(hours=3)}),
-        _run(2).model_copy(update={"created_at": _TS.subtract(hours=2)}),
-        _run(3).model_copy(update={"created_at": _TS.subtract(hours=1)}),
-        _run(4).model_copy(update={"created_at": _TS}),
+        _run(models.RunId(1)).model_copy(update={"created_at": _TS.subtract(hours=3)}),
+        _run(models.RunId(2)).model_copy(update={"created_at": _TS.subtract(hours=2)}),
+        _run(models.RunId(3)).model_copy(update={"created_at": _TS.subtract(hours=1)}),
+        _run(models.RunId(4)).model_copy(update={"created_at": _TS}),
     ]
 
-    assert run_table._newer_hidden(runs, frozenset({1, 2})) == 2
+    assert run_table._newer_hidden(runs, frozenset({models.RunId(1), models.RunId(2)})) == 2
     assert run_table._newer_hidden(runs, frozenset()) == 0
 
 
 def test_a_row_is_drawn_when_the_charts_draw_it_and_focused_when_the_page_is_opened_on_it() -> None:
-    runs = [_run(1), _run(2), _run(3)]
+    runs = [_run(models.RunId(1)), _run(models.RunId(2)), _run(models.RunId(3))]
 
     rows = run_table._build_hparam_rows(
         models.ExperimentId(1),
-        _listed(runs, shown=frozenset({2}), focus=2),
+        _listed(runs, shown=frozenset({models.RunId(2)}), focus=models.RunId(2)),
         hparams_by_run={},
         latest_metrics={},
         pins={},
@@ -277,12 +281,15 @@ def test_a_row_is_drawn_when_the_charts_draw_it_and_focused_when_the_page_is_ope
 
 def test_the_runs_table_redraws_when_the_page_is_opened_on_a_run_or_a_view() -> None:
     """A link to a run stays in the view the page is of, and the run it links to is part of what the table is drawn from."""
-    runs = [_run(1)]
+    runs = [_run(models.RunId(1))]
     plain = run_table._render_signature(models.ExperimentId(1), _listed(runs), [], {})
 
     assert (
         run_table._render_signature(
-            models.ExperimentId(1), _listed(runs, shown=frozenset({1}), focus=1), [], {}
+            models.ExperimentId(1),
+            _listed(runs, shown=frozenset({models.RunId(1)}), focus=models.RunId(1)),
+            [],
+            {},
         )
         != plain
     )
@@ -295,7 +302,11 @@ def test_the_runs_table_redraws_when_the_page_is_opened_on_a_run_or_a_view() -> 
 
 
 def test_drawing_changes_exactly_the_rows_whose_eye_changed_and_clears_a_focus() -> None:
-    update = run_table._drawn_rows(frozenset({1, 2}), frozenset({2, 3}), focus=1)
+    update = run_table._drawn_rows(
+        frozenset({models.RunId(1), models.RunId(2)}),
+        frozenset({models.RunId(2), models.RunId(3)}),
+        focus=models.RunId(1),
+    )
 
     assert {row.run_id: row.values for row in update.rows} == {
         1: {"_drawn": False, "_focused": False},
@@ -304,18 +315,22 @@ def test_drawing_changes_exactly_the_rows_whose_eye_changed_and_clears_a_focus()
 
 
 def test_a_pinned_runs_row_carries_the_colours_it_is_pinned_in() -> None:
-    pins = {2: [PinCell(color=PinColor.RED, css="red", who=["alice"], mine=False)]}
+    pins = {models.RunId(2): [PinCell(color=PinColor.RED, css="red", who=["alice"], mine=False)]}
 
     rows = run_table._build_hparam_rows(
-        models.ExperimentId(1), _listed([_run(1), _run(2)]), hparams_by_run={}, latest_metrics={}, pins=pins
+        models.ExperimentId(1),
+        _listed([_run(models.RunId(1)), _run(models.RunId(2))]),
+        hparams_by_run={},
+        latest_metrics={},
+        pins=pins,
     )
 
     assert [[pin["color"] for pin in row["_pins"]] for row in rows] == [[], ["red"]]
 
 
 def test_the_runs_table_finds_a_pin_someone_else_made_in_its_signature() -> None:
-    runs = [_run(1), _run(2)]
-    pinned = {2: [PinCell(color=PinColor.RED, css="red", who=["bob"], mine=False)]}
+    runs = [_run(models.RunId(1)), _run(models.RunId(2))]
+    pinned = {models.RunId(2): [PinCell(color=PinColor.RED, css="red", who=["bob"], mine=False)]}
 
     plain = run_table._render_signature(models.ExperimentId(1), _listed(runs), [], {})
 
@@ -346,7 +361,7 @@ def test_the_grid_is_drawn_again_only_for_a_change_of_its_columns_not_of_its_run
 
 
 def test_a_run_given_up_as_lost_says_its_process_likely_died() -> None:
-    run = _run(1).model_copy(
+    run = _run(models.RunId(1)).model_copy(
         update={
             "status": models.RunStatus.UNKNOWN,
             "ended_at": _TS.add(seconds=300),

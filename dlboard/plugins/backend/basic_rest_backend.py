@@ -102,7 +102,7 @@ def handle_create_run(store: DataStore[...], new: models.NewRun, actor: models.U
     return created
 
 
-def handle_finish_run(store: DataStore[...], run_id: int, finish: _wire.FinishRun) -> models.Run:
+def handle_finish_run(store: DataStore[...], run_id: models.RunId, finish: _wire.FinishRun) -> models.Run:
     """Record that run `run_id`'s client is done, as and when it reports. 404 as `handle_get_run`."""
     if store.get_run(run_id) is None:
         raise NotFound
@@ -112,7 +112,7 @@ def handle_finish_run(store: DataStore[...], run_id: int, finish: _wire.FinishRu
 
 
 def handle_mark_run(
-    store: DataStore[...], run_id: int, mark: _wire.MarkRun, actor: models.User
+    store: DataStore[...], run_id: models.RunId, mark: _wire.MarkRun, actor: models.User
 ) -> models.Run:
     """
     Keep, pin and/or tag run `run_id` as `actor`, and say how the run stands. 404 as `handle_get_run`.
@@ -130,7 +130,7 @@ def handle_mark_run(
     return handle_get_run(store, run_id)
 
 
-def handle_get_run(store: DataStore[...], run_id: int) -> models.Run:
+def handle_get_run(store: DataStore[...], run_id: models.RunId) -> models.Run:
     """An existing run, for a client attaching to it. 404 when it's missing, deleted or not visible to the caller."""
     run = store.get_run(run_id)
     if run is None:
@@ -195,12 +195,12 @@ def handle_restore_experiment(
     store.restore_experiment(experiment_id, actor)
 
 
-def handle_delete_run(store: DataStore[...], run_id: int, actor: models.User) -> None:
+def handle_delete_run(store: DataStore[...], run_id: models.RunId, actor: models.User) -> None:
     """Soft-delete a run, attributed to `actor`. Raises `PermissionError` without `Scope.RUN_DELETE`."""
     store.delete_run(run_id, actor)
 
 
-def handle_restore_run(store: DataStore[...], run_id: int, actor: models.User) -> None:
+def handle_restore_run(store: DataStore[...], run_id: models.RunId, actor: models.User) -> None:
     """Restore a soft-deleted run, attributed to `actor`. Raises `PermissionError` without `Scope.RESTORE`."""
     store.restore_run(run_id, actor)
 
@@ -272,24 +272,24 @@ def create_run() -> Response:
     return answer(handle_create_run(serve.get_data_store(), body(models.NewRun), serve.get_current_user()))
 
 
-def get_run(entity_id: int) -> Response:
+def get_run(entity_id: models.RunId) -> Response:
     """Look up an existing run by id."""
     return answer(handle_get_run(serve.get_data_store(), entity_id))
 
 
-def finish_run(entity_id: int) -> Response:
+def finish_run(entity_id: models.RunId) -> Response:
     """A run's client reports it is done (finished or failed)."""
     return answer(handle_finish_run(serve.get_data_store(), entity_id, body(_wire.FinishRun)))
 
 
-def mark_run(entity_id: int) -> Response:
+def mark_run(entity_id: models.RunId) -> Response:
     """A run's client pins and/or keeps it, as it is launched."""
     return answer(
         handle_mark_run(serve.get_data_store(), entity_id, body(_wire.MarkRun), serve.get_current_user())
     )
 
 
-def heartbeat(entity_id: int) -> Response:
+def heartbeat(entity_id: models.RunId) -> Response:
     """A run's client says it is alive, between batches. 404 for a run that is gone, as `handle_get_run`."""
     store = serve.get_data_store()
     if store.get_run(entity_id) is None:
@@ -298,7 +298,7 @@ def heartbeat(entity_id: int) -> Response:
     return answer()
 
 
-def run_token(entity_id: int) -> Response:
+def run_token(entity_id: models.RunId) -> Response:
     """A run token for run `entity_id`, as the request's user: for a job to log to the run with, and nothing else."""
     store = serve.get_data_store()
     if store.get_run(entity_id) is None:

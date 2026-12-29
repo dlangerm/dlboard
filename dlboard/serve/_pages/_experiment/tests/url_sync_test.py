@@ -17,6 +17,7 @@ from dlboard.serve._pages._experiment._run_compare import MAX_COMPARED_RUNS, Com
 
 if TYPE_CHECKING:
     from dlboard.conftest import ScriptPage
+    from dlboard.models import RunId
 
 _ONE_PAGE = settings(max_examples=50, suppress_health_check=[HealthCheck.function_scoped_fixture])
 
@@ -25,7 +26,7 @@ class _Modal(NamedTuple):
     """What the modal's inputs send the callback."""
 
     opened: bool
-    runs: list[int] | None
+    runs: list[RunId] | None
     mode: CompareMode
     search: str | None
     page: int | None

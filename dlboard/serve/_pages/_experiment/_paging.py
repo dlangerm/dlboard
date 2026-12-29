@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import pydantic
 
-from dlboard.models import NO_DATA_COLUMNS, RenderContext
+from dlboard.models import NO_DATA_COLUMNS, RenderContext, RunId
 from dlboard.serve._pages._experiment._page_model import default_tab, group_panels_by_tab
 from dlboard.serve._url import UrlState
 
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from dlboard import models
+
 
 PanelsPerPage = Literal[5, 10, 20, 50]
 ChartsPerPage = Literal[6, 12, 24, 48]
@@ -122,7 +123,7 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     )
     """The panels open, by name; `None` until the viewer opens or closes one, which opens just the first."""
 
-    focus: int | None = pydantic.Field(default=None, ge=1, alias="run")
+    focus: RunId | None = pydantic.Field(default=None, ge=RunId(1), alias="run")
     """
     The one run the charts draw instead of the view's, from a link to a run (`?run=`); `None` draws the view's own.
 
@@ -130,7 +131,7 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     what is drawn for you and no one else. A run that is not a live run of the experiment draws the view's as usual.
     """
 
-    hidden: Annotated[frozenset[int], pydantic.BeforeValidator(_load_json)] = pydantic.Field(
+    hidden: Annotated[frozenset[RunId], pydantic.BeforeValidator(_load_json)] = pydantic.Field(
         default_factory=frozenset
     )
     """
@@ -214,11 +215,11 @@ class Paging(UrlState, frozen=True, extra="ignore", populate_by_name=True):
         """A copy for a page that draws `runs` runs (at least one counts), which decides how many of a panel's charts fit a page."""
         return self.model_copy(update={"runs_drawn": max(runs, 1)})
 
-    def with_focus(self, run_id: int | None) -> Paging:
+    def with_focus(self, run_id: RunId | None) -> Paging:
         """A copy drawing just the run `run_id`, or the view's own runs for `None`."""
         return self.model_copy(update={"focus": run_id})
 
-    def with_hidden(self, run_ids: frozenset[int]) -> Paging:
+    def with_hidden(self, run_ids: frozenset[RunId]) -> Paging:
         """A copy with exactly `run_ids` hidden."""
         return self.model_copy(update={"hidden": run_ids})
 

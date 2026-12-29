@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.postgres
 
+_RUN = frozenset({models.RunId(1)})
+_RUNS = frozenset({models.RunId(1), models.RunId(2)})
 _SEEKS: dict[str, str | tuple[str, ...]] = {
     "UnderlyingMetricTableEntry": "(experiment_id, key, run_id, step)",
     "UnderlyingHistogramTableEntry": "(experiment_id, key, run_id, step)",
@@ -60,10 +62,10 @@ _READS: dict[str, Callable[[PostgresStore, models.ExperimentId], object]] = {
     ),
     "artifact_family_marks": lambda s, e: s.artifact_family_marks(e, frozenset({"im", "grad"}), run_ids=None),
     "fetch_series_bands": lambda s, e: s.fetch_series_bands(
-        e, [models.SeriesBandRead({"loss": ""}, frozenset({1}), 4)]
+        e, [models.SeriesBandRead({"loss": ""}, _RUN, 4)]
     ),
     "fetch_series_bands, every value": lambda s, e: s.fetch_series_bands(
-        e, [models.SeriesBandRead({"loss": ""}, frozenset({1}), 4, every_value=True)]
+        e, [models.SeriesBandRead({"loss": ""}, _RUN, 4, every_value=True)]
     ),
     "summarize_histogram_keys": lambda s, e: s.summarize_histogram_keys(e),
     "summarize_artifact_keys": lambda s, e: s.summarize_artifact_keys(e),
@@ -72,7 +74,7 @@ _READS: dict[str, Callable[[PostgresStore, models.ExperimentId], object]] = {
     "fetch_metrics, mean": lambda s, e: s.fetch_metrics(e, reduction=MetricReduction.MEAN, run_ids=None),
     "fetch_metrics": lambda s, e: s.fetch_metrics(e, run_ids=None),
     "fetch_metrics, some keys": lambda s, e: s.fetch_metrics(e, keys=frozenset({"loss"}), run_ids=None),
-    "fetch_histograms": lambda s, e: s.fetch_histograms(e, runs={"grad": {1}}, max_steps=10),
+    "fetch_histograms": lambda s, e: s.fetch_histograms(e, runs={"grad": _RUN}, max_steps=10),
     "fetch_artifacts": lambda s, e: list(s.fetch_artifacts(e, run_ids=None)),
     "fetch_artifacts, a window": lambda s, e: list(
         s.fetch_artifacts(e, keys=frozenset({"img"}), run_ids=None, steps=StepRange(0, 50))
@@ -88,7 +90,7 @@ _READS: dict[str, Callable[[PostgresStore, models.ExperimentId], object]] = {
         e, key_prefixes=frozenset({"im"}), run_ids=None
     ),
     "fetch_artifacts_at": lambda s, e: s.fetch_artifacts_at(
-        e, [models.ArtifactRead(frozenset({"img"}), frozenset({"im"}), {1: {0, 8, 16, 49}})]
+        e, [models.ArtifactRead(frozenset({"img"}), frozenset({"im"}), {models.RunId(1): {0, 8, 16, 49}})]
     ),
     "artifact_steps": lambda s, e: s.artifact_steps(e, keys=frozenset({"img"}), run_ids=None),
     "get_runs, the newest": lambda s, e: list(s.get_runs(e, limit=20, run_ids=None)),
@@ -113,18 +115,22 @@ _READS: dict[str, Callable[[PostgresStore, models.ExperimentId], object]] = {
         s.get_runs(e, limit=20, run_ids=None, before=(pendulum.now("UTC"), 10))
     ),
     "kept_runs": lambda s, e: s.kept_runs(e, run_ids=None),
-    "metric_series": lambda s, e: s.metric_series(e, run_id=1, key="loss", after=(5, 100), limit=100),
-    "artifact_series": lambda s, e: s.artifact_series(e, run_id=1, key="img", after=(5, 100), limit=100),
-    "artifact_series, of no step": lambda s, e: s.artifact_series(
-        e, run_id=1, key="img", after=(None, 100), limit=100
+    "metric_series": lambda s, e: s.metric_series(
+        e, run_id=models.RunId(1), key="loss", after=(5, 100), limit=100
     ),
-    "run_tags": lambda s, e: s.run_tags(frozenset({1, 2})),
+    "artifact_series": lambda s, e: s.artifact_series(
+        e, run_id=models.RunId(1), key="img", after=(5, 100), limit=100
+    ),
+    "artifact_series, of no step": lambda s, e: s.artifact_series(
+        e, run_id=models.RunId(1), key="img", after=(None, 100), limit=100
+    ),
+    "run_tags": lambda s, e: s.run_tags(_RUNS),
     "fetch_hyperparams": lambda s, e: list(s.fetch_hyperparams(e, run_ids=None)),
-    "fetch_hyperparams, some runs": lambda s, e: list(s.fetch_hyperparams(e, run_ids=frozenset({1, 2}))),
-    "fetch_run_contexts": lambda s, e: s.fetch_run_contexts(e, run_ids=frozenset({1, 2})),
+    "fetch_hyperparams, some runs": lambda s, e: list(s.fetch_hyperparams(e, run_ids=_RUNS)),
+    "fetch_run_contexts": lambda s, e: s.fetch_run_contexts(e, run_ids=_RUNS),
     "has_run_contexts": lambda s, e: s.has_run_contexts(e),
     "pins_of": lambda s, e: s.pins_of(e, run_ids=None),
-    "pins_of, some runs": lambda s, e: s.pins_of(e, run_ids=frozenset({1, 2})),
+    "pins_of, some runs": lambda s, e: s.pins_of(e, run_ids=_RUNS),
 }
 
 
@@ -251,7 +257,7 @@ def test_a_sliced_read_is_as_many_statements_however_many_series_it_is_of_and_ea
             for step in (*range(10), *([9] if run_number % 2 else []))
         )
 
-    def read(keys: frozenset[str], run_ids: frozenset[int] | None) -> list[Statement]:
+    def read(keys: frozenset[str], run_ids: frozenset[models.RunId] | None) -> list[Statement]:
         slicing = models.MetricSlicing(slices=2, averages=frozenset({models.SliceAverage(None, 0.6)}))
         statements = _recorded(
             store,

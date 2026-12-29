@@ -167,7 +167,7 @@ class _Kind(StrEnum):
     RUN = "run"
 
 
-def _mint(store: SQLLiteStore, owner: models.User, kind: _Kind, run_id: int) -> str:
+def _mint(store: SQLLiteStore, owner: models.User, kind: _Kind, run_id: models.RunId) -> str:
     match kind:
         case _Kind.LIVE:
             return _api_tokens.mint_api_token(store, owner, "ci")[1]

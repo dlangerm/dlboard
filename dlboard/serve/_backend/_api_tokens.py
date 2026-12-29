@@ -71,7 +71,7 @@ class Bearer:
     """Who a token authenticates as, and the one run it is bound to if it is a run token."""
 
     user: User
-    run_id: int | None
+    run_id: models.RunId | None
 
 
 def mint_api_token(
@@ -80,7 +80,7 @@ def mint_api_token(
     name: str,
     expires_at: AwareDatetime | None = None,
     *,
-    run_id: int | None = None,
+    run_id: models.RunId | None = None,
 ) -> tuple[models.ApiToken, str]:
     """Create a token for `user` (bound to `run_id`, if given), returning it with the only copy of its full secret."""
     token_id, secret = secrets.token_hex(_ID_BYTES), secrets.token_urlsafe(_SECRET_BYTES)
@@ -97,11 +97,11 @@ def mint_api_token(
     return token, f"{_prefix(run_id)}{token_id}_{secret}"
 
 
-def _prefix(run_id: int | None) -> str:
+def _prefix(run_id: models.RunId | None) -> str:
     return API_TOKEN_PREFIX if run_id is None else RUN_TOKEN_PREFIX
 
 
-def mint_run_token(store: DataStore[...], user: User, run_id: int) -> tuple[models.ApiToken, str]:
+def mint_run_token(store: DataStore[...], user: User, run_id: models.RunId) -> tuple[models.ApiToken, str]:
     """
     A token for `user` that logs to `run_id` alone, until it goes unused for `RunTokenSettings.lifetime_hours`.
 

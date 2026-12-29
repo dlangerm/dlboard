@@ -147,7 +147,7 @@ def test_handle_get_run_returns_a_live_run_and_404s_otherwise(
     store.delete_run(deleted.id, store.get_or_create_user(models.Principal.unverified("heidi")))
 
     assert backend.handle_get_run(store, run.id) == run
-    for missing in (deleted.id, run.id + 1000):
+    for missing in (deleted.id, models.RunId(run.id + 1000)):
         with pytest.raises(NotFound):
             backend.handle_get_run(store, missing)
 

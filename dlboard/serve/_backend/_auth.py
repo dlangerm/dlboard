@@ -207,7 +207,7 @@ def safe_next_path(next_path: str | None) -> str:
     return urlunsplit(("", "", target.path, target.query, ""))
 
 
-def bind_current_user(user: User, run_id: int | None = None) -> None:
+def bind_current_user(user: User, run_id: models.RunId | None = None) -> None:
     """
     Make `user` who `get_current_user()` resolves to for the rest of the in-flight request, on `flask.g`.
 
@@ -217,7 +217,7 @@ def bind_current_user(user: User, run_id: int | None = None) -> None:
     g.dlboard_run_scope = run_id
 
 
-def find_run_scope() -> int | None:
+def find_run_scope() -> models.RunId | None:
     """The one run the in-flight request may touch, if it came with a run token; `None` for any other credential."""
     return g.dlboard_run_scope if has_request_context() and hasattr(g, "dlboard_run_scope") else None
 

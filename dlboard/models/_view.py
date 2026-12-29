@@ -18,7 +18,7 @@ from dlboard._compat import StrEnum
 from dlboard._telemetry import Attributes, attribute
 from dlboard._telemetry.traces import SpanKind, TraceKey, span
 from dlboard.models._data_request import DataRequest
-from dlboard.models._ids import ExperimentId, ViewId
+from dlboard.models._ids import ExperimentId, RunId, ViewId
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -818,7 +818,7 @@ class PanelInstance(BaseModel, typing.Generic[_Dataframe, _Chart], frozen=True, 
 class NewPage(BaseModel, typing.Generic[_Dataframe, _Chart], frozen=True, extra="forbid"):
     """A page view model."""
 
-    run_id: int | None = None
+    run_id: RunId | None = None
     """Run ID for the experiment, could be none."""
 
     experiment_id: ExperimentId | None = None

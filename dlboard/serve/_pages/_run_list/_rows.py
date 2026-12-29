@@ -15,6 +15,7 @@ from dash import Input, Output
 from dash.dcc import Store
 from pydantic import BaseModel
 
+from dlboard.models import RunId
 from dlboard.serve import ClientsideScript
 from dlboard.serve._component_ids import PatternId
 from dlboard.serve._pages._run_list._ids import RunList
@@ -53,7 +54,7 @@ def row_updates_id(surface: RunListSurface) -> dict[str, str]:
 class RowUpdate(BaseModel, frozen=True, extra="forbid"):
     """A run's row, and the fields of it that changed: each key a row field, each value what it is now."""
 
-    run_id: int
+    run_id: RunId
     values: dict[str, Any]
 
 

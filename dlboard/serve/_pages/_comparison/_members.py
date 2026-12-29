@@ -101,8 +101,8 @@ def _rows(
     store: DataStore[...],
     runs: list[Run],
     page: page_model.BasicExperimentPage,
-    hidden: frozenset[int],
-    pins: Mapping[int, list[PinCell]],
+    hidden: frozenset[models.RunId],
+    pins: Mapping[models.RunId, list[PinCell]],
 ) -> list[dict[str, Any]]:
     """
     A row for each run, with the hyperparameters the page's Columns setting chose.
@@ -115,7 +115,7 @@ def _rows(
         if (experiment := store.get_experiment(experiment_id)) is not None
     }
     columns = page.document.hparam_columns
-    by_experiment: dict[models.ExperimentId, set[int]] = {}
+    by_experiment: dict[models.ExperimentId, set[models.RunId]] = {}
     for run in runs:
         by_experiment.setdefault(run.experiment_id, set()).add(run.id)
     hparams = {
@@ -124,7 +124,7 @@ def _rows(
         for h in (store.fetch_hyperparams(experiment_id, run_ids=frozenset(run_ids)) if columns else [])
     }
     # A column is a hyperparameter or the latest value of a metric, whichever the experiments it is of logged under its name.
-    latest: dict[int, dict[str, float]] = {}
+    latest: dict[models.RunId, dict[str, float]] = {}
     for experiment_id, run_ids in by_experiment.items():
         metric_columns = frozenset(columns) & frozenset(store.summarize_metric_keys(experiment_id))
         if metric_columns:
@@ -160,8 +160,8 @@ def _signature(rows: list[dict[str, Any]], offered: Sequence[object], *, can_edi
 def render_members(
     store: DataStore[...],
     page: page_model.BasicExperimentPage,
-    hidden: frozenset[int],
-    picked: frozenset[int],
+    hidden: frozenset[models.RunId],
+    picked: frozenset[models.RunId],
     *,
     prev_signature: str | None,
 ) -> Component | None:

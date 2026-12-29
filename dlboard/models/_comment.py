@@ -5,7 +5,7 @@ from __future__ import annotations
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
-from dlboard.models._ids import ExperimentId
+from dlboard.models._ids import ExperimentId, RunId
 
 
 class NewComment(BaseModel, frozen=True, extra="forbid"):
@@ -17,7 +17,7 @@ class NewComment(BaseModel, frozen=True, extra="forbid"):
     body: str = Field(min_length=1)
     """Plain text; shown as written (line breaks kept), never interpreted as markup."""
 
-    run_ids: list[int] = []
+    run_ids: list[RunId] = []
     """Runs this note is about, shown as chips in each run's chart color."""
 
     mentioned_user_ids: list[int] = []

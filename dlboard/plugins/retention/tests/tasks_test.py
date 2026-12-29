@@ -73,7 +73,7 @@ def admin(store: SQLStoreBase[Any]) -> models.User:
 
 def _project(
     store: SQLStoreBase[Any], admin: models.User, runs: int, rule: RetentionRule
-) -> tuple[int, list[int]]:
+) -> tuple[int, list[models.RunId]]:
     """A project held to `rule` (already in effect), with an experiment of `runs` finished runs, oldest first."""
     project_id = store.create_project(models.NewProject(name=f"p{runs}", description="")).id
     experiment_id = store.create_experiment(models.NewExperiment(project_id=project_id)).id
@@ -92,7 +92,7 @@ def _project(
     return project_id, run_ids
 
 
-def _live(store: SQLStoreBase[Any], run_ids: list[int]) -> list[int]:
+def _live(store: SQLStoreBase[Any], run_ids: list[models.RunId]) -> list[models.RunId]:
     return [run_id for run_id in run_ids if store.get_run(run_id) is not None]
 
 
@@ -203,9 +203,9 @@ def test_a_run_kept_after_a_check_found_it_is_not_deleted(
     """The statement that deletes decides: a read of the kept flag before it would be as stale as the check's own."""
     _, runs = _project(store, admin, 5, RunCount(max_runs=2))
     read = Candidates.read
-    kept: list[int] = []
+    kept: list[models.RunId] = []
 
-    def find_then_keep(self: Candidates, *args: Any, **kwargs: Any) -> list[int]:  # noqa: ANN401
+    def find_then_keep(self: Candidates, *args: Any, **kwargs: Any) -> list[models.RunId]:  # noqa: ANN401
         found = read(self, *args, **kwargs)
         if found and not kept:
             kept.append(found[0])

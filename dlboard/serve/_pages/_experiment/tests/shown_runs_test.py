@@ -117,7 +117,9 @@ def test_the_charts_of_an_experiment_of_many_runs_are_drawn_from_only_the_newest
     assert set(frames["p"].for_chart(panel.charts[0]).run_id) == {run.id for run in runs[-20:]}
 
 
-def _comparison(store: SQLLiteStore, project_id: int, run_ids: set[int]) -> page_model.BasicExperimentPage:
+def _comparison(
+    store: SQLLiteStore, project_id: int, run_ids: set[models.RunId]
+) -> page_model.BasicExperimentPage:
     comparison = store.create_comparison(
         page_model.BasicExperimentPage,
         models.NewPage[Any, Any](
@@ -182,10 +184,10 @@ def test_a_focus_draws_just_that_run_but_only_if_it_is_a_live_run_of_the_experim
     page = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
     own = frozenset({runs[1].id, runs[2].id})
 
-    def drawn(focus: int | None) -> frozenset[int]:
+    def drawn(focus: models.RunId | None) -> frozenset[models.RunId]:
         return shown_run_ids(store, experiment_id, page.document, focus)
 
     assert drawn(runs[1].id) == {runs[1].id}
     assert page_scope(store, page, focus=runs[2].id) == {experiment_id: {runs[2].id}}
     # A link to a run that is another experiment's, deleted, or not there at all draws what the view does.
-    assert [drawn(None), drawn(elsewhere.id), drawn(runs[0].id), drawn(999_999)] == [own] * 4
+    assert [drawn(None), drawn(elsewhere.id), drawn(runs[0].id), drawn(models.RunId(999_999))] == [own] * 4

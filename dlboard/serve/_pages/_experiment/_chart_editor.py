@@ -216,7 +216,7 @@ _KEPT_READS: Final = 8
 class _ReadKey:
     """What a read for one chart depends on: the data it asks for, of which runs, as of which write to each experiment."""
 
-    experiments: tuple[tuple[models.ExperimentId, int, frozenset[int]], ...]
+    experiments: tuple[tuple[models.ExperimentId, int, frozenset[models.RunId]], ...]
     """Each experiment drawn: its id, its revision, and the runs of it that are."""
     request: models.DataRequest
     page_size: int

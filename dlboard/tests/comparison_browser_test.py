@@ -42,14 +42,14 @@ def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
 class _Comparison(NamedTuple):
     id: models.ViewId
     project_id: int
-    run_ids: list[int]
+    run_ids: list[models.RunId]
 
 
 def _a_shared_comparison_of_two_experiments(name: str) -> _Comparison:
     """A project's "baseline" and "sweep", each with a run called "fluffy", compared in a loss chart by someone else."""
     store = get_system_data_store()
     project = store.create_project(models.NewProject(name=name, description=""))
-    run_ids: list[int] = []
+    run_ids: list[models.RunId] = []
     for offset, experiment_name in enumerate(("baseline", "sweep")):
         experiment = store.create_experiment(
             models.NewExperiment(project_id=project.id, name=experiment_name)

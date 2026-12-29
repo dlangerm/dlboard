@@ -38,7 +38,7 @@ _EXPERIMENTS = 5
 _PANELS = 4
 
 
-def _log(store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int, key: str) -> None:
+def _log(store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: models.RunId, key: str) -> None:
     store.log_metrics(
         [
             models.LoggedMetrics(
@@ -52,7 +52,7 @@ def _log(store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int, k
 def comparison(store: SQLLiteStore) -> page_model.BasicExperimentPage:
     """A comparison of a run of each of `_EXPERIMENTS` experiments, with `_PANELS` panels of a chart each."""
     project_id = store.create_project(models.NewProject(name="p", description="d")).id
-    runs: set[int] = set()
+    runs: set[models.RunId] = set()
     for _ in range(_EXPERIMENTS):
         experiment_id = store.create_experiment(models.NewExperiment(project_id=project_id)).id
         run = store.create_run(models.NewRun(experiment_id=experiment_id))

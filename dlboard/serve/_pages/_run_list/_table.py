@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any, Final
 
-from dlboard.models import MetricColumn
+from dlboard.models import MetricColumn, RunId
 from dlboard.serve import series_swatch_class
 from dlboard.serve._grid import Tooltips, grid
 from dlboard.serve._pages._run_list import _columns
@@ -56,7 +56,7 @@ def run_grid(  # noqa: PLR0913 -- a run list's columns, rows, selection and swat
     table_id: str,
     column_defs: list[dict[str, Any]],
     rows: list[dict[str, Any]],
-    picked: Collection[int],
+    picked: Collection[RunId],
     *,
     swatches: bool,
     values: Sequence[str] = (),

@@ -119,7 +119,7 @@ def warn_if_startup_was_slow(elapsed_sec: float) -> None:
 
 
 def _ship_artifacts(
-    api: RunAPI, experiment_id: models.ExperimentId, run_id: int, batch: list[Sequence[AnyArtifact]]
+    api: RunAPI, experiment_id: models.ExperimentId, run_id: models.RunId, batch: list[Sequence[AnyArtifact]]
 ) -> None:
     """Encode `batch` into a scratch dir that's deleted once it's shipped, then ship it."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -430,7 +430,7 @@ class _ShipTrace(Attributes):
 def _ship_in_span(
     kind: _ShipKind,
     experiment_id: models.ExperimentId,
-    run_id: int,
+    run_id: models.RunId,
     ship: Callable[[list[T]], None],
     batch: list[T],
 ) -> None:
@@ -448,7 +448,7 @@ def _start_worker(  # noqa: PLR0913 -- one shipper, fully described
     ship: Callable[[list[T]], None],
     *,
     experiment_id: models.ExperimentId,
-    run_id: int,
+    run_id: models.RunId,
     q_size: int,
     flush_size: int,
     receive: Callable[[_sample_windows.UntilParentGone[T]], Receiver[T | None]] = lambda queue: queue,
@@ -477,7 +477,7 @@ def _start_metrics_worker(  # noqa: PLR0913 -- as `_start_worker`
     windows_s: Mapping[SampledBy, float],
     *,
     experiment_id: models.ExperimentId,
-    run_id: int,
+    run_id: models.RunId,
     q_size: int,
     flush_size: int,
 ) -> _MetricsWorker:
@@ -534,7 +534,7 @@ class RunSettings(BaseModel, frozen=True, extra="forbid"):
 class LaunchEnv(BaseSettings):
     """What the environment a run is launched in says: a run to attach to, and this process's rank."""
 
-    dlboard_run_id: int | None = None
+    dlboard_run_id: models.RunId | None = None
     """An existing run to attach to instead of creating one -- see `init`'s `run_id`."""
     rank: int | None = None
     local_rank: int | None = None
@@ -618,7 +618,7 @@ def _place_run(  # noqa: PLR0913 -- where a run can be given to go, each once
     run_id: int | None,
     source: models.ExperimentSource,
     name: str | None,
-) -> tuple[models.ExperimentId, int, bool]:
+) -> tuple[models.ExperimentId, models.RunId, bool]:
     """
     The experiment and run a run logs to, and whether the run was created for it: a run token's, `run_id`, or a new one.
 
@@ -636,7 +636,7 @@ def _place_run(  # noqa: PLR0913 -- where a run can be given to go, each once
         if experiment_id not in (None, run.experiment_id):
             msg = f"run {run_id} belongs to experiment {run.experiment_id}, not {experiment_id}"
             raise ValueError(msg)
-        return run.experiment_id, run_id, False
+        return run.experiment_id, run.id, False
     if experiment_id is None:
         if project_id is None:
             msg = "a new run needs a project or an experiment to go in"
@@ -738,7 +738,7 @@ class _Shipping:
 
     api: RunAPI
     experiment_id: models.ExperimentId
-    run_id: int
+    run_id: models.RunId
     metrics: _MetricsShipper
     artifacts: _Shipper[Sequence[AnyArtifact]]
 
@@ -756,7 +756,7 @@ class Run:
     processes, and drops whatever it is asked to log, so one run is created per job, not per GPU.
     """
 
-    def __init__(self, shipping: _Shipping | None, *, run_id: int | None = None) -> None:
+    def __init__(self, shipping: _Shipping | None, *, run_id: models.RunId | None = None) -> None:
         """Use `init` (or `Run.start`); an inert run is `Run(None)`, with the `run_id` it would log to if known."""
         self._shipping = shipping
         self._inert_run_id = run_id
@@ -802,11 +802,11 @@ class Run:
         settings = settings or RunSettings()
         configure_client_logging()
         name_service(CLIENT_SERVICE_NAME)
-        in_experiment, run_id, created = _place_run(
+        in_experiment, of_run, created = _place_run(
             api, project_id=project_id, experiment_id=experiment_id, run_id=run_id, source=source, name=name
         )
         if pin is not None or keep or tags:
-            api.mark_run(run_id, pin=pin, keep=keep, tags=tags)
+            api.mark_run(of_run, pin=pin, keep=keep, tags=tags)
         startup_start = time.perf_counter()
         metrics = _MetricsShipper(
             _ShipKind.METRICS,
@@ -815,13 +815,13 @@ class Run:
                 api.log_metric_batch,
                 {by: settings.window_s(by) for by in SampledBy},
                 experiment_id=in_experiment,
-                run_id=run_id,
+                run_id=of_run,
                 q_size=settings.metrics_q_size,
                 flush_size=settings.metrics_q_flush_size,
             ),
         )
         ship_artifacts: Callable[[list[Sequence[AnyArtifact]]], None] = functools.partial(
-            _ship_artifacts, api, in_experiment, run_id
+            _ship_artifacts, api, in_experiment, of_run
         )
         artifacts: _Shipper[Sequence[AnyArtifact]] = _Shipper(
             _ShipKind.ARTIFACTS,
@@ -830,7 +830,7 @@ class Run:
                 _ShipKind.ARTIFACTS,
                 ship_artifacts,
                 experiment_id=in_experiment,
-                run_id=run_id,
+                run_id=of_run,
                 q_size=settings.artifact_q_size,
                 flush_size=settings.artifact_q_flush_size,
             ),
@@ -842,7 +842,7 @@ class Run:
                     "what is logged queues up until it does."
                 )
         warn_if_startup_was_slow(time.perf_counter() - startup_start)
-        started = cls(_Shipping(api, in_experiment, run_id, metrics, artifacts))
+        started = cls(_Shipping(api, in_experiment, of_run, metrics, artifacts))
         if created:  # a run attached to keeps the context it was started with
             started._record_context(settings.context)
         alive = weakref.ref(started)  # held weakly, so a run nothing uses any more is still collected
@@ -853,7 +853,7 @@ class Run:
             )
         )
         started._attach(ConsoleCapture.start(settings.console, functools.partial(_log_console, alive)))
-        started._attach(Heartbeat.start(functools.partial(api.heartbeat, run_id)))
+        started._attach(Heartbeat.start(functools.partial(api.heartbeat, of_run)))
         return started
 
     def _attach(self, helper: _Stops | None) -> None:
@@ -875,7 +875,7 @@ class Run:
             self.log_artifact([diff])
 
     @property
-    def run_id(self) -> int | None:
+    def run_id(self) -> models.RunId | None:
         """The run logged to -- hand it to other processes' `run_id=` (or `DLBOARD_RUN_ID`) to share the run."""
         return self._inert_run_id if self._shipping is None else self._shipping.run_id
 
@@ -1212,7 +1212,7 @@ def init(  # noqa: PLR0913 -- one keyword per thing a run is started with
     run_id = run_id if run_id is not None else env.dlboard_run_id
     if env.global_rank != 0:
         # Every rank runs this, and a get-or-create isn't safe to race: rank 0 alone resolves the names.
-        return Run(None, run_id=run_id)
+        return Run(None, run_id=None if run_id is None else models.RunId(run_id))
     api = connect(server_url)
     project_id, experiment_id = resolve_names(
         api, project, experiment, description=project_description, source=models.ExperimentSource.PYTHON

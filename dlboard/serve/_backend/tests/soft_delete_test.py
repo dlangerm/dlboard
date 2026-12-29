@@ -287,7 +287,7 @@ def test_delete_runs_refuses_a_bad_id_before_deleting_any(store: SQLLiteStore, a
     kept = store.create_run(models.NewRun(experiment_id=experiment_id)).id
 
     with pytest.raises(ValueError, match="does not exist or is already deleted"):
-        store.delete_runs(frozenset({first, second, 999_999}), admin)
+        store.delete_runs(frozenset({first, second, models.RunId(999_999)}), admin)
     assert {run.id for run in store.get_runs(experiment_id, run_ids=None)} == {first, second, kept}
 
     store.delete_runs(frozenset({first, second}), admin)
@@ -302,7 +302,7 @@ def test_delete_runs_refuses_a_bad_id_before_deleting_any(store: SQLLiteStore, a
 
 def _runs_with_artifacts(
     store: SQLLiteStore, experiment_id: models.ExperimentId, artifacts_per_run: list[int]
-) -> list[int]:
+) -> list[models.RunId]:
     """A run for each of `artifacts_per_run`, with that many artifacts logged for it: their ids."""
     runs = [store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in artifacts_per_run]
     store.log_artifact_refs(
@@ -322,7 +322,9 @@ def _runs_with_artifacts(
     return runs
 
 
-def _audited(store: SQLLiteStore, admin: models.User, runs: list[int]) -> dict[int, tuple[str, str, str]]:
+def _audited(
+    store: SQLLiteStore, admin: models.User, runs: list[models.RunId]
+) -> dict[int, tuple[str, str, str]]:
     """What the audit log says of each of `runs`: its action, entity type and details."""
     return {
         entry.entity_id: (entry.action, entry.entity_type, entry.details)

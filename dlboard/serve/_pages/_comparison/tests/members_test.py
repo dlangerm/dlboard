@@ -65,7 +65,7 @@ def test_the_list_is_drawn_again_when_what_is_hidden_changes_and_not_when_nothin
     page, (_, sweep) = _comparison_of_two_experiments(store)
     runs = store.comparison_runs(page.id)
 
-    def signature(hidden: frozenset[int]) -> str:
+    def signature(hidden: frozenset[models.RunId]) -> str:
         return members._signature(members._rows(store, runs, page, hidden, {}), [], can_edit=True)
 
     assert signature(frozenset()) == signature(frozenset())

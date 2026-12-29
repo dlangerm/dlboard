@@ -8,7 +8,7 @@ from typing import TypeAlias
 from pydantic import BaseModel, TypeAdapter
 from structlog.stdlib import get_logger
 
-from dlboard.models._ids import ExperimentId
+from dlboard.models._ids import ExperimentId, RunId
 
 _log = get_logger(__name__)
 
@@ -20,7 +20,7 @@ _flat_hparam_dict_adapter: TypeAdapter[FlatHparamDict] = TypeAdapter(FlatHparamD
 class NewHyperParams(BaseModel, frozen=True, extra="ignore"):
     """A new hyperparameter blob to store in the database. `extra="ignore"`: this crosses the wire -- see `dlboard._wire`."""
 
-    run_id: int
+    run_id: RunId
     """The run ID for this set of hyperparameters."""
 
     experiment_id: ExperimentId
@@ -30,7 +30,7 @@ class NewHyperParams(BaseModel, frozen=True, extra="ignore"):
     """The hyperparameters to store."""
 
     @classmethod
-    def from_raw(cls, run_id: int, experiment_id: ExperimentId, hparams: FlatHparamDict) -> NewHyperParams:
+    def from_raw(cls, run_id: RunId, experiment_id: ExperimentId, hparams: FlatHparamDict) -> NewHyperParams:
         """
         Create a new hyperparameter blob from a flat dict of JSON-scalar values.
 

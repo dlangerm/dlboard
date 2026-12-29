@@ -32,7 +32,7 @@ _NOISE = np.random.default_rng(0).normal(size=_LONG)
 
 def _drawn(
     store: SQLLiteStore, experiment_id: models.ExperimentId, *runs: np.ndarray, **settings: JsonValue
-) -> tuple[list[int], Component]:
+) -> tuple[list[models.RunId], Component]:
     """
     A chart of runs that each logged one of `runs`, a value a step (and an `lr` of 0.1), as its panel draws
     it.
@@ -58,7 +58,9 @@ def _drawn(
     return run_ids, chart.render(data.for_chart(chart), models.DEFAULT_RENDER_CONTEXT)
 
 
-def _line(drawn: Component, run_id: int, x_axis: str = "step", suffix: str = "") -> dict[float, float]:
+def _line(
+    drawn: Component, run_id: models.RunId, x_axis: str = "step", suffix: str = ""
+) -> dict[float, float]:
     """What a run's line is drawn through, by x."""
     chart, *_ = find_all_props(drawn, lambda props: "data" in props)
     return {row[x_axis]: row[f"{run_id}{suffix}"] for row in chart["data"] if f"{run_id}{suffix}" in row}

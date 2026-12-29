@@ -12,7 +12,7 @@ from structlog.stdlib import get_logger
 
 from dlboard._compat import StrEnum
 from dlboard.models._column_affixes import ARTIFACT_COLUMN_SUFFIXES, is_misread_artifact_key
-from dlboard.models._ids import ExperimentId
+from dlboard.models._ids import ExperimentId, RunId
 from dlboard.models._tag import TagValue
 
 if typing.TYPE_CHECKING:
@@ -203,7 +203,7 @@ class AnyArtifact(typing.Protocol):
         ...
 
     def to_artifact(
-        self, local_temp: Path, run_id: int, experiment_id: ExperimentId
+        self, local_temp: Path, run_id: RunId, experiment_id: ExperimentId
     ) -> tuple[NewArtifact, Path | AnyUrl]:
         """
         Convert this artifact to a `NewArtifact`, plus either a local file to upload or a ref to link.
@@ -237,7 +237,7 @@ class NewArtifact(BaseModel, frozen=True, extra="ignore"):
     tags: dict[str, TagValue] = {}
     """Tags for this artifact for use by anything consuming or displaying it."""
 
-    run_id: int
+    run_id: RunId
     """Run ID for this artifact."""
 
     experiment_id: ExperimentId
@@ -310,5 +310,5 @@ class ArtifactRead(typing.NamedTuple):
     keys: frozenset[str]
     key_prefixes: frozenset[str]
     """Every key that starts with one of these, too."""
-    steps: Mapping[int, Set[int]]
+    steps: Mapping[RunId, Set[int]]
     """The steps read of each run: its own, which another run's may not be among."""

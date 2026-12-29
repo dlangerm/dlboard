@@ -7,7 +7,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard._compat import StrEnum
-from dlboard.models._ids import ExperimentId
+from dlboard.models._ids import ExperimentId, RunId
 
 # coolname draws from the global `random` module by default. A script that seeds `random` (as
 # `pytorch_lightning.seed_everything` does) would then get the same run names every time, and naming a
@@ -67,7 +67,7 @@ class NewRun(BaseModel, frozen=True, extra="ignore"):
 class Run(NewRun, frozen=True, extra="ignore"):
     """A run stored in the database. `extra="ignore"`: this crosses the wire -- see `dlboard._wire`."""
 
-    id: int
+    id: RunId
     """The ID of the run."""
 
     ended_at: AwareDatetime | None = None

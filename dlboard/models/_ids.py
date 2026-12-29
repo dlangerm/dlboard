@@ -10,5 +10,8 @@ from typing import NewType
 ExperimentId = NewType("ExperimentId", int)
 """An experiment's id."""
 
+RunId = NewType("RunId", int)
+"""A run's id."""
+
 ViewId = NewType("ViewId", int)
 """The id of a stored page: a view of an experiment, the page its viewers share, or a comparison."""

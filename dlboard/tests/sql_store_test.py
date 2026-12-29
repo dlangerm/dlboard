@@ -157,7 +157,7 @@ def test_finishing_a_missing_or_deleted_run_raises(
     deleted = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.delete_run(deleted.id, store.get_or_create_user(models.Principal.unverified("alice")))
 
-    for run_id in (deleted.id, 999_999):
+    for run_id in (deleted.id, models.RunId(999_999)):
         with pytest.raises(ValueError, match=r"deleted|does not exist"):
             store.finish_run(run_id, models.RunStatus.FINISHED, pendulum.datetime(2026, 1, 1, tz="UTC"))
 
@@ -444,7 +444,7 @@ def test_fetches_are_of_the_runs_asked_for_and_of_every_run_when_none_are(
 )
 def test_get_or_create_page_requires_exactly_one_id(
     store: SQLLiteStore,
-    run_id: int | None,
+    run_id: models.RunId | None,
     experiment_id_: models.ExperimentId | None,
     project_id: int | None,
 ) -> None:
@@ -610,11 +610,15 @@ def test_experiment_revision_starts_at_zero(store: SQLLiteStore, experiment_id: 
     assert experiment.revision == 0
 
 
-def _mutate_via_create_run(store: SQLLiteStore, experiment_id: models.ExperimentId, _run_id: int) -> None:
+def _mutate_via_create_run(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, _run_id: models.RunId
+) -> None:
     store.create_run(models.NewRun(experiment_id=experiment_id))
 
 
-def _mutate_via_log_metrics(store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int) -> None:
+def _mutate_via_log_metrics(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: models.RunId
+) -> None:
     store.log_metrics(
         [
             models.LoggedMetrics(
@@ -624,12 +628,14 @@ def _mutate_via_log_metrics(store: SQLLiteStore, experiment_id: models.Experimen
     )
 
 
-def _mutate_via_log_hyperparams(store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int) -> None:
+def _mutate_via_log_hyperparams(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: models.RunId
+) -> None:
     store.log_hyperparams(models.NewHyperParams.from_raw(run_id, experiment_id, {"lr": 0.1}))
 
 
 def _mutate_via_log_artifact_refs(
-    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: models.RunId
 ) -> None:
     store.log_artifact_refs(
         [
@@ -640,7 +646,9 @@ def _mutate_via_log_artifact_refs(
     )
 
 
-def _mutate_via_finish_run(store: SQLLiteStore, _experiment_id: models.ExperimentId, run_id: int) -> None:
+def _mutate_via_finish_run(
+    store: SQLLiteStore, _experiment_id: models.ExperimentId, run_id: models.RunId
+) -> None:
     store.finish_run(run_id, models.RunStatus.FINISHED, _TS)
 
 
@@ -658,7 +666,9 @@ def _mutate_via_finish_run(store: SQLLiteStore, _experiment_id: models.Experimen
     ],
 )
 def test_mutation_bumps_experiment_revision_by_one(
-    store: SQLLiteStore, experiment_id: models.ExperimentId, mutate: Callable[[SQLLiteStore, int, int], None]
+    store: SQLLiteStore,
+    experiment_id: models.ExperimentId,
+    mutate: Callable[[SQLLiteStore, models.ExperimentId, models.RunId], None],
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     before = store.get_experiment(experiment_id)

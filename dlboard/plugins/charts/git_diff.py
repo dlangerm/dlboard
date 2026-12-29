@@ -151,7 +151,7 @@ class Shown(BaseModel, frozen=True, extra="forbid"):
     """The page on show, of which run's diff, and how a page is cut: all the server needs to draw it."""
 
     experiment_id: models.ExperimentId
-    run_id: int
+    run_id: models.RunId
     key: str
     page: int = Field(default=1, ge=1)
     files_per_page: int
@@ -168,17 +168,20 @@ class _PageId(TriggeredId, frozen=True, extra="forbid"):
     way: _PageWay
 
 
-def _runs(dataframe: pd.DataFrame, key: str) -> dict[int, tuple[int, str]]:
+def _runs(dataframe: pd.DataFrame, key: str) -> dict[models.RunId, tuple[models.ExperimentId, str]]:
     """The runs that logged a diff under `key`, newest first, each with its experiment and its name."""
     url_column = models.artifact_column(key)
     if dataframe.empty or url_column not in dataframe.columns:
         return {}
     logged = dataframe[dataframe[url_column].notna()].drop_duplicates(models.MetricColumn.RUN_ID)
-    found: dict[int, tuple[int, str]] = {}
+    found: dict[models.RunId, tuple[models.ExperimentId, str]] = {}
     for row in logged.to_dict("records"):
-        run = int(row[models.MetricColumn.RUN_ID])
+        run = models.RunId(int(row[models.MetricColumn.RUN_ID]))
         name = row.get(models.RUN_NAME_COLUMN)
-        found[run] = (int(row[models.EXPERIMENT_COLUMN]), name if isinstance(name, str) else f"Run {run}")
+        found[run] = (
+            models.ExperimentId(int(row[models.EXPERIMENT_COLUMN])),
+            name if isinstance(name, str) else f"Run {run}",
+        )
     return {run: found[run] for run in sorted(found, reverse=True)}
 
 
@@ -361,7 +364,7 @@ def plug(app: dash.Dash) -> None:
         on_show = Shown.model_validate(shown)
         if run is None or int(run) == on_show.run_id:
             raise PreventUpdate
-        return on_show.model_copy(update={"run_id": int(run), "page": 1}).model_dump()
+        return on_show.model_copy(update={"run_id": models.RunId(int(run)), "page": 1}).model_dump()
 
     @app.callback(
         dash.Output({"type": _SHOWN, "instance": dash.MATCH}, "data", allow_duplicate=True),

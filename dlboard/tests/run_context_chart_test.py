@@ -20,7 +20,7 @@ RunContextChart.register(allow_override=True)
 
 def _run(
     store: SQLLiteStore, experiment_id: models.ExperimentId, commit: str | None, *, diff: bool = False
-) -> int:
+) -> models.RunId:
     """A run named for its commit, which recorded a context (with `commit`, unless `None`) and, if `diff`, its changes."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id, name=commit or "none"))
     if commit is not None:
@@ -54,7 +54,7 @@ def _run(
 def _render(
     store: SQLLiteStore,
     experiment_id: models.ExperimentId,
-    run_ids: set[int],
+    run_ids: set[models.RunId],
     **settings: Any,  # noqa: ANN401
 ) -> list[Any]:
     """The chart's parts, drawn from what its panel reads of `run_ids`: the table (or what it says instead), then links."""

@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
     from dash.development.base_component import Component
 
-    from dlboard.models import DataStore
+    from dlboard.models import DataStore, RunId
     from dlboard.serve._pages._run_list._ids import RunListSurface
     from dlboard.serve._pages._run_list._model import RunActionRequest
 
@@ -38,7 +38,7 @@ def mark_runs(request: RunActionRequest, grid: str) -> Patched:
     runs = f"{count} run{'s' if count != 1 else ''}"
     tag = frozenset({request.tag} if request.tag is not None else ())
     act: Callable[[], None]
-    values: Callable[[], dict[int, dict[str, Any]]]
+    values: Callable[[], dict[RunId, dict[str, Any]]]
     match request.action:
         case RunAction.KEEP | RunAction.RELEASE:
             kept = request.action is RunAction.KEEP
@@ -54,7 +54,7 @@ def mark_runs(request: RunActionRequest, grid: str) -> Patched:
                 else "Only an owner of the project releases a kept run."
             )
 
-            def values() -> dict[int, dict[str, Any]]:
+            def values() -> dict[RunId, dict[str, Any]]:
                 return {run: {KEPT_FIELD: kept} for run in request.run_ids}
 
         case RunAction.TAG | RunAction.UNTAG:
@@ -66,7 +66,7 @@ def mark_runs(request: RunActionRequest, grid: str) -> Patched:
                 done = (f"Took {request.tag!r} off {runs}", "Shared with everyone in the project.")
             refused = "Tagging a run is an editor's to do."
 
-            def values() -> dict[int, dict[str, Any]]:
+            def values() -> dict[RunId, dict[str, Any]]:
                 tags = store.run_tags(request.run_ids)
                 return {run: {TAGS_FIELD: tags.get(run, [])} for run in request.run_ids}
 

@@ -17,7 +17,7 @@ import zlib
 import numpy as np
 import pandas as pd
 
-from dlboard.models import MetricColumn, hparam_column
+from dlboard.models import MetricColumn, RunId, hparam_column
 from dlboard.serve import SeriesDash, series_color, series_dash
 from dlboard.serve._series import SERIES_SLOTS
 
@@ -26,13 +26,13 @@ _NONE: typing.Final = "(none)"
 _BAND_OPACITY: typing.Final = 0.15
 
 
-def groups_of(dataframe: pd.DataFrame, key: str) -> dict[int, str]:
+def groups_of(dataframe: pd.DataFrame, key: str) -> dict[RunId, str]:
     """Each run's group: its value of hyperparameter `key`, as it reads, or `_NONE`."""
     column = hparam_column(key)
     runs = dataframe.drop_duplicates(MetricColumn.RUN_ID)
     values = runs[column] if column in runs.columns else pd.Series(None, index=runs.index, dtype=object)
     return {
-        int(run): _NONE if pd.isna(value) else str(value)
+        RunId(int(run)): _NONE if pd.isna(value) else str(value)
         for run, value in zip(runs[MetricColumn.RUN_ID], values, strict=True)
     }
 
@@ -103,7 +103,7 @@ class RunValues(typing.NamedTuple):
 
 
 def grouped_traces(
-    values: RunValues, x_axis: str, groups: dict[int, str], key: str, max_groups: int
+    values: RunValues, x_axis: str, groups: dict[RunId, str], key: str, max_groups: int
 ) -> tuple[list[dict[str, typing.Any]], int]:
     """
     Plotly traces of each group's band and mean over its runs' `values`, and how many groups were left out.

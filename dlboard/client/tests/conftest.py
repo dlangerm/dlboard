@@ -43,7 +43,7 @@ class FakeAPI:
         return self.samplers[-1]
 
     def collect(
-        self, run_id: int, experiment_id: models.ExperimentId, settings: ContextSettings
+        self, run_id: models.RunId, experiment_id: models.ExperimentId, settings: ContextSettings
     ) -> tuple[models.NewRunContext, Diff | None]:
         """Stands in for `_context.collect`: no git, no package listing, in a unit test."""
         del settings
@@ -51,7 +51,7 @@ class FakeAPI:
             run_id=run_id, experiment_id=experiment_id, hostname="test-host"
         ), self.diff
 
-    def heartbeat(self, run_id: int) -> bool:
+    def heartbeat(self, run_id: models.RunId) -> bool:
         """Only bound into each run's heartbeat thread, which waits a minute before its first: never called."""
         del run_id
         return True
@@ -84,11 +84,11 @@ class FakeAPI:
         )
         return models.Experiment(id=2, project_id=new_experiment.project_id, name="new")
 
-    def get_run(self, run_id: int) -> models.Run:
+    def get_run(self, run_id: models.RunId) -> models.Run:
         self.calls.append(("get_run", (run_id,), {}))
         return models.Run(id=run_id, experiment_id=2)
 
-    def finish_run(self, run_id: int, status: models.RunStatus) -> None:
+    def finish_run(self, run_id: models.RunId, status: models.RunStatus) -> None:
         self.calls.append(("finish_run", (run_id, status), {}))
         if self.finish_error is not None:
             raise self.finish_error
@@ -98,7 +98,12 @@ class FakeAPI:
         return models.Run(id=99, experiment_id=new_run.experiment_id, name=new_run.name)
 
     def mark_run(
-        self, run_id: int, *, pin: models.PinColor | None = None, keep: bool = False, tags: Sequence[str] = ()
+        self,
+        run_id: models.RunId,
+        *,
+        pin: models.PinColor | None = None,
+        keep: bool = False,
+        tags: Sequence[str] = (),
     ) -> models.Run:
         self.calls.append(("mark_run", (run_id,), {"pin": pin, "keep": keep, "tags": list(tags)}))
         return models.Run(id=run_id, experiment_id=2)

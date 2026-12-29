@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from dash import Dash
     from dash.development.base_component import Component
 
+    from dlboard.models import RunId
     from dlboard.serve._pages._run_list._ids import RunList, RunListSurface
 
 
@@ -84,10 +85,10 @@ class Asked(NamedTuple):
 
     opened: bool
     body: str
-    pending: list[int]
+    pending: list[RunId]
 
 
-def ask_to_delete(run_ids: frozenset[int]) -> Asked:
+def ask_to_delete(run_ids: frozenset[RunId]) -> Asked:
     """Ask before deleting `run_ids`, saying how many."""
     count = len(run_ids)
     these, they, them = ("this run", "It", "it") if count == 1 else (f"these {count} runs", "They", "them")
@@ -139,7 +140,7 @@ def register_delete(app: Dash, surface: RunListSurface, *, notify: str) -> None:
         State(_pending(surface), "data"),
         prevent_initial_call=True,
     )
-    def confirm_delete(confirmed: int | None, run_ids: list[int] | None) -> tuple[bool, Any, Any]:
+    def confirm_delete(confirmed: int | None, run_ids: list[RunId] | None) -> tuple[bool, Any, Any]:
         if not confirmed or not run_ids:
             raise PreventUpdate
         try:

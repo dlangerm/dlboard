@@ -6,6 +6,7 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
+from dlboard import models
 from dlboard.models import ArtifactWindow, StepRange, WindowAt, steps_around, thinned
 
 
@@ -41,9 +42,9 @@ def test_the_steps_kept_stay_put_as_a_run_logs_more() -> None:
     ids=["the-first-steps-of-any-run", "each-runs-latest", "each-run-thinned"],
 )
 def test_a_window_reads_the_steps_it_says_of_the_ones_each_run_logged(
-    window: ArtifactWindow, selected: dict[int, set[int]]
+    window: ArtifactWindow, selected: dict[models.RunId, set[int]]
 ) -> None:
-    assert window.selected({1: [0, 10, 20, 30], 2: [5, 15, 25]}) == selected
+    assert window.selected({models.RunId(1): [0, 10, 20, 30], models.RunId(2): [5, 15, 25]}) == selected
 
 
 def _shown_at(steps: list[int], slider: int) -> int:
@@ -60,7 +61,7 @@ def _shown_at(steps: list[int], slider: int) -> int:
     length=st.integers(0, 10),
 )
 def test_a_window_reads_exactly_each_runs_step_that_a_slider_in_it_shows(
-    logged: dict[int, list[int]], first: int, length: int
+    logged: dict[models.RunId, list[int]], first: int, length: int
 ) -> None:
     span = StepRange(first, first + length)
 

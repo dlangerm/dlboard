@@ -14,6 +14,7 @@ from dlboard.models._metric import MetricReductions
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
+    from dlboard.models._ids import RunId
     from dlboard.models._panel_frame import SeriesBandRequest
 
 EVERY_KEY: typing.Final = frozenset({"*"})
@@ -56,14 +57,14 @@ def opening_span(logged: Iterable[int], steps: int) -> StepRange | None:
     return StepRange(every[0], every[min(steps, len(every)) - 1]) if every else None
 
 
-def steps_around(logged: Mapping[int, Sequence[int]], span: StepRange) -> dict[int, set[int]]:
+def steps_around(logged: Mapping[RunId, Sequence[int]], span: StepRange) -> dict[RunId, set[int]]:
     """
     The steps of each run of `logged` (in order, by run) whose artifact a slider anywhere in `span` shows.
 
     A run shows its latest step at or before the slider, or its first while it has none: so its own steps in `span`, and
     the one it shows at the start of it, which a run that logs less often than the others has before `span`.
     """
-    around: dict[int, set[int]] = {}
+    around: dict[RunId, set[int]] = {}
     for run, steps in logged.items():
         if steps:
             after = bisect.bisect_right(steps, span.first)
@@ -96,7 +97,7 @@ class ArtifactWindow:
         """Whether a run's first and last step are all the window needs of the steps logged."""
         return self.at in {WindowAt.LATEST, WindowAt.EARLIEST}
 
-    def selected(self, logged: dict[int, list[int]]) -> dict[int, set[int]]:
+    def selected(self, logged: dict[RunId, list[int]]) -> dict[RunId, set[int]]:
         """The steps of each run the window reads, of the ones each `logged` (in order, by run)."""
         match self.at:
             case WindowAt.FIRST:

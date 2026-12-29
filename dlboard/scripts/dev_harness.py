@@ -158,7 +158,7 @@ class SeedResult:
 
     project_id: int
     experiment_id: models.ExperimentId
-    run_ids: list[int]
+    run_ids: list[models.RunId]
     metric_rows: int
     ingest_seconds: float
     rows_per_second: int
@@ -167,7 +167,7 @@ class SeedResult:
 
 
 def _metric_batch(
-    *, experiment_id: models.ExperimentId, run_id: int, keys: list[str], steps: range
+    *, experiment_id: models.ExperimentId, run_id: models.RunId, keys: list[str], steps: range
 ) -> list[models.LoggedMetrics]:
     """`steps` of one run, every key of `keys` logged at each one, as one upload."""
     return [
@@ -230,7 +230,7 @@ def seed(  # noqa: PLR0913
     exp = api.get_or_create_experiment(proj.id, name=experiment)
     keys = [key_template.format(i=i) for i in range(metric_keys)]
 
-    run_ids: list[int] = []
+    run_ids: list[models.RunId] = []
     metric_rows = 0
     ingest_seconds = 0.0
     upload_bytes = 0

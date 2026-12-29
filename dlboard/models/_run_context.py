@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Annotated, Final
 from pydantic import BaseModel, Field, StringConstraints
 
 from dlboard._compat import StrEnum
-from dlboard.models._ids import ExperimentId
+from dlboard.models._ids import ExperimentId, RunId
 
 if TYPE_CHECKING:
     from dlboard.models._hparams import FlatHparamDict
@@ -45,7 +45,7 @@ class NewRunContext(BaseModel, frozen=True, extra="ignore"):
     was not told to leave out. A run keeps the first context recorded for it.
     """
 
-    run_id: int
+    run_id: RunId
     experiment_id: ExperimentId
 
     git_commit: str | None = Field(default=None, max_length=_MAX_TEXT)

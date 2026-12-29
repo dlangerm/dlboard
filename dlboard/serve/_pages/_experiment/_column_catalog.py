@@ -21,7 +21,7 @@ if typing.TYPE_CHECKING:
     from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 
 
-type _CatalogKey = tuple[int, int, frozenset[int]]
+type _CatalogKey = tuple[models.ExperimentId, int, frozenset[models.RunId]]
 """An experiment's id, its `revision`, and the runs of it a comparison holds: what its catalog was read from."""
 
 COMPARISON_CATALOGS: AppSlot[KeptReads[_CatalogKey, ColumnCatalog]] = AppSlot("comparison column catalogs")
@@ -47,7 +47,9 @@ def first_matches(names: Iterable[str], search: str, limit: int = KEY_PICKER_LIM
 
 
 def summary_hparam_keys(
-    store: models.DataStore[...], experiment_id: models.ExperimentId, runs: frozenset[int] | None = None
+    store: models.DataStore[...],
+    experiment_id: models.ExperimentId,
+    runs: frozenset[models.RunId] | None = None,
 ) -> list[str]:
     """
     The hyperparameter keys a picker offers: those of the newest `models.SUMMARY_RUNS` runs, the same bound as the metric keys'.
@@ -91,7 +93,7 @@ class ColumnCatalog:
         cls,
         store: models.DataStore[...],
         experiment_id: models.ExperimentId,
-        runs: frozenset[int] | None = None,
+        runs: frozenset[models.RunId] | None = None,
     ) -> ColumnCatalog:
         """
         An experiment's names; its hyperparameter keys those of `runs` alone, if given (see `summary_hparam_keys`).
@@ -119,7 +121,7 @@ class ColumnCatalog:
 
     @classmethod
     def of_comparison_part(
-        cls, store: models.DataStore[...], experiment_id: models.ExperimentId, runs: frozenset[int]
+        cls, store: models.DataStore[...], experiment_id: models.ExperimentId, runs: frozenset[models.RunId]
     ) -> ColumnCatalog:
         """
         What `load` gives for `runs` of an experiment, kept until a write to the experiment, which bumps its `revision`.

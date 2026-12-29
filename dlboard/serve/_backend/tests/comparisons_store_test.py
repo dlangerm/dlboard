@@ -26,8 +26,8 @@ class _World(NamedTuple):
     """An experiment of `alpha` and `beta`."""
     second: models.ExperimentId
     """An experiment of `gamma`."""
-    run: dict[str, int]
-    foreign: int
+    run: dict[str, models.RunId]
+    foreign: models.RunId
     """A run of another project, which no comparison here can hold."""
     alice: int
     bob: int
@@ -55,7 +55,7 @@ def world(store: SQLLiteStore, admin: models.User) -> _World:
 def _comparison(
     store: SQLLiteStore,
     w: _World,
-    runs: set[int],
+    runs: set[models.RunId],
     *,
     owner: int | None = None,
     name: str = "mine",
@@ -94,7 +94,7 @@ def test_adding_says_how_many_runs_were_new_and_removing_ignores_what_is_not_a_m
 ) -> None:
     page = _comparison(store, world, {world.run["alpha"]})
 
-    def add(*runs: int) -> int:
+    def add(*runs: models.RunId) -> int:
         return store.add_comparison_runs(page.id, frozenset(runs), added_by=world.bob)
 
     assert add(world.run["alpha"], world.run["beta"], world.foreign) == 1

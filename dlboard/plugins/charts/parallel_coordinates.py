@@ -164,7 +164,11 @@ class ParallelCoordinatesChart(
         hover = ParallelCoordinatesHover(
             metric=parameters.metric,
             runs=[
-                _LineRun(name=names.get(int(run), f"Run {run}"), color=series_color(int(run)), value=value)
+                _LineRun(
+                    name=names.get(models.RunId(int(run)), f"Run {run}"),
+                    color=series_color(int(run)),
+                    value=value,
+                )
                 for run, value in zip(runs[models.MetricColumn.RUN_ID], runs[metric], strict=True)
             ],
         )

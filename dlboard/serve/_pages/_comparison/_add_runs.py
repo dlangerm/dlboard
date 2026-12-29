@@ -16,7 +16,7 @@ import dash_mantine_components as dmc
 from dash import Dash, Input, NoUpdate, Output, State, no_update
 from dash.exceptions import PreventUpdate
 
-from dlboard.models import ExperimentId, PinColor
+from dlboard.models import ExperimentId, PinColor, RunId
 from dlboard.serve import ClientsideScript, get_current_user, get_data_store
 from dlboard.serve import _constants as constants
 from dlboard.serve._backend._comparison_settings import ComparisonSettings
@@ -147,7 +147,7 @@ class _Add(CallbackStates):
 
 class _AddPicked(CallbackStates):
     clicks: Annotated[int | None, Input(ADD_PICKED_ID, "n_clicks")]
-    runs: Annotated[list[int], State(RUNS_ID, "value")]
+    runs: Annotated[list[RunId], State(RUNS_ID, "value")]
     page_json: Annotated[str, State(experiment_ids.STATE_PAGE_STORAGE, "data")]
     paging_json: Annotated[str, State(experiment_ids.PANEL_PAGING_ID, "data")]
 
@@ -157,7 +157,7 @@ class _Count(CallbackStates):
     page_json: Annotated[str, State(experiment_ids.STATE_PAGE_STORAGE, "data")]
 
 
-def _pinned_runs(colors: Collection[PinColor], page_json: str) -> set[int]:
+def _pinned_runs(colors: Collection[PinColor], page_json: str) -> set[RunId]:
     """
     The runs pinned in the colours asked for (any, if none): one more than a comparison can hold at most.
 
@@ -182,7 +182,7 @@ class _Added(NamedTuple):
     revision: int | NoUpdate = no_update
 
 
-def _add(run_ids: Collection[int], page_json: str, paging_json: str) -> _Added:
+def _add(run_ids: Collection[RunId], page_json: str, paging_json: str) -> _Added:
     """Add `run_ids` to the comparison on screen, and say how that went."""
     store = get_data_store()
     held = page_model.BasicExperimentPage.model_validate_json(page_json)

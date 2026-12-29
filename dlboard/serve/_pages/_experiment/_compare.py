@@ -196,7 +196,7 @@ class Compared(typing.NamedTuple):
     """Whether the runs of the comparison on screen changed, so its list is drawn again (`here`, no navigation)."""
 
 
-def _add_here(run_ids: Collection[int], comparison_id: models.ViewId) -> Compared:
+def _add_here(run_ids: Collection[models.RunId], comparison_id: models.ViewId) -> Compared:
     """Add `run_ids` to the comparison on screen, which stays where it is."""
     try:
         added = get_data_store().add_comparison_runs(
@@ -222,7 +222,7 @@ def _add_here(run_ids: Collection[int], comparison_id: models.ViewId) -> Compare
 
 
 def _own_comparison_of(
-    store: DataStore[...], project_id: int, me: int, run_ids: frozenset[int]
+    store: DataStore[...], project_id: int, me: int, run_ids: frozenset[models.RunId]
 ) -> int | None:
     """The id of a comparison of the viewer's in the project with exactly `run_ids` as its runs, if there is one."""
     for summary in store.list_comparisons(project_id, me):
@@ -237,7 +237,7 @@ def start_comparison(
     store: DataStore[...],
     project_id: int,
     name: str,
-    run_ids: frozenset[int],
+    run_ids: frozenset[models.RunId],
     *,
     layout: page_model.BasicExperimentPage | None,
 ) -> models.Page[Any, Any]:
@@ -258,7 +258,7 @@ def start_comparison(
 
 
 def _start(
-    run_ids: Collection[int], project_id: int, layout: page_model.BasicExperimentPage | None
+    run_ids: Collection[models.RunId], project_id: int, layout: page_model.BasicExperimentPage | None
 ) -> Compared:
     """
     A new comparison of `run_ids`, named for the viewer, starting from `layout`'s panels and columns (never its runs).
@@ -286,7 +286,7 @@ def _start(
     return Compared(relative_path(f"/comparison/{started.id}"), None)
 
 
-def _add(run_ids: Collection[int], comparison_id: models.ViewId) -> Compared:
+def _add(run_ids: Collection[models.RunId], comparison_id: models.ViewId) -> Compared:
     """Add `run_ids` to the comparison, and go to it."""
     store = get_data_store()
     try:

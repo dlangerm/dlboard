@@ -85,7 +85,7 @@ class Shown(BaseModel, frozen=True, extra="forbid"):
     """The chunk on show, of which run: what the browser fetches and draws, and what Older and Newer read beside."""
 
     experiment_id: models.ExperimentId
-    run_id: int
+    run_id: models.RunId
     key: str
     step: int
     url: str
@@ -137,7 +137,7 @@ def _opening_window(parameters: ConsoleChartSettings) -> models.ArtifactWindow:
     return models.ArtifactWindow(parameters.key, 1, at=at)
 
 
-def opening_chunks(parameters: ConsoleChartSettings, dataframe: pd.DataFrame) -> dict[int, Shown]:
+def opening_chunks(parameters: ConsoleChartSettings, dataframe: pd.DataFrame) -> dict[models.RunId, Shown]:
     """
     The chunk each run opens on, the one the panel read the URL of, by run id, the newest run first.
 
@@ -151,12 +151,12 @@ def opening_chunks(parameters: ConsoleChartSettings, dataframe: pd.DataFrame) ->
     tags_column = models.artifact_tags_column(parameters.key)
     logged_column = models.artifact_logged_column(parameters.key)
     logged = dataframe[dataframe[logged_column].notna()] if logged_column in dataframe else dataframe
-    steps: dict[int, list[int]] = {}
+    steps: dict[models.RunId, list[int]] = {}
     for run, step in logged[[models.MetricColumn.RUN_ID, models.MetricColumn.STEP]].itertuples(index=False):
-        steps.setdefault(int(run), []).append(int(step))
+        steps.setdefault(models.RunId(int(run)), []).append(int(step))
     opening = dataframe[dataframe[url_column].notna()].drop_duplicates(models.MetricColumn.RUN_ID)
     found = {
-        (run := int(row[models.MetricColumn.RUN_ID])): Shown(
+        (run := models.RunId(int(row[models.MetricColumn.RUN_ID]))): Shown(
             experiment_id=int(row[models.EXPERIMENT_COLUMN]),
             run_id=run,
             key=parameters.key,
@@ -171,13 +171,13 @@ def opening_chunks(parameters: ConsoleChartSettings, dataframe: pd.DataFrame) ->
     return {run: found[run] for run in sorted(found, reverse=True)}
 
 
-def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
+def _run_names(dataframe: pd.DataFrame) -> dict[models.RunId, str]:
     if models.RUN_NAME_COLUMN not in dataframe.columns:
         return {}
     named = dataframe.drop_duplicates(models.MetricColumn.RUN_ID)[
         [models.MetricColumn.RUN_ID, models.RUN_NAME_COLUMN]
     ].dropna()
-    return {int(run): str(name) for run, name in named.itertuples(index=False)}
+    return {models.RunId(int(run)): str(name) for run, name in named.itertuples(index=False)}
 
 
 def paged(store: DataStore[...], shown: Shown, way: _PageWay) -> Shown | None:

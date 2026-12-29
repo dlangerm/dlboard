@@ -128,7 +128,7 @@ def _stored(backend: BlobBackend, where: Path, name: str, content: bytes) -> Any
     """`content` written to `backend` as a picture an earlier upload stored, before thumbnails were made."""
     staged = where / f"staged-{name}"
     staged.write_bytes(content)
-    ref = backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, name))
+    ref = backend.ref_for(blob_key(models.ExperimentId(1), models.RunId(1), "img", 0, name))
     backend.write(staged, ref)
     return ref
 
@@ -138,7 +138,7 @@ def test_a_picture_stored_before_is_made_its_thumbnail_from_the_store_and_one_th
 ) -> None:
     blobs = make_blob_store(blob_backend, 1)
     big = _stored(blob_backend, tmp_path, "big.png", _png(1200, 800))
-    gone = blob_backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, "gone.png"))
+    gone = blob_backend.ref_for(blob_key(models.ExperimentId(1), models.RunId(1), "img", 0, "gone.png"))
 
     def artifact(ref: AnyUrl, fname: str) -> models.Artifact:
         return models.Artifact(key="img", fname=fname, run_id=1, experiment_id=1, step=0, ref=str(ref))

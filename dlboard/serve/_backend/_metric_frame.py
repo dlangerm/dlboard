@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import numpy as np
 import pandas as pd
 
+from dlboard.models._ids import RunId
 from dlboard.models._metric import MetricColumn
 
 if TYPE_CHECKING:
@@ -39,7 +40,7 @@ class MetricKeySummary(NamedTuple):
 class MetricRow(NamedTuple):
     """One stored metric value -- the exact row shape `DataStore.fetch_metrics` reads, in insertion order."""
 
-    run_id: int
+    run_id: RunId
     step: int
     key: str
     value: float | None
@@ -164,7 +165,7 @@ class MetricFrame:
             raise KeyError(key)
         return self._frame[key]
 
-    def latest_per_run(self) -> dict[int, dict[str, float]]:
+    def latest_per_run(self) -> dict[RunId, dict[str, float]]:
         """
         Each run's latest value of every key it has logged, for a frame of `MetricReduction.LATEST` rows.
 
@@ -180,10 +181,10 @@ class MetricFrame:
         # per run would read every row once for each run, and a comparison can have thousands of them.
         by_run = np.argsort(runs, kind="stable")
         first_of_each = np.flatnonzero(np.diff(runs[by_run], prepend=runs[by_run][:1] - 1))
-        latest: dict[int, dict[str, float]] = {}
+        latest: dict[RunId, dict[str, float]] = {}
         for rows in np.split(by_run, first_of_each[1:]):
             column_values = _last_valid(values[rows])
-            latest[int(runs[rows[0]])] = {
+            latest[RunId(int(runs[rows[0]]))] = {
                 key: float(value)
                 for key, value in zip(keys, column_values, strict=True)
                 if not np.isnan(value)

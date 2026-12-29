@@ -26,7 +26,7 @@ class _World(NamedTuple):
     """An experiment of `alpha` and `beta`."""
     second: models.ExperimentId
     """An experiment of `gamma`."""
-    run: dict[str, int]
+    run: dict[str, models.RunId]
     user: dict[str, int]
     admin: models.User
     clock: Clock
@@ -211,7 +211,7 @@ def test_a_run_that_does_not_exist_or_was_deleted_cannot_be_pinned(
     with pytest.raises(ValueError, match="has been deleted"):
         store.pin_runs(world.user["alice"], frozenset({world.run["alpha"], world.run["beta"]}))
     with pytest.raises(ValueError, match="does not exist"):
-        store.pin_runs(world.user["alice"], frozenset({999_999}))
+        store.pin_runs(world.user["alice"], frozenset({models.RunId(999_999)}))
     assert store.list_pinned_runs(world.project_id).total == 0
 
 
@@ -262,7 +262,7 @@ def test_a_pin_knows_its_runs_experiment_and_runs_experiments_are_told_whether_d
 ) -> None:
     store.delete_run(world.run["beta"], world.admin)
 
-    assert store.run_experiments(frozenset({*world.run.values(), 999_999})) == {
+    assert store.run_experiments(frozenset({*world.run.values(), models.RunId(999_999)})) == {
         world.run["alpha"]: world.first,
         world.run["beta"]: world.first,
         world.run["gamma"]: world.second,

@@ -8,7 +8,7 @@ from typing import Annotated, Final
 import pendulum
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StringConstraints
 
-from dlboard.models._ids import ExperimentId
+from dlboard.models._ids import ExperimentId, RunId
 
 MAX_TAG_LENGTH: Final = 64
 
@@ -41,7 +41,7 @@ class Tag(NewTag, frozen=True, extra="ignore"):
 class NewRunTag(BaseModel, frozen=True, extra="ignore"):
     """A run given a tag. The run's experiment rides along, as a pin's does, so a tag's runs are found by experiment."""
 
-    run_id: int
+    run_id: RunId
     tag_id: int
     experiment_id: ExperimentId
     tagged_by: int | None = None

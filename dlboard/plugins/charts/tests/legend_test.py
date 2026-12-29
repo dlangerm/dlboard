@@ -14,6 +14,7 @@ import pandas as pd
 import pytest
 from dash import dcc, html
 
+from dlboard import models
 from dlboard.conftest import props
 from dlboard.models import (
     RUN_NAME_COLUMN,
@@ -64,7 +65,7 @@ def _band(settings: SeriesBandSettings, groups: tuple[str, ...]) -> pd.DataFrame
     """Each run's band of `settings`' metrics at step 0, in each of `groups`."""
     (request,) = SeriesBandChart.data_request(settings).series
     bands = [
-        SeriesBand(run, group, 0, 2, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0, "a", "b")
+        SeriesBand(models.RunId(run), group, 0, 2, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0, "a", "b")
         for run in _RUNS
         for group in groups
     ]

@@ -704,7 +704,7 @@ def test_a_window_of_pictures_draws_a_slider_over_every_step_and_says_which_step
     ).query("run_id != 2 or step == @later")
     frame = frame.assign(**{artifact_logged_column("img"): True, EXPERIMENT_COLUMN: 7})
     read = ArtifactWindow("img", IMAGE_WINDOW_STEPS).selected(
-        {1: list(range(IMAGE_WINDOW_STEPS + 1)), 2: [later]}
+        {models.RunId(1): list(range(IMAGE_WINDOW_STEPS + 1)), models.RunId(2): [later]}
     )
     unread = [step not in read[run] for run, step in zip(frame["run_id"], frame["step"], strict=True)]
     frame.loc[unread, [artifact_column("img"), artifact_tags_column("img")]] = None

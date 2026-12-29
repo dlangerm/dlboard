@@ -11,7 +11,7 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from dlboard._compat import StrEnum
 from dlboard.models._column_affixes import COLUMN_PREFIXES, misread_metric_keys
 from dlboard.models._histogram import Histogram, UnderlyingHistogramTableEntry
-from dlboard.models._ids import ExperimentId
+from dlboard.models._ids import ExperimentId, RunId
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -144,7 +144,7 @@ class UnderlyingMetricTableEntry(BaseModel, frozen=True, extra="forbid"):
     """Value of the metric."""
     experiment_id: ExperimentId
     """Experiment Id for the metric."""
-    run_id: int
+    run_id: RunId
     """Run Id for the metric."""
     step: int
     """Step the metric was taken at."""
@@ -205,7 +205,7 @@ class LoggedMetrics(BaseModel, frozen=True, extra="ignore"):
     """The step these metrics were logged at."""
     experiment_id: ExperimentId
     """The experiment to associate with the metrics."""
-    run_id: int
+    run_id: RunId
     """The run to associate with the metrics."""
     timestamp_utc: AwareDatetime
     """Timestamp of the metric."""
@@ -258,7 +258,7 @@ class SeriesBandRead(NamedTuple):
 
     groups: Mapping[str, str]
     """Each key's group, by the label the band of it carries."""
-    run_ids: frozenset[int]
+    run_ids: frozenset[RunId]
     grid: int
     every_value: bool = False
     """Whether every value a key logged in a cell counts, rather than its newest there."""
@@ -275,7 +275,7 @@ class SeriesBand(NamedTuple):
     the label the keys were grouped under (`""` for keys grouped as one).
     """
 
-    run_id: int
+    run_id: RunId
     group: str
     step: int
     count: int
@@ -289,7 +289,7 @@ class SeriesBand(NamedTuple):
     maximum_key: str
 
     @classmethod
-    def unread(cls, run_id: int, group: str, step: int) -> SeriesBand:
+    def unread(cls, run_id: RunId, group: str, step: int) -> SeriesBand:
         """What stands for a run left out for its many values: a band of none, at its first `step`."""
         none = math.nan
         return cls(run_id, group, step, 0, none, none, none, none, none, none, "", "")

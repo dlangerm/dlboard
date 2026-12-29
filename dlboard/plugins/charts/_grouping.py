@@ -41,14 +41,14 @@ def frame_column(dataframe: pd.DataFrame, name: str) -> str:
     return prefixed if prefixed in dataframe.columns else name
 
 
-def run_names(dataframe: pd.DataFrame) -> dict[int, str]:
+def run_names(dataframe: pd.DataFrame) -> dict[models.RunId, str]:
     """What each run of a panel frame is called, by id; a run with no name (from before names) is left out."""
     if models.RUN_NAME_COLUMN not in dataframe.columns:
         return {}
     named = dataframe.drop_duplicates(models.MetricColumn.RUN_ID)[
         [models.MetricColumn.RUN_ID, models.RUN_NAME_COLUMN]
     ].dropna()
-    return {int(run): str(name) for run, name in named.itertuples(index=False)}
+    return {models.RunId(int(run)): str(name) for run, name in named.itertuples(index=False)}
 
 
 _NOT_METRIC_PREFIXES: typing.Final = (

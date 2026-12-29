@@ -127,7 +127,7 @@ class HistogramChartLayout(BaseSettings):
 class _Run(typing.NamedTuple):
     """One run's histograms of the charted key, in step order."""
 
-    run_id: int
+    run_id: models.RunId
     name: str
     steps: list[int]
     histograms: list[models.Histogram]
@@ -194,7 +194,7 @@ def _runs(dataframe: pd.DataFrame, key: str, limit: int) -> tuple[list[_Run], in
         names = group.get(models.RUN_NAME_COLUMN, pd.Series(dtype=object)).dropna()
         runs.append(
             _Run(
-                run_id=typing.cast("int", run_id),
+                run_id=typing.cast("models.RunId", run_id),
                 name=str(names.iloc[0]) if len(names) else f"Run {run_id}",
                 steps=group[models.MetricColumn.STEP].tolist(),
                 histograms=group[column].tolist(),

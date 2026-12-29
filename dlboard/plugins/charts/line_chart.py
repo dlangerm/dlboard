@@ -356,7 +356,7 @@ class _Line:
 
     metric: int
     """Where its metric is in `_Lines.metrics`."""
-    run_id: int
+    run_id: models.RunId
     key: str
     """What the rows and the tooltip call it: its run's id, or with several metrics the run's and metric's."""
 
@@ -436,7 +436,7 @@ def _points(
             )
         )
         lines |= {
-            f"{run_id}{suffix}": _Line(index, int(run_id), f"{run_id}{suffix}")
+            f"{run_id}{suffix}": _Line(index, models.RunId(int(run_id)), f"{run_id}{suffix}")
             for run_id in means["run_id"].unique()
         }
     return pd.concat(per_metric, ignore_index=True) if len(per_metric) > 1 else per_metric[0], lines

@@ -199,11 +199,11 @@ def _request(parameters: SeriesBandSettings) -> models.SeriesBandRequest:
     )
 
 
-def _bands(dataframe: pd.DataFrame, column: str) -> dict[tuple[int, str], list[models.SeriesBand]]:
+def _bands(dataframe: pd.DataFrame, column: str) -> dict[tuple[models.RunId, str], list[models.SeriesBand]]:
     """The bands the panel read for this chart, by run and group, in that order, each in step order."""
     if column not in dataframe.columns:
         return {}
-    lines: dict[tuple[int, str], list[models.SeriesBand]] = {}
+    lines: dict[tuple[models.RunId, str], list[models.SeriesBand]] = {}
     for band in sorted(
         (band for cell in dataframe[column].dropna() for band in cell),
         key=lambda band: (band.run_id, band.group, band.step),
@@ -212,7 +212,7 @@ def _bands(dataframe: pd.DataFrame, column: str) -> dict[tuple[int, str], list[m
     return lines
 
 
-def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
+def _run_names(dataframe: pd.DataFrame) -> dict[models.RunId, str]:
     if models.RUN_NAME_COLUMN not in dataframe.columns or models.MetricColumn.RUN_ID not in dataframe.columns:
         return {}
     named = dataframe.dropna(subset=[models.RUN_NAME_COLUMN]).drop_duplicates(
@@ -222,8 +222,8 @@ def _run_names(dataframe: pd.DataFrame) -> dict[int, str]:
 
 
 def _figure(
-    lines: dict[tuple[int, str], list[models.SeriesBand]],
-    names: dict[int, str],
+    lines: dict[tuple[models.RunId, str], list[models.SeriesBand]],
+    names: dict[models.RunId, str],
     *,
     title: str,
     parameters: SeriesBandSettings,
@@ -356,7 +356,7 @@ def _layout(hover: SeriesBandHover, *, legend: bool) -> dict[str, typing.Any]:
     )
 
 
-def _note(lines: dict[tuple[int, str], list[models.SeriesBand]], *, every_value: bool) -> dmc.Text:
+def _note(lines: dict[tuple[models.RunId, str], list[models.SeriesBand]], *, every_value: bool) -> dmc.Text:
     """What the chart is of: how many metrics (the most a group logged at a step, summed) or values, and how it draws them."""
     most: dict[str, int] = {}
     for (_, group), rows in lines.items():

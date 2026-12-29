@@ -33,13 +33,17 @@ if TYPE_CHECKING:
     from dlboard.models import FlatHparamDict
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
-_HPARAMS: dict[int, FlatHparamDict] = {1: {"lr": 0.1, "opt": "adam", "seed": 0}, 2: {"lr": 0.1, "opt": "sgd"}}
-_CONTEXT: dict[int, FlatHparamDict] = {
-    1: {"git/commit": "abc1", "host": "gpu-1"},
-    2: {"git/commit": "def2", "host": "gpu-1"},
+_HPARAMS: dict[models.RunId, FlatHparamDict] = {
+    models.RunId(1): {"lr": 0.1, "opt": "adam", "seed": 0},
+    models.RunId(2): {"lr": 0.1, "opt": "sgd"},
+}
+_CONTEXT: dict[models.RunId, FlatHparamDict] = {
+    models.RunId(1): {"git/commit": "abc1", "host": "gpu-1"},
+    models.RunId(2): {"git/commit": "def2", "host": "gpu-1"},
 }
 _DESCRIBED = Described(hparams=_HPARAMS, context=_CONTEXT)
-_METRICS = {1: {"loss": 0.5}, 2: {"loss": 0.4}}
+_RUNS = [models.RunId(1), models.RunId(2)]
+_METRICS = {models.RunId(1): {"loss": 0.5}, models.RunId(2): {"loss": 0.4}}
 
 
 @pytest.mark.parametrize(
@@ -57,7 +61,7 @@ _METRICS = {1: {"loss": 0.5}, 2: {"loss": 0.4}}
     ],
 )
 def test_compare_query_parses_the_url(
-    query: dict[str, str], runs: list[int], mode: CompareMode, search: str
+    query: dict[str, str], runs: list[models.RunId], mode: CompareMode, search: str
 ) -> None:
     parsed = CompareQuery.from_query(query)
 
@@ -73,7 +77,7 @@ def test_compare_query_reads_the_page(query: dict[str, str], page: int) -> None:
 
 
 def _rows() -> list[dict[str, Any]]:
-    return comparison_rows([1, 2], _DESCRIBED, metrics=_METRICS)
+    return comparison_rows(_RUNS, _DESCRIBED, metrics=_METRICS)
 
 
 def test_comparison_rows_list_hparams_then_context_then_metrics_and_flag_changes_from_the_baseline() -> None:
@@ -81,24 +85,31 @@ def test_comparison_rows_list_hparams_then_context_then_metrics_and_flag_changes
 
     assert [row["key"] for row in _rows()] == ["lr", "opt", "seed", "git/commit", "host", "loss"]
     assert rows["lr"]["_changed"] == []
-    assert rows["opt"]["_changed"] == [run_field(2)]
+    assert rows["opt"]["_changed"] == [run_field(models.RunId(2))]
     # A key only some runs logged counts as a difference.
-    assert rows["seed"][run_field(2)] is None
+    assert rows["seed"][run_field(models.RunId(2))] is None
     assert rows["seed"]["_differs"]
-    assert (rows["git/commit"]["kind"], rows["git/commit"]["_changed"]) == ("Context", [run_field(2)])
+    assert (rows["git/commit"]["kind"], rows["git/commit"]["_changed"]) == (
+        "Context",
+        [run_field(models.RunId(2))],
+    )
     assert rows["loss"]["kind"] == "Metric (latest)"
 
 
 def test_a_hyperparameter_and_a_context_fact_of_one_name_are_each_their_own_row() -> None:
-    described = Described(hparams={1: {"host": "mine"}}, context={1: {"host": "gpu-1"}})
+    described = Described(
+        hparams={models.RunId(1): {"host": "mine"}}, context={models.RunId(1): {"host": "gpu-1"}}
+    )
 
-    rows = comparison_rows([1], described.only([CompareKey("host", RowKind.CONTEXT, differs=False)]), {})
+    rows = comparison_rows(
+        [models.RunId(1)], described.only([CompareKey("host", RowKind.CONTEXT, differs=False)]), {}
+    )
 
-    assert [(row["kind"], row[run_field(1)]) for row in rows] == [("Context", "gpu-1")]
+    assert [(row["kind"], row[run_field(models.RunId(1))]) for row in rows] == [("Context", "gpu-1")]
 
 
 def _index() -> CompareIndex:
-    return CompareIndex.of([1, 2], _DESCRIBED, _METRICS)
+    return CompareIndex.of(_RUNS, _DESCRIBED, _METRICS)
 
 
 def test_the_index_keeps_each_keys_order_kind_and_whether_it_differs() -> None:

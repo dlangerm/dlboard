@@ -157,7 +157,7 @@ _LOADS: dict[str, Callable[[PostgresStore, models.ExperimentId], object]] = {
 
 _SHOWN = 3
 """How many of an experiment's newest runs a page is drawing."""
-_SHOWN_LOADS: dict[str, Callable[[PostgresStore, models.ExperimentId, frozenset[int]], object]] = {
+_SHOWN_LOADS: dict[str, Callable[[PostgresStore, models.ExperimentId, frozenset[models.RunId]], object]] = {
     "latest metrics": lambda s, e, shown: s.fetch_metrics(
         e, run_ids=shown, reduction=models.MetricReduction.LATEST
     ).latest_per_run(),
@@ -638,7 +638,7 @@ def test_finding_what_retention_deletes_reads_no_more_for_what_it_deleted_alread
     experiment = store.create_experiment(models.NewExperiment(project_id=project_id)).id
     now = pendulum.now("UTC")
 
-    def log(count: int, days_ago: int, into: int = experiment) -> list[int]:
+    def log(count: int, days_ago: int, into: models.ExperimentId = experiment) -> list[models.RunId]:
         return seed_runs(
             store,
             [
@@ -724,7 +724,7 @@ def test_a_retention_batch_reads_about_its_limit_and_a_backlog_is_counted_not_re
 
 
 _SERIES_PAGES: dict[
-    str, Callable[[PostgresStore, models.ExperimentId, int, tuple[int, int] | None], object]
+    str, Callable[[PostgresStore, models.ExperimentId, models.RunId, tuple[int, int] | None], object]
 ] = {
     "a run's values under a key": lambda s, e, run, after: s.metric_series(
         e, run_id=run, key="loss", after=after, limit=20

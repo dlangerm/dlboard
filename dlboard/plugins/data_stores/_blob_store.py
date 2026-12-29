@@ -130,7 +130,7 @@ _RESTARTS = telemetry.Counter[telemetry.NoAttributes](
 @dataclass(frozen=True, slots=True)
 class _WriteTrace(Attributes):
     experiment_id: models.ExperimentId = attribute(TraceKey.EXPERIMENT_ID)
-    run_id: int = attribute(TraceKey.RUN_ID)
+    run_id: models.RunId = attribute(TraceKey.RUN_ID)
     queue_wait: float = attribute(TraceKey.QUEUE_WAIT)
 
 
@@ -280,7 +280,7 @@ class BlobBackend(Protocol):
 
 
 def blob_key(
-    experiment_id: models.ExperimentId, run_id: int, key: str, step: int | None, fname: str
+    experiment_id: models.ExperimentId, run_id: models.RunId, key: str, step: int | None, fname: str
 ) -> PurePosixPath:
     """A stable, collision-resistant key for one artifact's blob, unique per (run, key, step, fname)."""
     fname_hsh = hashlib.shake_256(fname.encode(), usedforsecurity=False).hexdigest(16)

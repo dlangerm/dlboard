@@ -7,7 +7,7 @@ from typing import Any, Self
 from pydantic import BaseModel, TypeAdapter, model_validator
 
 from dlboard._compat import StrEnum
-from dlboard.models import PinColor, TagName, ViewId
+from dlboard.models import PinColor, RunId, TagName, ViewId
 
 
 class RunAction(StrEnum):
@@ -47,7 +47,7 @@ class RunActionRequest(BaseModel, frozen=True, extra="forbid"):
     """An action on some runs, and when it was asked: so asking for the same one twice is two requests."""
 
     action: RunAction
-    run_ids: frozenset[int]
+    run_ids: frozenset[RunId]
     color: PinColor | None = None
     """The colour of the pin an action pins, unpins or compares the pinned runs of."""
     comparison_id: ViewId | None = None
@@ -94,13 +94,13 @@ class RunActionRequest(BaseModel, frozen=True, extra="forbid"):
 class _SeededSelection(BaseModel, frozen=True, extra="forbid"):
     """A grid's `selectedRows` as the page seeds it, before ag-grid has reported its own: the runs by id."""
 
-    ids: list[int] = []
+    ids: list[RunId] = []
 
 
 class _SelectedRow(BaseModel, frozen=True, extra="ignore"):
     """A row ag-grid reports selected: a run's row, whatever else its columns hold."""
 
-    run_id: int
+    run_id: RunId
 
 
 _SELECTION: TypeAdapter[_SeededSelection | list[_SelectedRow] | None] = TypeAdapter(
@@ -108,7 +108,7 @@ _SELECTION: TypeAdapter[_SeededSelection | list[_SelectedRow] | None] = TypeAdap
 )
 
 
-def selected_run_ids(selected_rows: list[dict[str, Any]] | dict[str, Any] | None) -> frozenset[int]:
+def selected_run_ids(selected_rows: list[dict[str, Any]] | dict[str, Any] | None) -> frozenset[RunId]:
     """The runs a run list's grid has selected: its rows once ag-grid reports them, the ids it was seeded with until then."""
     match _SELECTION.validate_python(selected_rows):
         case None:

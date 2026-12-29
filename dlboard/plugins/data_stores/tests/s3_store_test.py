@@ -54,7 +54,7 @@ def test_prefix_is_normalized_regardless_of_a_leading_or_trailing_slash(raw_pref
     backend = S3Blobs(settings)
 
     assert settings.prefix == "dlboard"
-    ref = backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, "a.png"))
+    ref = backend.ref_for(blob_key(models.ExperimentId(1), models.RunId(1), "img", 0, "a.png"))
     assert backend.access(ref) is RefAccess.OWNED
 
 
@@ -164,7 +164,7 @@ def test_plug_waits_for_an_endpoint_that_is_not_reachable_yet_and_then_gives_up(
 def _write(backend: S3Blobs, key: str, content: bytes, tmp_path: Path) -> AnyUrl:
     staged = tmp_path / key
     staged.write_bytes(content)
-    ref = backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, key))
+    ref = backend.ref_for(blob_key(models.ExperimentId(1), models.RunId(1), "img", 0, key))
     backend.write(staged, ref)
     return ref
 

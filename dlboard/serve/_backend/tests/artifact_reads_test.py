@@ -37,7 +37,7 @@ _LOGGED = st.lists(
 
 def _logged_to(
     store: SQLLiteStore, logged: list[tuple[int, str, int | None, bool]]
-) -> tuple[models.ExperimentId, list[int]]:
+) -> tuple[models.ExperimentId, list[models.RunId]]:
     """An experiment of its own that `logged` was logged to, and its runs."""
     admin = store.get_or_create_user(models.Principal.unverified("admin"))
     project = store.create_project(models.NewProject(name="p", description=""))

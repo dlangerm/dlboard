@@ -201,7 +201,9 @@ def test_settings_without_a_key_are_invalid() -> None:
 # ---- a template: a figure logged once, drawn with the data logged into it ----
 
 
-def _template_frame(data_steps: dict[int, list[int]], template_runs: tuple[int, ...] = (1,)) -> pd.DataFrame:
+def _template_frame(
+    data_steps: dict[int, list[int]], template_runs: tuple[models.RunId, ...] = (models.RunId(1),)
+) -> pd.DataFrame:
     """A frame of the template `gps` logged by `template_runs` at step 0, and each run's data at its steps."""
     return pd.DataFrame(
         [
@@ -247,7 +249,10 @@ def test_a_template_is_drawn_with_the_data_of_the_steps_its_mode_asks_for(
 
 def test_the_template_is_the_newest_runs_and_every_run_with_data_is_drawn() -> None:
     payload = _payload(
-        PlotlyChart.render(PlotlySettings(key="gps"), _template_frame({1: [1], 2: [1], 3: [1]}, (1, 2)))
+        PlotlyChart.render(
+            PlotlySettings(key="gps"),
+            _template_frame({1: [1], 2: [1], 3: [1]}, (models.RunId(1), models.RunId(2))),
+        )
     )
 
     assert payload["template"] == "/artifact/t2"
@@ -272,7 +277,7 @@ def test_a_chart_that_thinned_a_runs_data_says_so(most: int, noted: bool) -> Non
 # ---- read through windows (#619): every step logged, and the URLs of some ----
 
 
-def _windowed_frame(logged: dict[int, list[int]]) -> pd.DataFrame:
+def _windowed_frame(logged: dict[models.RunId, list[int]]) -> pd.DataFrame:
     """A panel's frame of figures under `pr` read through the chart's window: each run's every step, the URLs of those read."""
     read = ArtifactWindow("pr", PLOTLY_WINDOW_STEPS).selected(logged)
     return pd.DataFrame(
@@ -293,7 +298,8 @@ def _windowed_frame(logged: dict[int, list[int]]) -> pd.DataFrame:
 def test_a_windowed_charts_slider_goes_to_every_step_and_every_run_is_drawn() -> None:
     later = PLOTLY_WINDOW_STEPS + 1
     stack = PlotlyChart.render(
-        PlotlySettings(key="pr"), _windowed_frame({1: list(range(PLOTLY_WINDOW_STEPS + 1)), 2: [later]})
+        PlotlySettings(key="pr"),
+        _windowed_frame({models.RunId(1): list(range(PLOTLY_WINDOW_STEPS + 1)), models.RunId(2): [later]}),
     )
 
     payload = _payload(stack)

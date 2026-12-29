@@ -44,7 +44,7 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
 
 def _logged(
     store: SQLLiteStore, experiment_id: models.ExperimentId, writes: list[_Write], *, runs_of_it: int = 2
-) -> tuple[models.ExperimentId, list[int]]:
+) -> tuple[models.ExperimentId, list[models.RunId]]:
     """An experiment of its own whose runs logged `writes`, one at a time, and the ids of the runs."""
     shared = store.get_experiment(experiment_id)
     assert shared is not None
@@ -63,7 +63,7 @@ def _logged(
     return experiment, runs
 
 
-def _read(frame: pd.DataFrame, runs: list[int]) -> _Read:
+def _read(frame: pd.DataFrame, runs: list[models.RunId]) -> _Read:
     return {
         (runs.index(row["run_id"]), column, row["step"]): row[column]
         for row in frame.to_dict("records")
@@ -247,7 +247,7 @@ def test_past_the_limit_the_newest_runs_that_fit_are_read_as_if_alone_and_the_ot
         for step in range(max(logged.values()))
     )
 
-    def read(keys: frozenset[str], of_runs: Iterable[int], values: int) -> _Read:
+    def read(keys: frozenset[str], of_runs: Iterable[models.RunId], values: int) -> _Read:
         slicing = models.MetricSlicing(slices=_SLICES)
         with pytest.MonkeyPatch.context() as env:
             env.setenv("DLBOARD_MAX_METRIC_VALUES", str(values))
@@ -336,9 +336,9 @@ def test_what_is_logged_while_a_long_series_is_read_is_whole_slices_of_its_own(
     def log_more(
         conn: sa.Connection,
         of: models.ExperimentId,
-        long: Mapping[tuple[int, str], tuple[int, int]],
+        long: Mapping[tuple[models.RunId, str], tuple[int, int]],
         limit: int,
-    ) -> set[tuple[int, str]]:
+    ) -> set[tuple[models.RunId, str]]:
         store.log_metrics(
             models.LoggedMetrics(
                 metrics={"loss": float(step)},

@@ -16,6 +16,7 @@ import torch
 from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.demos.boring_classes import BoringModel
 
+from dlboard import models
 from dlboard._batching import Failure
 from dlboard._wire import Resource, RunCall, create_path, run_path
 from dlboard.client import run
@@ -33,6 +34,7 @@ from dlboard.models import (
     PinColor,
     Principal,
     Quantity,
+    RunId,
     RunStatus,
     SizeUnit,
     TagValue,
@@ -152,8 +154,8 @@ def test_a_run_is_pinned_and_kept_the_moment_it_is_launched(backend_server: Back
     """A baseline need not wait for someone to click Pin and Keep (#499, #562)."""
     logger = DLBoardLogger.from_names("shipping", server_url=backend_server.url, pin=PinColor.RED, keep=True)
     try:
-        run_id = logger.run_id
-        assert run_id is not None
+        assert logger.run_id is not None
+        run_id = models.RunId(logger.run_id)
         experiment_id, only = _experiment_of(logger), frozenset({run_id})
         pins = backend_server.store.pins_of(experiment_id, run_ids=only)[run_id]
 
@@ -219,7 +221,7 @@ def test_metrics_for_a_run_deleted_mid_training_are_refused_for_good(
     logger: DLBoardLogger, backend_server: BackendServer
 ) -> None:
     """Regression: retention deleting a long run answered its metrics with a 500, which a client retries forever."""
-    run_id = logger.run_id or 0
+    run_id = models.RunId(logger.run_id or 0)
     backend_server.store.delete_run(
         run_id, backend_server.store.get_or_create_user(Principal.unverified("ret"))
     )
@@ -241,7 +243,7 @@ def test_an_artifact_batch_sent_again_is_recorded_once(
     logger: DLBoardLogger, backend_server: BackendServer, tmp_path: Path
 ) -> None:
     """Regression: a retry of a batch that partly landed recorded its uploads twice, or failed on them for good."""
-    run_id, experiment_id = logger.run_id or 0, _experiment_of(logger)
+    run_id, experiment_id = models.RunId(logger.run_id or 0), _experiment_of(logger)
     upload = _image(0).to_artifact(tmp_path, run_id=run_id, experiment_id=experiment_id)
     api = BasicDlboardAPI(backend_server.url)
 
@@ -320,7 +322,7 @@ def test_log_model_uploads_the_checkpoints_a_real_fit_saves(
 
 def test_finalize_records_how_the_run_ended(logger: DLBoardLogger, backend_server: BackendServer) -> None:
     """The whole path: the client's `finalize`, the REST route, the store. Which report wins is store-level."""
-    run = backend_server.store.get_run(logger.run_id or 0)
+    run = backend_server.store.get_run(models.RunId(logger.run_id or 0))
     assert run is not None
     assert (run.status, run.ended_at) == (RunStatus.RUNNING, None)
 
@@ -336,7 +338,7 @@ def test_the_exit_flush_records_that_the_run_ended_without_saying_how(
     """It can't tell a crash from a script that simply ended -- but it did end, so it is not "running"."""
     logger.finalize("atexit")
 
-    run = backend_server.store.get_run(logger.run_id or 0)
+    run = backend_server.store.get_run(models.RunId(logger.run_id or 0))
     assert run is not None
     assert (run.status, run.ended_at is not None) == (RunStatus.UNKNOWN, True)
 
@@ -352,7 +354,7 @@ def test_the_exit_flush_records_that_the_run_ended_without_saying_how(
 def test_the_finish_route_rejects_what_it_cannot_record(
     logger: DLBoardLogger,
     backend_server: BackendServer,
-    run_id: int | None,
+    run_id: RunId | None,
     body: dict[str, str],
     expected_status: int,
 ) -> None:

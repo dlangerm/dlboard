@@ -13,6 +13,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard._compat import StrEnum
+from dlboard.models import RunId
 
 
 class TaskOutcome(StrEnum):
@@ -82,7 +83,7 @@ class RunEnded(BaseModel, frozen=True, extra="forbid"):
     another way; its `done_at` then differs from this one.
     """
 
-    run_id: int
+    run_id: RunId
     done_at: AwareDatetime
 
     @property

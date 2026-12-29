@@ -93,7 +93,7 @@ class ScatterChart(models.ChartType[ScatterSettings, pd.DataFrame, dmc.Stack], f
         per_run = latest_per_run(dataframe, [x, y])
         if per_run.empty:
             return dmc.Stack([nothing_logged(title)])
-        runs = [int(run) for run in per_run[models.MetricColumn.RUN_ID]]
+        runs = [models.RunId(int(run)) for run in per_run[models.MetricColumn.RUN_ID]]
         names = run_names(dataframe)
         # A trace per run, so its hover card names it; no legend, as the side panel lists the runs in their colors.
         traces = [

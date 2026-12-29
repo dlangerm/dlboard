@@ -51,7 +51,7 @@ def test_every_artifact_kind_sends_scalar_tags_unchanged(
     build: Callable[[Mapping[str, TagValue], Path], AnyArtifact], tmp_path: Path
 ) -> None:
     artifact, _target = build(_TAGS, tmp_path / "f.bin").to_artifact(
-        tmp_path, run_id=1, experiment_id=models.ExperimentId(1)
+        tmp_path, run_id=models.RunId(1), experiment_id=models.ExperimentId(1)
     )
 
     assert {k: v for k, v in artifact.tags.items() if k != "file_kind"} == _TAGS

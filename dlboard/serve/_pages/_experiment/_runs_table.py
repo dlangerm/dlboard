@@ -136,16 +136,16 @@ class _Listed(typing.NamedTuple):
     selection: _Selection
     view_id: models.ViewId | None
     """The view the page is of, which a link to a run stays in."""
-    tags: Mapping[int, list[str]] = {}
+    tags: Mapping[models.RunId, list[str]] = {}
     """Each run's tags (`DataStore.run_tags`)."""
 
 
 def _build_hparam_rows(
     experiment_id: models.ExperimentId,
     listed: _Listed,
-    hparams_by_run: dict[int, models.HyperParams],
-    latest_metrics: dict[int, dict[str, float]],
-    pins: Mapping[int, list[PinCell]],
+    hparams_by_run: dict[models.RunId, models.HyperParams],
+    latest_metrics: dict[models.RunId, dict[str, float]],
+    pins: Mapping[models.RunId, list[PinCell]],
 ) -> list[dict[str, Any]]:
     """One row per run, whether or not it has logged hyperparameters or metrics yet."""
     rows: list[dict[str, Any]] = []
@@ -170,7 +170,7 @@ def _load_hparam_view_data(
     experiment_id: models.ExperimentId,
     listed: _Listed,
     selected: list[str],
-    pins: Mapping[int, list[PinCell]],
+    pins: Mapping[models.RunId, list[PinCell]],
 ) -> tuple[list[str], list[str], list[dict[str, Any]]]:
     """
     Build displayable rows for the `listed` runs, enriched with hparams and any selected last-step metrics.
@@ -189,7 +189,7 @@ def _load_hparam_view_data(
     metric_keys = store.summarize_metric_keys(experiment_id)
     selected_metrics = set(selected)
     wanted = frozenset(selected_metrics & set(metric_keys))
-    latest: dict[int, dict[str, float]] = (
+    latest: dict[models.RunId, dict[str, float]] = (
         store.fetch_metrics(
             experiment_id, keys=wanted, reduction=models.MetricReduction.LATEST, run_ids=None
         ).latest_per_run()
@@ -219,7 +219,7 @@ def run_table_shells() -> list[Component]:
 def _build_hparam_datatable(
     rows: list[dict[str, Any]],
     selected: list[str],
-    picked: frozenset[int],
+    picked: frozenset[models.RunId],
     *,
     table_id: str,
 ) -> dag.AgGrid:
@@ -376,13 +376,15 @@ def _head_fields(
     return {"head": head, "signature": signature}
 
 
-def _drawn_rows(old_drawn: frozenset[int], new_drawn: frozenset[int], focus: int | None) -> _rows.RowUpdates:
+def _drawn_rows(
+    old_drawn: frozenset[models.RunId], new_drawn: frozenset[models.RunId], focus: models.RunId | None
+) -> _rows.RowUpdates:
     """
     The rows whose drawn state changed from `old_drawn` to `new_drawn`, and the focused row (if a focus was cleared), in place.
 
     A row is patched, not drawn again: its eye (`_drawn`) and its link's focus (`_focused`) are the only fields that change.
     """
-    values: dict[int, dict[str, Any]] = {
+    values: dict[models.RunId, dict[str, Any]] = {
         run: {_columns.DRAWN_FIELD: run in new_drawn} for run in old_drawn ^ new_drawn
     }
     if focus is not None:
@@ -396,16 +398,16 @@ def _drawn_rows(old_drawn: frozenset[int], new_drawn: frozenset[int], focus: int
 class _Selection(typing.NamedTuple):
     """The runs the charts draw, and whether a view selected them (rather than their being the newest)."""
 
-    shown: frozenset[int]
+    shown: frozenset[models.RunId]
     """The runs drawn: the view's own, or just the `focus`."""
     chosen: bool
-    focus: int | None
+    focus: models.RunId | None
     """The one run drawn instead of the view's, if the page was opened on a run that is the experiment's (`Paging.focus`)."""
     newer_hidden: int
     """Runs logged after the newest run a selection draws, which that selection leaves out. Zero without a selection."""
 
 
-def _newer_hidden(runs: list[Run], shown: frozenset[int]) -> int:
+def _newer_hidden(runs: list[Run], shown: frozenset[models.RunId]) -> int:
     """How many runs were logged after the newest one drawn, and are not drawn: a selection made earlier leaves them out."""
     drawn = [run.created_at for run in runs if run.id in shown]
     if not drawn:
@@ -415,7 +417,7 @@ def _newer_hidden(runs: list[Run], shown: frozenset[int]) -> int:
 
 
 def _load_hparam_panel_settings(
-    store: DataStore[...], experiment_id: models.ExperimentId, ref: repo.PageRef, focus: int | None
+    store: DataStore[...], experiment_id: models.ExperimentId, ref: repo.PageRef, focus: models.RunId | None
 ) -> tuple[list[Run], _Selection, list[str]]:
     """
     The cheap, always-needed inputs for the navbar table: its run list and its persisted settings.
@@ -467,7 +469,7 @@ def _render_signature(
     experiment_id: models.ExperimentId,
     listed: _Listed,
     selected: list[str],
-    pins: Mapping[int, list[PinCell]],
+    pins: Mapping[models.RunId, list[PinCell]],
 ) -> str:
     """
     A digest of everything `render_navbar_hparams`'s output actually depends on, as one comparable value.
@@ -767,7 +769,7 @@ class _Outputs(NamedTuple):
     notices: list[dict[str, Any]] | NoUpdate | None = no_update
     delete_opened: bool | NoUpdate = no_update
     delete_body: str | NoUpdate = no_update
-    delete_pending: list[int] | NoUpdate = no_update
+    delete_pending: list[models.RunId] | NoUpdate = no_update
     diff_runs: list[str] | NoUpdate = no_update
     diff_opened: bool | NoUpdate = no_update
     row_updates: dict[str, Any] | NoUpdate | None = no_update

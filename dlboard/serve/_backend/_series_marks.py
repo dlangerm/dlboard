@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from dlboard.models import RunId
 
 
 class SeriesKind(StrEnum):
@@ -22,7 +25,7 @@ class SeriesMark(NamedTuple):
     write or lands behind it, and the run counts those, as it does an artifact deleted or restored.
     """
 
-    run_id: int
+    run_id: RunId
     key: str
     newest: int
     """The id of the newest write at the series' last step."""
@@ -38,7 +41,7 @@ class FamilyMark(NamedTuple):
     rows.
     """
 
-    run_id: int
+    run_id: RunId
     logged: int
     """How many were logged, those deleted included."""
     newest: int

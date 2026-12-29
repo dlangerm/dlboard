@@ -14,13 +14,13 @@ from dlboard.serve._url import relative_path
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
-    from dlboard.models import DataStore, ExperimentId, ViewId
+    from dlboard.models import DataStore, ExperimentId, RunId, ViewId
     from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
     from dlboard.serve._pages._experiment._paging import Paging
 
 
 def experiment_href(
-    experiment_id: ExperimentId, *, view_id: ViewId | None = None, run_id: int | None = None
+    experiment_id: ExperimentId, *, view_id: ViewId | None = None, run_id: RunId | None = None
 ) -> str:
     """The address of an experiment's page: of a view of it, and with just one run drawn (`Paging.focus`), if given."""
     query = urlencode({k: v for k, v in (("view", view_id), ("run", run_id)) if v is not None})

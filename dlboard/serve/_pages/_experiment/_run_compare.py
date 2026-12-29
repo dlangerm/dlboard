@@ -32,7 +32,7 @@ from dash.exceptions import PreventUpdate
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from dlboard._comma_separated import split_commas
-from dlboard.models import ExperimentId, MetricReduction, Run
+from dlboard.models import ExperimentId, MetricReduction, Run, RunId
 from dlboard.serve import ClientsideScript, Icon, get_data_store, icon, series_swatch_class
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
 from dlboard.serve._grid import grid
@@ -102,8 +102,8 @@ class Described:
     can log any number, are read by key, a page at a time.
     """
 
-    hparams: dict[int, FlatHparamDict]
-    context: dict[int, FlatHparamDict]
+    hparams: dict[RunId, FlatHparamDict]
+    context: dict[RunId, FlatHparamDict]
 
     def only(self, entries: Iterable[CompareKey]) -> Described:
         """The same runs, described by the hyperparameters and facts among `entries` alone (a key of each kind is its own)."""
@@ -127,8 +127,8 @@ class CompareQuery(UrlState, frozen=True, extra="ignore", populate_by_name=True)
     For example `?compare=3,7&compare_mode=all&compare_q=lr`, with `&compare_page=2` past the first page.
     """
 
-    runs: Annotated[list[int], BeforeValidator(split_commas)] = Field(
-        default_factory=list[int], alias="compare", max_length=MAX_COMPARED_RUNS
+    runs: Annotated[list[RunId], BeforeValidator(split_commas)] = Field(
+        default_factory=list[RunId], alias="compare", max_length=MAX_COMPARED_RUNS
     )
     """The compared runs, baseline first. Empty means the modal is closed."""
 
@@ -151,13 +151,13 @@ _SYNC_URL: typing.Final = ClientsideScript(Path(__file__).with_name("sync_compar
 """Writes the modal's state to the address, under the params `CompareQuery` reads it from."""
 
 
-def run_field(run_id: int) -> str:
+def run_field(run_id: RunId) -> str:
     """The row field (and grid column) holding `run_id`'s value."""
     return f"run_{run_id}"
 
 
 def _valued(
-    by_run: Mapping[int, Mapping[str, object]], run_ids: list[int]
+    by_run: Mapping[RunId, Mapping[str, object]], run_ids: list[RunId]
 ) -> Iterator[tuple[str, list[object]]]:
     """Each key any of `by_run` logged, in order, with its value for each of `run_ids` (`None` where it didn't)."""
     for key in sorted({key for logged in by_run.values() for key in logged}):
@@ -165,8 +165,8 @@ def _valued(
 
 
 def _kinds(
-    described: Described, metrics: Mapping[int, Mapping[str, object]]
-) -> tuple[tuple[RowKind, Mapping[int, Mapping[str, object]]], ...]:
+    described: Described, metrics: Mapping[RunId, Mapping[str, object]]
+) -> tuple[tuple[RowKind, Mapping[RunId, Mapping[str, object]]], ...]:
     """Each kind of key a comparison lists, in the order it lists them, with the runs' values of it."""
     return (
         (RowKind.HPARAM, described.hparams),
@@ -176,7 +176,7 @@ def _kinds(
 
 
 def comparison_rows(
-    run_ids: list[int], described: Described, metrics: Mapping[int, Mapping[str, float]]
+    run_ids: list[RunId], described: Described, metrics: Mapping[RunId, Mapping[str, float]]
 ) -> list[dict[str, Any]]:
     """
     One row per hyperparameter, then context fact, then metric, of any of `run_ids`, valued per run (`None` where none).
@@ -231,7 +231,7 @@ class CompareIndex(BaseModel, frozen=True):
 
     @classmethod
     def of(
-        cls, run_ids: list[int], described: Described, metrics: Mapping[int, Mapping[str, float]]
+        cls, run_ids: list[RunId], described: Described, metrics: Mapping[RunId, Mapping[str, float]]
     ) -> CompareIndex:
         """The index of a comparison: the hyperparameters' keys, the context's, then the metrics', with whether each differs."""
         listed = [
@@ -323,7 +323,7 @@ def comparison_columns(
 
 
 def compared_scope(
-    store: DataStore[...], page: page_model.BasicExperimentPage, run_ids: list[int]
+    store: DataStore[...], page: page_model.BasicExperimentPage, run_ids: list[RunId]
 ) -> RunScope:
     """
     Which of `run_ids` the page may compare, by experiment: any of an experiment's runs, or a comparison's members.
@@ -333,26 +333,28 @@ def compared_scope(
     picked = frozenset(run_ids)
     if page.experiment_id is not None:
         return {page.experiment_id: picked}
-    scope: dict[ExperimentId, set[int]] = {}
+    scope: dict[ExperimentId, set[RunId]] = {}
     for run in store.comparison_runs(page.id):
         if run.id in picked:
             scope.setdefault(run.experiment_id, set()).add(run.id)
     return {experiment_id: frozenset(ids) for experiment_id, ids in scope.items()}
 
 
-def load_compared(store: DataStore[...], scope: RunScope, run_ids: list[int]) -> tuple[list[Run], Described]:
+def load_compared(
+    store: DataStore[...], scope: RunScope, run_ids: list[RunId]
+) -> tuple[list[Run], Described]:
     """
     The picked runs `scope` holds, in the order picked (the first is the baseline), and their hyperparameters and context.
 
     A read of each experiment in `scope`, of its picked runs alone: a run of another experiment is not among them.
     """
-    by_id: dict[int, Run] = {}
+    by_id: dict[RunId, Run] = {}
     described = Described(hparams={}, context={})
     for experiment_id, picked in scope.items():
         found = (
             {run.id: run for run in store.get_runs(experiment_id, limit=None, run_ids=picked)}
             if picked
-            else dict[int, Run]()
+            else dict[RunId, Run]()
         )
         by_id.update(found)
         if found:
@@ -369,17 +371,17 @@ def load_compared(store: DataStore[...], scope: RunScope, run_ids: list[int]) ->
 
 def run_experiment_names(store: DataStore[...], runs: list[Run]) -> Mapping[ExperimentId, str]:
     """What each of `runs`' experiments is called in a run's name, once they are of more than one (`experiment_names`)."""
-    return experiment_names(store, {run.experiment_id: frozenset[int]() for run in runs})
+    return experiment_names(store, {run.experiment_id: frozenset[RunId]() for run in runs})
 
 
 def _latest(
     store: DataStore[...], runs: list[Run], keys: frozenset[str] | None
-) -> dict[int, dict[str, float]]:
+) -> dict[RunId, dict[str, float]]:
     """The latest value of each of `keys` (every metric, if `None`) for each of `runs`: a read of each of their experiments."""
-    by_experiment: dict[ExperimentId, set[int]] = {}
+    by_experiment: dict[ExperimentId, set[RunId]] = {}
     for run in runs:
         by_experiment.setdefault(run.experiment_id, set()).add(run.id)
-    latest: dict[int, dict[str, float]] = {}
+    latest: dict[RunId, dict[str, float]] = {}
     for experiment_id, run_ids in by_experiment.items():
         latest.update(
             store.fetch_metrics(
@@ -398,7 +400,7 @@ class Comparison:
     index: CompareIndex
 
 
-def load_run_compare(store: DataStore[...], scope: RunScope, run_ids: list[int]) -> Comparison:
+def load_run_compare(store: DataStore[...], scope: RunScope, run_ids: list[RunId]) -> Comparison:
     """
     The comparison of the picked runs: every key's latest value is read here, to say which keys differ, and not kept.
 
@@ -413,7 +415,7 @@ def load_run_compare(store: DataStore[...], scope: RunScope, run_ids: list[int])
     )
 
 
-def _only[V](by_run: Mapping[int, Mapping[str, V]], keys: frozenset[str]) -> dict[int, dict[str, V]]:
+def _only[V](by_run: Mapping[RunId, Mapping[str, V]], keys: frozenset[str]) -> dict[RunId, dict[str, V]]:
     return {
         run_id: {key: value for key, value in logged.items() if key in keys}
         for run_id, logged in by_run.items()
@@ -454,7 +456,7 @@ def comparison_page(  # noqa: PLR0913 -- the store and the runs, then what the p
     matching = filtered_index(index, mode, search, described)
     shown = page_slice(matching, number, COMPARE_PAGE_SIZE)
     metric_keys = frozenset(entry.key for entry in shown.items if entry.kind is RowKind.METRIC)
-    metrics = _latest(store, runs, metric_keys) if metric_keys else dict[int, dict[str, float]]()
+    metrics = _latest(store, runs, metric_keys) if metric_keys else dict[RunId, dict[str, float]]()
     rows = comparison_rows([run.id for run in runs], described.only(shown.items), _only(metrics, metric_keys))
     return ComparePage(runs=runs, rows=rows, matching=len(matching), number=shown.number, total=shown.total)
 
@@ -485,7 +487,7 @@ def compare_options(
     if page.experiment_id is not None:
         return run_options(store, page.experiment_id, search=search, keep=keep)
     members = store.comparison_runs(page.id)
-    scope: dict[ExperimentId, set[int]] = {}
+    scope: dict[ExperimentId, set[RunId]] = {}
     for run in members:
         scope.setdefault(run.experiment_id, set()).add(run.id)
     names = experiment_names(store, {e: frozenset(ids) for e, ids in scope.items()})
@@ -612,7 +614,7 @@ class Diff(NamedTuple):
     notice: list[dict[str, Any]] | None
 
 
-def diff_of(run_ids: frozenset[int]) -> Diff:
+def diff_of(run_ids: frozenset[RunId]) -> Diff:
     """Open the A/B diff on `run_ids`, if there are few enough to read side by side, newest first (the first is the baseline)."""
     if len(run_ids) > MAX_COMPARED_RUNS:
         return Diff(
@@ -628,7 +630,7 @@ class _ComparedPage(CallbackStates):
     mode: Annotated[CompareMode, Input(COMPARE_MODE_ID, "value")]
     search: Annotated[str | None, Input(COMPARE_SEARCH_ID, "value")]
     number: Annotated[int | None, Input(COMPARE_PAGER_ID, "value", allow_optional=True)]
-    picked: Annotated[list[int], State(COMPARE_RUNS_ID, "value")]
+    picked: Annotated[list[RunId], State(COMPARE_RUNS_ID, "value")]
     page_json: Annotated[str, State(ids.STATE_PAGE_STORAGE, "data")]
 
 
@@ -682,7 +684,7 @@ def register_run_compare_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def load_compared_keys(picked: list[str], page_json: str) -> dict[str, Any]:
-        store, run_ids = get_data_store(), [int(run_id) for run_id in picked]
+        store, run_ids = get_data_store(), [RunId(int(run_id)) for run_id in picked]
         comparison = load_run_compare(store, compared_scope(store, drawn(page_json), run_ids), run_ids)
         return comparison.index.model_dump()
 
