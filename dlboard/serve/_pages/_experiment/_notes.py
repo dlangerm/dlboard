@@ -23,7 +23,7 @@ from dash.exceptions import PreventUpdate
 from dlboard import models
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon, series_swatch_class
 from dlboard.serve import _constants as constants
-from dlboard.serve._component_ids import ButtonId, ModalId, StoreId
+from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
 from dlboard.serve._pages._dash_helpers import (
     TriggeredId,
     busy_while_running,
@@ -46,13 +46,13 @@ if TYPE_CHECKING:
 STATE_NOTES_REVISION: StoreId[ids.ExperimentPage] = StoreId("notes-revision-state")
 """The `Experiment.notes_revision` this page last showed; the live poll updates it on a change."""
 
-NOTES_OPEN_ID: typing.Final = "notes-open"
-NOTES_COUNT_ID: typing.Final = "notes-count"
-NOTES_DRAWER_ID: typing.Final = "notes-drawer"
-NOTES_THREAD_ID: typing.Final = "notes-thread"
-NOTES_BODY_ID: typing.Final = "notes-body"
-NOTES_RUNS_ID: typing.Final = "notes-runs"
-NOTES_MENTIONS_ID: typing.Final = "notes-mentions"
+NOTES_OPEN_ID: ButtonId[ids.ExperimentPage] = ButtonId("notes-open")
+NOTES_COUNT_ID: DivId[ids.ExperimentPage] = DivId("notes-count")
+NOTES_DRAWER_ID: ModalId[ids.ExperimentPage] = ModalId("notes-drawer")
+NOTES_THREAD_ID: DivId[ids.ExperimentPage] = DivId("notes-thread")
+NOTES_BODY_ID: ValueId[ids.ExperimentPage] = ValueId("notes-body")
+NOTES_RUNS_ID: ValueId[ids.ExperimentPage] = ValueId("notes-runs")
+NOTES_MENTIONS_ID: ValueId[ids.ExperimentPage] = ValueId("notes-mentions")
 NOTES_POST_ID: ButtonId[ids.ExperimentPage] = ButtonId("notes-post")
 MENTION_LIMIT: typing.Final = 50
 """The most people the mention picker lists at once: the first by name, or the ones its search finds."""

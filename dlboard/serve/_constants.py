@@ -10,9 +10,7 @@ then, prefer declaring it in the implementation module and importing it into the
 most pages already do).
 """
 
-from typing import Final
-
-from dlboard.serve._component_ids import AppShell, StoreId
+from dlboard.serve._component_ids import AppShell, ButtonId, DivId, LocationId, StoreId
 
 # Route/session state, produced by app.py's routing and read by whichever page the current route
 # lands on -- these are the two pieces of shared state every page-scoped module can assume are
@@ -20,16 +18,17 @@ from dlboard.serve._component_ids import AppShell, StoreId
 STATE_PROJECT_ID: StoreId[AppShell] = StoreId("project-id-state")
 STATE_EXPERIMENT_ID: StoreId[AppShell] = StoreId("experiment-id-state")
 
-MANTINE_PROVIDER_ID: Final = "mantine-provider"
-NAVBAR_ID: Final = "navbar"
-NAVBAR_COLLAPSED_STORE_ID = "navbar-collapsed-store"
-NAVBAR_COLLAPSE_TOGGLE_ID = "navbar-collapse-toggle"
-NAVBAR_WIDTH_STORE_ID: Final = "navbar-width-store"
-NAVBAR_RESIZE_HANDLE_ID: Final = "navbar-resize-handle"
+MANTINE_PROVIDER_ID: DivId[AppShell] = DivId("mantine-provider")
+APP_SHELL_ID: DivId[AppShell] = DivId("appshell")
+NAVBAR_ID: DivId[AppShell] = DivId("navbar")
+NAVBAR_COLLAPSED_STORE_ID: StoreId[AppShell] = StoreId("navbar-collapsed-store")
+NAVBAR_COLLAPSE_TOGGLE_ID: ButtonId[AppShell] = ButtonId("navbar-collapse-toggle")
+NAVBAR_WIDTH_STORE_ID: StoreId[AppShell] = StoreId("navbar-width-store")
+NAVBAR_RESIZE_HANDLE_ID: DivId[AppShell] = DivId("navbar-resize-handle")
 # app.py's navbar renders this placeholder for whichever page wants to fill it -- currently only
 # the experiment page (`serve/_pages/_experiment/__init__.py`) does.
-NAVBAR_RUN_LIST_ID: Final = "navbar-run-list"
-HEADER_USER_INDICATOR_ID: Final = "header-user-indicator"
+NAVBAR_RUN_LIST_ID: DivId[AppShell] = DivId("navbar-run-list")
+HEADER_USER_INDICATOR_ID: DivId[AppShell] = DivId("header-user-indicator")
 
-LOCATION_ID: Final = "location"
-PAGE_BREADCRUMB_ID: Final = "page-breadcrumb"
+LOCATION_ID: LocationId[AppShell] = LocationId("location")
+PAGE_BREADCRUMB_ID: DivId[AppShell] = DivId("page-breadcrumb")

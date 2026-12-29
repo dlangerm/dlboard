@@ -9,14 +9,20 @@ from dash.exceptions import PreventUpdate
 
 from dlboard import models
 from dlboard.serve import Icon, get_data_store, icon
+from dlboard.serve._component_ids import ButtonId, DivId, ValueId
 from dlboard.serve._pages._dash_helpers import entity_card
 from dlboard.serve._pages._onboarding import api_key_step, first_project_snippet, onboarding_card
 from dlboard.serve._url import relative_path
 
-PROJECT_LIST_ID: typing.Final = "project-list-id"
-NEW_PROJECT_BUTTON_ID: typing.Final = "new-project-button"
-NEW_PROJECT_NAME_ID: typing.Final = "new-project-name"
-PROJECT_COUNT_ID: typing.Final = "project-count"
+
+class _HomePage:
+    """Page tag: marks a component id as belonging to `simple_homepage.py`."""
+
+
+PROJECT_LIST_ID: DivId[_HomePage] = DivId("project-list-id")
+NEW_PROJECT_BUTTON_ID: ButtonId[_HomePage] = ButtonId("new-project-button")
+NEW_PROJECT_NAME_ID: ValueId[_HomePage] = ValueId("new-project-name")
+PROJECT_COUNT_ID: DivId[_HomePage] = DivId("project-count")
 
 
 def _project_count(n: int) -> str:

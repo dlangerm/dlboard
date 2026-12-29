@@ -231,7 +231,7 @@ def app(plugins: list[models.PluginProtocol], *, url_prefix: str = "") -> Dash:
     # collapsed/width state lives in localStorage -- neither needs the server.
     _app.clientside_callback(
         _NAVBAR_STATE_JS.source,
-        Output("appshell", "navbar"),
+        Output(constants.APP_SHELL_ID, "navbar"),
         Output(constants.NAVBAR_COLLAPSE_TOGGLE_ID, "style"),
         Input(constants.LOCATION_ID, "pathname"),
         Input(constants.NAVBAR_COLLAPSED_STORE_ID, "data"),
@@ -403,7 +403,7 @@ def _layout(theme: ThemeSpec) -> dmc.MantineProvider:
         # Collapsing/expanding snaps instead of sliding: the navbar's state is applied as each page
         # mounts (see `navbar_state.js`), where a 200ms slide would read as the page jumping.
         transitionDuration=0,
-        id="appshell",
+        id=constants.APP_SHELL_ID,
     )
     return dmc.MantineProvider(
         id=constants.MANTINE_PROVIDER_ID,

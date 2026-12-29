@@ -49,6 +49,10 @@ class IntervalId[P](str):
     """A `dcc.Interval` id -- only `"n_intervals"` is a meaningful prop."""
 
 
+class LocationId[P](str):
+    """A `dcc.Location` id -- the page's address: `"href"`, `"pathname"`, `"search"` and `"refresh"`."""
+
+
 class ValueId[P](str):
     """A `TextInput`/`Select`/`NumberInput`/`Switch`-style id -- `"value"` or `"checked"`."""
 

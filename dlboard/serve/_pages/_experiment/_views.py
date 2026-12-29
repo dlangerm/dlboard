@@ -35,7 +35,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from dlboard import models
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon, tooltip
 from dlboard.serve import _constants as constants
-from dlboard.serve._component_ids import ButtonId, ModalId
+from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
 from dlboard.serve._pages._dash_helpers import NoticeColor, busy_while_running, notice
 from dlboard.serve._pages._delete_confirm import (
     DeleteConfirmIds,
@@ -57,10 +57,10 @@ if TYPE_CHECKING:
 SHARED_VIEW: typing.Final = "shared"
 """The picker's value for the shared page (a view's value is its id)."""
 
-VIEW_SELECT_ID: typing.Final = "view-select"
-VIEW_SYNC_REQUEST_ID: typing.Final = "view-sync-request"
+VIEW_SELECT_ID: ValueId[ids.ExperimentPage] = ValueId("view-select")
+VIEW_SYNC_REQUEST_ID: StoreId[ids.ExperimentPage] = StoreId("view-sync-request")
 """The page of an experiment the browser holds, as `gate_view_sync.js` passes it on to the callback that syncs the picker with it."""
-VIEW_NAV_SUPPRESS_ID: typing.Final = "view-nav-suppress"
+VIEW_NAV_SUPPRESS_ID: StoreId[ids.ExperimentPage] = StoreId("view-nav-suppress")
 """
 One-shot flag: `sync_view_after_edit` sets it right before writing `VIEW_SELECT_ID.value` itself
 (not from a real pick), so `_register_switching`'s navigate-on-select callback -- which can't
@@ -68,55 +68,55 @@ otherwise tell "the user picked a view" from "an edit just branched into one" ap
 show up as the exact same prop change -- knows to skip navigating that once instead of pushing a
 reload-triggering `?view=` change out from under whatever the edit itself already did.
 """
-VIEW_NOTIFY_ID: typing.Final = "view-notify"
+VIEW_NOTIFY_ID: DivId[ids.ExperimentPage] = DivId("view-notify")
 """Toasts about views."""
-VIEW_FORKED_MODAL_ID: typing.Final = "view-forked-modal"
+VIEW_FORKED_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("view-forked-modal")
 """
 What an edit that branched into a new view of your own opens (#735): that it did, and Keep or Undo. It can't be closed
 any other way, so a view is never made without your saying it may stay.
 """
-VIEW_FORKED_TEXT_ID: typing.Final = "view-forked-text"
-VIEW_FORKED_ID: typing.Final = "view-forked"
+VIEW_FORKED_TEXT_ID: DivId[ids.ExperimentPage] = DivId("view-forked-text")
+VIEW_FORKED_ID: StoreId[ids.ExperimentPage] = StoreId("view-forked")
 """The branch the modal asks about (`Forked`): what Undo deletes, and the view it goes back to."""
-VIEW_FORK_KEEP_ID: typing.Final = "view-fork-keep"
-VIEW_FORK_UNDO_ID: typing.Final = "view-fork-undo"
-VIEW_DUPLICATED_ID: typing.Final = "view-duplicated"
+VIEW_FORK_KEEP_ID: ButtonId[ids.ExperimentPage] = ButtonId("view-fork-keep")
+VIEW_FORK_UNDO_ID: ButtonId[ids.ExperimentPage] = ButtonId("view-fork-undo")
+VIEW_DUPLICATED_ID: StoreId[ids.ExperimentPage] = StoreId("view-duplicated")
 """
 One-shot flag: "Duplicate this view" sets it alongside its new page, so `sync_view_after_edit` -- which
 sees that new page exactly as it sees an edit branching into one -- knows you named this one
 yourself and asks nothing about it.
 """
-VIEW_FORK_HINT_ID: typing.Final = "view-fork-hint"
+VIEW_FORK_HINT_ID: DivId[ids.ExperimentPage] = DivId("view-fork-hint")
 """The "edits save to a copy" badge, shown only while the page on screen isn't yours."""
-VIEW_MENU_ID: typing.Final = "view-menu-dropdown"
+VIEW_MENU_ID: DivId[ids.ExperimentPage] = DivId("view-menu-dropdown")
 """
 The actions menu's dropdown. Its `className` says whether you own the view on screen, which
 `_experiment_page_hover.css` uses to show or hide the owner-only items (rename, delete). It's a
 class rather than a rebuilt menu so `sync_view_after_edit` can update it when an edit branches
 into a view of your own, with no reload.
 """
-SHARE_VIEW_SWITCH_ID: typing.Final = "share-view-switch"
+SHARE_VIEW_SWITCH_ID: ValueId[ids.ExperimentPage] = ValueId("share-view-switch")
 """The view's Private/Shared switch (`sharing_switch`), beside the picker: flips its `shared` flag."""
-SHARE_VIEW_SWITCH_WRAP_ID: typing.Final = "share-view-switch-wrap"
+SHARE_VIEW_SWITCH_WRAP_ID: DivId[ids.ExperimentPage] = DivId("share-view-switch-wrap")
 """What holds the switch: shown only while the view on screen is yours, as `VIEW_FORK_HINT_ID` is only while it isn't."""
-DUPLICATE_VIEW_OPEN_ID: typing.Final = "duplicate-view-open"
-DUPLICATE_VIEW_MODAL_ID: typing.Final = "duplicate-view-modal"
-DUPLICATE_VIEW_NAME_ID: typing.Final = "duplicate-view-name"
-DUPLICATE_VIEW_CONFIRM_ID: typing.Final = "duplicate-view-confirm"
+DUPLICATE_VIEW_OPEN_ID: ButtonId[ids.ExperimentPage] = ButtonId("duplicate-view-open")
+DUPLICATE_VIEW_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("duplicate-view-modal")
+DUPLICATE_VIEW_NAME_ID: ValueId[ids.ExperimentPage] = ValueId("duplicate-view-name")
+DUPLICATE_VIEW_CONFIRM_ID: ButtonId[ids.ExperimentPage] = ButtonId("duplicate-view-confirm")
 PUBLISH_VIEW_OPEN_ID: ButtonId[ids.ExperimentPage] = ButtonId("publish-view-open")
 PUBLISH_VIEW_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("publish-view-modal")
 PUBLISH_VIEW_CONFIRM_ID: ButtonId[ids.ExperimentPage] = ButtonId("publish-view-confirm")
-RENAME_VIEW_OPEN_ID: typing.Final = "rename-view-open"
-RENAME_VIEW_MODAL_ID: typing.Final = "rename-view-modal"
-RENAME_VIEW_NAME_ID: typing.Final = "rename-view-name"
-RENAME_VIEW_CONFIRM_ID: typing.Final = "rename-view-confirm"
-EXPORT_VIEW_OPEN_ID: typing.Final = "export-view-open"
-EXPORT_VIEW_MODAL_ID: typing.Final = "export-view-modal"
-EXPORT_VIEW_BODY_ID: typing.Final = "export-view-body"
-IMPORT_VIEW_OPEN_ID: typing.Final = "import-view-open"
-IMPORT_VIEW_MODAL_ID: typing.Final = "import-view-modal"
-IMPORT_VIEW_JSON_ID: typing.Final = "import-view-json"
-IMPORT_VIEW_CONFIRM_ID: typing.Final = "import-view-confirm"
+RENAME_VIEW_OPEN_ID: ButtonId[ids.ExperimentPage] = ButtonId("rename-view-open")
+RENAME_VIEW_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("rename-view-modal")
+RENAME_VIEW_NAME_ID: ValueId[ids.ExperimentPage] = ValueId("rename-view-name")
+RENAME_VIEW_CONFIRM_ID: ButtonId[ids.ExperimentPage] = ButtonId("rename-view-confirm")
+EXPORT_VIEW_OPEN_ID: ButtonId[ids.ExperimentPage] = ButtonId("export-view-open")
+EXPORT_VIEW_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("export-view-modal")
+EXPORT_VIEW_BODY_ID: DivId[ids.ExperimentPage] = DivId("export-view-body")
+IMPORT_VIEW_OPEN_ID: ButtonId[ids.ExperimentPage] = ButtonId("import-view-open")
+IMPORT_VIEW_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("import-view-modal")
+IMPORT_VIEW_JSON_ID: ValueId[ids.ExperimentPage] = ValueId("import-view-json")
+IMPORT_VIEW_CONFIRM_ID: ButtonId[ids.ExperimentPage] = ButtonId("import-view-confirm")
 
 DELETE_VIEW_IDS = DeleteConfirmIds(
     button=ButtonId[ids.ExperimentPage]("delete-view-button"),

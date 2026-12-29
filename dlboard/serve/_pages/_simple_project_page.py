@@ -44,8 +44,8 @@ class _ProjectPage:
     """Page tag: marks a component id as belonging to `simple_project_page.py`."""
 
 
-NEW_EXP_BUTTON_ID: typing.Final = "new-experiment-button"
-NEW_EXP_NAME_ID: typing.Final = "new-experiment-name"
+NEW_EXP_BUTTON_ID: ButtonId[_ProjectPage] = ButtonId("new-experiment-button")
+NEW_EXP_NAME_ID: ValueId[_ProjectPage] = ValueId("new-experiment-name")
 PROJECT_TABS_ID: typing.Final = ValueId[_ProjectPage]("project-tabs")
 
 PROJECT_HEADER_IDS = PageHeaderIds[_ProjectPage].of("project")

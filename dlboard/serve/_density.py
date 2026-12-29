@@ -18,6 +18,7 @@ from dash import Input, Output
 from dash.dcc import Store
 
 from dlboard.serve._clientside_script import ClientsideScript
+from dlboard.serve._component_ids import AppShell, StoreId, ValueId
 
 if TYPE_CHECKING:
     from dash import Dash
@@ -32,9 +33,9 @@ class Density(StrEnum):
 
 
 DEFAULT_DENSITY: typing.Final = Density.COMPACT
-DENSITY_STORE_ID: typing.Final = "dl-density"
+DENSITY_STORE_ID: StoreId[AppShell] = StoreId("dl-density")
 """The `localStorage` key the choice is kept under, as JSON (`dcc.Store`'s own format), which `preload.js` reads."""
-_DENSITY_CONTROL_ID: typing.Final = "dl-density-control"
+_DENSITY_CONTROL_ID: ValueId[AppShell] = ValueId("dl-density-control")
 _DENSITY_JS = ClientsideScript(Path(__file__).with_name("density.js"))
 
 

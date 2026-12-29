@@ -23,7 +23,7 @@ from structlog.stdlib import get_logger
 from dlboard import models
 from dlboard.serve import Icon, get_current_user, get_data_store
 from dlboard.serve import _constants as constants
-from dlboard.serve._component_ids import ButtonId, PatternId, StoreId, ValueId
+from dlboard.serve._component_ids import ButtonId, DivId, PatternId, StoreId, ValueId
 from dlboard.serve._grid import infer_column_dtype
 from dlboard.serve._pages import _run_list
 from dlboard.serve._pages._dash_helpers import (
@@ -93,7 +93,7 @@ _log = get_logger(__name__)
 
 NAVBAR_HPARAM_DATATABLE_ID: ValueId[ids.ExperimentPage] = ValueId("navbar-hparam-datatable")
 NAVBAR_HPARAM_COL_SELECT_ID: ValueId[ids.ExperimentPage] = ValueId("navbar-hparam-col-select")
-NAVBAR_HPARAM_TABLE_BODY_ID: typing.Final = "navbar-hparam-table-body"
+NAVBAR_HPARAM_TABLE_BODY_ID: DivId[ids.ExperimentPage] = DivId("navbar-hparam-table-body")
 NAVBAR_HPARAM_CONFIRM_COLS_ID: ButtonId[ids.ExperimentPage] = ButtonId("navbar-hparam-confirm-cols")
 NAVBAR_HPARAM_COLUMNS_TOGGLE_ID: ButtonId[ids.ExperimentPage] = ButtonId("navbar-hparam-columns-toggle")
 NAVBAR_NEWEST_RUNS_ID: ButtonId[ids.ExperimentPage] = ButtonId("navbar-newest-runs")

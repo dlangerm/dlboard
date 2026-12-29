@@ -20,14 +20,15 @@ from dlboard.serve._assets import AssetKind, serve_asset
 from dlboard.serve._backend._auth import get_current_user
 from dlboard.serve._backend._data_store import get_data_store
 from dlboard.serve._clientside_script import ClientsideScript
+from dlboard.serve._component_ids import AppShell, ModalId, ValueId
 from dlboard.serve._icons import Icon, icon
 from dlboard.serve._url import relative_path
 
 if TYPE_CHECKING:
     from dash import Dash
 
-JUMP_MODAL_ID: typing.Final = "jump-modal"
-JUMP_SELECT_ID: typing.Final = "jump-select"
+JUMP_MODAL_ID: ModalId[AppShell] = ModalId("jump-modal")
+JUMP_SELECT_ID: ValueId[AppShell] = ValueId("jump-select")
 
 _SHORTCUT_JS = Path(__file__).with_name("jump_shortcut.js")
 _NAVIGATE_JS = ClientsideScript(Path(__file__).with_name("jump_navigate.js"))
