@@ -20,8 +20,8 @@ from dlboard.serve._pages._experiment import _panel_controls as panel_controls
 from dlboard.serve._pages._experiment import _tab_controls as tab_controls
 from dlboard.serve._pages._experiment._chart_editor import chart_editor_dock, register_chart_editor_callbacks
 from dlboard.serve._pages._experiment._chart_suggestions import (
-    chart_suggestion_shells,
     register_chart_suggestions_callbacks,
+    suggest_charts_drawer,
 )
 from dlboard.serve._pages._experiment._chart_view_state import (
     chart_view_state_stores,
@@ -102,7 +102,7 @@ def panel_area(container: Component) -> list[Component]:
         # once, outside `METRIC_CONTENT_ID`: every structural edit rebuilds that, and each re-mount
         # of a shell set its confirm button's callback off again -- a burst of round trips that
         # answered nothing but delayed the render they came with. So each confirm closes its own.
-        *chart_suggestion_shells(),
+        suggest_charts_drawer(),
         *panel_controls.panel_control_modals(),
         *tab_controls.tab_control_modals(),
         panel_selection_bar(),

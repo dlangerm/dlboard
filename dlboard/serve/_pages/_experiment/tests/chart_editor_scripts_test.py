@@ -1,7 +1,7 @@
 """
 The scripts behind editing a chart: `chart_editor_cancel.js`, `chart_editor_mark.js`, `chart_editor_remount.js`,
 `chart_editor_stale_draft.js`, `chart_param_clear.js`, `chart_param_table_rows.js`, `chart_param_table_value.js`,
-`layer_set_on_change.js`, `suggest_selection.js`, `chart_view_state.js` and `chart_view_state_saved.js`.
+`layer_set_on_change.js`, `suggest_add.js`, `chart_view_state.js` and `chart_view_state_saved.js`.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from dlboard.serve._pages._experiment._chart_settings_form import (
     _TABLE_VALUE_JS,
 )
 from dlboard.serve._pages._experiment._chart_settings_layers import _SET_ON_CHANGE_JS
-from dlboard.serve._pages._experiment._chart_suggestions import _SUGGEST_SELECTION_JS
+from dlboard.serve._pages._experiment._chart_suggestions import _SUGGEST_ADD_JS
 from dlboard.serve._pages._experiment._chart_view_state import _SAVED_JS
 
 if TYPE_CHECKING:
@@ -100,10 +100,20 @@ def test_a_draft_that_lands_after_the_editor_closed_is_emptied(
         (_CHART_PARAM_CLEAR_JS.source, [None], NO_UPDATE),
         (_CHART_PARAM_CLEAR_JS.source, [1], None),
         (_SET_ON_CHANGE_JS.source, ["anything"], True),
-        (_SUGGEST_SELECTION_JS.source, [None], ["Add selected (0)", True]),
-        (_SUGGEST_SELECTION_JS.source, [["a", "b"]], ["Add selected (2)", False]),
+        (_SUGGEST_ADD_JS.bind(1000), [["a", "b"], 40], ["Add selected (2)", False]),
+        (_SUGGEST_ADD_JS.bind(1000), [[], 42], ["Add all 42", False]),
+        (_SUGGEST_ADD_JS.bind(1000), [[], 2345], ["Add 1000 of 2345", False]),
+        (_SUGGEST_ADD_JS.bind(1000), [None, None], ["Add all 0", True]),
     ],
-    ids=["clear-unclicked", "clear-clicked", "layer-ticked", "none-suggested", "two-suggested"],
+    ids=[
+        "clear-unclicked",
+        "clear-clicked",
+        "layer-ticked",
+        "two-ticked",
+        "none-ticked",
+        "past-the-limit",
+        "nothing-listed",
+    ],
 )
 def test_a_small_form_script_answers_as_its_field_needs(
     script_page: ScriptPage, script: str, args: list[object], returned: object

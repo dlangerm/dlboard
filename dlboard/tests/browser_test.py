@@ -198,11 +198,11 @@ def _wait_for_artifacts(experiment_id: models.ExperimentId, count: int) -> None:
 
 def _auto_generate_charts(page: Page) -> None:
     """
-    Auto-generate an empty view's charts with the default grouping, confirming the preview.
+    Auto-generate an empty view's charts with the default grouping: every chart its drawer suggests.
 
-    Returns once the preview modal has closed. The charts appear as the modal starts to fade out, and its
-    backdrop stays over the page until the fade ends -- a pointer that moves onto the chart before then
-    lands on the backdrop, never reaching the chart, so the tests that hover it need the modal gone first.
+    Returns once the drawer has closed. The charts appear as it starts to slide out, and its backdrop stays over the
+    page until it has -- a pointer that moves onto the chart before then lands on the backdrop, never reaching the
+    chart, so the tests that hover it need the drawer gone first.
 
     On a view that isn't yours the charts are an edit, saved to a view of your own a round trip later, which
     hides "Edits save to a copy" and asks whether to keep it (`fork_modal` answers): waiting for no dialog
@@ -210,7 +210,7 @@ def _auto_generate_charts(page: Page) -> None:
     (#961).
     """
     page.get_by_role("button", name="Auto-generate charts").click()
-    page.get_by_role("button", name="Create charts").click()
+    page.get_by_role("button", name=re.compile(r"^Add all \d")).click()
     expect(page.get_by_text("Edits save to a copy")).to_be_hidden()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
@@ -2208,7 +2208,7 @@ def test_auto_generate_leaves_a_huge_panel_closed_and_opens_a_small_one(
 ) -> None:
     """
     Mounting a panel costs the browser about 40 ms per chart, so one of a hundred charts used to make
-    the whole page wait for it right after "Create charts". It stays closed now, with its chart count
+    the whole page wait for it right after they were made. It stays closed now, with its chart count
     on its header, and the first panel small enough to render at once is opened instead.
     """
     experiment_id = open_new_experiment(page, live_server_url, "Big Panel Experiment")
@@ -2225,7 +2225,7 @@ def test_auto_generate_leaves_a_huge_panel_closed_and_opens_a_small_one(
 
 
 def test_auto_generate_charts_only_what_its_filter_and_exclude_keep(page: Page, live_server_url: str) -> None:
-    """The filter and exclude work as Suggest charts' do: the preview follows them, and so does what is created."""
+    """What the button says it adds follows the filter and exclude, and so does what it adds."""
     experiment_id = open_new_experiment(page, live_server_url, "Filtered Auto-generate Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
@@ -2235,12 +2235,11 @@ def test_auto_generate_charts_only_what_its_filter_and_exclude_keep(page: Page, 
     page.reload()
     page.get_by_role("button", name="Auto-generate charts").click()
     dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_text("3 panels · 4 charts")).to_be_visible()
+    expect(dialog.get_by_role("button", name="Add all 4")).to_be_visible()
 
     dialog.get_by_placeholder("Filter by name or panel").fill("loss")
     dialog.get_by_placeholder("Exclude, e.g. grad, val/*").fill("val/*")
-    expect(dialog.get_by_text("1 panel · 1 chart")).to_be_visible()
-    page.get_by_role("button", name="Create charts").click()
+    dialog.get_by_role("button", name="Add all 1").click()
     expect(dialog).to_have_count(0)
 
     expect(page.locator(".dl-panel-item-header")).to_have_count(1)
@@ -2250,7 +2249,7 @@ def test_auto_generate_charts_only_what_its_filter_and_exclude_keep(page: Page, 
 def test_a_button_pressed_right_after_a_filter_is_typed_acts_on_what_it_leaves(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    """The boxes waited to say what was typed: "Create charts" and "Select all" acted on what they had said before."""
+    """The boxes waited to say what was typed: the button acted on what they had said before."""
     open_new_experiment(page, live_server_url, "Quick Filter Experiment")
     _log_two_metrics(live_server_url, experiment_on(page))
     page.reload()
@@ -2266,64 +2265,31 @@ def test_a_button_pressed_right_after_a_filter_is_typed_acts_on_what_it_leaves(
     page.get_by_role("button", name="Auto-generate charts").click()
     dialog = page.get_by_role("dialog")
     # Pressed below by the event alone: a `click` first waits for the button to settle, long enough to hide the bug.
-    expect(dialog.get_by_text("1 panel · 2 charts")).to_be_visible()
+    add_all = dialog.get_by_role("button", name=re.compile("^Add all"))
+    expect(add_all).to_have_text("Add all 2")
 
     dialog.get_by_placeholder("Filter by name or panel").fill("nothing")
-    dialog.get_by_role("button", name="Create charts").dispatch_event("click")
+    add_all.dispatch_event("click")
     expect(dialog.get_by_text("Nothing matches that filter or exclude.")).to_be_visible()  # and none is made
 
     listings.clear()
     dialog.get_by_placeholder("Filter by name or panel").fill("")
     dialog.get_by_placeholder("Filter by name or panel").press_sequentially("train", delay=50)
-    expect(dialog.get_by_text("1 panel · 2 charts")).to_be_visible()
+    expect(add_all).to_have_text("Add all 2")
     assert len(listings) == 1  # not one for each letter
 
     dialog.get_by_placeholder("Exclude, e.g. grad, val/*").fill("acc")
-    dialog.get_by_role("button", name="Create charts").dispatch_event("click")
+    add_all.dispatch_event("click")
     expect(dialog).to_have_count(0)
     expect(page.locator(".dl-chart-item")).to_have_count(1)
-
-    page.get_by_role("button", name="Suggest charts").first.click()
-    expect(dialog.get_by_text("train/acc", exact=True)).to_be_visible()
-    dialog.get_by_placeholder("Filter by name or panel").fill("nothing")
-    dialog.get_by_role("button", name="Select all").dispatch_event("click")
-    expect(dialog.get_by_text("train/acc", exact=True)).to_have_count(0)
-    expect(dialog.get_by_role("button", name="Add selected (0)")).to_be_disabled()
     assert console_errors == []
-
-
-def test_auto_generate_preview_scrolls_and_turns_pages_of_panels(page: Page, live_server_url: str) -> None:
-    """Its list did not scroll and stopped at 20 panels: it scrolls, and pages through every panel as Suggest charts does."""
-    experiment_id = open_new_experiment(page, live_server_url, "Paged Auto-generate Experiment")
-    api = BasicDlboardAPI(live_server_url)
-    run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    # A panel each (`pa` .. `py`): letters, not numbers, which would make the keys one family and one band.
-    metrics = {f"p{chr(ord('a') + i)}/x": 1.0 for i in range(25)}
-    api.log_metric_batch(logged_steps(run, metrics))
-    page.reload()
-    page.get_by_role("button", name="Auto-generate charts").click()
-    dialog = page.get_by_role("dialog")
-    expect(dialog.get_by_text("25 panels · 25 charts")).to_be_visible()
-    expect(dialog.get_by_text("Page 1 of 2: 1-20 of 25")).to_be_visible()
-
-    viewport = dialog.locator(".mantine-ScrollArea-viewport")
-    assert (
-        viewport.evaluate(
-            "viewport => { viewport.scrollTop = viewport.scrollHeight; return viewport.scrollTop }"
-        )
-        > 0
-    )
-
-    dialog.get_by_role("button", name="Next").click()
-    expect(dialog.get_by_text("Page 2 of 2: 21-25 of 25")).to_be_visible()
-    expect(dialog.get_by_text("py", exact=True)).to_be_visible()
 
 
 def test_suggest_charts_filters_selects_and_adds_many_at_once(page: Page, live_server_url: str) -> None:
     """
     Suggestions used to be one add button per key, which is a hundred clicks (and a hundred page
-    rebuilds) on an experiment with a hundred un-charted metrics. A filter narrows the list, "Select
-    all" ticks what it shows, and one button adds everything ticked in a single update.
+    rebuilds) on an experiment with a hundred un-charted metrics. A filter narrows the list, and
+    one button adds what is ticked, or with nothing ticked all that is left, in a single update.
     """
     experiment_id = open_new_experiment(page, live_server_url, "Suggest Many Experiment")
     api = BasicDlboardAPI(live_server_url)
@@ -2339,8 +2305,10 @@ def test_suggest_charts_filters_selects_and_adds_many_at_once(page: Page, live_s
 
     page.get_by_placeholder("Filter by name or panel").fill("train/")
     expect(page.get_by_text("val/loss", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Select all").click()
-    page.get_by_role("button", name="Add selected (2)").click()
+    page.get_by_role("checkbox", name="train/acc").check()
+    expect(page.get_by_role("button", name="Add selected (1)")).to_be_visible()
+    page.get_by_role("button", name="Clear", exact=True).click()
+    page.get_by_role("button", name="Add all 2").click()
 
     # Both charts went into the "train" panel in the one update (adding closes the drawer, and opening
     # it again starts unfiltered); what is left to suggest is just the one that was filtered out.
@@ -2348,7 +2316,7 @@ def test_suggest_charts_filters_selects_and_adds_many_at_once(page: Page, live_s
     page.get_by_role("button", name="Suggest charts").first.click()
     expect(page.get_by_text("val/loss", exact=True)).to_be_visible()
     expect(page.get_by_text("train/loss", exact=True)).to_have_count(0)
-    expect(page.get_by_role("button", name="Add selected (0)")).to_be_disabled()
+    expect(page.get_by_role("button", name="Add all 1")).to_be_enabled()
 
 
 def test_suggest_charts_turns_pages_and_excludes_what_its_patterns_name(

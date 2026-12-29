@@ -94,9 +94,9 @@ NEW_PANEL_ID: ButtonId[ExperimentPage] = ButtonId("new-panel-button")
 # --- buttons in the panel area that open a modal or drawer -- each rendered once, beside the panel
 # area, by the feature module that owns it (`_chart_suggestions.py`, `_tab_controls.py`). ---
 SUGGEST_CHARTS_BUTTON_ID: ButtonId[ExperimentPage] = ButtonId("suggest-charts-button")
+"""The toolbar's "Suggest charts", and in its place on a view with no panels, "Auto-generate charts"."""
 PAGE_CHART_SETTINGS_BUTTON_ID: ButtonId[ExperimentPage] = ButtonId("page-chart-settings")
 """The toolbar's "Chart settings": what every chart on the page is drawn with (`_chart_settings_layers.py`)."""
-AUTO_POPULATE_OPEN_ID: ButtonId[ExperimentPage] = ButtonId("auto-populate-open")
 NEW_TAB_BUTTON_ID: ButtonId[ExperimentPage] = ButtonId("new-tab-button")
 RENAME_TAB_BUTTON_ID: ButtonId[ExperimentPage] = ButtonId("rename-tab-button")
 
@@ -632,7 +632,7 @@ def _suggest_charts_button() -> dmc.Button:
 
 
 def _empty_view() -> Component:
-    """A view with no panels: offer to auto-generate them (behind `_chart_suggestions.py`'s modal, which previews the result first)."""
+    """A view with no panels: offer to auto-generate them, from the drawer of what would be (`_chart_suggestions.py`)."""
     return html.Div(
         [
             dmc.Paper(
@@ -650,7 +650,7 @@ def _empty_view() -> Component:
                         ),
                         dmc.Button(
                             "Auto-generate charts",
-                            id=AUTO_POPULATE_OPEN_ID,
+                            id=SUGGEST_CHARTS_BUTTON_ID,
                             n_clicks=0,
                             leftSection=icon(Icon.SUGGEST),
                             variant="gradient",

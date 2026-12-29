@@ -235,8 +235,8 @@ For a long run, log less often rather than expecting every step to be cheap:
   Past that (or past 50 classes) they are a band of their spread.
   A band costs one read per key, run and grid cell, so its grid is at most 64 cells (fewer over thousands of keys, to keep a read to about a second) and it reads the newest run by default.
   To see a family's parts, group the band by the part of the name that tells them apart (`accuracy/#,#/*` by 2 is a band per class).
-  Auto-generate makes at most 1,000 charts at once: the keys past that stay uncharted, and Suggest charts can add them.
-  Auto-generate also takes the filter and exclude Suggest charts does (`loss`, or `grad, val/*` to leave keys out), so it charts only the keys they keep.
+  Auto-generate and Suggest charts are one list: tick what to add, or tick nothing to add all of it.
+  Its filter and exclude (`loss`, or `grad, val/*` to leave keys out) narrow both, and it adds at most 1,000 at once: the rest stay in the list, to be added next.
 
 **If the server (or your network) is down.**
 Logging never blocks training, and never fails it: `log_metrics`/ `log_artifact` queue onto a bounded buffer the shipping processes drain in the background, retrying a failure with exponential backoff rather than hammering a server that's still down.

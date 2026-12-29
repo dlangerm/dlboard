@@ -20,7 +20,7 @@ Features, each owning its ids, its modal or drawer, and its callbacks:
 - `_chart_editor.py` -- the chart editor docked beside the panel area: a chart is added or edited with the page in view.
 - `_chart_settings_form.py` -- the form of a chart type's settings, and reading its values back.
 - `_chart_view_state.py` -- "Save as default" for what a viewer changed in a chart without editing it.
-- `_chart_suggestions.py` -- auto-populate charts for an empty view; suggest un-charted keys.
+- `_chart_suggestions.py` -- suggest charts of un-charted keys: every one, for an empty view.
 - `_runs_table.py` -- the navbar's hparam/metric/run comparison table + run deletion.
 - `_panel_area_controls.py` -- paging and filtering the panel area, opening panels, switching tabs.
 - `_live_updates.py` -- the poll that redraws only charts whose data changed, and its status.

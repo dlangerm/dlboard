@@ -660,19 +660,12 @@ _SUGGESTIONS = [
         pytest.param("nothing like this", autogen.SuggestSort.NAME, [], id="no-match"),
     ],
 )
-def test_visible_suggestions_filters_by_key_or_panel_and_sorts(
+def test_the_list_is_filtered_by_key_or_panel_and_sorted(
     text: str, sort: autogen.SuggestSort, expected: list[str]
 ) -> None:
-    assert [s.key for s in autogen.visible_suggestions(_SUGGESTIONS, text=text, sort=sort)] == expected
+    matching = autogen.matching(_SUGGESTIONS, text=text, exclude="")
 
-
-def test_a_suggestions_checkbox_value_round_trips_even_when_the_key_has_a_colon() -> None:
-    picked = [_suggestion("val/loss", "val"), _suggestion("a:b", "p", ColumnKind.ARTIFACT)]
-
-    assert autogen.parse_selection(s.selection_value for s in picked) == {
-        (ColumnKind.METRIC, "val/loss"),
-        (ColumnKind.ARTIFACT, "a:b"),
-    }
+    assert [s.key for s in autogen.in_order(matching, sort)] == expected
 
 
 # ---- a family of keys is one chart of its shape, not a chart each ----

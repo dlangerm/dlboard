@@ -22,10 +22,18 @@ pulls that section's body into the GitHub release notes and publishes both distr
   The shared view takes that view's panels, left-out runs and columns.
   Any other edit still goes to a view of your own, so nobody changes the shared one by accident.
 
+### Changed
+
+* **Auto-generate charts and Suggest charts are one list now.**
+  **Auto-generate charts**, on a view with no charts, opens the list of what it would make, in place of a preview of its panels.
+  The button that adds them says what it will do: **Add all 42**, less what the filter and exclude leave out, or **Add selected (3)** once any are ticked.
+  So a view that has charts can be given all that it lacks at once, and **Select all** is gone.
+* **The suggestions of an experiment with thousands of metrics are listed faster**, as a chart is only made for the ones added.
+
 ### Fixed
 
 * **Auto-generate charts and Suggest charts go by the filter as typed, however soon a button is pressed**.
-  **Create charts** or **Select all** pressed within 300 ms of the last key used to act on the filter as it was before.
+  A button pressed within 300 ms of the last key used to act on the filter as it was before.
 * **A cell typed in a chart setting's table is saved when Save is pressed straight after it**, such as the name of a new layer.
   A quick press used to save the chart without it.
 * **A number or a name typed in the chart editor is saved however soon Save is pressed**, such as a new height.

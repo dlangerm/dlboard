@@ -25,20 +25,12 @@ LineChart.register(allow_override=True)
 
 
 @pytest.mark.parametrize(
-    ("panels", "auto_populate_offered"),
-    [
-        pytest.param([], True, id="empty-view-offers-auto-populate"),
-        pytest.param(
-            [PanelInstance[Any, Any](name="p")], False, id="a-view-with-panels-offers-suggest-charts"
-        ),
-    ],
+    ("panels", "label"),
+    [([], "Auto-generate charts"), ([PanelInstance[Any, Any](name="p")], "Suggest charts")],
+    ids=["an-empty-view", "a-view-with-panels"],
 )
-def test_accordion_view_offers_auto_populate_only_for_an_empty_view(
-    store: SQLLiteStore,
-    experiment_id: ExperimentId,
-    panels: list[PanelInstance[Any, Any]],
-    *,
-    auto_populate_offered: bool,
+def test_the_button_that_suggests_charts_offers_to_generate_them_all_on_an_empty_view(
+    store: SQLLiteStore, experiment_id: ExperimentId, panels: list[PanelInstance[Any, Any]], label: str
 ) -> None:
     page = store.get_or_create_page(page_model.BasicExperimentPage, experiment_id=experiment_id)
     store.update_page(page.model_copy(update={"panels": panels}))
@@ -46,11 +38,9 @@ def test_accordion_view_offers_auto_populate_only_for_an_empty_view(
     loaded = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
     container = panel_view.accordion_view({}, loaded, Paging())
 
-    children = cast("list[Any]", container.children)
-    assert (_find_props(children, panel_view.AUTO_POPULATE_OPEN_ID) is not None) is auto_populate_offered
-    assert (
-        _find_props(children, panel_view.SUGGEST_CHARTS_BUTTON_ID) is not None
-    ) is not auto_populate_offered
+    button = _find_props(cast("list[Any]", container.children), panel_view.SUGGEST_CHARTS_BUTTON_ID)
+    assert button is not None
+    assert button["children"] == label
 
 
 def test_accordion_view_delete_panel_reachable_without_opening_a_panel(

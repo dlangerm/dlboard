@@ -453,32 +453,6 @@ def _exclude_pattern(word: str) -> re.Pattern[str]:
     return re.compile(body if "*" in word else f".*{body}.*", re.DOTALL)
 
 
-class KeyFilter(typing.NamedTuple):
-    """
-    Which keys a list keeps, by the key or the panel it goes in: the suggestions drawer's and auto-generate's alike.
-
-    A key is kept when its name or its panel's contains `needle` (ignoring case), and neither matches a pattern of
-    `excluded`.
-    """
-
-    needle: str = ""
-    excluded: tuple[re.Pattern[str], ...] = ()
-
-    @classmethod
-    def of(cls, text: str | None, exclude: str | None) -> KeyFilter:
-        """The filter typed: `text` to look for, and `exclude` as comma-separated patterns (`grad, val/*`)."""
-        words = (exclude or "").split(",")
-        return cls(
-            (text or "").strip().lower(), tuple(_exclude_pattern(word) for word in words if word.strip())
-        )
-
-    def keeps(self, key: str, panel_name: str) -> bool:
-        names = (key.lower(), panel_name.lower())
-        return any(self.needle in name for name in names) and not any(
-            pattern.fullmatch(name) for pattern in self.excluded for name in names
-        )
-
-
 def panel_to_open(panels: typing.Sequence[models.PanelInstance[typing.Any, typing.Any]]) -> list[str]:
     """The panels auto-generate leaves open: the first one small enough to render at once, or none."""
     return [p.name for p in panels if len(p.charts) <= AUTO_OPEN_MAX_CHARTS][:1]
@@ -486,8 +460,8 @@ def panel_to_open(panels: typing.Sequence[models.PanelInstance[typing.Any, typin
 
 AUTO_MAX_CHARTS: Final = 1000
 """
-Most charts auto-generate makes at once. Keys that are not one family, so cannot fold into one chart, would otherwise make a
-chart each, and a page of thousands of charts. The keys left out stay uncharted, so "Suggest charts" still reaches them.
+Most suggestions added at once with none ticked. Keys that are not one family, so cannot fold into one chart, would otherwise
+make a chart each, and a page of thousands of charts. The rest stay suggested, to be added next.
 """
 
 
@@ -584,7 +558,7 @@ class Suggestion(typing.NamedTuple):
 
     @property
     def selection_value(self) -> str:
-        """What a checkbox for this suggestion carries, and `parse_selection` reads back."""
+        """What the checkbox for this suggestion carries."""
         return f"{self.kind.value}:{self.key}"
 
     def charts(self, *, single_value: bool = False) -> list[models.ChartInstance[typing.Any, typing.Any]]:
@@ -612,24 +586,30 @@ class SuggestSort(StrEnum):
     PANEL = "panel"
 
 
-def parse_selection(values: typing.Iterable[str]) -> frozenset[tuple[models.ColumnKind, str]]:
-    """The (kind, key) pairs behind checkbox values made by `Suggestion.selection_value`."""
-    return frozenset(
-        (models.ColumnKind(kind), key) for kind, _, key in (value.partition(":") for value in values)
-    )
+def matching(suggestions: typing.Iterable[Suggestion], *, text: str, exclude: str) -> list[Suggestion]:
+    """
+    The suggestions a filter leaves, by their key or the panel they go in, ignoring case.
+
+    One is left when either has `text` in it, and neither matches any of `exclude`, comma-separated patterns (`grad, val/*`).
+    """
+    needle = text.strip().lower()
+    excluded = [_exclude_pattern(word) for word in exclude.split(",") if word.strip()]
+
+    def keeps(*names: str) -> bool:
+        return any(needle in name for name in names) and not any(
+            pattern.fullmatch(name) for pattern in excluded for name in names
+        )
+
+    return [s for s in suggestions if keeps(s.key.lower(), s.panel_name.lower())]
 
 
-def visible_suggestions(
-    suggestions: typing.Iterable[Suggestion], *, text: str, exclude: str = "", sort: SuggestSort
-) -> list[Suggestion]:
-    """The suggestions `KeyFilter.of(text, exclude)` keeps, by their key or target panel, in `sort` order."""
-    keep = KeyFilter.of(text, exclude)
-    matching = (s for s in suggestions if keep.keeps(s.key, s.panel_name))
+def in_order(suggestions: typing.Iterable[Suggestion], sort: SuggestSort) -> list[Suggestion]:
+    """`suggestions` as the list shows them under `sort`."""
     match sort:
         case SuggestSort.NAME:
-            return sorted(matching, key=lambda s: s.key)
+            return sorted(suggestions, key=lambda s: s.key)
         case SuggestSort.PANEL:
-            return sorted(matching, key=lambda s: (s.panel_name, s.key))
+            return sorted(suggestions, key=lambda s: (s.panel_name, s.key))
 
 
 def build_suggestions(
@@ -726,10 +706,14 @@ def panels_with(
 
     `single_value` says which of the metrics given to it every run logs at most once. It reads what was logged, so it is
     asked only about what is being added, and a family by one of its metrics: they share a name, and so how they were logged.
+    A chart that is there already is not added again: a second click may come before the first one's page does.
     """
     single = single_value([s.metrics[0] for s in suggestions if s.metrics])
+    there = {chart.id: chart for panel in panels for chart in panel.charts}
     for s in suggestions:
         for chart in s.charts(single_value=not single.isdisjoint(s.metrics[:1])):
+            if there.get(chart.id) == chart:
+                continue
             panels = add_chart_to_panel_by_name(panels, s.panel_name, chart, tab=s.tab)
     return panels
 
