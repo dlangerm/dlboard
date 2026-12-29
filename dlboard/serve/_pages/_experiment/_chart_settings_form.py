@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Final, cast
 
 import dash_mantine_components as dmc
-from dash import Dash, Input, Output, dcc, html
+from dash import Dash, Input, Output, State, dcc, html
 from pydantic import BaseModel, Field
 
 from dlboard import models
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
     from dash.development.base_component import Component
 
+    from dlboard.serve._component_ids import ButtonId, StoreId
     from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog
 
 
@@ -470,12 +471,15 @@ def _register_clear_button(app: Dash) -> None:
     )
 
 
-def _register_table_inputs(app: Dash) -> None:
+def _register_table_inputs[P](app: Dash, *, save: ButtonId[P], saving: StoreId[P]) -> None:
     app.clientside_callback(
         _TABLE_VALUE_JS.source,
-        Output(CHART_PARAM_TABLE_DATA.match(), "data"),
-        Input(_CHART_PARAM_TABLE.match(), "virtualRowData"),
-        Input(_CHART_PARAM_TABLE.match(), "cellValueChanged"),
+        Output(CHART_PARAM_TABLE_DATA.all(), "data"),
+        Output(saving, "data"),
+        Input(_CHART_PARAM_TABLE.all(), "virtualRowData"),
+        Input(_CHART_PARAM_TABLE.all(), "cellValueChanged"),
+        Input(save, "n_clicks"),
+        State(_CHART_PARAM_TABLE.all(), "id"),
         prevent_initial_call=True,
     )
     app.clientside_callback(
@@ -549,7 +553,12 @@ def in_sections(inputs: Iterable[tuple[models.SettingsSection, Component]]) -> l
     ]
 
 
-def register_settings_form_callbacks(app: Dash) -> None:
-    """The clientside callbacks that make the form's reset buttons and table fields work."""
+def register_settings_form_callbacks[P](app: Dash, *, save: ButtonId[P], saving: StoreId[P]) -> None:
+    """
+    The clientside callbacks that make the form's reset buttons and table fields work.
+
+    What saves the form listens to `saving`, not to the button (`save`) itself: a press sets it once the tables' values
+    hold what is in their grids, a cell still being typed in included.
+    """
     _register_clear_button(app)
-    _register_table_inputs(app)
+    _register_table_inputs(app, save=save, saving=saving)

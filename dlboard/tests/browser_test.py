@@ -3589,7 +3589,7 @@ def test_a_layer_typed_into_a_new_row_is_kept_when_save_is_pressed(
     dock.locator('button[id*="layers"][id*="table-add"]').click()
     expect(page.locator(".dl-key-picker-input")).to_be_focused()
     page.keyboard.type("samples/mask")  # typed in full, never committed with Enter or a click away
-    page.locator(f"#{CHART_EDITOR_SAVE_ID}").click(delay=100)  # a press that lasts, as a person's does
+    page.locator(f"#{CHART_EDITOR_SAVE_ID}").click()  # at once, as a tap: no time to report the edit
 
     legend = chart.locator(".dl-image-series-thumb .dl-layer-legend")
     expect(legend.locator(".dl-layer-name")).to_have_text(["prediction", "truth", "samples/mask"])
