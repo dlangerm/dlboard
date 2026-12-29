@@ -53,7 +53,9 @@ def _hooks(*urls: str) -> dict[str, Any]:
 
 
 def _write(
-    value: dict[str, Any] | None, stored: dict[str, Any] | None = None, experiment_id: int | None = None
+    value: dict[str, Any] | None,
+    stored: dict[str, Any] | None = None,
+    experiment_id: models.ExperimentId | None = None,
 ) -> SettingWrite:
     return SettingWrite(
         project_id=1, experiment_id=experiment_id, value=value, stored=stored, admin=False, actor_id=1
@@ -96,7 +98,9 @@ def test_an_admin_lets_a_host_through_by_name(monkeypatch: pytest.MonkeyPatch) -
         pytest.param(
             _write(_hooks(*(f"https://93.184.215.{i}/" for i in range(11)))), ValueError, id="too-many"
         ),
-        pytest.param(_write(None, experiment_id=3), PermissionError, id="an-experiments"),
+        pytest.param(
+            _write(None, experiment_id=models.ExperimentId(3)), PermissionError, id="an-experiments"
+        ),
         pytest.param(_write(None), None, id="deleting-them-all"),
     ],
 )

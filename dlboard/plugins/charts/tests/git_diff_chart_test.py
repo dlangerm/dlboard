@@ -136,7 +136,7 @@ def test_runs_that_logged_no_diff_say_how_to_log_one() -> None:
 )
 def test_a_page_of_files_is_read_from_the_runs_diff_and_a_long_file_is_cut(  # noqa: PLR0913 -- the fixtures it reads through
     store: SQLLiteStore,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     tmp_path: Path,
     make_blob_store: MakeBlobStore,
     page: int,
@@ -179,7 +179,7 @@ def test_a_page_of_files_is_read_from_the_runs_diff_and_a_long_file_is_cut(  # n
 
 
 def test_a_run_whose_diff_cannot_be_read_says_so(
-    store: SQLLiteStore, experiment_id: int, make_blob_store: MakeBlobStore, tmp_path: Path
+    store: SQLLiteStore, experiment_id: models.ExperimentId, make_blob_store: MakeBlobStore, tmp_path: Path
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     shown = Shown(

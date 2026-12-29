@@ -221,9 +221,9 @@ class Demo(NamedTuple):
 
     url: str
     project_id: int
-    experiment_id: int
-    baseline_experiment_id: int
-    comparison_id: int
+    experiment_id: models.ExperimentId
+    baseline_experiment_id: models.ExperimentId
+    comparison_id: models.ViewId
     n_projects: int
     n_experiments: int
 
@@ -298,7 +298,7 @@ _CLASSES = 12
 
 
 def _per_class_accuracy(
-    index: int, config: _Sweep, experiment_id: int, run_id: int
+    index: int, config: _Sweep, experiment_id: models.ExperimentId, run_id: int
 ) -> list[models.LoggedMetrics]:
     """
     A sweep run's validation accuracy of each class (`acc/class_0` ...), each class learned at a pace of its own.
@@ -324,7 +324,9 @@ def _per_class_accuracy(
     ]
 
 
-def _system_samples(index: int, experiment_id: int, run_id: int) -> list[models.LoggedMetrics]:
+def _system_samples(
+    index: int, experiment_id: models.ExperimentId, run_id: int
+) -> list[models.LoggedMetrics]:
     """
     A sweep run's system metrics, a window every two minutes as it trained: its GPU's utilization and its process's memory.
 
@@ -356,7 +358,7 @@ def _system_samples(index: int, experiment_id: int, run_id: int) -> list[models.
     ]
 
 
-def _seed_pins_and_comparison(store: DataStore[...], project_id: int) -> int:
+def _seed_pins_and_comparison(store: DataStore[...], project_id: int) -> models.ViewId:
     """
     Pin a few of the demo's runs (the best learning rate red, the baseline blue, a candidate green by a teammate) and save a
     comparison of the sweep and the baseline that the project's team shares; its page's id.

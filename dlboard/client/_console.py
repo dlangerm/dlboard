@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Final, TextIO
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dlboard.models import CONSOLE_KEY, NewArtifact, TagValue
+from dlboard.models import CONSOLE_KEY, ExperimentId, NewArtifact, TagValue
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -62,7 +62,9 @@ class ConsoleChunk(BaseModel, frozen=True, extra="forbid"):
     tags: Mapping[str, TagValue] = Field(default_factory=dict[str, TagValue])
     key: str = CONSOLE_KEY
 
-    def to_artifact(self, local_temp: Path, run_id: int, experiment_id: int) -> tuple[NewArtifact, Path]:
+    def to_artifact(
+        self, local_temp: Path, run_id: int, experiment_id: ExperimentId
+    ) -> tuple[NewArtifact, Path]:
         """Write the chunk under `local_temp`, to upload."""
         path = local_temp / f"console-{self.step:06d}.txt"
         path.write_bytes(self.data)

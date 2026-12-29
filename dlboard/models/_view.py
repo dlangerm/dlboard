@@ -18,6 +18,7 @@ from dlboard._compat import StrEnum
 from dlboard._telemetry import Attributes, attribute
 from dlboard._telemetry.traces import SpanKind, TraceKey, span
 from dlboard.models._data_request import DataRequest
+from dlboard.models._ids import ExperimentId, ViewId
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -820,7 +821,7 @@ class NewPage(BaseModel, typing.Generic[_Dataframe, _Chart], frozen=True, extra=
     run_id: int | None = None
     """Run ID for the experiment, could be none."""
 
-    experiment_id: int | None = None
+    experiment_id: ExperimentId | None = None
     """The experiment id associated with this page, could be none."""
 
     project_id: int | None = None
@@ -866,12 +867,12 @@ class NewPage(BaseModel, typing.Generic[_Dataframe, _Chart], frozen=True, extra=
 class Page(NewPage[_Dataframe, _Chart], typing.Generic[_Dataframe, _Chart], frozen=True, extra="forbid"):
     """A page stored in sql."""
 
-    id: int
+    id: ViewId
     """The id the page is stored under."""
 
 
 class ViewSummary(BaseModel, frozen=True, extra="forbid"):
     """Just enough of a saved view to list it in a picker."""
 
-    id: int
+    id: ViewId
     name: str

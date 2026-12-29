@@ -151,9 +151,9 @@ class ViewFile(BaseModel, extra="forbid"):
 class Forked(BaseModel, frozen=True, extra="forbid"):
     """An edit's branch into a new view of your own, as `VIEW_FORKED_ID` holds it until you keep it or undo it."""
 
-    view_id: int
+    view_id: models.ViewId
     """The new view."""
-    source_view_id: int | None
+    source_view_id: models.ViewId | None
     """The view it was branched from, which Undo goes back to: `None` for the shared page."""
 
 
@@ -173,7 +173,10 @@ def _label_of(options: list[dict[str, str]], value: str, default: str) -> str:
 
 
 def _options(
-    store: DataStore[...], experiment_id: int, *, foreign_view: tuple[int, str] | None = None
+    store: DataStore[...],
+    experiment_id: models.ExperimentId,
+    *,
+    foreign_view: tuple[models.ViewId, str] | None = None,
 ) -> list[dict[str, str]]:
     """
     The picker's options: the shared page, then every view *you* own.
@@ -192,11 +195,13 @@ def _options(
     return options
 
 
-def resolve_view_id(store: DataStore[...], experiment_id: int, requested: str | None) -> int | None:
+def resolve_view_id(
+    store: DataStore[...], experiment_id: models.ExperimentId, requested: str | None
+) -> models.ViewId | None:
     """The id of the view a `?view=` value names, if it's really a view of this experiment."""
     if not requested or not requested.isdigit():
         return None
-    view = store.get_view(page_model.BasicExperimentPage, int(requested))
+    view = store.get_view(page_model.BasicExperimentPage, models.ViewId(int(requested)))
     return view.id if view is not None and view.experiment_id == experiment_id else None
 
 
@@ -216,7 +221,7 @@ def _share_switch_style(*, is_owner: bool) -> dict[str, str]:
 
 def view_controls(
     store: DataStore[...],
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     page: page_model.BasicExperimentPage,
     *,
     role: models.ProjectRole | None,
@@ -467,7 +472,9 @@ def _import_modal() -> dmc.Modal:
     )
 
 
-def _create_view(store: DataStore[...], experiment_id: int, view: ViewFile) -> models.Page[Any, Any]:
+def _create_view(
+    store: DataStore[...], experiment_id: models.ExperimentId, view: ViewFile
+) -> models.Page[Any, Any]:
     """Save `view` as the current user's."""
     return store.create_view(
         page_model.BasicExperimentPage,
@@ -535,7 +542,11 @@ def _register_duplicate(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def duplicate_view(
-        n_clicks: int | None, n_submit: int | None, name: str | None, page_json: str, experiment_id: int
+        n_clicks: int | None,
+        n_submit: int | None,
+        name: str | None,
+        page_json: str,
+        experiment_id: models.ExperimentId,
     ) -> _Duplicated:
         if not n_clicks and not n_submit:
             raise PreventUpdate
@@ -573,7 +584,11 @@ def _register_rename(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def rename_view(
-        n_clicks: int | None, n_submit: int | None, name: str | None, view_id: int | None, experiment_id: int
+        n_clicks: int | None,
+        n_submit: int | None,
+        name: str | None,
+        view_id: models.ViewId | None,
+        experiment_id: models.ExperimentId,
     ) -> tuple[Any, bool | NoUpdate, str | None]:
         if not n_clicks and not n_submit:
             raise PreventUpdate
@@ -598,7 +613,7 @@ def _register_share_toggle(app: Dash) -> None:
         State(ids.STATE_VIEW_ID, "data"),
         prevent_initial_call=True,
     )
-    def toggle_share(checked: bool | None, view_id: int | None) -> Any:  # noqa: ANN401, FBT001 -- a notice, or none
+    def toggle_share(checked: bool | None, view_id: models.ViewId | None) -> Any:  # noqa: ANN401, FBT001 -- a notice, or none
         """
         Share the view on screen, or stop: whichever way the switch was flipped.
 
@@ -630,7 +645,7 @@ def _register_publish(app: Dash) -> None:
         running=busy_while_running(PUBLISH_VIEW_CONFIRM_ID),
     )
     def publish_view(
-        n_clicks: int | None, view_id: int | None, experiment_id: int
+        n_clicks: int | None, view_id: models.ViewId | None, experiment_id: models.ExperimentId
     ) -> tuple[bool, list[dict[str, Any]]]:
         if not n_clicks or view_id is None:
             raise PreventUpdate
@@ -696,7 +711,9 @@ def _register_export_import(app: Dash) -> None:
         State(constants.STATE_EXPERIMENT_ID, "data"),
         prevent_initial_call=True,
     )
-    def import_view(n_clicks: int | None, raw: str | None, experiment_id: int) -> tuple[Any, ...]:
+    def import_view(
+        n_clicks: int | None, raw: str | None, experiment_id: models.ExperimentId
+    ) -> tuple[Any, ...]:
         if not n_clicks:
             raise PreventUpdate
         try:
@@ -715,7 +732,7 @@ class _SyncedView(NamedTuple):
 
     options: list[dict[str, str]]
     selected: str
-    view_id: int | None
+    view_id: models.ViewId | None
     suppress_navigation: bool
     menu_class: str
     fork_hint_style: dict[str, str]
@@ -756,8 +773,8 @@ def _register_sync_after_edit(app: Dash) -> None:
     )
     def sync_view_after_edit(
         page_json: str,
-        current_view_id: int | None,
-        experiment_id: int,
+        current_view_id: models.ViewId | None,
+        experiment_id: models.ExperimentId,
         duplicated: bool,  # noqa: FBT001
     ) -> _SyncedView:
         """
@@ -832,7 +849,9 @@ def _register_sync_after_edit(app: Dash) -> None:
         State(constants.STATE_EXPERIMENT_ID, "data"),
         prevent_initial_call=True,
     )
-    def undo_fork(n_clicks: int | None, forked: dict[str, Any] | None, experiment_id: int) -> tuple[Any, ...]:
+    def undo_fork(
+        n_clicks: int | None, forked: dict[str, Any] | None, experiment_id: models.ExperimentId
+    ) -> tuple[Any, ...]:
         """
         Delete the view the edit made, and go back to the one it was made from, as picking it would.
 
@@ -865,7 +884,7 @@ def _register_sync_after_edit(app: Dash) -> None:
 
 
 def _register_delete(app: Dash) -> None:
-    def _delete_view(view_id: int) -> str:
+    def _delete_view(view_id: models.ViewId) -> str:
         store = get_data_store()
         view = store.get_view(page_model.BasicExperimentPage, view_id)
         store.delete_view(view_id, get_current_user().id)

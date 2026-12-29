@@ -6,6 +6,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard._compat import StrEnum
+from dlboard.models._ids import ViewId
 
 
 class ComparisonFilter(StrEnum):
@@ -22,7 +23,7 @@ class ComparisonFilter(StrEnum):
 class NewComparisonRun(BaseModel, frozen=True, extra="forbid"):
     """A run about to be added to a comparison, which is a `Page` scoped to a project."""
 
-    page_id: int
+    page_id: ViewId
     run_id: int
     added_by: int
     """The user who added it. Who may is the comparison's rule (`AuthorizingDataStore`), not recorded here."""
@@ -40,7 +41,7 @@ class ComparisonRun(NewComparisonRun, frozen=True, extra="forbid"):
 class ComparisonSummary(BaseModel, frozen=True, extra="forbid"):
     """Just enough of a comparison to list it: in the project page's cards, and the menu of comparisons to add runs to."""
 
-    id: int
+    id: ViewId
     name: str
     project_id: int
     owner_id: int

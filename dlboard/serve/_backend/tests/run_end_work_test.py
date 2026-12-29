@@ -38,7 +38,9 @@ def _queued(store: SQLStoreBase[Any], kind: str) -> list[RunEnded]:
 
 
 @pytest.mark.usefixtures("asked")
-def test_each_new_end_is_queued_once_for_every_kind(store: SQLStoreBase[Any], experiment_id: int) -> None:
+def test_each_new_end_is_queued_once_for_every_kind(
+    store: SQLStoreBase[Any], experiment_id: models.ExperimentId
+) -> None:
     """Not a repeated end (Lightning finalizing after `fit` and `test`), not a lost run heard from again, not a running one."""
     finished, lost = (store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(2))
     store.finish_run(finished, models.RunStatus.FINISHED, pendulum.now("UTC"))
@@ -58,7 +60,9 @@ def test_each_new_end_is_queued_once_for_every_kind(store: SQLStoreBase[Any], ex
         assert latest.done_at == run.done_at
 
 
-def test_no_end_is_queued_when_no_plugin_asks(store: SQLStoreBase[Any], experiment_id: int) -> None:
+def test_no_end_is_queued_when_no_plugin_asks(
+    store: SQLStoreBase[Any], experiment_id: models.ExperimentId
+) -> None:
     run_id = store.create_run(models.NewRun(experiment_id=experiment_id)).id
     store.finish_run(run_id, models.RunStatus.FINISHED, pendulum.now("UTC"))
 
@@ -67,7 +71,7 @@ def test_no_end_is_queued_when_no_plugin_asks(store: SQLStoreBase[Any], experime
 
 @pytest.mark.usefixtures("asked")
 def test_an_end_that_cannot_be_queued_is_not_recorded_either(
-    store: SQLStoreBase[Any], experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLStoreBase[Any], experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """All or nothing: no end is recorded that run-end work never hears of."""
     run_id = store.create_run(models.NewRun(experiment_id=experiment_id)).id

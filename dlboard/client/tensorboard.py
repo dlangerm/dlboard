@@ -46,7 +46,7 @@ class _RunState(BaseModel, extra="forbid"):
 
 
 class _ImportState(BaseModel, extra="forbid"):
-    experiment_id: int
+    experiment_id: models.ExperimentId
     runs: dict[str, _RunState] = Field(default_factory=dict)
     """By the run's directory, relative to the logdir."""
 
@@ -147,7 +147,12 @@ class _Importing:
     """One run's import: what it reads, gathered into batches, sent as they fill."""
 
     def __init__(
-        self, api: BasicDlboardAPI, experiment_id: int, run_id: int, scratch: Path, report: ImportReport
+        self,
+        api: BasicDlboardAPI,
+        experiment_id: models.ExperimentId,
+        run_id: int,
+        scratch: Path,
+        report: ImportReport,
     ) -> None:
         self._api, self._experiment_id, self._run_id = api, experiment_id, run_id
         self._scratch, self._report = scratch, report

@@ -25,6 +25,7 @@ from dlboard.client.dlboard_logger import DLBoardLogger
 from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend
 from dlboard.models import (
     FILE_KIND_TAG,
+    ExperimentId,
     FileKind,
     LoggedMetrics,
     NewArtifact,
@@ -81,7 +82,7 @@ def _shipping(logger: DLBoardLogger) -> run._Shipping:
     return shipping
 
 
-def _experiment_of(logger: DLBoardLogger) -> int:
+def _experiment_of(logger: DLBoardLogger) -> ExperimentId:
     return _shipping(logger).experiment_id
 
 

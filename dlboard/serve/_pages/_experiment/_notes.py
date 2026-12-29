@@ -200,7 +200,7 @@ def _mention_options(
     return [{"value": str(user.id), "label": user.username} for user in [*picked, *found]]
 
 
-def _thread(store: DataStore[...], experiment_id: int) -> tuple[Component, int]:
+def _thread(store: DataStore[...], experiment_id: models.ExperimentId) -> tuple[Component, int]:
     """The rendered thread and how many notes it has."""
     comments = store.list_comments(experiment_id)
     # Only the runs and people the notes are about: an experiment's runs (and a site's users) are unbounded, its notes' are
@@ -251,7 +251,11 @@ def register_notes_callbacks(app: Dash) -> None:
         State(constants.STATE_EXPERIMENT_ID, "data"),
         prevent_initial_call=True,
     )
-    def load_notes(opened: bool, _revision: int | None, experiment_id: int) -> tuple[Any, ...]:  # noqa: FBT001
+    def load_notes(
+        opened: bool,  # noqa: FBT001
+        _revision: int | None,
+        experiment_id: models.ExperimentId,
+    ) -> tuple[Any, ...]:
         if ctx.triggered_id == NOTES_DRAWER_ID and not opened:
             raise PreventUpdate
         store = get_data_store()
@@ -286,7 +290,11 @@ def register_notes_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def post_note(
-        n_clicks: int | None, body: str | None, run_ids: list[str], user_ids: list[str], experiment_id: int
+        n_clicks: int | None,
+        body: str | None,
+        run_ids: list[str],
+        user_ids: list[str],
+        experiment_id: models.ExperimentId,
     ) -> _Posted:
         if not n_clicks:
             raise PreventUpdate
@@ -342,7 +350,9 @@ def _register_note_deletion(app: Dash) -> None:
         running=busy_while_running(_DELETE_NOTE_CONFIRM),
         prevent_initial_call=True,
     )
-    def delete_note(n_clicks: int | None, note_id: int | None, experiment_id: int) -> tuple[Any, str, bool]:
+    def delete_note(
+        n_clicks: int | None, note_id: int | None, experiment_id: models.ExperimentId
+    ) -> tuple[Any, str, bool]:
         if not n_clicks or note_id is None:
             raise PreventUpdate
         store = get_data_store()

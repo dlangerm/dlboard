@@ -23,7 +23,7 @@ from dash.exceptions import PreventUpdate
 from pydantic import BeforeValidator, Field
 
 from dlboard._comma_separated import split_commas
-from dlboard.models import PinColor
+from dlboard.models import ExperimentId, PinColor
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import DivId, StoreId, ValueId
@@ -95,7 +95,7 @@ class PinFilter(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     pinned_by: Annotated[frozenset[int], BeforeValidator(split_commas)] = Field(
         default=frozenset(), alias="pins_by"
     )
-    experiment: int | None = Field(default=None, alias="pins_exp")
+    experiment: ExperimentId | None = Field(default=None, alias="pins_exp")
     q: str = Field(default="", alias="pins_q")
     page: int = Field(default=1, ge=1, alias="pins_page")
 
@@ -326,7 +326,7 @@ class _Redraw(CallbackStates):
 
     colors: Annotated[list[PinColor], Input(PINNED_COLORS_ID, "value", allow_optional=True)]
     pinned_by: Annotated[list[int], Input(PINNED_BY_ID, "value", allow_optional=True)]
-    experiment: Annotated[int | None, Input(PINNED_EXPERIMENT_ID, "value", allow_optional=True)]
+    experiment: Annotated[ExperimentId | None, Input(PINNED_EXPERIMENT_ID, "value", allow_optional=True)]
     q: Annotated[str | None, Input(PINNED_SEARCH_ID, "value", allow_optional=True)]
     page: Annotated[int | None, Input(PINNED_PAGER_ID, "value", allow_optional=True)]
     project_id: Annotated[int | None, State(PINNED_PROJECT_ID, "data", allow_optional=True)]

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
 
 import pytest
 from playwright.sync_api import expect
 
+from dlboard.conftest import experiment_on
 from dlboard.serve._pages._experiment._panel_selection import PANEL_SELECTION_BAR_ID
 from dlboard.serve._pages._experiment._panel_view import NEW_TAB_BUTTON_ID
 from dlboard.tests.browser_test import _create_panel, _create_project_and_experiment, _current_page_model
@@ -41,7 +41,7 @@ def _select(page: Page, *panels: str) -> None:
 
 def _tabs(page: Page) -> dict[str, str]:
     """The tab each panel is on, in the order the panels are in."""
-    experiment_id = int(re.search(r"/experiment/(\d+)", page.url)[1])  # pyrefly: ignore [unsupported-operation]
+    experiment_id = experiment_on(page)
     return {panel.name: panel.tab for panel in _current_page_model(page, experiment_id).panels}
 
 

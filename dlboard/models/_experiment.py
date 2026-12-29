@@ -4,6 +4,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard._compat import StrEnum
+from dlboard.models._ids import ExperimentId
 
 
 class ExperimentSource(StrEnum):
@@ -44,7 +45,7 @@ class NewExperiment(BaseModel, frozen=True, extra="ignore"):
 class Experiment(NewExperiment, frozen=True, extra="ignore"):
     """An experiment stored in the database. `extra="ignore"`: this crosses the wire -- see `dlboard._wire`."""
 
-    id: int
+    id: ExperimentId
     """The ID of the experiment."""
 
     revision: int = 0

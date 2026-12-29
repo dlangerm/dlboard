@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 def test_runs_created_at_the_same_instant_list_newest_id_first(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     ids = [store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(5)]
     runs = store._tables[models.Run]

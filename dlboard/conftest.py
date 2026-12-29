@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from enum import Enum, IntEnum, StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 import dash
 import pandas as pd
@@ -566,8 +566,13 @@ _SEED_CHUNK = 1000
 """Rows per `seed_runs` statement: under every driver's cap on bind parameters at a run's dozen columns."""
 
 
+def experiment_on(page: Page) -> models.ExperimentId:
+    """The experiment whose page is open, off its address."""
+    return models.ExperimentId(int(urlsplit(page.url).path.rstrip("/").rsplit("/", 1)[-1]))
+
+
 @pytest.fixture
-def experiment_id(store: SQLStoreBase[Any]) -> int:
+def experiment_id(store: SQLStoreBase[Any]) -> models.ExperimentId:
     """A freshly created project/experiment pair, returning the experiment's id."""
     project = store.create_project(models.NewProject(name="p", description="d"))
     experiment = store.create_experiment(models.NewExperiment(project_id=project.id))
@@ -670,7 +675,7 @@ class EntityChain(typing.NamedTuple):
     """IDs for a project -> experiment -> run(-> artifact) chain, for tests that need real rows."""
 
     project_id: int
-    experiment_id: int
+    experiment_id: models.ExperimentId
     run_id: int
     artifact_id: int | None
 

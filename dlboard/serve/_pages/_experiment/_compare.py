@@ -196,7 +196,7 @@ class Compared(typing.NamedTuple):
     """Whether the runs of the comparison on screen changed, so its list is drawn again (`here`, no navigation)."""
 
 
-def _add_here(run_ids: Collection[int], comparison_id: int) -> Compared:
+def _add_here(run_ids: Collection[int], comparison_id: models.ViewId) -> Compared:
     """Add `run_ids` to the comparison on screen, which stays where it is."""
     try:
         added = get_data_store().add_comparison_runs(
@@ -286,7 +286,7 @@ def _start(
     return Compared(relative_path(f"/comparison/{started.id}"), None)
 
 
-def _add(run_ids: Collection[int], comparison_id: int) -> Compared:
+def _add(run_ids: Collection[int], comparison_id: models.ViewId) -> Compared:
     """Add `run_ids` to the comparison, and go to it."""
     store = get_data_store()
     try:
@@ -310,7 +310,7 @@ def compare(
     *,
     project_id: int,
     layout: page_model.BasicExperimentPage | None,
-    here: int | None = None,
+    here: models.ViewId | None = None,
 ) -> Compared:
     """
     Do what `request` asks to compare, in the project `project_id`.

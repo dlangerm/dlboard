@@ -8,6 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from dlboard.client._rest_api import BasicDlboardAPI
+from dlboard.conftest import experiment_on
 from dlboard.models import RUN_NAME_COLUMN
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
 from dlboard.serve._pages._run_list import RunListSurface
@@ -34,7 +35,7 @@ def test_the_bar_tags_the_selected_runs_and_untags_them(
 ) -> None:
     _create_project_and_experiment(page, live_server_url, "Tagged Runs Experiment")
     page.locator(".experiment-card").filter(has_text="Tagged Runs Experiment").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    experiment_id = experiment_on(page)
     _log_runs(BasicDlboardAPI(live_server_url), experiment_id, 2)
     page.reload()
     rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")

@@ -115,7 +115,7 @@ def _rows(
         if (experiment := store.get_experiment(experiment_id)) is not None
     }
     columns = page.document.hparam_columns
-    by_experiment: dict[int, set[int]] = {}
+    by_experiment: dict[models.ExperimentId, set[int]] = {}
     for run in runs:
         by_experiment.setdefault(run.experiment_id, set()).add(run.id)
     hparams = {
@@ -282,7 +282,7 @@ class _Draw(_dash_helpers.CallbackStates):
     callback listening to them would be called there, to draw a comparison's runs into an experiment's sidebar.
     """
 
-    comparison: Annotated[int | None, Input(ids.COMPARISON_ID_STORE, "data", allow_optional=True)]
+    comparison: Annotated[models.ViewId | None, Input(ids.COMPARISON_ID_STORE, "data", allow_optional=True)]
     revision: Annotated[int | None, Input(ids.MEMBERS_REVISION_ID, "data", allow_optional=True)]
     page_json: Annotated[str | None, State(experiment_ids.STATE_PAGE_STORAGE, "data", allow_optional=True)]
     paging_json: Annotated[str | None, State(experiment_ids.PANEL_PAGING_ID, "data", allow_optional=True)]

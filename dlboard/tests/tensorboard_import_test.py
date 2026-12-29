@@ -29,7 +29,7 @@ def _logdir(tmp_path: Path) -> Path:
     return logdir
 
 
-def _runs(backend_server: BackendServer, experiment_id: int) -> dict[str, models.Run]:
+def _runs(backend_server: BackendServer, experiment_id: models.ExperimentId) -> dict[str, models.Run]:
     return {run.name or "": run for run in backend_server.store.get_runs(experiment_id, run_ids=None)}
 
 

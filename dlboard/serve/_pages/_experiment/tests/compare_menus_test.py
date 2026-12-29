@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dlboard.models import ComparisonSummary, PinColor
+from dlboard import models
+from dlboard.models import ComparisonSummary, PinColor, ViewId
 from dlboard.serve._pages._experiment._compare import OFFERED_COMPARISONS, compare_menu, pins_menu
 from dlboard.serve._pages._run_list import RunListSurface
 
@@ -17,7 +18,7 @@ def _viewer(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _summary(comparison_id: int, owner_id: int = 1) -> ComparisonSummary:
+def _summary(comparison_id: ViewId, owner_id: int = 1) -> ComparisonSummary:
     return ComparisonSummary(
         id=comparison_id,
         name=f"comparison {comparison_id}",
@@ -39,7 +40,7 @@ def _item_ids(menu: object) -> list[str]:
 
 
 def test_the_menu_offers_a_new_comparison_and_a_bounded_few_to_add_to_but_not_the_one_on_screen() -> None:
-    addable = [_summary(i) for i in range(1, OFFERED_COMPARISONS + 6)]
+    addable = [_summary(ViewId(i)) for i in range(1, OFFERED_COMPARISONS + 6)]
 
     menu = compare_menu(RunListSurface.EXPERIMENT, addable, current=2)
 
@@ -50,7 +51,7 @@ def test_the_menu_offers_a_new_comparison_and_a_bounded_few_to_add_to_but_not_th
 
 
 def test_someone_elses_shared_comparison_is_offered_with_whose_it_is() -> None:
-    menu = compare_menu(RunListSurface.EXPERIMENT, [_summary(7, owner_id=2)])
+    menu = compare_menu(RunListSurface.EXPERIMENT, [_summary(models.ViewId(7), owner_id=2)])
 
     assert "comparison 7 · bob" in str(menu.to_plotly_json())
 

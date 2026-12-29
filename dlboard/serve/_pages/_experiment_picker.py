@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, State, dcc
 
+from dlboard.models import ExperimentId
 from dlboard.serve import ClientsideScript, get_data_store
 from dlboard.serve._pages._dataframe_helpers import experiment_display_name
 
@@ -34,7 +35,7 @@ def experiment_options(
     found = store.search_experiments(
         project_id, name_contains=search, limit=EXPERIMENT_PICKER_LIMIT
     ).experiments
-    kept = frozenset(int(value) for value in keep if value.isdigit()) - {e.id for e in found}
+    kept = frozenset(ExperimentId(int(value)) for value in keep if value.isdigit()) - {e.id for e in found}
     picked = [e for e in store.get_experiments_by_id(kept) if e.project_id == project_id]
     return [{"value": str(e.id), "label": experiment_display_name(e)} for e in [*picked, *found]]
 

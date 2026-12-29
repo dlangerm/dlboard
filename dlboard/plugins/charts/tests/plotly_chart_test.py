@@ -333,7 +333,7 @@ def test_a_windowed_template_that_thinned_a_runs_data_says_so() -> None:
 
 @pytest.mark.usefixtures("_plain_artifact_urls")
 def test_the_slider_leaving_the_window_reads_the_figures_around_where_it_went(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.log_artifact_refs(

@@ -46,6 +46,7 @@ if typing.TYPE_CHECKING:
     from werkzeug.datastructures import FileStorage
 
     from dlboard import models
+    from dlboard.models._ids import ExperimentId, ViewId
     from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary
     from dlboard.serve._backend._series_marks import FamilyMark, SeriesKind, SeriesMark
 
@@ -266,13 +267,13 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def get_experiments_by_id(self, experiment_ids: Collection[int]) -> list[models.Experiment]:
+    def get_experiments_by_id(self, experiment_ids: Collection[ExperimentId]) -> list[models.Experiment]:
         """The (non-deleted) experiments of `experiment_ids` that exist, in no particular order: a read of just those."""
         ...
 
     def get_experiment_stats(
-        self, project_id: int, experiment_ids: Collection[int] | None = None
-    ) -> dict[int, models.ActivityStats]:
+        self, project_id: int, experiment_ids: Collection[ExperimentId] | None = None
+    ) -> dict[ExperimentId, models.ActivityStats]:
         """
         Each of a project's (non-deleted) experiments' activity, keyed by experiment id -- in one read.
 
@@ -302,7 +303,7 @@ class DataStore(typing.Protocol[_P]):
 
     def get_runs(  # noqa: PLR0913 -- one keyword per filter of a run list
         self,
-        experiment_id: int,
+        experiment_id: ExperimentId,
         *,
         limit: int | None = 1000,
         offset: int = 0,
@@ -328,7 +329,7 @@ class DataStore(typing.Protocol[_P]):
 
     def count_runs(
         self,
-        experiment_id: int,
+        experiment_id: ExperimentId,
         *,
         before: tuple[datetime, int] | None = None,
         include_kept: bool = True,
@@ -349,7 +350,7 @@ class DataStore(typing.Protocol[_P]):
 
     def fetch_metrics(
         self,
-        experiment_id: int,
+        experiment_id: ExperimentId,
         *,
         keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
@@ -368,7 +369,7 @@ class DataStore(typing.Protocol[_P]):
 
     def fetch_metric_slices(
         self,
-        experiment_id: int,
+        experiment_id: ExperimentId,
         slicing: MetricSlicing,
         *,
         keys: frozenset[str] | None = None,
@@ -390,7 +391,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def metric_series(
-        self, experiment_id: int, *, run_id: int, key: str, after: tuple[int, int] | None, limit: int
+        self, experiment_id: ExperimentId, *, run_id: int, key: str, after: tuple[int, int] | None, limit: int
     ) -> list[models.UnderlyingMetricTableEntry]:
         """
         A page of what a (non-deleted) run logged under `key`: at most `limit` values, by step and then in the order logged.
@@ -400,7 +401,7 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def summarize_metric_keys(self, experiment_id: int) -> list[str]:
+    def summarize_metric_keys(self, experiment_id: ExperimentId) -> list[str]:
         """
         Every metric key logged in an experiment (non-deleted runs), sorted, without fetching values.
 
@@ -411,7 +412,9 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def summarize_metric_steps(self, experiment_id: int, keys: frozenset[str]) -> list[MetricKeySummary]:
+    def summarize_metric_steps(
+        self, experiment_id: ExperimentId, keys: frozenset[str]
+    ) -> list[MetricKeySummary]:
         """
         How many steps each of `keys` logged in a run, at most (see `MetricKeySummary`), judged on the newest runs.
 
@@ -420,7 +423,12 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def series_marks(
-        self, experiment_id: int, kind: SeriesKind, keys: frozenset[str], *, run_ids: frozenset[int] | None
+        self,
+        experiment_id: ExperimentId,
+        kind: SeriesKind,
+        keys: frozenset[str],
+        *,
+        run_ids: frozenset[int] | None,
     ) -> list[SeriesMark]:
         """
         How far each live run's series of each of `keys` has been written; none for a series nothing was logged to.
@@ -431,7 +439,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def fetch_series_bands(
-        self, experiment_id: int, reads: Sequence[models.SeriesBandRead]
+        self, experiment_id: ExperimentId, reads: Sequence[models.SeriesBandRead]
     ) -> list[list[SeriesBand]]:
         """
         For each of `reads`, per live run and group, the spread of its keys' values over a grid of its steps.
@@ -448,7 +456,7 @@ class DataStore(typing.Protocol[_P]):
 
     def fetch_histograms(
         self,
-        experiment_id: int,
+        experiment_id: ExperimentId,
         *,
         runs: Mapping[str, Set[int]],
         max_steps: int,
@@ -464,7 +472,7 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def summarize_histogram_keys(self, experiment_id: int) -> list[str]:
+    def summarize_histogram_keys(self, experiment_id: ExperimentId) -> list[str]:
         """Every histogram key logged in an experiment (non-deleted runs), sorted, without fetching any."""
         ...
 
@@ -473,7 +481,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def fetch_hyperparams(
-        self, experiment_id: int, *, run_ids: frozenset[int] | None
+        self, experiment_id: ExperimentId, *, run_ids: frozenset[int] | None
     ) -> typing.Iterator[models.HyperParams]:
         """Every (non-deleted) run's hyperparameters for an experiment."""
         ...
@@ -506,11 +514,13 @@ class DataStore(typing.Protocol[_P]):
         """Record what produced a run, once: the run's first context is kept, and returned again to a later call."""
         ...
 
-    def fetch_run_contexts(self, experiment_id: int, *, run_ids: frozenset[int]) -> list[models.RunContext]:
+    def fetch_run_contexts(
+        self, experiment_id: ExperimentId, *, run_ids: frozenset[int]
+    ) -> list[models.RunContext]:
         """The recorded contexts of those of `run_ids` that are (non-deleted) runs of the experiment and have one."""
         ...
 
-    def has_run_contexts(self, experiment_id: int) -> bool:
+    def has_run_contexts(self, experiment_id: ExperimentId) -> bool:
         """Whether any (non-deleted) run of the experiment recorded a context: what a chart of them is offered by."""
         ...
 
@@ -519,7 +529,7 @@ class DataStore(typing.Protocol[_P]):
         page_type: type[models.Page[_Dataframe, _Chart]],
         *,
         run_id: int | None = None,
-        experiment_id: int | None = None,
+        experiment_id: ExperimentId | None = None,
         project_id: int | None = None,
         new_page_type: type[models.NewPage[_Dataframe, _Chart]] | None = None,
     ) -> models.Page[_Dataframe, _Chart]:
@@ -539,16 +549,16 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def get_view(
-        self, page_type: type[models.Page[_Dataframe, _Chart]], view_id: int
+        self, page_type: type[models.Page[_Dataframe, _Chart]], view_id: ViewId
     ) -> models.Page[_Dataframe, _Chart] | None:
         """A named view by id, or `None` if there's no such view."""
         ...
 
-    def list_views(self, experiment_id: int, viewer_id: int) -> list[models.ViewSummary]:
+    def list_views(self, experiment_id: ExperimentId, viewer_id: int) -> list[models.ViewSummary]:
         """The views of an experiment's page visible to `viewer_id`: their own, plus anyone's shared ones."""
         ...
 
-    def delete_view(self, view_id: int, owner_id: int) -> None:
+    def delete_view(self, view_id: ViewId, owner_id: int) -> None:
         """Delete one of `owner_id`'s views; never anyone else's, nor a shared page."""
         ...
 
@@ -567,7 +577,7 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def comparison_runs(self, page_id: int) -> list[models.Run]:
+    def comparison_runs(self, page_id: ViewId) -> list[models.Run]:
         """
         The members of a comparison that are still there, newest first.
 
@@ -575,7 +585,7 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def add_comparison_runs(self, page_id: int, run_ids: frozenset[int], *, added_by: int) -> int:
+    def add_comparison_runs(self, page_id: ViewId, run_ids: frozenset[int], *, added_by: int) -> int:
         """
         Add `run_ids` to a comparison, and say how many were new.
 
@@ -585,7 +595,7 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def remove_comparison_runs(self, page_id: int, run_ids: frozenset[int]) -> None:
+    def remove_comparison_runs(self, page_id: ViewId, run_ids: frozenset[int]) -> None:
         """Take `run_ids` out of a comparison; a run that is not a member is ignored."""
         ...
 
@@ -620,11 +630,11 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def comparison_summary(self, page_id: int) -> models.ComparisonSummary | None:
+    def comparison_summary(self, page_id: ViewId) -> models.ComparisonSummary | None:
         """One comparison as `list_comparisons` lists it, or `None` if there is none (or it is not the viewer's to see)."""
         ...
 
-    def can_change_comparison_runs(self, page_id: int) -> bool:
+    def can_change_comparison_runs(self, page_id: ViewId) -> bool:
         """Whether the viewer may add runs to a comparison and take them out: its owner, or an editor of a shared one."""
         ...
 
@@ -632,7 +642,7 @@ class DataStore(typing.Protocol[_P]):
         """Post a note to an experiment's thread, bumping its `notes_revision`."""
         ...
 
-    def list_comments(self, experiment_id: int) -> list[models.Comment]:
+    def list_comments(self, experiment_id: ExperimentId) -> list[models.Comment]:
         """An experiment's notes, oldest first."""
         ...
 
@@ -657,7 +667,7 @@ class DataStore(typing.Protocol[_P]):
         """Remove `pinned_by`'s pin of `color` from each of `run_ids`; never anyone else's, nor another colour's."""
         ...
 
-    def run_experiments(self, run_ids: frozenset[int]) -> dict[int, int]:
+    def run_experiments(self, run_ids: frozenset[int]) -> dict[int, ExperimentId]:
         """The experiment each of `run_ids` is of, whether or not it is deleted; a run that does not exist is left out."""
         ...
 
@@ -666,7 +676,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def pins_of(
-        self, experiment_id: int, *, run_ids: frozenset[int] | None
+        self, experiment_id: ExperimentId, *, run_ids: frozenset[int] | None
     ) -> dict[int, list[models.NamedPin]]:
         """The pins on an experiment's (non-deleted) runs, by run, with who pinned each: only `run_ids`' if given, `None` being every run's."""
         ...
@@ -677,7 +687,7 @@ class DataStore(typing.Protocol[_P]):
         *,
         colors: frozenset[PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
-        experiment_id: int | None = None,
+        experiment_id: ExperimentId | None = None,
         name_contains: str = "",
         limit: int = 25,
         offset: int = 0,
@@ -701,7 +711,7 @@ class DataStore(typing.Protocol[_P]):
         *,
         colors: frozenset[PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
-        experiment_id: int | None = None,
+        experiment_id: ExperimentId | None = None,
         name_contains: str = "",
         limit: int,
     ) -> list[int]:
@@ -728,7 +738,7 @@ class DataStore(typing.Protocol[_P]):
         """Stop keeping `run_ids`; a run not kept is left as it is."""
         ...
 
-    def kept_runs(self, experiment_id: int, *, run_ids: frozenset[int] | None) -> frozenset[int]:
+    def kept_runs(self, experiment_id: ExperimentId, *, run_ids: frozenset[int] | None) -> frozenset[int]:
         """Which of an experiment's (non-deleted) runs are kept: only of `run_ids` if given, `None` being any of them."""
         ...
 
@@ -744,7 +754,7 @@ class DataStore(typing.Protocol[_P]):
         self,
         key: str,
         project_id: int,
-        experiment_id: int | None,
+        experiment_id: ExperimentId | None,
         value: dict[str, typing.Any] | None,
         actor: models.User,
         *,
@@ -811,7 +821,7 @@ class DataStore(typing.Protocol[_P]):
 
     def fetch_artifacts(
         self,
-        experiment_id: int,
+        experiment_id: ExperimentId,
         *,
         keys: frozenset[str] | None = None,
         key_prefixes: frozenset[str] = frozenset(),
@@ -828,13 +838,19 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def artifact_series(
-        self, experiment_id: int, *, run_id: int, key: str, after: tuple[int | None, int] | None, limit: int
+        self,
+        experiment_id: ExperimentId,
+        *,
+        run_id: int,
+        key: str,
+        after: tuple[int | None, int] | None,
+        limit: int,
     ) -> list[models.Artifact]:
         """A page of a run's (non-deleted) artifacts under `key`, by step, as `metric_series` pages its values."""
         ...
 
     def fetch_artifacts_at(
-        self, experiment_id: int, reads: Sequence[models.ArtifactRead]
+        self, experiment_id: ExperimentId, reads: Sequence[models.ArtifactRead]
     ) -> list[list[models.Artifact]]:
         """
         For each of `reads`, the (non-deleted) artifacts under its keys and prefixes at the steps it names of each run.
@@ -845,7 +861,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def artifact_steps(
-        self, experiment_id: int, *, keys: frozenset[str], run_ids: frozenset[int] | None
+        self, experiment_id: ExperimentId, *, keys: frozenset[str], run_ids: frozenset[int] | None
     ) -> dict[str, dict[int, list[int]]]:
         """
         The steps each run logged a (non-deleted) artifact at under each of `keys`, in order, by key and run.
@@ -856,7 +872,7 @@ class DataStore(typing.Protocol[_P]):
 
     def artifact_ends(
         self,
-        experiment_id: int,
+        experiment_id: ExperimentId,
         *,
         keys: frozenset[str] = frozenset(),
         key_prefixes: frozenset[str] = frozenset(),
@@ -871,12 +887,12 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def artifact_family_marks(
-        self, experiment_id: int, key_prefixes: frozenset[str], *, run_ids: frozenset[int] | None
+        self, experiment_id: ExperimentId, key_prefixes: frozenset[str], *, run_ids: frozenset[int] | None
     ) -> dict[str, list[FamilyMark]]:
         """As `series_marks`, by prefix, of all a run logged under the keys that start with each of `key_prefixes`."""
         ...
 
-    def summarize_artifact_keys(self, experiment_id: int) -> list[models.Artifact]:
+    def summarize_artifact_keys(self, experiment_id: ExperimentId) -> list[models.Artifact]:
         """
         An experiment's latest (non-deleted) artifact under each key, sorted by key.
 
@@ -902,15 +918,17 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def delete_experiment(self, experiment_id: int, actor: models.User) -> None:
+    def delete_experiment(self, experiment_id: ExperimentId, actor: models.User) -> None:
         """Soft-delete an experiment and cascade to its runs and artifacts. Requires `Scope.EXPERIMENT_DELETE`."""
         ...
 
-    def restore_experiment(self, experiment_id: int, actor: models.User) -> None:
+    def restore_experiment(self, experiment_id: ExperimentId, actor: models.User) -> None:
         """Restore a soft-deleted experiment and everything deleted with it. Requires `Scope.RESTORE`."""
         ...
 
-    def purge_experiment(self, experiment_id: int, actor: models.User, *, pace: Pace | None = None) -> None:
+    def purge_experiment(
+        self, experiment_id: ExperimentId, actor: models.User, *, pace: Pace | None = None
+    ) -> None:
         """Permanently delete an already soft-deleted experiment, in chunks as `purge_project` does. Requires `Scope.PURGE`."""
         ...
 
@@ -926,7 +944,7 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def merge_experiments(self, source_id: int, target_id: int, actor: models.User) -> None:
+    def merge_experiments(self, source_id: ExperimentId, target_id: ExperimentId, actor: models.User) -> None:
         """
         Move every run, note and view of experiment `source_id` into `target_id`, then delete the emptied source for good.
 

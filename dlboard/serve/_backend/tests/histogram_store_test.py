@@ -51,7 +51,9 @@ def _steps(store: SQLLiteStore, run: models.Run, max_steps: int) -> list[int]:
     ]
 
 
-def test_a_histogram_reads_back_as_it_was_logged(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_histogram_reads_back_as_it_was_logged(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     histogram = models.Histogram(edges=[-1.5, 0.0, 1e-12, 3.25], counts=[4, 0, 9], nonfinite=2)
     store.log_metrics(
@@ -74,7 +76,9 @@ def test_a_histogram_reads_back_as_it_was_logged(store: SQLLiteStore, experiment
     assert store.fetch_metrics(experiment_id, run_ids=None).keys == {"loss"}
 
 
-def test_a_count_beyond_32_bits_is_stored_exactly(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_count_beyond_32_bits_is_stored_exactly(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     """A bucket of a tensor with billions of values: the counts are packed by width, with no ceiling."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     _log(store, run, [0], count=2**40 + 1)
@@ -102,7 +106,7 @@ def _thinned(logged: list[int], max_steps: int) -> list[int]:
 )
 @settings(max_examples=40, suppress_health_check=[HealthCheck.function_scoped_fixture])  # an experiment each
 def test_each_run_is_thinned_by_a_power_of_two_of_its_own_steps_keeping_its_first_and_latest(
-    store: SQLLiteStore, experiment_id: int, runs: list[list[int]], max_steps: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId, runs: list[list[int]], max_steps: int
 ) -> None:
     """However far apart its steps are: a run that logs every 50 steps keeps every 16th of 100, as one logging each."""
     shared = store.get_experiment(experiment_id)
@@ -122,7 +126,7 @@ def test_each_run_is_thinned_by_a_power_of_two_of_its_own_steps_keeping_its_firs
 
 
 def test_the_steps_kept_stay_put_while_a_run_trains_within_one_stride(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     _log(store, run, range(100))
@@ -135,7 +139,9 @@ def test_the_steps_kept_stay_put_while_a_run_trains_within_one_stride(
     assert before[:-1] == after[: len(before) - 1]
 
 
-def test_a_step_logged_twice_reads_back_as_the_latest_write(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_step_logged_twice_reads_back_as_the_latest_write(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     """A batch the client re-sends after a failure holds its steps again; thinning must not count them twice."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     _log(store, run, range(10), count=1)
@@ -148,7 +154,7 @@ def test_a_step_logged_twice_reads_back_as_the_latest_write(store: SQLLiteStore,
 
 
 def test_reads_leave_out_other_keys_other_experiments_excluded_and_deleted_runs(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     other_project = store.create_project(models.NewProject(name="other", description="d"))
     other_experiment = store.create_experiment(models.NewExperiment(project_id=other_project.id))
@@ -171,7 +177,7 @@ def test_reads_leave_out_other_keys_other_experiments_excluded_and_deleted_runs(
 
 
 def test_logging_a_histogram_bumps_the_experiment_revision_and_purging_the_run_removes_it(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     before = store.get_experiment(experiment_id)

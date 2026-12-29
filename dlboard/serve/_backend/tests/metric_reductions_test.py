@@ -41,7 +41,7 @@ def _log(store: SQLLiteStore, run: models.Run, step: int, **metrics: float | Non
     )
 
 
-def _runs(store: SQLLiteStore, experiment_id: int, count: int) -> list[models.Run]:
+def _runs(store: SQLLiteStore, experiment_id: models.ExperimentId, count: int) -> list[models.Run]:
     return [store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(count)]
 
 
@@ -111,7 +111,10 @@ def _reduced(
 @given(writes=_WRITES, reduction=_REDUCTIONS)
 @settings(max_examples=40, suppress_health_check=[HealthCheck.function_scoped_fixture])  # an experiment each
 def test_a_reduction_is_a_row_per_run_and_key_of_what_the_steps_newest_writes_reduce_to(
-    store: SQLLiteStore, experiment_id: int, writes: list[_Write], reduction: models.MetricReduction
+    store: SQLLiteStore,
+    experiment_id: models.ExperimentId,
+    writes: list[_Write],
+    reduction: models.MetricReduction,
 ) -> None:
     """A run or a key with no value is absent; a step logged later at an earlier step is still the earlier."""
     shared = store.get_experiment(experiment_id)
@@ -133,7 +136,7 @@ def test_a_reduction_is_a_row_per_run_and_key_of_what_the_steps_newest_writes_re
 
 
 def test_it_leaves_out_other_keys_other_experiments_deleted_and_unasked_runs(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     kept, excluded, deleted = _runs(store, experiment_id, 3)
     project = store.create_project(models.NewProject(name="other", description="d"))
@@ -156,7 +159,7 @@ def test_it_leaves_out_other_keys_other_experiments_deleted_and_unasked_runs(
     ids=["latest", "first"],
 )
 def test_a_list_of_more_keys_than_sqlite_compounds_takes_in_one_query_reads_every_one(
-    store: SQLLiteStore, experiment_id: int, reduction: models.MetricReduction, step: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId, reduction: models.MetricReduction, step: int
 ) -> None:
     """SQLite caps a UNION ALL at 500 SELECTs, so a list of keys longer than that must still be read in full."""
     (run,) = _runs(store, experiment_id, 1)
@@ -169,7 +172,7 @@ def test_a_list_of_more_keys_than_sqlite_compounds_takes_in_one_query_reads_ever
     ).latest_per_run() == {run.id: {key: float(i + 10 * step) for i, key in enumerate(keys)}}
 
 
-def _a_stock_sqlite(tmp_path: Path) -> tuple[SQLLiteStore, int, models.Run]:
+def _a_stock_sqlite(tmp_path: Path) -> tuple[SQLLiteStore, models.ExperimentId, models.Run]:
     """
     A store whose SQLite has the limits a stock build does, not the larger ones of a distribution's.
 
@@ -230,7 +233,7 @@ _AWKWARD = 'it\'s 100%: \\:x \\ "done" ? %s :named'
 
 
 def test_a_key_with_quotes_percents_colons_and_backslashes_is_read_by_every_read_that_names_keys(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """The names of a read are written into its statement, so each character a statement means something by is tried."""
     first, second = _runs(store, experiment_id, 2)
@@ -251,7 +254,7 @@ def test_a_key_with_quotes_percents_colons_and_backslashes_is_read_by_every_read
 
 
 def test_a_missing_last_value_is_looked_for_only_in_the_runs_and_keys_that_miss_it(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One run's NaN in `x` and another's in `y` must not send `x` and `y` back through the series of both runs."""
     first, second = _runs(store, experiment_id, 2)
@@ -263,7 +266,9 @@ def test_a_missing_last_value_is_looked_for_only_in_the_runs_and_keys_that_miss_
     asked: list[Sequence[tuple[int, str]]] = []
     settle = store._settled_ends
 
-    def spy(experiment: int, pairs: Sequence[tuple[int, str]], *, latest: bool) -> list[MetricRow]:
+    def spy(
+        experiment: models.ExperimentId, pairs: Sequence[tuple[int, str]], *, latest: bool
+    ) -> list[MetricRow]:
         asked.append(pairs)
         return settle(experiment, pairs, latest=latest)
 

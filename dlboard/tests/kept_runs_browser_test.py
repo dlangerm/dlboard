@@ -8,6 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from dlboard.client._rest_api import BasicDlboardAPI
+from dlboard.conftest import experiment_on
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
 from dlboard.serve._pages._run_list import RunListSurface
 from dlboard.serve._pages._run_list._ids import bar_id
@@ -35,7 +36,7 @@ def test_the_bar_keeps_the_selected_runs_and_releases_them(
 ) -> None:
     _create_project_and_experiment(page, live_server_url, "Kept Runs Experiment")
     page.locator(".experiment-card").filter(has_text="Kept Runs Experiment").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    experiment_id = experiment_on(page)
     _log_runs(BasicDlboardAPI(live_server_url), experiment_id, 2)
     page.reload()
     rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")
@@ -60,7 +61,7 @@ def test_a_rows_menu_keeps_and_tags_its_run_alone_and_selects_nothing(
 ) -> None:
     _create_project_and_experiment(page, live_server_url, "Row Menu Experiment")
     page.locator(".experiment-card").filter(has_text="Row Menu Experiment").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    experiment_id = experiment_on(page)
     _log_runs(BasicDlboardAPI(live_server_url), experiment_id, 2)
     page.reload()
     grid = f"#{NAVBAR_HPARAM_DATATABLE_ID}"

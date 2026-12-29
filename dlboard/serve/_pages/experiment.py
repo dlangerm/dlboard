@@ -7,6 +7,7 @@ from dash.dcc import Store
 from dash.development.base_component import Component
 from flask import request
 
+from dlboard.models import ExperimentId
 from dlboard.serve import _constants as constants
 from dlboard.serve import get_data_store, get_project_role
 from dlboard.serve._pages._experiment import _ids as ids
@@ -42,7 +43,7 @@ def layout(
     shell mounts: that would cost every load a second round trip, not just hide it behind a spinner.
     """
     store = get_data_store()
-    exp = store.get_experiment(int(experiment_id))
+    exp = store.get_experiment(ExperimentId(int(experiment_id)))
     if not exp:
         return [html.Div(f"Experiment {experiment_id} not found")]
     view_id = resolve_view_id(store, exp.id, view)

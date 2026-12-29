@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 
 def test_the_header_shows_the_experiment_its_actions_and_the_page_controls(
-    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], User]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, sign_in_as: Callable[[str], User]
 ) -> None:
     author = sign_in_as("alice")
     store.add_comment(models.NewComment(experiment_id=experiment_id, author_id=author.id, body="hi"))
@@ -49,7 +49,12 @@ def test_the_header_shows_the_experiment_its_actions_and_the_page_controls(
 
 @pytest.mark.parametrize(("shown", "owned"), [("shared", False), ("mine", True), ("theirs", False)])
 def test_only_a_view_of_your_own_offers_its_owner_actions(
-    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], User], shown: str, *, owned: bool
+    store: SQLLiteStore,
+    experiment_id: models.ExperimentId,
+    sign_in_as: Callable[[str], User],
+    shown: str,
+    *,
+    owned: bool,
 ) -> None:
     shared = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
     sign_in_as("bob")
@@ -71,7 +76,7 @@ def test_only_a_view_of_your_own_offers_its_owner_actions(
 )
 def test_only_an_editor_is_offered_to_make_their_view_the_shared_one(
     store: SQLLiteStore,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     sign_in_as: Callable[[str], User],
     role: models.ProjectRole,
     *,
@@ -88,7 +93,7 @@ def test_only_an_editor_is_offered_to_make_their_view_the_shared_one(
 
 
 def test_the_header_offers_to_merge_into_the_projects_other_experiments(
-    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], User]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, sign_in_as: Callable[[str], User]
 ) -> None:
     sign_in_as("alice")
     experiment = store.get_experiment(experiment_id)

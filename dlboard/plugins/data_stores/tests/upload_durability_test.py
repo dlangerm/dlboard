@@ -51,7 +51,7 @@ class _GatedBlobs(FSBlobs):
 
 
 @pytest.fixture
-def run(store: SQLLiteStore, experiment_id: int) -> models.Run:
+def run(store: SQLLiteStore, experiment_id: models.ExperimentId) -> models.Run:
     return store.create_run(models.NewRun(experiment_id=experiment_id))
 
 

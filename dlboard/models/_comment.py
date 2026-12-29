@@ -5,11 +5,13 @@ from __future__ import annotations
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
+from dlboard.models._ids import ExperimentId
+
 
 class NewComment(BaseModel, frozen=True, extra="forbid"):
     """A note about to be posted to an experiment's thread."""
 
-    experiment_id: int
+    experiment_id: ExperimentId
     author_id: int
 
     body: str = Field(min_length=1)

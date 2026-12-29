@@ -32,8 +32,8 @@ class ExperimentRef(typing.NamedTuple):
     by its own id, which is right either way, and take its ref from `ref_of`.)
     """
 
-    experiment_id: int
-    view_id: int | None
+    experiment_id: models.ExperimentId
+    view_id: models.ViewId | None
 
 
 class ComparisonRef(typing.NamedTuple):
@@ -44,7 +44,7 @@ class ComparisonRef(typing.NamedTuple):
     (`get_or_create_page`), so there is never an ownerless one for `ref_of` to take for one.
     """
 
-    page_id: int
+    page_id: models.ViewId
 
 
 type PageRef = ExperimentRef | ComparisonRef
@@ -125,7 +125,7 @@ def _unused_name(base: str, taken: Collection[str]) -> str:
     return next(name for name in candidates if name not in taken)
 
 
-def unique_view_name(store: DataStore[...], experiment_id: int, viewer_id: int) -> str:
+def unique_view_name(store: DataStore[...], experiment_id: models.ExperimentId, viewer_id: int) -> str:
     """
     The first of "My view", "My view 2", ... not already taken in `viewer_id`'s own view picker.
 
@@ -176,7 +176,9 @@ def save_page(store: DataStore[...], mutated: BasicExperimentPage) -> BasicExper
             return copy_comparison(store, mutated)
 
 
-def make_shared(store: DataStore[...], experiment_id: int, view: models.Page[Any, Any]) -> None:
+def make_shared(
+    store: DataStore[...], experiment_id: models.ExperimentId, view: models.Page[Any, Any]
+) -> None:
     """
     Have the experiment's shared page show what `view` does: its panels and its settings, in place of its own.
 

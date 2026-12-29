@@ -47,7 +47,7 @@ def first_matches(names: Iterable[str], search: str, limit: int = KEY_PICKER_LIM
 
 
 def summary_hparam_keys(
-    store: models.DataStore[...], experiment_id: int, runs: frozenset[int] | None = None
+    store: models.DataStore[...], experiment_id: models.ExperimentId, runs: frozenset[int] | None = None
 ) -> list[str]:
     """
     The hyperparameter keys a picker offers: those of the newest `models.SUMMARY_RUNS` runs, the same bound as the metric keys'.
@@ -88,7 +88,10 @@ class ColumnCatalog:
 
     @classmethod
     def load(
-        cls, store: models.DataStore[...], experiment_id: int, runs: frozenset[int] | None = None
+        cls,
+        store: models.DataStore[...],
+        experiment_id: models.ExperimentId,
+        runs: frozenset[int] | None = None,
     ) -> ColumnCatalog:
         """
         An experiment's names; its hyperparameter keys those of `runs` alone, if given (see `summary_hparam_keys`).
@@ -116,7 +119,7 @@ class ColumnCatalog:
 
     @classmethod
     def of_comparison_part(
-        cls, store: models.DataStore[...], experiment_id: int, runs: frozenset[int]
+        cls, store: models.DataStore[...], experiment_id: models.ExperimentId, runs: frozenset[int]
     ) -> ColumnCatalog:
         """
         What `load` gives for `runs` of an experiment, kept until a write to the experiment, which bumps its `revision`.
@@ -232,7 +235,7 @@ class ColumnCatalog:
 
 
 def single_value_metrics(
-    store: models.DataStore[...], experiment_ids: Iterable[int], keys: Iterable[str]
+    store: models.DataStore[...], experiment_ids: Iterable[models.ExperimentId], keys: Iterable[str]
 ) -> frozenset[str]:
     """
     The `keys` every run logged at most once, in every one of `experiment_ids`: a natural fit for a bar chart, not a line chart.

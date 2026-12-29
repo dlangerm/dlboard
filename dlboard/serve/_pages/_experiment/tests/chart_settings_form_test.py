@@ -31,7 +31,7 @@ LineChart.register(allow_override=True)
 TableChart.register(allow_override=True)
 
 
-def _log_a_run(store: SQLLiteStore, experiment_id: int) -> models.Run:
+def _log_a_run(store: SQLLiteStore, experiment_id: models.ExperimentId) -> models.Run:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.log_metrics(
         [
@@ -59,7 +59,7 @@ def _is_field(props: dict[str, Any]) -> bool:
 
 
 def test_build_chart_param_form_offers_the_experiments_columns(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     _log_a_run(store, experiment_id)
 
@@ -77,7 +77,7 @@ def test_build_chart_param_form_offers_the_experiments_columns(
 
 
 def test_a_form_of_several_sections_is_one_accordion_that_opens_only_the_data_section(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     [accordion] = build_chart_param_form("line", None, catalog=ColumnCatalog.load(store, experiment_id))
 
@@ -92,7 +92,9 @@ class _FlatParams(BaseModel, frozen=True, extra="forbid"):
     note: str = ""
 
 
-def test_a_form_of_one_section_has_no_accordion(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_form_of_one_section_has_no_accordion(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     make_fake_chart("flat", _FlatParams).register(allow_override=True)
 
     form = build_chart_param_form("flat", None, catalog=ColumnCatalog.load(store, experiment_id))
@@ -101,7 +103,7 @@ def test_a_form_of_one_section_has_no_accordion(store: SQLLiteStore, experiment_
 
 
 def test_a_table_takes_typed_names_and_prefixes_not_only_those_that_exist(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     _log_a_run(store, experiment_id)
     table = _props_by_field(
@@ -204,7 +206,7 @@ def test_an_edited_chart_keeps_its_id_so_a_link_to_it_still_opens_it() -> None:
     ],
 )
 def test_the_form_is_filled_from_the_edited_chart_only_for_its_own_type(
-    store: SQLLiteStore, experiment_id: int, form_for: str, height: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId, form_for: str, height: int
 ) -> None:
     edited = settings_form.EditedChart(chart_type="line", parameters={"column": "loss", "height": 500})
 

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import ValidationError
 
+from dlboard import models
 from dlboard.client.artifacts.overlay import Box, ImageMask, Overlay, Point, Polygon, Polyline
 from dlboard.models import LAYER_KIND_TAG, OVERLAY_KEY_SUFFIX, LayerKind
 
@@ -25,7 +26,7 @@ def test_shapes_are_written_as_json_at_the_overlays_key_and_step(tmp_path: Path)
         ],
     )
 
-    artifact, target = overlay.to_artifact(tmp_path, run_id=5, experiment_id=6)
+    artifact, target = overlay.to_artifact(tmp_path, run_id=5, experiment_id=models.ExperimentId(6))
 
     assert (artifact.key, artifact.step, artifact.run_id, artifact.experiment_id) == (
         "samples/boxes",
@@ -93,7 +94,7 @@ def test_a_mask_is_written_in_the_shapes_file_with_its_shape_runs_and_colors(tmp
     mask = ImageMask(encoding="rle", shape=[2, 2], data=[1, 1, 3, 0], colors={1: "#ff0000"})
     overlay = Overlay(key="samples/mask", step=2, shapes=[mask])
 
-    artifact, target = overlay.to_artifact(tmp_path, run_id=1, experiment_id=1)
+    artifact, target = overlay.to_artifact(tmp_path, run_id=1, experiment_id=models.ExperimentId(1))
 
     assert artifact.tags[LAYER_KIND_TAG] == LayerKind.SHAPES.value
     shapes: list[dict[str, Any]] = json.loads(target.read_text())["shapes"]
@@ -114,7 +115,7 @@ def test_a_mask_is_written_in_the_shapes_file_with_its_shape_runs_and_colors(tmp
 def test_the_file_is_tagged_as_shapes_so_a_chart_knows_how_to_draw_it(tmp_path: Path) -> None:
     overlay = Overlay(key="samples/boxes", step=0, shapes=[], tags={"n": 2})
 
-    artifact, _ = overlay.to_artifact(tmp_path, run_id=1, experiment_id=1)
+    artifact, _ = overlay.to_artifact(tmp_path, run_id=1, experiment_id=models.ExperimentId(1))
 
     assert artifact.tags == {"n": 2, LAYER_KIND_TAG: LayerKind.SHAPES.value}
 
@@ -145,7 +146,7 @@ def test_an_overlay_over_an_image_is_logged_under_the_key_an_auto_generated_char
         "samples/a", name=name, shapes=[Box(x=0, y=0, width=1, height=1)], step=4, tags={"n": 1}
     )
 
-    artifact, _ = overlay.to_artifact(tmp_path, run_id=1, experiment_id=1)
+    artifact, _ = overlay.to_artifact(tmp_path, run_id=1, experiment_id=models.ExperimentId(1))
 
     assert (artifact.key, artifact.step) == (key, 4)
     assert artifact.tags["n"] == 1

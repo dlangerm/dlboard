@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import AnyUrl, BaseModel
 
-from dlboard.models import NewArtifact, TagValue
+from dlboard.models import ExperimentId, NewArtifact, TagValue
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -31,7 +31,12 @@ class Link(BaseModel, frozen=True, extra="forbid"):
     """Tags for the artifact, for use by plugins."""
     step: int
 
-    def to_artifact(self, local_temp: Path, run_id: int, experiment_id: int) -> tuple[NewArtifact, AnyUrl]:  # noqa: ARG002
+    def to_artifact(
+        self,
+        local_temp: Path,  # noqa: ARG002
+        run_id: int,
+        experiment_id: ExperimentId,
+    ) -> tuple[NewArtifact, AnyUrl]:
         """Pair this link's metadata with its ref -- nothing is written under `local_temp`."""
         obj = NewArtifact(
             key=self.key,

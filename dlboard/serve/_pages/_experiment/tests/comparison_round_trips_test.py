@@ -38,7 +38,7 @@ _EXPERIMENTS = 5
 _PANELS = 4
 
 
-def _log(store: SQLLiteStore, experiment_id: int, run_id: int, key: str) -> None:
+def _log(store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int, key: str) -> None:
     store.log_metrics(
         [
             models.LoggedMetrics(
@@ -103,7 +103,7 @@ def test_the_experiments_names_are_read_once_for_a_page_and_not_for_each_of_its_
     asked: list[int] = []
     get_experiment = store.get_experiment
 
-    def counting(experiment_id: int) -> models.Experiment | None:
+    def counting(experiment_id: models.ExperimentId) -> models.Experiment | None:
         asked.append(experiment_id)
         return get_experiment(experiment_id)
 

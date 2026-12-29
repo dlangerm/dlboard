@@ -28,6 +28,7 @@ from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog, sing
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 
 if TYPE_CHECKING:
+    from dlboard.models import ExperimentId
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 _TS = pendulum.datetime(2026, 1, 1, tz="UTC")
@@ -91,7 +92,7 @@ def test_a_histogram_alone_is_something_to_chart() -> None:
 
 
 def test_column_catalog_load_summarizes_keys_without_their_values(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: ExperimentId
 ) -> None:
     runs = [store.create_run(NewRun(experiment_id=experiment_id)) for _ in range(2)]
     steps: list[dict[str, float | None]] = [{"loss": 0.5}, {"loss": 0.4, "final_acc": 0.9}]
@@ -169,7 +170,10 @@ def test_column_catalog_load_summarizes_keys_without_their_values(
 
 
 def _logged(
-    store: SQLLiteStore, experiment_id: int, metrics: dict[str, list[float]], **hparams: ValidJsonTypes
+    store: SQLLiteStore,
+    experiment_id: ExperimentId,
+    metrics: dict[str, list[float]],
+    **hparams: ValidJsonTypes,
 ) -> int:
     """A run of `experiment_id` that logged `metrics` (a value a step) and `hparams`; its id."""
     run = store.create_run(NewRun(experiment_id=experiment_id))
@@ -185,7 +189,7 @@ def _logged(
 
 
 def test_a_comparisons_catalog_is_the_names_of_its_experiments_and_the_hyperparameters_of_its_members_alone(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: ExperimentId
 ) -> None:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
@@ -215,7 +219,7 @@ def test_a_comparisons_catalog_is_the_names_of_its_experiments_and_the_hyperpara
 
 
 def test_an_experiment_pages_catalog_is_its_experiments_as_before(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: ExperimentId
 ) -> None:
     _logged(store, experiment_id, {"loss": [1.0]}, lr=0.1)
     shared = cast(
@@ -226,7 +230,7 @@ def test_an_experiment_pages_catalog_is_its_experiments_as_before(
 
 
 def test_a_metric_is_single_valued_only_if_no_experiment_logged_it_over_several_steps(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: ExperimentId
 ) -> None:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None

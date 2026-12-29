@@ -20,7 +20,7 @@ import pendulum
 from dash import Dash, Input, Output, State, html, no_update
 from dash.exceptions import PreventUpdate
 
-from dlboard.models import ProjectRole, Scope, has_scope
+from dlboard.models import ExperimentId, ProjectRole, Scope, has_scope
 from dlboard.plugins.retention import _rules
 from dlboard.plugins.retention._candidates import Candidates, Rules
 from dlboard.plugins.retention._settings import OVERDUE_COUNTED, RetentionSettings
@@ -85,7 +85,7 @@ class _Standing:
     """A project's retention settings, and how it stood when last checked: as the viewer may read them."""
 
     project: _rules.RetentionSetting
-    experiments: dict[int, _rules.RetentionSetting]
+    experiments: dict[ExperimentId, _rules.RetentionSetting]
     status: _rules.RetentionStatus | None
 
     @classmethod
@@ -388,9 +388,9 @@ def _section(project: Project) -> Component:
     )
 
 
-def _experiment_of(scope: str | None) -> int | None:
+def _experiment_of(scope: str | None) -> ExperimentId | None:
     """The experiment the scope select names, or `None` for the project's own rule."""
-    return None if scope in (None, PROJECT_SCOPE) else int(scope)
+    return None if scope in (None, PROJECT_SCOPE) else ExperimentId(int(scope))
 
 
 def _rule_from(
@@ -423,11 +423,13 @@ class _Saved(CallbackStates):
     project_id: Annotated[int, State(constants.STATE_PROJECT_ID, "data")]
 
 
-def _with(rules: Rules, experiment_id: int | None, rule: _rules.RetentionRule) -> Rules:
+def _with(rules: Rules, experiment_id: ExperimentId | None, rule: _rules.RetentionRule) -> Rules:
     """`rules`, with `rule` in effect for the project (an experiment's own dropped if its kind changes) or an experiment."""
     if experiment_id is not None:
         return Rules(project=rules.project, experiments={**rules.experiments, experiment_id: rule})
-    kept: Mapping[int, _rules.RetentionRule] = rules.experiments if rule.kind is rules.project.kind else {}
+    kept: Mapping[ExperimentId, _rules.RetentionRule] = (
+        rules.experiments if rule.kind is rules.project.kind else {}
+    )
     return Rules(project=rule, experiments=kept)
 
 

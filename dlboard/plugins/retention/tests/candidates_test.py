@@ -36,7 +36,7 @@ def _slack(monkeypatch: pytest.MonkeyPatch, clock: Clock) -> None:
 
 class _Project(NamedTuple):
     id: int
-    experiments: tuple[int, int]
+    experiments: tuple[models.ExperimentId, models.ExperimentId]
     log: Callable[..., list[int]]
     """`log(experiment_index, count, days_ago=..., status=...)`: runs, oldest first, a second apart."""
 
@@ -54,7 +54,11 @@ def _new_project(store: SQLStoreBase[Any]) -> _Project:
     seconds = iter(range(10_000, 0, -1))
 
     def log(
-        experiment: int, count: int, *, days_ago: float = 0, status: RunStatus = RunStatus.FINISHED
+        experiment: models.ExperimentId,
+        count: int,
+        *,
+        days_ago: float = 0,
+        status: RunStatus = RunStatus.FINISHED,
     ) -> list[int]:
         start = pendulum.now("UTC") - pendulum.duration(days=days_ago)
         return [

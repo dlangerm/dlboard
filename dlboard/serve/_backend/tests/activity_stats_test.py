@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 
-def _experiment(store: SQLLiteStore, project_id: int, runs: int) -> int:
+def _experiment(store: SQLLiteStore, project_id: int, runs: int) -> models.ExperimentId:
     experiment = store.create_experiment(models.NewExperiment(project_id=project_id))
     for _ in range(runs):
         store.create_run(models.NewRun(experiment_id=experiment.id))
@@ -121,5 +121,7 @@ def test_a_search_of_several_projects_finds_the_newest_of_any_of_them_and_a_read
         "base"
     ]
     assert store.search_experiments_in([], name_contains="", limit=10) == []
-    by_id = store.get_experiments_by_id([made["base"], made["lr-c"], made["lr-gone"], 9999])
+    by_id = store.get_experiments_by_id(
+        [made["base"], made["lr-c"], made["lr-gone"], models.ExperimentId(9999)]
+    )
     assert sorted(e.name for e in by_id) == ["base", "lr-c"]

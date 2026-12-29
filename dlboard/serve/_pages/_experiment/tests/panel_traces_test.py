@@ -23,7 +23,7 @@ TableChart.register(allow_override=True)
 
 
 def test_a_panel_traces_each_read_by_kind_and_each_chart_it_renders(
-    span_exporter: InMemorySpanExporter, store: SQLStoreBase[Any], experiment_id: int
+    span_exporter: InMemorySpanExporter, store: SQLStoreBase[Any], experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.log_hyperparams(models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.1}))

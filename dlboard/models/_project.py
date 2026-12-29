@@ -6,6 +6,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard.models._access import ProjectRole
+from dlboard.models._ids import ExperimentId
 
 
 class NewProject(BaseModel, frozen=True, extra="ignore"):
@@ -52,5 +53,5 @@ class Project(NewProject, frozen=True, extra="ignore"):
 class RunPlace(NamedTuple):
     """Where a run lives: its experiment, and that experiment's project (`DataStore.run_places`)."""
 
-    experiment_id: int
+    experiment_id: ExperimentId
     project: Project

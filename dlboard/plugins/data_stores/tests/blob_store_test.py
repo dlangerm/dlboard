@@ -45,7 +45,7 @@ def _write(backend: BlobBackend, key: str, content: bytes, tmp_path: Path) -> An
     """Place `content` at `key` through the backend's own `write`, as if a prior upload had."""
     staged = tmp_path / "staged"
     staged.write_bytes(content)
-    ref = backend.ref_for(blob_key(1, 1, "img", 0, key))
+    ref = backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, key))
     backend.write(staged, ref)
     return ref
 
@@ -65,7 +65,7 @@ def test_delete_artifact_is_a_noop_for_a_blob_that_is_already_gone(
     blob_backend: BlobBackend, make_blob_store: MakeBlobStore
 ) -> None:
     store = make_blob_store(blob_backend, 1)
-    ref = blob_backend.ref_for(blob_key(1, 1, "img", 0, "never-existed.png"))
+    ref = blob_backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, "never-existed.png"))
 
     store.delete_artifact(ref)  # must not raise
 
@@ -107,7 +107,7 @@ def test_link_artifacts_rejects_a_ref_nothing_is_actually_stored_at(
     """A ref inside the store's own space that no blob was ever written to still isn't linkable."""
     store = make_blob_store(blob_backend, 10)
     new_artifact = models.NewArtifact(key="img", fname="missing.png", run_id=1, experiment_id=1, step=0)
-    ref = blob_backend.ref_for(blob_key(1, 1, "img", 0, "missing.png"))
+    ref = blob_backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, "missing.png"))
 
     with pytest.raises(models.UnservableArtifactRefError):
         store.link_artifacts([(new_artifact, ref)])
@@ -128,7 +128,12 @@ def test_read_artifact_reads_nothing_of_a_blob_that_is_gone(
 ) -> None:
     store = make_blob_store(blob_backend, 1)
 
-    assert store.read_artifact(blob_backend.ref_for(blob_key(1, 1, "d", 0, "gone.diff")), limit=10) is None
+    assert (
+        store.read_artifact(
+            blob_backend.ref_for(blob_key(models.ExperimentId(1), 1, "d", 0, "gone.diff")), limit=10
+        )
+        is None
+    )
 
 
 # -- Filesystem-specific --------------------------------------------------------------------------
@@ -199,7 +204,7 @@ class _LockedOnceStore:
 
 
 def test_a_transient_store_failure_does_not_lose_the_batch(
-    store: SQLLiteStore, experiment_id: int, tmp_path: Path, make_blob_store: MakeBlobStore
+    store: SQLLiteStore, experiment_id: models.ExperimentId, tmp_path: Path, make_blob_store: MakeBlobStore
 ) -> None:
     """The ingest loop used to clear its batch on *any* failure, so a locked db lost artifacts for good."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -213,7 +218,7 @@ def test_a_transient_store_failure_does_not_lose_the_batch(
 
 def test_a_rejected_artifact_is_dropped_alone_and_its_blob_deleted(
     store: SQLLiteStore,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     admin: models.User,
     tmp_path: Path,
     make_blob_store: MakeBlobStore,
@@ -233,7 +238,7 @@ def test_a_rejected_artifact_is_dropped_alone_and_its_blob_deleted(
 
 
 def test_written_uploads_wait_at_the_ingest_stage_until_their_refs_are_recorded(
-    store: SQLLiteStore, experiment_id: int, tmp_path: Path, make_blob_store: MakeBlobStore
+    store: SQLLiteStore, experiment_id: models.ExperimentId, tmp_path: Path, make_blob_store: MakeBlobStore
 ) -> None:
     """The depth of each stage is what is in it now: where uploads are, when they back up, says which part is behind."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -256,7 +261,7 @@ def test_written_uploads_wait_at_the_ingest_stage_until_their_refs_are_recorded(
 
 
 def test_close_writes_every_queued_blob_and_records_its_ref_before_returning(
-    store: SQLLiteStore, experiment_id: int, tmp_path: Path, make_blob_store: MakeBlobStore
+    store: SQLLiteStore, experiment_id: models.ExperimentId, tmp_path: Path, make_blob_store: MakeBlobStore
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     blobs = FSBlobs(tmp_path / "artifacts")

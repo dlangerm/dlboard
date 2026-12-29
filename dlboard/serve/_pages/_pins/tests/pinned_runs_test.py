@@ -42,7 +42,7 @@ def test_the_address_says_which_runs_the_list_shows(search: str, expected: PinFi
 # The pins sort by when they were made: a stopped clock, not WSL's, which steps back.
 @pytest.mark.usefixtures("clock")
 def test_a_run_pinned_in_many_colours_by_many_people_is_one_row_with_all_its_pins(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     project_id = store.get_experiment(experiment_id).project_id  # pyrefly: ignore [missing-attribute]
     alpha, beta = (
@@ -68,7 +68,9 @@ def test_a_run_pinned_in_many_colours_by_many_people_is_one_row_with_all_its_pin
     assert alpha_row["_href"] == f"/experiment/{experiment_id}?run={alpha.id}"
 
 
-def test_a_page_past_the_end_shows_the_last_one(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_page_past_the_end_shows_the_last_one(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     project_id = store.get_experiment(experiment_id).project_id  # pyrefly: ignore [missing-attribute]
     user = store.get_or_create_user(models.Principal.unverified("alice")).id
     runs = frozenset(

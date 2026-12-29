@@ -26,7 +26,7 @@ LineChart.register(allow_override=True)
 
 
 def test_a_tick_fetches_only_the_charts_on_screen(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     charts = [
         ChartInstance[Any, Any](chart_type="line", parameters={"column": f"m{i}", "x_axis": "step"})
@@ -40,7 +40,7 @@ def test_a_tick_fetches_only_the_charts_on_screen(
     fetched: list[frozenset[str] | None] = []
     fetch = store.fetch_metric_slices
 
-    def spy(experiment_id: int, slicing: models.MetricSlicing, **kwargs: Any) -> Any:  # noqa: ANN401
+    def spy(experiment_id: models.ExperimentId, slicing: models.MetricSlicing, **kwargs: Any) -> Any:  # noqa: ANN401
         fetched.append(kwargs["keys"])
         return fetch(experiment_id, slicing, **kwargs)
 

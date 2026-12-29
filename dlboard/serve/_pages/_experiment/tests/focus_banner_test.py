@@ -22,7 +22,7 @@ def _plain_links(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_banner_names_the_run_and_its_tags_and_links_back_to_the_view(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id, name="fluffy-otter"))
     store.tag_runs(frozenset({run.id}), frozenset({"paper-fig-3"}), admin)
@@ -39,7 +39,7 @@ def test_the_banner_names_the_run_and_its_tags_and_links_back_to_the_view(
 
 
 def test_there_is_no_banner_without_a_focus_or_for_a_run_that_is_not_the_experiments(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     page = repo.load_page(store, repo.ExperimentRef(experiment_id, None))
 
@@ -56,6 +56,6 @@ def test_there_is_no_banner_without_a_focus_or_for_a_run_that_is_not_the_experim
     ],
 )
 def test_a_link_to_an_experiment_keeps_its_view_and_run(
-    view_id: int | None, run_id: int | None, expected: str
+    view_id: models.ViewId | None, run_id: int | None, expected: str
 ) -> None:
-    assert experiment_href(3, view_id=view_id, run_id=run_id) == expected
+    assert experiment_href(models.ExperimentId(3), view_id=view_id, run_id=run_id) == expected

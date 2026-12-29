@@ -20,7 +20,7 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
 
 
 def test_a_kept_run_stays_kept_by_whoever_kept_it_until_it_is_released(
-    store: SQLStoreBase[Any], experiment_id: int, admin: models.User
+    store: SQLStoreBase[Any], experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     alice = store.get_or_create_user(models.Principal.unverified("alice"))
     a, b, gone = (store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(3))
@@ -41,7 +41,7 @@ def test_a_kept_run_stays_kept_by_whoever_kept_it_until_it_is_released(
 
 
 def test_a_run_list_reads_from_either_end_older_than_a_time_and_without_the_kept_ones(
-    store: SQLStoreBase[Any], experiment_id: int, admin: models.User
+    store: SQLStoreBase[Any], experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     start = pendulum.now("UTC").subtract(days=10)
     runs = [
@@ -85,7 +85,7 @@ def test_a_delete_that_spares_kept_runs_leaves_one_kept_after_it_was_chosen_and_
 
 @pytest.mark.parametrize("include_kept", [True, False], ids=["with the kept", "without them"])
 def test_a_count_of_runs_agrees_with_the_list_it_stands_for_and_stops_at_its_limit(
-    store: SQLStoreBase[Any], experiment_id: int, admin: models.User, *, include_kept: bool
+    store: SQLStoreBase[Any], experiment_id: models.ExperimentId, admin: models.User, *, include_kept: bool
 ) -> None:
     now = pendulum.now("UTC")
     same_second = now.subtract(days=5)

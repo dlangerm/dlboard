@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dlboard import models
 from dlboard.client import _context
 from dlboard.client._context import ContextSettings, without_credentials
 
@@ -41,7 +42,7 @@ def _head(repo: Path) -> str:
 
 
 def test_a_clean_checkout_records_its_commit_branch_and_remote_and_no_diff(repo: Path) -> None:
-    context, diff = _context.collect(1, 2, ContextSettings(diff=True))
+    context, diff = _context.collect(1, models.ExperimentId(2), ContextSettings(diff=True))
 
     assert (context.git_commit, context.git_branch, context.git_dirty) == (_head(repo), "main", False)
     assert context.git_remote == "https://github.com/org/repo.git"
@@ -54,7 +55,7 @@ def test_a_clean_checkout_records_its_commit_branch_and_remote_and_no_diff(repo:
 def test_uncommitted_changes_are_recorded_as_dirty_and_uploaded_as_the_diff(repo: Path) -> None:
     (repo / "train.py").write_text("lr = 0.2\n")
 
-    context, diff = _context.collect(1, 2, ContextSettings(diff=True))
+    context, diff = _context.collect(1, models.ExperimentId(2), ContextSettings(diff=True))
 
     assert context.git_dirty is True
     assert diff is not None
@@ -65,7 +66,7 @@ def test_a_diff_over_the_limit_is_left_out_and_warned_about(repo: Path) -> None:
     (repo / "train.py").write_text("x = 1\n" * 1000)
 
     with pytest.warns(UserWarning, match="over DLBOARD_CONTEXT_MAX_DIFF_KB"):
-        context, diff = _context.collect(1, 2, ContextSettings(diff=True, max_diff_kb=1))
+        context, diff = _context.collect(1, models.ExperimentId(2), ContextSettings(diff=True, max_diff_kb=1))
 
     assert (context.git_dirty, diff) == (True, None)
 
@@ -73,7 +74,9 @@ def test_a_diff_over_the_limit_is_left_out_and_warned_about(repo: Path) -> None:
 def test_what_is_turned_off_is_not_recorded(repo: Path) -> None:
     (repo / "train.py").write_text("lr = 0.2\n")
 
-    context, diff = _context.collect(1, 2, ContextSettings(git=False, command=False, packages=False))
+    context, diff = _context.collect(
+        1, models.ExperimentId(2), ContextSettings(git=False, command=False, packages=False)
+    )
 
     assert (context.git_commit, context.git_dirty, diff) == (None, None, None)
     assert (context.command, context.cwd, context.packages) == ([], None, {})
@@ -86,7 +89,7 @@ def test_outside_a_repository_there_is_nothing_of_git_to_record(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
 
-    context, diff = _context.collect(1, 2, ContextSettings(diff=True))
+    context, diff = _context.collect(1, models.ExperimentId(2), ContextSettings(diff=True))
 
     assert (context.git_commit, context.git_branch, context.git_remote, context.git_dirty, diff) == (
         None,

@@ -10,10 +10,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from dlboard.models import DataStore
+    from dlboard.models import DataStore, ExperimentId
     from dlboard.serve._pages._experiment._page_model import BasicExperimentPage, DocumentSettings
 
-type RunScope = Mapping[int, frozenset[int]]
+type RunScope = Mapping[ExperimentId, frozenset[int]]
 """The runs a page draws, by the experiment each is of: one experiment's on an experiment page, any number on a comparison."""
 
 
@@ -39,7 +39,7 @@ class ShownRunsSettings(BaseSettings):
 
 
 def shown_run_ids(
-    store: DataStore[...], experiment_id: int, document: DocumentSettings, focus: int | None = None
+    store: DataStore[...], experiment_id: ExperimentId, document: DocumentSettings, focus: int | None = None
 ) -> frozenset[int]:
     """
     The runs `document` draws on the page: its selection if it has one, else the newest few.
@@ -74,14 +74,14 @@ def page_scope(
     """
     if page.experiment_id is not None:
         return {page.experiment_id: shown_run_ids(store, page.experiment_id, page.document, focus)}
-    drawn: dict[int, set[int]] = {}
+    drawn: dict[ExperimentId, set[int]] = {}
     for run in store.comparison_runs(page.id):
         if run.id not in hidden:
             drawn.setdefault(run.experiment_id, set()).add(run.id)
     return {experiment_id: frozenset(run_ids) for experiment_id, run_ids in drawn.items()}
 
 
-def page_experiments(store: DataStore[...], page: BasicExperimentPage) -> list[int]:
+def page_experiments(store: DataStore[...], page: BasicExperimentPage) -> list[ExperimentId]:
     """The experiments `page` draws runs of, for what is asked of an experiment rather than of its runs: its own, always."""
     if page.experiment_id is not None:
         return [page.experiment_id]

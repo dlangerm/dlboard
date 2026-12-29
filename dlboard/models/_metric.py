@@ -11,6 +11,7 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from dlboard._compat import StrEnum
 from dlboard.models._column_affixes import COLUMN_PREFIXES, misread_metric_keys
 from dlboard.models._histogram import Histogram, UnderlyingHistogramTableEntry
+from dlboard.models._ids import ExperimentId
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -141,7 +142,7 @@ class UnderlyingMetricTableEntry(BaseModel, frozen=True, extra="forbid"):
     """Name of the metric."""
     value: float | None
     """Value of the metric."""
-    experiment_id: int
+    experiment_id: ExperimentId
     """Experiment Id for the metric."""
     run_id: int
     """Run Id for the metric."""
@@ -202,7 +203,7 @@ class LoggedMetrics(BaseModel, frozen=True, extra="ignore"):
     """The distributions logged at this step, by key. They ride the metrics batch; a server that predates them ignores the field."""
     step: int
     """The step these metrics were logged at."""
-    experiment_id: int
+    experiment_id: ExperimentId
     """The experiment to associate with the metrics."""
     run_id: int
     """The run to associate with the metrics."""

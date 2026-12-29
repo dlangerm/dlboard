@@ -38,11 +38,11 @@ def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
         yield
 
 
-def _project_of_two_experiments(name: str) -> tuple[int, dict[str, int]]:
+def _project_of_two_experiments(name: str) -> tuple[int, dict[str, models.ExperimentId]]:
     """A project of "alpha" and "beta", each with two runs (named for their experiment) that logged a loss: its id, and theirs by name."""
     store = get_system_data_store()
     project = store.create_project(models.NewProject(name=name, description=""))
-    experiments: dict[str, int] = {}
+    experiments: dict[str, models.ExperimentId] = {}
     for experiment_name in ("alpha", "beta"):
         experiment = store.create_experiment(
             models.NewExperiment(project_id=project.id, name=experiment_name)

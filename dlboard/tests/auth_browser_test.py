@@ -221,7 +221,9 @@ def test_a_newcomer_makes_their_first_api_key_from_the_home_page_in_one_click(
     assert console_errors == []
 
 
-def _open_bobs_view(page: Page, deployment: _Deployment, role: models.ProjectRole) -> tuple[int, int]:
+def _open_bobs_view(
+    page: Page, deployment: _Deployment, role: models.ProjectRole
+) -> tuple[int, models.ExperimentId]:
     """Sign bob in, with `role` on a project of alice's, to a view of his own of its experiment: the project's id and the experiment's."""
     store = deployment.store
     bob = store.find_user("bob")

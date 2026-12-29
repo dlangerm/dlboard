@@ -132,7 +132,7 @@ _HISTORIES = PanelInstance[pd.DataFrame, object](
         ChartInstance(chart_type=FileListChart.name, parameters={"key": "img"}),
     ],
 )
-_LOADS: dict[str, Callable[[PostgresStore, int], object]] = {
+_LOADS: dict[str, Callable[[PostgresStore, models.ExperimentId], object]] = {
     "the band of every metric": lambda s, e: fetch_panel_data(s, e, _BAND, run_ids=None),
     "the latest of a metric pattern": lambda s, e: fetch_panel_data(s, e, _PATTERN_TABLE, run_ids=None),
     "the latest artifact of each run": lambda s, e: fetch_panel_data(s, e, _FILES, run_ids=None),
@@ -157,7 +157,7 @@ _LOADS: dict[str, Callable[[PostgresStore, int], object]] = {
 
 _SHOWN = 3
 """How many of an experiment's newest runs a page is drawing."""
-_SHOWN_LOADS: dict[str, Callable[[PostgresStore, int, frozenset[int]], object]] = {
+_SHOWN_LOADS: dict[str, Callable[[PostgresStore, models.ExperimentId, frozenset[int]], object]] = {
     "latest metrics": lambda s, e, shown: s.fetch_metrics(
         e, run_ids=shown, reduction=models.MetricReduction.LATEST
     ).latest_per_run(),
@@ -184,7 +184,9 @@ def store_backend() -> StoreBackend:
     return StoreBackend.POSTGRES
 
 
-def _train(store: PostgresStore, project_id: int, steps: int, runs: int = _RUNS, keys: int = 0) -> int:
+def _train(
+    store: PostgresStore, project_id: int, steps: int, runs: int = _RUNS, keys: int = 0
+) -> models.ExperimentId:
     """
     A new experiment whose `runs` runs logged two metrics (and `keys` more), a histogram and an image at each step.
     """
@@ -296,7 +298,7 @@ def test_a_load_of_the_runs_shown_reads_no_more_for_an_experiment_of_more_runs(
     project_id = store.create_project(models.NewProject(name="p", description="d")).id
     few, many = _train(store, project_id, _SHORT, runs=_SHOWN), _train(store, project_id, _SHORT, runs=60)
 
-    def of_the_newest(experiment_id: int) -> _Work:
+    def of_the_newest(experiment_id: models.ExperimentId) -> _Work:
         shown = frozenset(run.id for run in store.get_runs(experiment_id, limit=_SHOWN, run_ids=None))
         return _work(store, lambda: _SHOWN_LOADS[name](store, experiment_id, shown))
 
@@ -405,7 +407,7 @@ def test_a_comparison_of_two_experiments_reads_no_more_when_each_has_more_runs(s
     few = _train(store, project_id, _SHORT, runs=_SHOWN), _train(store, project_id, _SHORT, runs=_SHOWN)
     many = _train(store, project_id, _SHORT, runs=60), _train(store, project_id, _SHORT, runs=60)
 
-    def of_the_newest(experiments: tuple[int, int]) -> _Work:
+    def of_the_newest(experiments: tuple[models.ExperimentId, models.ExperimentId]) -> _Work:
         scope = {
             experiment_id: frozenset(
                 run.id for run in store.get_runs(experiment_id, limit=_SHOWN, run_ids=None)
@@ -452,7 +454,7 @@ def test_a_run_left_out_of_a_line_is_read_no_further_than_the_limit(
     short, long = _train(store, project_id, _SHORT), _train(store, project_id, _LONG)
     newest = {e: max(run.id for run in store.get_runs(e, run_ids=None)) for e in (short, long)}
 
-    def of_the_others(experiment: int) -> int:
+    def of_the_others(experiment: models.ExperimentId) -> int:
         """How many pages a chart of every run reads more than one of the newest alone, which is always read."""
         every, alone = (
             _work(store, lambda: fetch_panel_data(store, experiment, _FEW_POINTS, runs))  # noqa: B023
@@ -476,7 +478,7 @@ def test_a_poll_that_finds_nothing_changed_reads_no_more_for_an_experiment_that_
     project_id = store.create_project(models.NewProject(name="p", description="d")).id
     short, long = _train(store, project_id, _SHORT), _train(store, project_id, _LONG)
 
-    def stamped(experiment_id: int) -> _Work:
+    def stamped(experiment_id: models.ExperimentId) -> _Work:
         scope = {experiment_id: frozenset(run.id for run in store.get_runs(experiment_id, run_ids=None))}
         return _work(
             store, lambda: chart_stamps(store, scope, panel.charts, {}, ExperimentReads(store, page_size=12))
@@ -490,7 +492,7 @@ def test_a_poll_that_finds_nothing_changed_reads_no_more_for_an_experiment_that_
     )
 
 
-_KEY_SUMMARIES: dict[str, Callable[[PostgresStore, int], object]] = {
+_KEY_SUMMARIES: dict[str, Callable[[PostgresStore, models.ExperimentId], object]] = {
     "metric steps": lambda s, e: s.summarize_metric_steps(e, frozenset(s.summarize_metric_keys(e))),
     "the column catalog": lambda s, e: ColumnCatalog.load(s, e),
     "the Columns picker's hyperparameter keys": lambda s, e: summary_hparam_keys(s, e),
@@ -554,7 +556,7 @@ def test_a_load_over_many_keys_reads_no_more_pages_for_an_experiment_that_traine
     )
 
 
-def _stray_only_in_a_deleted_run(store: PostgresStore, project_id: int, runs: int) -> int:
+def _stray_only_in_a_deleted_run(store: PostgresStore, project_id: int, runs: int) -> models.ExperimentId:
     """
     An experiment of `runs` live runs, each logging `loss` at 20 steps; one more run, soft-deleted, is the only one to log `stray`.
 
@@ -721,7 +723,9 @@ def test_a_retention_batch_reads_about_its_limit_and_a_backlog_is_counted_not_re
     )  # + the experiments, the counts
 
 
-_SERIES_PAGES: dict[str, Callable[[PostgresStore, int, int, tuple[int, int] | None], object]] = {
+_SERIES_PAGES: dict[
+    str, Callable[[PostgresStore, models.ExperimentId, int, tuple[int, int] | None], object]
+] = {
     "a run's values under a key": lambda s, e, run, after: s.metric_series(
         e, run_id=run, key="loss", after=after, limit=20
     ),

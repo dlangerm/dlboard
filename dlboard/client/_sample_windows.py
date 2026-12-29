@@ -29,7 +29,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dlboard._compat import StrEnum
 from dlboard._mp_context import SPAWN_CONTEXT
-from dlboard.models import LoggedMetrics, WindowStatistic
+from dlboard.models import ExperimentId, LoggedMetrics, WindowStatistic
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -198,7 +198,7 @@ class SampleWindow:
     """
 
     window_s: float
-    experiment_id: int
+    experiment_id: ExperimentId
     run_id: int
     _began: float = field(default=0.0, init=False)
     _length: float = field(default=0.0, init=False)

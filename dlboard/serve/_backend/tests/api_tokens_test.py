@@ -62,7 +62,7 @@ class _Used(StrEnum):
 
 @pytest.mark.parametrize("kind", list(_Used))
 def test_a_token_in_use_never_stops_and_one_left_unused_for_its_window_does(
-    store: SQLLiteStore, experiment_id: int, clock: Clock, kind: _Used
+    store: SQLLiteStore, experiment_id: models.ExperimentId, clock: Clock, kind: _Used
 ) -> None:
     """
     A run that trains for months never loses what it logs to its token stopping: each use starts the window over.
@@ -142,7 +142,7 @@ def test_a_tampered_or_unknown_token_is_rejected(store: SQLLiteStore, tamper: Ca
 
 
 def test_a_run_token_is_bound_to_its_run_expires_and_is_not_listed_with_the_owners_tokens(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DLBOARD_RUN_TOKEN_LIFETIME_HOURS", "2")
     owner = store.get_or_create_user(models.Principal.unverified("owner"))
@@ -186,7 +186,7 @@ def _mint(store: SQLLiteStore, owner: models.User, kind: _Kind, run_id: int) -> 
 @settings(max_examples=25, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(kinds=st.lists(st.sampled_from(_Kind), max_size=4))
 def test_a_user_has_an_api_key_exactly_when_a_full_token_of_theirs_authenticates(
-    store: SQLLiteStore, experiment_id: int, kinds: list[_Kind]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, kinds: list[_Kind]
 ) -> None:
     owner = store.get_or_create_user(models.Principal.unverified(f"owner-{uuid4().hex}"))
     run = store.create_run(models.NewRun(experiment_id=experiment_id))

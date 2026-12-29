@@ -22,9 +22,9 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
 
 class _World(NamedTuple):
     project_id: int
-    first: int
+    first: models.ExperimentId
     """An experiment of `alpha` and `beta`."""
-    second: int
+    second: models.ExperimentId
     """An experiment of `gamma`."""
     run: dict[str, int]
     foreign: int
@@ -67,7 +67,7 @@ def _comparison(
     )
 
 
-def _names(store: SQLLiteStore, page_id: int) -> list[str]:
+def _names(store: SQLLiteStore, page_id: models.ViewId) -> list[str]:
     return [run.name or "" for run in store.comparison_runs(page_id)]
 
 
@@ -163,7 +163,7 @@ def test_a_comparison_names_its_owner_and_a_summary_finds_one(store: SQLLiteStor
     assert summary is not None
     assert (summary.name, summary.owner_name, summary.run_count) == ("named", "bob", 1)
     assert store.list_comparisons(world.project_id, world.alice) == []  # private: not alice's to list
-    assert store.comparison_summary(999) is None
+    assert store.comparison_summary(models.ViewId(999)) is None
     assert (
         store.comparison_summary(
             store.get_or_create_page(models.Page[Any, Any], experiment_id=world.first).id
@@ -308,4 +308,4 @@ def test_a_pages_scope_cannot_be_changed_by_updating_it(store: SQLLiteStore, wor
 
 def test_adding_to_a_comparison_that_does_not_exist_is_refused(store: SQLLiteStore, world: _World) -> None:
     with pytest.raises(ValueError, match="does not exist"):
-        store.add_comparison_runs(999, frozenset({world.run["alpha"]}), added_by=world.alice)
+        store.add_comparison_runs(models.ViewId(999), frozenset({world.run["alpha"]}), added_by=world.alice)

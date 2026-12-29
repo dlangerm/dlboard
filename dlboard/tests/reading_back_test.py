@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from dlboard.conftest import BackendServer
 
 
-def _experiment(api: BasicDlboardAPI, name: str) -> int:
+def _experiment(api: BasicDlboardAPI, name: str) -> models.ExperimentId:
     project = api.get_or_create_project(f"reading {name}")
     return api.get_or_create_experiment(project.id, name).id
 

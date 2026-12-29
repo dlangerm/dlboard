@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Annotated, Final, Literal, NamedTuple
 
 from pydantic import BaseModel, Field, NonNegativeInt, PositiveInt, StringConstraints, model_validator
 
-from dlboard.models import LAYER_KIND_TAG, LayerKind, NewArtifact, TagValue, overlay_key
+from dlboard.models import LAYER_KIND_TAG, ExperimentId, LayerKind, NewArtifact, TagValue, overlay_key
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -175,7 +175,9 @@ class Overlay(BaseModel, frozen=True, extra="forbid"):
         """
         return cls(key=overlay_key(image_key, name), shapes=shapes, step=step, tags=tags or {})
 
-    def to_artifact(self, local_temp: Path, run_id: int, experiment_id: int) -> tuple[NewArtifact, Path]:
+    def to_artifact(
+        self, local_temp: Path, run_id: int, experiment_id: ExperimentId
+    ) -> tuple[NewArtifact, Path]:
         """Write the shapes as JSON, and describe the file."""
         target = (local_temp / str(uuid.uuid4())).with_suffix(".json")
         target.write_text(OverlayFile(shapes=self.shapes).model_dump_json())

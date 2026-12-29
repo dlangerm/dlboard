@@ -12,6 +12,7 @@ from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
+from dlboard.conftest import experiment_on
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._chart_editor import CHART_EDITOR_SAVE_ID
 from dlboard.serve._pages._experiment._column_catalog import KEY_PICKER_LIMIT
@@ -94,7 +95,9 @@ def _drawn_taller(page: Page, card: Locator, than: float) -> bool:
 
 def _saved_view(page: Page) -> BasicExperimentPage:
     expect(page).to_have_url(re.compile(r"[?&]view=\d+"))
-    saved = get_system_data_store().get_view(BasicExperimentPage, int(re.findall(r"view=(\d+)", page.url)[0]))
+    saved = get_system_data_store().get_view(
+        BasicExperimentPage, models.ViewId(int(re.findall(r"view=(\d+)", page.url)[0]))
+    )
     assert isinstance(saved, BasicExperimentPage)
     return saved
 
@@ -141,9 +144,7 @@ def test_editing_a_setting_its_panel_sets_locks_the_chart_with_the_edit_and_any_
 ) -> None:
     cards = _line_charts(page, live_server_url)
     store = get_system_data_store()
-    shared = store.get_or_create_page(
-        BasicExperimentPage, experiment_id=int(re.findall(r"/experiment/(\d+)", page.url)[0])
-    )
+    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_on(page))
     panel = shared.panels[0].model_copy(update={"chart_settings": {"height": 520}})
     store.update_page(shared.model_copy(update={"panels": [panel]}))
     page.reload()
@@ -181,7 +182,7 @@ def test_a_setting_no_chart_of_the_panel_has_is_not_offered_but_kept_for_one_add
     """The panel's smoothing outlives its last line chart: a line chart added back is drawn with it."""
     _line_charts(page, live_server_url)
     store = get_system_data_store()
-    experiment_id = int(re.findall(r"/experiment/(\d+)", page.url)[0])
+    experiment_id = experiment_on(page)
     shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     bar = models.ChartInstance[Any, Any](chart_type="bar", parameters={"column": "loss", "x_axis": "step"})
     panel = models.PanelInstance[Any, Any](name="Losses", charts=[bar], chart_settings={"smoothing": 0.6})
@@ -235,7 +236,7 @@ def test_an_x_axis_past_the_first_page_of_names_is_found_by_typing_it(
     """The form listed the first page of names alone, with no search behind it: `epoch` sorted past them, out of reach."""
     _line_charts(page, live_server_url)
     store = get_system_data_store()
-    experiment_id = int(re.findall(r"/experiment/(\d+)", page.url)[0])
+    experiment_id = experiment_on(page)
     (run,) = store.get_runs(experiment_id, run_ids=None)
     many = {f"a_{i:03}": 0.0 for i in range(KEY_PICKER_LIMIT)}
     BasicDlboardAPI(live_server_url).log_metric_batch(

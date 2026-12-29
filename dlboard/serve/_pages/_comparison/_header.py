@@ -34,7 +34,7 @@ from dlboard.serve._url import relative_path
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
-    from dlboard.models import DataStore
+    from dlboard.models import DataStore, ViewId
 
 HEADER_IDS = PageHeaderIds[ids.ComparisonPage].of("comparison", name=True)
 SHARED_BADGE_ID: DivId[ids.ComparisonPage] = DivId("comparison-shared")
@@ -147,7 +147,7 @@ def comparison_header(store: DataStore[...], page: page_model.BasicExperimentPag
     )
 
 
-def _stored(store: DataStore[...], page_id: int) -> page_model.BasicExperimentPage:
+def _stored(store: DataStore[...], page_id: ViewId) -> page_model.BasicExperimentPage:
     return repo.load_page(store, repo.ComparisonRef(page_id))
 
 
@@ -155,11 +155,11 @@ def register_header_callbacks(app: Dash) -> None:
     """Edit, share, duplicate and delete: what a comparison's header offers."""
     comparison = State(ids.COMPARISON_ID_STORE, "data")
 
-    def fetch(page_id: int) -> tuple[str, str]:
+    def fetch(page_id: ViewId) -> tuple[str, str]:
         page = _stored(get_data_store(), page_id)
         return page.name, page.document.description
 
-    def save(page_id: int, name: str | None, description: str) -> tuple[str, str]:
+    def save(page_id: ViewId, name: str | None, description: str) -> tuple[str, str]:
         store = get_data_store()
         page = _stored(store, page_id)
         renamed = page.with_settings(page_model.DocumentSettings(description=description)).model_copy(
@@ -170,7 +170,7 @@ def register_header_callbacks(app: Dash) -> None:
     register_page_header(app, HEADER_IDS, comparison, fetch=fetch, save=save)
 
     @app.callback(Input(SHARE_ID, "checked"), comparison, prevent_initial_call=True)
-    def toggle_sharing(checked: bool | None, page_id: int) -> None:  # noqa: FBT001
+    def toggle_sharing(checked: bool | None, page_id: ViewId) -> None:  # noqa: FBT001
         """Share the comparison, or stop: whichever way its owner flipped the switch, which already says so."""
         store = get_data_store()
         page = _stored(store, page_id)
@@ -184,14 +184,14 @@ def register_header_callbacks(app: Dash) -> None:
         comparison,
         prevent_initial_call=True,
     )
-    def duplicate(n_clicks: int | None, page_id: int) -> str:
+    def duplicate(n_clicks: int | None, page_id: ViewId) -> str:
         if not n_clicks:
             raise PreventUpdate
         store = get_data_store()
         copy = repo.copy_comparison(store, _stored(store, page_id))
         return relative_path(f"/comparison/{copy.id}")
 
-    def delete_comparison(page_id: int) -> str:
+    def delete_comparison(page_id: ViewId) -> str:
         store = get_data_store()
         page = _stored(store, page_id)
         store.delete_view(page_id, get_current_user().id)

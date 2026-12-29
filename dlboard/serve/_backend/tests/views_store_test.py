@@ -10,7 +10,9 @@ if TYPE_CHECKING:
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 
-def _view(store: SQLLiteStore, experiment_id: int, owner: models.User, name: str) -> int:
+def _view(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, owner: models.User, name: str
+) -> models.ViewId:
     view = store.create_view(
         BasicExperimentPage,
         NewPage[Any, Any](
@@ -23,7 +25,9 @@ def _view(store: SQLLiteStore, experiment_id: int, owner: models.User, name: str
     return view.id
 
 
-def test_views_never_stand_in_for_the_shared_page(store: SQLLiteStore, experiment_id: int) -> None:
+def test_views_never_stand_in_for_the_shared_page(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     owner = store.get_or_create_user(models.Principal.unverified("me"))
     view_id = _view(store, experiment_id, owner, "mine")
 
@@ -35,7 +39,9 @@ def test_views_never_stand_in_for_the_shared_page(store: SQLLiteStore, experimen
     assert store.get_view(BasicExperimentPage, shared.id) is None
 
 
-def test_each_user_lists_and_deletes_only_their_own_views(store: SQLLiteStore, experiment_id: int) -> None:
+def test_each_user_lists_and_deletes_only_their_own_views(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     me, them = (
         store.get_or_create_user(models.Principal.unverified("me")),
         store.get_or_create_user(models.Principal.unverified("them")),
@@ -57,7 +63,7 @@ def test_each_user_lists_and_deletes_only_their_own_views(store: SQLLiteStore, e
 
 
 def test_a_saved_panel_keeps_its_layout_where_a_panel_made_now_fills(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """A panel saved before "fill" was the default (#970) named the "packed" it had, so it keeps it."""
     owner = store.get_or_create_user(models.Principal.unverified("me"))

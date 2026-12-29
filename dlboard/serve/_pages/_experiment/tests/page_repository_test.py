@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 def test_saving_document_settings_writes_your_own_view_in_place(
-    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], None]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, sign_in_as: Callable[[str], None]
 ) -> None:
     """Written straight into the page `ref` names, under the key the setting has always been stored by."""
     sign_in_as("alice")
@@ -44,7 +44,7 @@ def test_saving_document_settings_writes_your_own_view_in_place(
 
 
 def test_saving_document_settings_branches_into_your_own_view_when_editing_the_shared_page(
-    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], None]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, sign_in_as: Callable[[str], None]
 ) -> None:
     """
     The shared page has no owner, so editing it while looking at it (`view_id=None`) can never
@@ -68,7 +68,7 @@ def test_saving_document_settings_branches_into_your_own_view_when_editing_the_s
 
 
 def test_saving_document_settings_branches_into_a_separate_view_when_editing_someone_elses(
-    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], None]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, sign_in_as: Callable[[str], None]
 ) -> None:
     """Bob editing alice's view must never change what alice sees -- it forks a view of bob's own."""
     sign_in_as("alice")
@@ -117,14 +117,14 @@ def _comparison(
     )
 
 
-def _project_and_runs(store: SQLLiteStore, experiment_id: int) -> tuple[int, set[int]]:
+def _project_and_runs(store: SQLLiteStore, experiment_id: models.ExperimentId) -> tuple[int, set[int]]:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
     runs = {store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(2)}
     return experiment.project_id, runs
 
 
-def test_a_page_knows_which_page_it_is(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_page_knows_which_page_it_is(store: SQLLiteStore, experiment_id: models.ExperimentId) -> None:
     project_id, _ = _project_and_runs(store, experiment_id)
     alice = store.get_or_create_user(models.Principal.unverified("alice"))
     shared = cast(
@@ -148,7 +148,7 @@ def test_a_page_knows_which_page_it_is(store: SQLLiteStore, experiment_id: int) 
 
 
 def test_a_comparison_that_is_gone_is_an_error_not_another_page(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     project_id, _ = _project_and_runs(store, experiment_id)
     comparison = _comparison(store, project_id, "alice", set())
@@ -159,7 +159,7 @@ def test_a_comparison_that_is_gone_is_an_error_not_another_page(
 
 
 def test_editing_a_comparison_of_your_own_writes_it_in_place_and_anyone_elses_forks_a_copy_with_its_runs(
-    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], None]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, sign_in_as: Callable[[str], None]
 ) -> None:
     project_id, runs = _project_and_runs(store, experiment_id)
     alices = _comparison(store, project_id, "alice", runs)
@@ -188,7 +188,7 @@ def test_editing_a_comparison_of_your_own_writes_it_in_place_and_anyone_elses_fo
 
 
 def test_a_shared_page_of_a_project_is_no_comparison_and_cannot_be_made(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """The one rule that says what a project's page is: someone's comparison. The store keeps it, and `ref_of` says so."""
     project_id, _ = _project_and_runs(store, experiment_id)
@@ -202,7 +202,7 @@ def test_a_shared_page_of_a_project_is_no_comparison_and_cannot_be_made(
 
 def test_an_edit_that_changes_nothing_saves_nothing_so_branches_no_view(
     store: SQLLiteStore,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     sign_in_as: Callable[[str], None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -217,7 +217,7 @@ def test_an_edit_that_changes_nothing_saves_nothing_so_branches_no_view(
 
 
 def test_a_view_made_the_shared_page_gives_it_what_it_shows_then_and_no_more(
-    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], models.User]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, sign_in_as: Callable[[str], models.User]
 ) -> None:
     view = store.create_view(
         page_model.BasicExperimentPage,

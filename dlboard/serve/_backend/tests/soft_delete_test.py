@@ -191,7 +191,7 @@ def test_create_experiment_rejected_for_a_deleted_project(store: SQLLiteStore, a
 
 
 def test_create_run_rejected_for_a_deleted_experiment(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     store.delete_experiment(experiment_id, admin)
 
@@ -200,7 +200,7 @@ def test_create_run_rejected_for_a_deleted_experiment(
 
 
 def test_log_metrics_rejected_against_a_deleted_run(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.delete_run(run.id, admin)
@@ -220,7 +220,7 @@ def test_log_metrics_rejected_against_a_deleted_run(
 
 
 def test_log_hyperparams_rejected_against_a_deleted_run(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.delete_run(run.id, admin)
@@ -230,7 +230,7 @@ def test_log_hyperparams_rejected_against_a_deleted_run(
 
 
 def test_log_artifact_refs_rejected_against_a_deleted_run(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.delete_run(run.id, admin)
@@ -251,7 +251,7 @@ def test_log_artifact_refs_rejected_against_a_deleted_run(
 
 
 def test_fetch_metrics_excludes_metrics_from_a_deleted_run(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     kept_run = store.create_run(models.NewRun(experiment_id=experiment_id))
     deleted_run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -300,7 +300,9 @@ def test_delete_runs_refuses_a_bad_id_before_deleting_any(store: SQLLiteStore, a
         store.delete_runs(frozenset({first}), admin)
 
 
-def _runs_with_artifacts(store: SQLLiteStore, experiment_id: int, artifacts_per_run: list[int]) -> list[int]:
+def _runs_with_artifacts(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, artifacts_per_run: list[int]
+) -> list[int]:
     """A run for each of `artifacts_per_run`, with that many artifacts logged for it: their ids."""
     runs = [store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in artifacts_per_run]
     store.log_artifact_refs(

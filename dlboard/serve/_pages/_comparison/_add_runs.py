@@ -16,7 +16,7 @@ import dash_mantine_components as dmc
 from dash import Dash, Input, NoUpdate, Output, State, no_update
 from dash.exceptions import PreventUpdate
 
-from dlboard.models import PinColor
+from dlboard.models import ExperimentId, PinColor
 from dlboard.serve import ClientsideScript, get_current_user, get_data_store
 from dlboard.serve import _constants as constants
 from dlboard.serve._backend._comparison_settings import ComparisonSettings
@@ -238,7 +238,9 @@ def register_add_runs_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def offer_runs(experiment: str | None) -> tuple[list[dict[str, str]], list[str]]:
-        options: list[dict[str, str]] = run_options(get_data_store(), int(experiment)) if experiment else []
+        options: list[dict[str, str]] = (
+            run_options(get_data_store(), ExperimentId(int(experiment))) if experiment else []
+        )
         return options, list[str]()
 
     @app.callback(
@@ -253,7 +255,9 @@ def register_add_runs_callbacks(app: Dash) -> None:
     ) -> list[dict[str, str]]:
         if not experiment:
             raise PreventUpdate
-        return run_options(get_data_store(), int(experiment), search=search or "", keep=picked or ())
+        return run_options(
+            get_data_store(), ExperimentId(int(experiment)), search=search or "", keep=picked or ()
+        )
 
     outputs = (
         Output(VIEW_NOTIFY_ID, "sendNotifications", allow_duplicate=True),

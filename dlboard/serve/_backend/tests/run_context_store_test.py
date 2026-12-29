@@ -22,7 +22,9 @@ def _context(run: models.Run, commit: str) -> models.NewRunContext:
     )
 
 
-def test_a_run_keeps_the_first_context_recorded_for_it(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_run_keeps_the_first_context_recorded_for_it(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     first = store.record_run_context(_context(run, "abc"))
 
@@ -34,7 +36,7 @@ def test_a_run_keeps_the_first_context_recorded_for_it(store: SQLLiteStore, expe
 
 
 def test_only_the_asked_for_live_runs_of_the_experiment_are_read(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     asked, other, deleted = (store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(3))
     for run in (asked, other, deleted):
@@ -49,7 +51,7 @@ def test_only_the_asked_for_live_runs_of_the_experiment_are_read(
 
 
 def test_a_context_for_a_deleted_run_is_refused(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.delete_run(run.id, admin)

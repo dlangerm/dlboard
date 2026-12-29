@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from dlboard.models import ProjectRole
+from dlboard.models import ExperimentId, ProjectRole
 from dlboard.serve._backend._app_slot import AppSlot
 
 if TYPE_CHECKING:
@@ -27,7 +27,7 @@ class SettingWrite:
     """A write a rule's `check` is asked about: the scope, the value, what it replaces, and whether the writer is an admin."""
 
     project_id: int
-    experiment_id: int | None
+    experiment_id: ExperimentId | None
     value: dict[str, Any] | None
     """What the request would store; `None` deletes the setting, which the check is asked about like any other write."""
     stored: dict[str, Any] | None

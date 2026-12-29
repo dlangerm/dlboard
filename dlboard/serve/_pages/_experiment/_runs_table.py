@@ -134,14 +134,14 @@ class _Listed(typing.NamedTuple):
     runs: list[Run]
     hparams: list[models.HyperParams]
     selection: _Selection
-    view_id: int | None
+    view_id: models.ViewId | None
     """The view the page is of, which a link to a run stays in."""
     tags: Mapping[int, list[str]] = {}
     """Each run's tags (`DataStore.run_tags`)."""
 
 
 def _build_hparam_rows(
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     listed: _Listed,
     hparams_by_run: dict[int, models.HyperParams],
     latest_metrics: dict[int, dict[str, float]],
@@ -167,7 +167,7 @@ def _build_hparam_rows(
 
 def _load_hparam_view_data(
     store: DataStore[...],
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     listed: _Listed,
     selected: list[str],
     pins: Mapping[int, list[PinCell]],
@@ -264,7 +264,7 @@ def _render_hparam_panel(
     )
 
 
-def _project_of(store: DataStore[...], experiment_id: int) -> int:
+def _project_of(store: DataStore[...], experiment_id: models.ExperimentId) -> int:
     """The project an experiment is of."""
     experiment = store.get_experiment(experiment_id)
     if experiment is None:
@@ -274,7 +274,7 @@ def _project_of(store: DataStore[...], experiment_id: int) -> int:
 
 
 def _run_head(
-    store: DataStore[...], experiment_id: int, selection: _Selection, chips: Sequence[str]
+    store: DataStore[...], experiment_id: models.ExperimentId, selection: _Selection, chips: Sequence[str]
 ) -> list[Component]:
     """
     The parts of the list's header that change with what is drawn, compared or pinned.
@@ -338,7 +338,10 @@ def _run_head(
 
 
 def _head_and_signature(
-    store: DataStore[...], page: page_model.BasicExperimentPage, experiment_id: int, chips: Sequence[str]
+    store: DataStore[...],
+    page: page_model.BasicExperimentPage,
+    experiment_id: models.ExperimentId,
+    chips: Sequence[str],
 ) -> tuple[list[Component], str]:
     """
     The head as `page` draws it now, and the signature the list is drawn under.
@@ -363,7 +366,10 @@ def _head_and_signature(
 
 
 def _head_fields(
-    store: DataStore[...], page: page_model.BasicExperimentPage, experiment_id: int, chips: Sequence[str]
+    store: DataStore[...],
+    page: page_model.BasicExperimentPage,
+    experiment_id: models.ExperimentId,
+    chips: Sequence[str],
 ) -> dict[str, Any]:
     """The head and the signature `_head_and_signature` gives, as the fields of an action's `_Outputs`."""
     head, signature = _head_and_signature(store, page, experiment_id, chips)
@@ -409,7 +415,7 @@ def _newer_hidden(runs: list[Run], shown: frozenset[int]) -> int:
 
 
 def _load_hparam_panel_settings(
-    store: DataStore[...], experiment_id: int, ref: repo.PageRef, focus: int | None
+    store: DataStore[...], experiment_id: models.ExperimentId, ref: repo.PageRef, focus: int | None
 ) -> tuple[list[Run], _Selection, list[str]]:
     """
     The cheap, always-needed inputs for the navbar table: its run list and its persisted settings.
@@ -434,7 +440,7 @@ def _load_hparam_panel_settings(
 
 
 def _structure_signature(
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     selected: list[str],
     hparam_keys: list[str],
     metric_keys: list[str],
@@ -458,7 +464,10 @@ def _structure_signature(
 
 
 def _render_signature(
-    experiment_id: int, listed: _Listed, selected: list[str], pins: Mapping[int, list[PinCell]]
+    experiment_id: models.ExperimentId,
+    listed: _Listed,
+    selected: list[str],
+    pins: Mapping[int, list[PinCell]],
 ) -> str:
     """
     A digest of everything `render_navbar_hparams`'s output actually depends on, as one comparable value.
@@ -501,7 +510,7 @@ class _TableReads(CallbackStates):
     revision: Annotated[str | None, Input(STATE_LAST_KNOWN_REVISION, "data", allow_optional=True)] = None
     """The experiment's revision, which the live poll moves on: what the table holds may have changed (#454)."""
     experiment_id: Annotated[
-        int | None, Input(constants.STATE_EXPERIMENT_ID, "data", allow_optional=True)
+        models.ExperimentId | None, Input(constants.STATE_EXPERIMENT_ID, "data", allow_optional=True)
     ] = None
     page_json: Annotated[str | None, Input(ids.STATE_PAGE_STORAGE, "data", allow_optional=True)] = None
     prev_signature: Annotated[
@@ -510,7 +519,7 @@ class _TableReads(CallbackStates):
     prev_structure: Annotated[str | None, State(NAVBAR_HPARAM_STRUCTURE_ID, "data", allow_optional=True)] = (
         None
     )
-    view_id: Annotated[int | None, State(ids.STATE_VIEW_ID, "data", allow_optional=True)] = None
+    view_id: Annotated[models.ViewId | None, State(ids.STATE_VIEW_ID, "data", allow_optional=True)] = None
     paging_json: Annotated[str | None, State(ids.PANEL_PAGING_ID, "data", allow_optional=True)] = None
     selected_rows: Annotated[
         list[dict[str, Any]] | dict[str, Any] | None,
@@ -779,7 +788,7 @@ class _Act(edits.ChartsOnScreen):
     ]
     page_json: Annotated[str, State(ids.STATE_PAGE_STORAGE, "data")]
     paging_json: Annotated[str, State(ids.PANEL_PAGING_ID, "data")]
-    experiment_id: Annotated[int, State(constants.STATE_EXPERIMENT_ID, "data")]
+    experiment_id: Annotated[models.ExperimentId, State(constants.STATE_EXPERIMENT_ID, "data")]
     chips: Annotated[
         list[str] | None,
         State(pin_filter_id(_run_list.RunListSurface.EXPERIMENT), "value", allow_optional=True),
@@ -933,7 +942,7 @@ def _register_column_search(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def search_columns(
-        search: str | None, picked: list[str] | None, experiment_id: int
+        search: str | None, picked: list[str] | None, experiment_id: models.ExperimentId
     ) -> list[dict[str, Any]]:
         """The Columns picker's options for what is typed in it, searched on the server."""
         store = get_data_store()

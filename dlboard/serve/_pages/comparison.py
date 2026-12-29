@@ -10,6 +10,7 @@ from dash import html
 from dash.dcc import Store
 from flask import request
 
+from dlboard.models import ViewId
 from dlboard.serve import _constants as constants
 from dlboard.serve import get_data_store
 from dlboard.serve._pages._comparison import _ids as ids
@@ -45,7 +46,7 @@ def layout(comparison_id: str, chart: str | None = None, **query: str) -> list[C
     live, as an experiment's do.
     """
     store = get_data_store()
-    found = store.get_view(BasicExperimentPage, int(comparison_id))
+    found = store.get_view(BasicExperimentPage, ViewId(int(comparison_id)))
     # An experiment's view is a view too, but it has no project: this page is for the pages that do.
     if found is None or found.project_id is None:
         return [html.Div(f"Comparison {comparison_id} not found")]

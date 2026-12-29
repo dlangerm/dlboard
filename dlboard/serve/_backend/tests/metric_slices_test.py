@@ -43,8 +43,8 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
 
 
 def _logged(
-    store: SQLLiteStore, experiment_id: int, writes: list[_Write], *, runs_of_it: int = 2
-) -> tuple[int, list[int]]:
+    store: SQLLiteStore, experiment_id: models.ExperimentId, writes: list[_Write], *, runs_of_it: int = 2
+) -> tuple[models.ExperimentId, list[int]]:
     """An experiment of its own whose runs logged `writes`, one at a time, and the ids of the runs."""
     shared = store.get_experiment(experiment_id)
     assert shared is not None
@@ -139,7 +139,7 @@ def _sliced(writes: list[_Write], smoothing: float) -> _Read:
 @example(writes=[(0, 4, "loss", float(value)) for value in range(8)], smoothing=0.6).via("a single step")
 @settings(max_examples=40, suppress_health_check=[HealthCheck.function_scoped_fixture])  # an experiment each
 def test_a_sliced_read_is_each_short_series_whole_and_what_each_slice_of_a_long_one_spans(
-    store: SQLLiteStore, experiment_id: int, writes: list[_Write], smoothing: float
+    store: SQLLiteStore, experiment_id: models.ExperimentId, writes: list[_Write], smoothing: float
 ) -> None:
     """
     The averages are of every value, however few slices they are drawn at: smoothing agrees with pandas over
@@ -156,7 +156,7 @@ def test_a_sliced_read_is_each_short_series_whole_and_what_each_slice_of_a_long_
 
 
 def test_an_average_is_read_of_only_the_metrics_it_was_asked_of(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     experiment, _ = _logged(
         store, experiment_id, [(0, step, key, 1.0) for step in range(10) for key in _KEYS]
@@ -174,7 +174,7 @@ def test_an_average_is_read_of_only_the_metrics_it_was_asked_of(
 
 
 def test_metrics_each_averaged_in_their_own_way_are_read_as_often_as_metrics_averaged_alike(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     experiment, _ = _logged(
         store, experiment_id, [(0, step, key, float(step)) for step in range(10) for key in _KEYS]
@@ -199,7 +199,7 @@ def test_metrics_each_averaged_in_their_own_way_are_read_as_often_as_metrics_ave
 
 
 def test_a_value_that_weighs_next_to_nothing_does_not_fail_the_read(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """
     Postgres refuses a power, a product or a sum that a float cannot hold: a long slice weighs its first
@@ -228,7 +228,7 @@ def test_a_value_that_weighs_next_to_nothing_does_not_fail_the_read(
 @example(lengths=[{"loss": 8, "acc": 0}] * 2, limit=5).via("a newest run past the limit on its own")
 @settings(max_examples=30, suppress_health_check=[HealthCheck.function_scoped_fixture])  # an experiment each
 def test_past_the_limit_the_newest_runs_that_fit_are_read_as_if_alone_and_the_others_are_named(
-    store: SQLLiteStore, experiment_id: int, lengths: list[dict[str, int]], limit: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId, lengths: list[dict[str, int]], limit: int
 ) -> None:
     """Never less of a run: which are left out is each metric's own, and a run short enough to draw whole never is."""
     shared = store.get_experiment(experiment_id)
@@ -271,7 +271,7 @@ def test_past_the_limit_the_newest_runs_that_fit_are_read_as_if_alone_and_the_ot
 
 
 def test_the_newest_runs_that_fit_are_read_at_every_step_and_the_others_are_named(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`NEWEST_RUNS`: a metric that all fit of is read of every run, beside one that they do not."""
     many, few = 2 * models.DEFAULT_SLICES + 1, 5
@@ -305,7 +305,7 @@ def test_the_newest_runs_that_fit_are_read_at_every_step_and_the_others_are_name
 
 
 def test_a_deleted_runs_long_series_is_not_read(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     experiment, (kept, deleted) = _logged(
         store, experiment_id, [(run, step, "loss", 1.0) for run in range(2) for step in range(20)]
@@ -322,7 +322,10 @@ def test_a_deleted_runs_long_series_is_not_read(
     [pytest.param(range(64, 100), id="as the run trains on"), pytest.param(range(-70, 0), id="backfilled")],
 )
 def test_what_is_logged_while_a_long_series_is_read_is_whole_slices_of_its_own(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch, arrived: Iterable[int]
+    store: SQLLiteStore,
+    experiment_id: models.ExperimentId,
+    monkeypatch: pytest.MonkeyPatch,
+    arrived: Iterable[int],
 ) -> None:
     """A chart pairs each slice's first step with its last (`line_chart`), however far its series has got since."""
     experiment, runs = _logged(
@@ -331,7 +334,10 @@ def test_what_is_logged_while_a_long_series_is_read_is_whole_slices_of_its_own(
     past_the_limit = store._past_the_limit
 
     def log_more(
-        conn: sa.Connection, of: int, long: Mapping[tuple[int, str], tuple[int, int]], limit: int
+        conn: sa.Connection,
+        of: models.ExperimentId,
+        long: Mapping[tuple[int, str], tuple[int, int]],
+        limit: int,
     ) -> set[tuple[int, str]]:
         store.log_metrics(
             models.LoggedMetrics(

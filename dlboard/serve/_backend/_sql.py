@@ -216,9 +216,11 @@ def column_type(  # noqa: PLR0911 -- one return per SQL type is the clearest sha
         return marked
     if typing.get_origin(annotation) in (dict, list):
         return DecodedJSON(annotation)
-    if not isinstance(annotation, type):
+    # An id with a type of its own (`ExperimentId`) is stored as what it is made of.
+    plain = annotation.__supertype__ if isinstance(annotation, typing.NewType) else annotation
+    if not isinstance(plain, type):
         raise NotImplementedError(annotation)
-    kind: type[object] = annotation
+    kind: type[object] = plain
     # `bool` before `int` (a subclass of it), and enums before `str` -- every enum here is a `StrEnum`. A `SecretStr`
     # (`StoredSecret`) and an `EmailStr` (`InviteEmail`) are text too, kept as they are.
     if issubclass(kind, bool):

@@ -133,13 +133,13 @@ def _edit_modal[P](ids: PageHeaderIds[P], *, title: str, description: str) -> dm
     )
 
 
-def register_page_header[P](
+def register_page_header[P, I: int](
     app: Dash,
     ids: PageHeaderIds[P],
     entity: State,
     *,
-    fetch: Callable[[int], tuple[str, str]],
-    save: Callable[[int, str | None, str], tuple[str, str]],
+    fetch: Callable[[I], tuple[str, str]],
+    save: Callable[[I, str | None, str], tuple[str, str]],
 ) -> None:
     """
     Open, save and cancel the edit of one page's header.
@@ -158,7 +158,7 @@ def register_page_header[P](
         entity,
         prevent_initial_call=True,
     )
-    def open_edit(n_clicks: int | None, entity_id: int) -> tuple[bool, str] | tuple[bool, str, str]:
+    def open_edit(n_clicks: int | None, entity_id: I) -> tuple[bool, str] | tuple[bool, str, str]:
         if not n_clicks:
             raise PreventUpdate
         name, description = fetch(entity_id)
@@ -175,7 +175,7 @@ def register_page_header[P](
         prevent_initial_call=True,
     )
     def save_edit(
-        n_clicks: int | None, description: str | None, entity_id: int, name: str | None = None
+        n_clicks: int | None, description: str | None, entity_id: I, name: str | None = None
     ) -> tuple[bool, str, str]:
         if not n_clicks:
             raise PreventUpdate

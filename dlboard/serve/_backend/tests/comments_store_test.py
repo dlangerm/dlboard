@@ -11,14 +11,14 @@ if TYPE_CHECKING:
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 
-def _notes_revision(store: SQLLiteStore, experiment_id: int) -> int:
+def _notes_revision(store: SQLLiteStore, experiment_id: models.ExperimentId) -> int:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
     return experiment.notes_revision
 
 
 def test_a_thread_lists_notes_oldest_first_and_bumps_only_the_notes_revision(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     me = store.get_or_create_user(models.Principal.unverified("me"))
     revision_before = store.get_experiment(experiment_id).revision  # pyrefly: ignore [missing-attribute]
@@ -41,7 +41,7 @@ def test_a_thread_lists_notes_oldest_first_and_bumps_only_the_notes_revision(
     )
 
 
-def test_only_its_author_can_delete_a_note(store: SQLLiteStore, experiment_id: int) -> None:
+def test_only_its_author_can_delete_a_note(store: SQLLiteStore, experiment_id: models.ExperimentId) -> None:
     me, them = (
         store.get_or_create_user(models.Principal.unverified("me")),
         store.get_or_create_user(models.Principal.unverified("them")),

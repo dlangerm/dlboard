@@ -84,7 +84,7 @@ class _PageWay(StrEnum):
 class Shown(BaseModel, frozen=True, extra="forbid"):
     """The chunk on show, of which run: what the browser fetches and draws, and what Older and Newer read beside."""
 
-    experiment_id: int
+    experiment_id: models.ExperimentId
     run_id: int
     key: str
     step: int

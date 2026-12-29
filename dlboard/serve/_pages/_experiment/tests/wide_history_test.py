@@ -31,7 +31,7 @@ TableChart.register(allow_override=True)
 )
 def test_a_chart_of_many_metrics_whole_says_so_and_too_many_are_not_read(  # noqa: PLR0913
     store: SQLLiteStore,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     monkeypatch: pytest.MonkeyPatch,
     metrics: int,
     said: str | None,

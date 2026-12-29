@@ -167,7 +167,7 @@ def test_filtered_index_filters_by_mode_and_search(
 
 
 def test_load_run_compare_reads_the_picked_runs_latest_values_and_ignores_foreign_ones(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     project = store.create_project(models.NewProject(name="other", description="d"))
     other_experiment = store.create_experiment(models.NewExperiment(project_id=project.id))
@@ -200,7 +200,7 @@ def test_load_run_compare_reads_the_picked_runs_latest_values_and_ignores_foreig
 
 
 def test_load_run_compare_copes_with_runs_that_logged_nothing(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
 
@@ -209,7 +209,9 @@ def test_load_run_compare_copes_with_runs_that_logged_nothing(
     assert ([r.id for r in comparison.runs], comparison.index.entries) == ([run.id], [])
 
 
-def test_a_page_lists_its_keys_and_reads_only_their_values(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_page_lists_its_keys_and_reads_only_their_values(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     first, second = (store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(2))
     names = [f"metric_{i:03d}" for i in range(COMPARE_PAGE_SIZE + 1)]
     for run, offset in ((first, 0.0), (second, 1.0)):
@@ -248,7 +250,7 @@ def test_a_page_lists_its_keys_and_reads_only_their_values(store: SQLLiteStore, 
     assert page(9).number == 2
 
 
-def test_a_page_of_no_runs_is_empty(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_page_of_no_runs_is_empty(store: SQLLiteStore, experiment_id: models.ExperimentId) -> None:
     runs, described = load_compared(store, {experiment_id: frozenset()}, [])
     page = comparison_page(store, runs, described, CompareIndex(), CompareMode.ALL, "", 3)
 
@@ -285,7 +287,7 @@ def test_a_comparison_diffs_its_own_runs_of_each_experiment_and_no_other(store: 
 
 
 def test_a_comparison_lists_what_produced_each_run_as_its_context(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     runs = [store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(2)]
     for run, commit in zip(runs, ("abc1", "def2"), strict=True):

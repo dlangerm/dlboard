@@ -60,7 +60,7 @@ class RetentionWork(StrEnum):
 
 
 def rules_from(
-    project: RetentionSetting, experiments: Mapping[int, models.ScopedSetting], now: datetime
+    project: RetentionSetting, experiments: Mapping[models.ExperimentId, models.ScopedSetting], now: datetime
 ) -> Rules:
     """The rules a project and its experiments are held to at `now`, from their settings."""
     return Rules(

@@ -244,7 +244,7 @@ class OfflineAPI:
 
 class _RunSync(BaseModel, extra="forbid"):
     run_id: int
-    experiment_id: int
+    experiment_id: models.ExperimentId
     read: dict[str, int] = Field(default_factory=dict)
     """How far each segment was read, in bytes, by file name."""
 

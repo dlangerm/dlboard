@@ -36,9 +36,9 @@ class Rules:
     """What a project is held to now: its own rule, and each experiment's own that keeps at most what it does."""
 
     project: _rules.RetentionRule
-    experiments: Mapping[int, _rules.RetentionRule]
+    experiments: Mapping[models.ExperimentId, _rules.RetentionRule]
 
-    def of(self, experiment_id: int) -> list[_rules.RetentionRule]:
+    def of(self, experiment_id: models.ExperimentId) -> list[_rules.RetentionRule]:
         """The rules an experiment's runs are held to, but a count of the project's (applied to the project as a whole)."""
         own = self.experiments.get(experiment_id)
         project: list[_rules.RetentionRule] = [] if _counts_the_project(self.project) else [self.project]
@@ -70,7 +70,7 @@ class Candidates:
             run.status is models.RunStatus.RUNNING and run.created_at > self._now - self._running_grace
         )
 
-    def _newest(self, experiment_ids: Sequence[int], count: int) -> list[_Cutoff]:
+    def _newest(self, experiment_ids: Sequence[models.ExperimentId], count: int) -> list[_Cutoff]:
         """The `count` newest runs of these experiments that a count counts (not kept), newest first, merged."""
         per_experiment = [
             [
@@ -81,7 +81,7 @@ class Candidates:
         ]
         return list(heapq.merge(*per_experiment, reverse=True))[:count]
 
-    def _count_cutoff(self, experiment_ids: Sequence[int], max_runs: int) -> _Cutoff | None:
+    def _count_cutoff(self, experiment_ids: Sequence[models.ExperimentId], max_runs: int) -> _Cutoff | None:
         """Where a count cuts these experiments' runs, once they hold its slack past it: at its last run kept."""
         slack = self._settings.retention_run_slack
         if len(experiment_ids) == 1:
@@ -100,7 +100,7 @@ class Candidates:
         held = self._newest(experiment_ids, max_runs + slack + 1)
         return held[max_runs - 1] if len(held) > max_runs + slack else None
 
-    def _age_cutoff(self, experiment_id: int, max_age_days: int) -> _Cutoff | None:
+    def _age_cutoff(self, experiment_id: models.ExperimentId, max_age_days: int) -> _Cutoff | None:
         """Where an age cuts an experiment's runs, once its oldest deletable run is its slack past it."""
         cutoff = self._now - pendulum.duration(days=max_age_days)
         slack = pendulum.duration(days=self._settings.retention_age_slack_days)
@@ -120,7 +120,7 @@ class Candidates:
         )
         return (cutoff, 0) if oldest is not None and oldest.created_at < cutoff - slack else None
 
-    def _cutoff(self, experiment_id: int, rule: _rules.RetentionRule) -> _Cutoff | None:
+    def _cutoff(self, experiment_id: models.ExperimentId, rule: _rules.RetentionRule) -> _Cutoff | None:
         match rule:
             case _rules.Unlimited():
                 return None
@@ -131,7 +131,7 @@ class Candidates:
             case _rules.RunAge(max_age_days=max_age_days):
                 return self._age_cutoff(experiment_id, max_age_days)
 
-    def cutoffs(self, project_id: int, rules: Rules) -> dict[int, _Cutoff]:
+    def cutoffs(self, project_id: int, rules: Rules) -> dict[models.ExperimentId, _Cutoff]:
         """
         Where each experiment's runs are cut under `rules`: the strictest cutoff of the rules past their slack.
 
@@ -141,7 +141,7 @@ class Candidates:
         if rules.keeps_everything:
             return {}
         experiment_ids = [e.id for e in self._store.get_experiments(project_id)]
-        cutoffs: dict[int, _Cutoff] = {}
+        cutoffs: dict[models.ExperimentId, _Cutoff] = {}
         if (
             isinstance(rules.project, _rules.RunCount)
             and _counts_the_project(rules.project)
@@ -154,7 +154,7 @@ class Candidates:
                     cutoffs[experiment_id] = max(cutoffs.get(experiment_id, cutoff), cutoff)
         return cutoffs
 
-    def read(self, cutoffs: dict[int, _Cutoff], *, limit: int) -> list[int]:
+    def read(self, cutoffs: dict[models.ExperimentId, _Cutoff], *, limit: int) -> list[int]:
         """
         The runs past `cutoffs` to delete next, oldest first within an experiment: at most `limit`.
 
@@ -186,7 +186,7 @@ class Candidates:
                 del cutoffs[experiment_id]  # all of it was read, and all of it is in this batch
         return [run_id for _, run_id in sorted(found)[:limit]]
 
-    def count(self, cutoffs: dict[int, _Cutoff], *, limit: int) -> int:
+    def count(self, cutoffs: dict[models.ExperimentId, _Cutoff], *, limit: int) -> int:
         """
         How many runs are past `cutoffs`, up to `limit`: what `read` would find, counted by the database.
 

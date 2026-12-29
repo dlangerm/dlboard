@@ -181,12 +181,16 @@ def handle_restore_project(store: DataStore[...], project_id: int, actor: models
     store.restore_project(project_id, actor)
 
 
-def handle_delete_experiment(store: DataStore[...], experiment_id: int, actor: models.User) -> None:
+def handle_delete_experiment(
+    store: DataStore[...], experiment_id: models.ExperimentId, actor: models.User
+) -> None:
     """Soft-delete an experiment, attributed to `actor`. Raises `PermissionError` without `Scope.EXPERIMENT_DELETE`."""
     store.delete_experiment(experiment_id, actor)
 
 
-def handle_restore_experiment(store: DataStore[...], experiment_id: int, actor: models.User) -> None:
+def handle_restore_experiment(
+    store: DataStore[...], experiment_id: models.ExperimentId, actor: models.User
+) -> None:
     """Restore a soft-deleted experiment, attributed to `actor`. Raises `PermissionError` without `Scope.RESTORE`."""
     store.restore_experiment(experiment_id, actor)
 
@@ -366,12 +370,12 @@ def link_artifact() -> Response:
     return answer()
 
 
-def _entity_route(
-    change: Callable[[DataStore[...], int, models.User], None],
-) -> Callable[[int], Response]:
+def _entity_route[I: int](
+    change: Callable[[DataStore[...], I, models.User], None],
+) -> Callable[[I], Response]:
     """The route that makes `change` (a delete or a restore) to the entity its path names, as the request's user."""
 
-    def route(entity_id: int) -> Response:
+    def route(entity_id: I) -> Response:
         change(serve.get_data_store(), entity_id, serve.get_current_user())
         return answer()
 

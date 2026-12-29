@@ -15,6 +15,7 @@ from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
+from dlboard.conftest import experiment_on
 from dlboard.models import RUN_NAME_COLUMN
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._ids import METRIC_CONTENT_ID
@@ -50,11 +51,11 @@ def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
 
 def _experiment_of_runs(
     page: Page, live_server_url: str, name: str, count: int
-) -> tuple[int, list[models.Run], Locator]:
+) -> tuple[models.ExperimentId, list[models.Run], Locator]:
     """An experiment of `count` runs with its charts drawn: its id, the runs oldest first, and the rows of its run table."""
     _create_project_and_experiment(page, live_server_url, name)
     page.locator(".experiment-card").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    experiment_id = experiment_on(page)
     runs = _log_runs(BasicDlboardAPI(live_server_url), experiment_id, count)
     page.reload()
     _auto_generate_charts(page)
@@ -259,7 +260,7 @@ def test_the_breadcrumb_switches_to_another_experiment_of_the_project(
 ) -> None:
     _create_project_and_experiment(page, live_server_url, "Switch Project")
     page.locator(".experiment-card").click()
-    first_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    first_id = experiment_on(page)
     store = get_system_data_store()
     project_id = store.get_experiment(first_id).project_id  # pyrefly: ignore [missing-attribute]
     second = store.create_experiment(models.NewExperiment(project_id=project_id, name="the other one"))
@@ -391,7 +392,7 @@ def test_the_run_list_gives_the_name_its_room_and_scrolls_past_the_columns_that_
     keys = [f"val/precision_at_{threshold}" for threshold in ("0.25", "0.5", "0.75", "0.9")]
     _create_project_and_experiment(page, live_server_url, "Room Experiment")
     page.locator(".experiment-card").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    experiment_id = experiment_on(page)
     api = BasicDlboardAPI(live_server_url)
     runs = _log_runs(api, experiment_id, 2)
     api.log_metric_batch(

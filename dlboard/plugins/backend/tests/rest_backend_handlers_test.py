@@ -140,7 +140,7 @@ def test_handle_create_run_stamps_created_by(store: SQLLiteStore) -> None:
 
 
 def test_handle_get_run_returns_a_live_run_and_404s_otherwise(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     deleted = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -227,7 +227,9 @@ def test_handle_delete_and_restore_experiment_attribute_the_actor(store: SQLLite
     assert (restore_entry.user_id, restore_entry.entity_type) == (actor.id, models.EntityType.EXPERIMENT)
 
 
-def test_handle_delete_and_restore_run_attribute_the_actor(store: SQLLiteStore, experiment_id: int) -> None:
+def test_handle_delete_and_restore_run_attribute_the_actor(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     actor = store.get_or_create_user(models.Principal.unverified("gina"))
 
@@ -243,7 +245,7 @@ def test_handle_delete_and_restore_run_attribute_the_actor(store: SQLLiteStore, 
 
 
 def test_handle_delete_and_restore_artifact_attribute_the_actor(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.log_artifact_refs(

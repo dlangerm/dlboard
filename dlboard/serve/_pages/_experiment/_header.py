@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Final
 import dash_mantine_components as dmc
 from dash import State
 
+from dlboard.models import ExperimentId
 from dlboard.serve import _constants as constants
 from dlboard.serve import get_current_user, get_data_store
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, ValueId
@@ -110,7 +111,7 @@ def experiment_header(
     )
 
 
-def _found(experiment_id: int) -> Experiment:
+def _found(experiment_id: ExperimentId) -> Experiment:
     experiment = get_data_store().get_experiment(experiment_id)
     if experiment is None:
         msg = f"Experiment {experiment_id} not found"
@@ -121,23 +122,23 @@ def _found(experiment_id: int) -> Experiment:
 def register_header_callbacks(app: Dash) -> None:
     """Edit the experiment's description, and delete it."""
 
-    def fetch(experiment_id: int) -> tuple[str, str]:
+    def fetch(experiment_id: ExperimentId) -> tuple[str, str]:
         experiment = _found(experiment_id)
         return experiment_display_name(experiment), experiment.description
 
-    def save(experiment_id: int, _name: str | None, description: str) -> tuple[str, str]:
+    def save(experiment_id: ExperimentId, _name: str | None, description: str) -> tuple[str, str]:
         updated = get_data_store().update_experiment(
             _found(experiment_id).model_copy(update={"description": description})
         )
         return experiment_display_name(updated), updated.description
 
-    def delete(experiment_id: int) -> str:
+    def delete(experiment_id: ExperimentId) -> str:
         project_id = _found(experiment_id).project_id
         get_data_store().delete_experiment(experiment_id, get_current_user())
         return relative_path(f"/project/{project_id}")
 
-    def merge(experiment_id: int, target_id: int) -> str:
-        get_data_store().merge_experiments(experiment_id, target_id, get_current_user())
+    def merge(experiment_id: ExperimentId, target_id: int) -> str:
+        get_data_store().merge_experiments(experiment_id, ExperimentId(target_id), get_current_user())
         return relative_path(f"/experiment/{target_id}")
 
     experiment = State(constants.STATE_EXPERIMENT_ID, "data")

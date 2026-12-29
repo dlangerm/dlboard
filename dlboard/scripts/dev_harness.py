@@ -157,7 +157,7 @@ class SeedResult:
     """IDs `seed` created/reused, so a caller can build URLs or chain further API calls."""
 
     project_id: int
-    experiment_id: int
+    experiment_id: models.ExperimentId
     run_ids: list[int]
     metric_rows: int
     ingest_seconds: float
@@ -167,7 +167,7 @@ class SeedResult:
 
 
 def _metric_batch(
-    *, experiment_id: int, run_id: int, keys: list[str], steps: range
+    *, experiment_id: models.ExperimentId, run_id: int, keys: list[str], steps: range
 ) -> list[models.LoggedMetrics]:
     """`steps` of one run, every key of `keys` logged at each one, as one upload."""
     return [

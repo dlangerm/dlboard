@@ -80,8 +80,8 @@ def render_merge_control(
     ]
 
 
-def register_merge_callbacks(
-    app: Dash, ids: MergeIds, entity_id_state: State, *, on_confirm: Callable[[int, int], str]
+def register_merge_callbacks[I: int](
+    app: Dash, ids: MergeIds, entity_id_state: State, *, on_confirm: Callable[[I, int], str]
 ) -> None:
     """
     Wire up open/confirm/cancel for one merge control, which navigates to the target after merging.
@@ -103,7 +103,7 @@ def register_merge_callbacks(
         entity_id_state,
         prevent_initial_call=True,
     )
-    def confirm_merge(n_clicks: int | None, target: str | None, entity_id: int | None) -> tuple[Any, ...]:
+    def confirm_merge(n_clicks: int | None, target: str | None, entity_id: I | None) -> tuple[Any, ...]:
         if not n_clicks or entity_id is None:
             raise PreventUpdate
         if not target:

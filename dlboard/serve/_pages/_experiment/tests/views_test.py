@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import ValidationError
 
-from dlboard.models import ChartInstance, NewPage, PanelInstance
+from dlboard.models import ChartInstance, ExperimentId, NewPage, PanelInstance
 from dlboard.serve._pages._experiment import _page_repository as repo
 from dlboard.serve._pages._experiment._views import ViewFile
 
@@ -47,7 +47,7 @@ def test_anything_but_a_valid_view_is_rejected_on_import(raw: str) -> None:
 
 
 def test_edits_that_branch_into_a_view_get_distinct_names_per_person(
-    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], User]
+    store: SQLLiteStore, experiment_id: ExperimentId, sign_in_as: Callable[[str], User]
 ) -> None:
     """Never "Copy of Copy of ...": your first branch is "My view", the next "My view 2", and so on."""
     shared = repo.load_page(store, repo.ExperimentRef(experiment_id, None))

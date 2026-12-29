@@ -13,6 +13,8 @@ from typing import Any
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
+from dlboard.models._ids import ExperimentId
+
 
 class Overwrite(Enum):
     """`put_scoped_setting`'s `expected` when a write replaces whatever the scope holds, unread: the last write wins."""
@@ -30,7 +32,7 @@ class NewScopedSetting(BaseModel, frozen=True, extra="forbid"):
     key: str
     """The plugin's own name for the setting, e.g. `retention.rule`."""
     project_id: int
-    experiment_id: int | None = None
+    experiment_id: ExperimentId | None = None
     value: dict[str, Any] = {}
     """The plugin's own JSON: the core never looks inside it."""
     updated_by: int | None = None
@@ -47,4 +49,4 @@ class ScopedSettings(BaseModel, frozen=True, extra="forbid"):
     """A project's setting under one key, and each of its (non-deleted) experiments' that has one."""
 
     project: ScopedSetting | None = None
-    experiments: dict[int, ScopedSetting] = {}
+    experiments: dict[ExperimentId, ScopedSetting] = {}

@@ -42,7 +42,7 @@ def store(app: Dash) -> SQLStoreBase[Any]:
     return store
 
 
-def _experiment(store: SQLStoreBase[Any]) -> int:
+def _experiment(store: SQLStoreBase[Any]) -> models.ExperimentId:
     project = store.create_project(models.NewProject(name="p", description=""))
     return store.create_experiment(models.NewExperiment(project_id=project.id)).id
 

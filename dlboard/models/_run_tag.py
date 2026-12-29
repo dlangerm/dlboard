@@ -8,6 +8,8 @@ from typing import Annotated, Final
 import pendulum
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StringConstraints
 
+from dlboard.models._ids import ExperimentId
+
 MAX_TAG_LENGTH: Final = 64
 
 
@@ -41,7 +43,7 @@ class NewRunTag(BaseModel, frozen=True, extra="ignore"):
 
     run_id: int
     tag_id: int
-    experiment_id: int
+    experiment_id: ExperimentId
     tagged_by: int | None = None
     tagged_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
 

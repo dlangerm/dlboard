@@ -44,7 +44,7 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
     return request.param
 
 
-def _train(store: SQLLiteStore, experiment_id: int) -> None:
+def _train(store: SQLLiteStore, experiment_id: models.ExperimentId) -> None:
     """Three runs: a metric at every step, one at every tenth, a diverged last step, a re-sent step."""
     for lr, last in ((0.1, 0.25), (0.2, math.nan), (0.1, 1.5)):
         run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -116,7 +116,10 @@ _CHARTS = [
 
 @pytest.mark.parametrize("chart", _CHARTS)
 def test_a_chart_is_drawn_the_same_from_one_row_per_run_as_from_every_step(
-    store: SQLLiteStore, experiment_id: int, chart: ChartInstance[Any, Any], monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore,
+    experiment_id: models.ExperimentId,
+    chart: ChartInstance[Any, Any],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _train(store, experiment_id)
     panel = PanelInstance[pd.DataFrame, object](name="p", charts=[chart])
@@ -175,7 +178,7 @@ def test_a_panel_fetches_each_metric_as_little_as_every_chart_of_it_allows(
 
 
 def test_a_panel_whose_charts_need_different_fetches_draws_each_from_its_own(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     _train(store, experiment_id)
     bar = _chart("bar", column="loss", x_axis="lr")
@@ -197,7 +200,7 @@ def test_a_panel_whose_charts_need_different_fetches_draws_each_from_its_own(
 
 
 def test_a_line_chart_names_the_runs_it_leaves_out(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """However it draws the others: a group is of the runs drawn."""
     monkeypatch.setenv("DLBOARD_MAX_METRIC_VALUES", "70")  # two of the three runs' 31 values
@@ -220,7 +223,7 @@ def test_a_line_chart_names_the_runs_it_leaves_out(
 
 
 def test_a_line_against_another_metric_names_the_runs_left_out_of_either(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A run has a line only where it logged both, so one that never logged the other is not among them."""
     many = 2 * models.DEFAULT_SLICES + 1
@@ -256,7 +259,7 @@ def test_a_line_against_another_metric_names_the_runs_left_out_of_either(
 
 
 def test_a_mean_beside_a_line_of_the_same_metric_is_read_as_a_mean_and_the_line_as_its_series(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """The mean is the database's to compute: a panel reads it so, not the history the line beside it needs (#364)."""
     _train(store, experiment_id)

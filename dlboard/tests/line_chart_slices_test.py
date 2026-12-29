@@ -31,7 +31,7 @@ _NOISE = np.random.default_rng(0).normal(size=_LONG)
 
 
 def _drawn(
-    store: SQLLiteStore, experiment_id: int, *runs: np.ndarray, **settings: JsonValue
+    store: SQLLiteStore, experiment_id: models.ExperimentId, *runs: np.ndarray, **settings: JsonValue
 ) -> tuple[list[int], Component]:
     """
     A chart of runs that each logged one of `runs`, a value a step (and an `lr` of 0.1), as its panel draws
@@ -65,7 +65,7 @@ def _line(drawn: Component, run_id: int, x_axis: str = "step", suffix: str = "")
 
 
 def test_a_long_run_is_drawn_through_the_lowest_and_highest_of_each_slice_and_a_short_one_through_every_value(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     (long, short), drawn = _drawn(store, experiment_id, _NOISE, _NOISE[:20])
 
@@ -81,7 +81,7 @@ def test_a_long_run_is_drawn_through_the_lowest_and_highest_of_each_slice_and_a_
 
 @pytest.mark.parametrize("smoothing", [0.3, 0.9, 0.99])
 def test_a_smoothed_long_run_is_drawn_on_the_curve_of_every_value_it_logged(
-    store: SQLLiteStore, experiment_id: int, smoothing: float
+    store: SQLLiteStore, experiment_id: models.ExperimentId, smoothing: float
 ) -> None:
     (run,), drawn = _drawn(store, experiment_id, _NOISE, smoothing=smoothing)
 
@@ -94,7 +94,7 @@ def test_a_smoothed_long_run_is_drawn_on_the_curve_of_every_value_it_logged(
 
 
 def test_a_long_run_is_drawn_over_its_times_as_over_its_steps(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     (run,), drawn = _drawn(store, experiment_id, _NOISE, x_axis="timestamp_utc", x_axis_type="date")
 
@@ -105,7 +105,9 @@ def test_a_long_run_is_drawn_over_its_times_as_over_its_steps(
     assert len(line) == 2 * _LONG / 32
 
 
-def test_a_log_scale_places_what_it_can_of_a_slice(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_log_scale_places_what_it_can_of_a_slice(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     """A slice from below 0 to above it is drawn at its highest value alone."""
     values = np.abs(_NOISE) + 1
     values[40] = -1.0
@@ -121,7 +123,7 @@ def test_a_log_scale_places_what_it_can_of_a_slice(store: SQLLiteStore, experime
 
 
 def test_a_group_of_long_runs_is_their_mean_in_a_band_of_all_they_logged(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     runs = [_NOISE, _NOISE[::-1] + 3]
 

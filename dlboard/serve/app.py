@@ -418,7 +418,7 @@ _SWITCHER_EXPERIMENTS = 15
 
 
 def _experiment_switcher(
-    store: DataStore[...], project: models.Project, experiment_id: int, name: str
+    store: DataStore[...], project: models.Project, experiment_id: models.ExperimentId, name: str
 ) -> Component:
     """
     The last breadcrumb of an experiment page: its name, as a menu of the project's experiments to go to instead.
@@ -470,7 +470,9 @@ def _experiment_switcher(
     )
 
 
-def _breadcrumbs(_: str, project_id: int | None, experiment_id: int | None) -> list[Component]:
+def _breadcrumbs(
+    _: str, project_id: int | None, experiment_id: models.ExperimentId | None
+) -> list[Component]:
     """Where the current page sits: Projects > project > experiment, the last one emphasized (and the experiment a menu)."""
     trail = [("Projects", relative_path("/"))]
     store = get_data_store()

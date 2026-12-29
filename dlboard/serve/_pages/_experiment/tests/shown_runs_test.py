@@ -27,7 +27,7 @@ LineChart.register(allow_override=True)
 _TS = pendulum.datetime(2026, 1, 1, tz="UTC")
 
 
-def _runs(store: SQLLiteStore, experiment_id: int, count: int) -> list[models.Run]:
+def _runs(store: SQLLiteStore, experiment_id: models.ExperimentId, count: int) -> list[models.Run]:
     """`count` runs that each logged a loss, oldest first."""
     # Distinct, ascending creation times: "newest" must not depend on how fast the runs were created (a flaky tie).
     runs = [
@@ -44,7 +44,7 @@ def _runs(store: SQLLiteStore, experiment_id: int, count: int) -> list[models.Ru
 
 
 def test_a_page_draws_the_newest_twenty_runs_until_told_otherwise(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     runs = _runs(store, experiment_id, 25)
 
@@ -52,7 +52,7 @@ def test_a_page_draws_the_newest_twenty_runs_until_told_otherwise(
 
 
 def test_how_many_runs_a_page_draws_by_default_is_configurable(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runs = _runs(store, experiment_id, 5)
     monkeypatch.setenv("DLBOARD_DEFAULT_SHOWN_RUNS", "2")
@@ -61,7 +61,7 @@ def test_how_many_runs_a_page_draws_by_default_is_configurable(
 
 
 def test_a_selection_is_drawn_whatever_its_age_and_an_empty_one_draws_nothing(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     runs = _runs(store, experiment_id, 25)
 
@@ -73,7 +73,7 @@ def test_a_selection_is_drawn_whatever_its_age_and_an_empty_one_draws_nothing(
 
 
 def test_a_view_saved_with_excluded_runs_draws_the_newest_it_did_not_leave_out(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     runs = _runs(store, experiment_id, 25)
     document = DocumentSettings(excluded_runs=[runs[-1].id, runs[0].id])
@@ -81,7 +81,9 @@ def test_a_view_saved_with_excluded_runs_draws_the_newest_it_did_not_leave_out(
     assert shown_run_ids(store, experiment_id, document) == {run.id for run in runs[-21:-1]}
 
 
-def test_a_view_that_kept_a_few_runs_still_draws_them(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_view_that_kept_a_few_runs_still_draws_them(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     """Saved as "all runs but these two": leaving out every newer run must not blank the page."""
     runs = _runs(store, experiment_id, 50)
     document = DocumentSettings(excluded_runs=[run.id for run in runs[2:]])
@@ -89,7 +91,9 @@ def test_a_view_that_kept_a_few_runs_still_draws_them(store: SQLLiteStore, exper
     assert shown_run_ids(store, experiment_id, document) == {runs[0].id, runs[1].id}
 
 
-def test_a_deleted_run_is_not_one_of_the_newest(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_deleted_run_is_not_one_of_the_newest(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     runs = _runs(store, experiment_id, 4)
     store.delete_run(runs[-1].id, store.get_or_create_user(models.Principal.unverified("alice")))
 
@@ -97,7 +101,7 @@ def test_a_deleted_run_is_not_one_of_the_newest(store: SQLLiteStore, experiment_
 
 
 def test_the_charts_of_an_experiment_of_many_runs_are_drawn_from_only_the_newest(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     runs = _runs(store, experiment_id, 45)
     panel = PanelInstance[Any, Any](
@@ -127,7 +131,7 @@ def _comparison(store: SQLLiteStore, project_id: int, run_ids: set[int]) -> page
 
 
 def test_an_experiment_page_draws_its_own_experiments_runs_and_a_comparison_the_members_it_has_not_hidden(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
@@ -151,7 +155,7 @@ def test_an_experiment_page_draws_its_own_experiments_runs_and_a_comparison_the_
 
 
 def test_a_comparison_whose_members_are_all_hidden_draws_nothing_and_an_experiment_page_still_has_its_experiment(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
@@ -167,7 +171,7 @@ def test_a_comparison_whose_members_are_all_hidden_draws_nothing_and_an_experime
 
 
 def test_a_focus_draws_just_that_run_but_only_if_it_is_a_live_run_of_the_experiment(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     runs = _runs(store, experiment_id, 3)
     project_id = store.get_experiment(experiment_id).project_id  # pyrefly: ignore [missing-attribute]

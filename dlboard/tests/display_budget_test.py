@@ -38,7 +38,7 @@ _POINTS = 2 * _CHART.natural_width(models.DEFAULT_RENDER_CONTEXT)
 _RUNS = 8
 
 
-def _frame_of_runs(store: SQLLiteStore, experiment_id: int, steps: int) -> pd.DataFrame:
+def _frame_of_runs(store: SQLLiteStore, experiment_id: models.ExperimentId, steps: int) -> pd.DataFrame:
     """
     What the chart is drawn from, of `_RUNS` runs that each logged `steps` values, no two of them at the same
     step.
@@ -60,7 +60,7 @@ def _frame_of_runs(store: SQLLiteStore, experiment_id: int, steps: int) -> pd.Da
 
 
 def test_a_line_chart_reads_no_more_of_a_run_than_its_width_can_show(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     frame = _frame_of_runs(store, experiment_id, steps=2 * _POINTS)
 
@@ -68,7 +68,7 @@ def test_a_line_chart_reads_no_more_of_a_run_than_its_width_can_show(
 
 
 def test_a_line_chart_sends_no_more_of_a_run_than_its_width_can_show(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """A number sent is a point's x or its y, so a run may take two for each point."""
     chart = _CHART.render(_frame_of_runs(store, experiment_id, steps=_POINTS), models.DEFAULT_RENDER_CONTEXT)
@@ -79,7 +79,7 @@ def test_a_line_chart_sends_no_more_of_a_run_than_its_width_can_show(
 
 
 def test_a_line_chart_of_many_metrics_draws_no_more_of_a_run_than_its_width_can_show(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """Metrics that peak at different steps, whose own picks of what to draw would be of different steps."""
     metrics = [f"metric_{i}" for i in range(12)]

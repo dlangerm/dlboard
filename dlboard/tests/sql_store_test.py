@@ -81,7 +81,7 @@ def test_update_project_persists_description_change(store: SQLLiteStore) -> None
 
 
 def test_update_experiment_persists_name_and_description_change(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
@@ -98,7 +98,9 @@ def test_update_experiment_persists_name_and_description_change(
     assert (refetched.name, refetched.description) == ("renamed", "new description")
 
 
-def test_get_runs_paginates_most_recently_created_first(store: SQLLiteStore, experiment_id: int) -> None:
+def test_get_runs_paginates_most_recently_created_first(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     runs = [store.create_run(models.NewRun(experiment_id=experiment_id, name=f"run-{i}")) for i in range(3)]
 
     first_page = list(store.get_runs(experiment_id, limit=2, offset=0, run_ids=None))
@@ -109,7 +111,7 @@ def test_get_runs_paginates_most_recently_created_first(store: SQLLiteStore, exp
 
 
 def test_a_new_run_is_running_and_finishing_it_records_how_and_when(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     created = store.create_run(models.NewRun(experiment_id=experiment_id))
     assert (created.status, created.ended_at) == (models.RunStatus.RUNNING, None)
@@ -121,7 +123,9 @@ def test_a_new_run_is_running_and_finishing_it_records_how_and_when(
     assert store.get_run(created.id) == finished
 
 
-def test_finishing_a_run_again_keeps_the_newest_report(store: SQLLiteStore, experiment_id: int) -> None:
+def test_finishing_a_run_again_keeps_the_newest_report(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     """Lightning finalizes after `fit` and again after `test`."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     first = pendulum.datetime(2026, 1, 1, 12, tz="UTC")
@@ -135,7 +139,7 @@ def test_finishing_a_run_again_keeps_the_newest_report(store: SQLLiteStore, expe
 
 
 def test_a_run_stored_before_status_existed_reads_back_with_none(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     runs = store._tables[models.Run]
@@ -147,7 +151,9 @@ def test_a_run_stored_before_status_existed_reads_back_with_none(
     assert (legacy.status, legacy.ended_at) == (None, None)
 
 
-def test_finishing_a_missing_or_deleted_run_raises(store: SQLLiteStore, experiment_id: int) -> None:
+def test_finishing_a_missing_or_deleted_run_raises(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     deleted = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.delete_run(deleted.id, store.get_or_create_user(models.Principal.unverified("alice")))
 
@@ -157,7 +163,7 @@ def test_finishing_a_missing_or_deleted_run_raises(store: SQLLiteStore, experime
 
 
 def test_a_run_created_without_a_name_gets_a_generated_one_that_survives_persistence(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     created = store.create_run(models.NewRun(experiment_id=experiment_id))
 
@@ -168,7 +174,7 @@ def test_a_run_created_without_a_name_gets_a_generated_one_that_survives_persist
 
 
 def test_get_runs_defaults_to_a_generous_page_covering_typical_use(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
 
@@ -186,7 +192,7 @@ def test_get_runs_defaults_to_a_generous_page_covering_typical_use(
     ],
 )
 def test_get_runs_finds_the_runs_a_picker_searches_for(
-    store: SQLLiteStore, experiment_id: int, search: str, found: list[str]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, search: str, found: list[str]
 ) -> None:
     """What a picker of runs, which never lists every one, searches by (#374): newest first, as every page of runs."""
     created = {
@@ -200,7 +206,9 @@ def test_get_runs_finds_the_runs_a_picker_searches_for(
     assert [run.name for run in runs] == found
 
 
-def test_get_runs_excludes_deleted_and_other_experiments(store: SQLLiteStore, experiment_id: int) -> None:
+def test_get_runs_excludes_deleted_and_other_experiments(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     project = store.create_project(models.NewProject(name="other", description="d"))
     other_experiment = store.create_experiment(models.NewExperiment(project_id=project.id))
     store.create_run(models.NewRun(experiment_id=other_experiment.id))
@@ -215,7 +223,7 @@ def test_get_runs_excludes_deleted_and_other_experiments(store: SQLLiteStore, ex
     assert [r.id for r in runs] == [kept.id]
 
 
-def test_log_hyperparams_skips_duplicate_run(store: SQLLiteStore, experiment_id: int) -> None:
+def test_log_hyperparams_skips_duplicate_run(store: SQLLiteStore, experiment_id: models.ExperimentId) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     first = store.log_hyperparams(models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.1}))
     second = store.log_hyperparams(models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.2}))
@@ -236,7 +244,9 @@ def _log_step(
     )
 
 
-def test_fetch_metrics_pivots_to_one_row_per_run_and_step(store: SQLLiteStore, experiment_id: int) -> None:
+def test_fetch_metrics_pivots_to_one_row_per_run_and_step(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     _log_step(store, run, 0, loss=0.5)
     _log_step(store, run, 1, loss=0.4, acc=0.9)
@@ -251,7 +261,7 @@ def test_fetch_metrics_pivots_to_one_row_per_run_and_step(store: SQLLiteStore, e
 
 
 def test_fetch_metrics_stamps_each_step_with_its_own_timestamp(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """Used to stamp every step with the *next* step's timestamp, shifting date/time x-axes by one."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -263,7 +273,7 @@ def test_fetch_metrics_stamps_each_step_with_its_own_timestamp(
 
 
 def test_fetch_metrics_keeps_the_last_value_written_for_a_key_relogged_at_one_step(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """Which duplicate won used to be whatever order sqlite's sort happened to emit ties in."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -283,7 +293,7 @@ def test_fetch_metrics_keeps_the_last_value_written_for_a_key_relogged_at_one_st
     ids=["text", "scalars", "quantity"],
 )
 def test_log_and_fetch_artifacts_decodes_tags(
-    store: SQLLiteStore, experiment_id: int, tags: dict[str, models.TagValue]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, tags: dict[str, models.TagValue]
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.log_artifact_refs(
@@ -327,7 +337,7 @@ def test_log_and_fetch_artifacts_decodes_tags(
 )
 def test_fetch_artifacts_by_key_and_key_prefix(
     store: SQLLiteStore,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     keys: frozenset[str] | None,
     key_prefixes: frozenset[str],
     expected: set[str],
@@ -348,7 +358,7 @@ def test_fetch_artifacts_by_key_and_key_prefix(
 
 
 def test_an_artifact_keys_steps_are_listed_by_run_and_a_window_of_them_is_fetched_alone(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     """What an image chart's slider can go to, without its pictures, and the pictures of a window of it (#364)."""
     early, late = (store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(2))
@@ -396,7 +406,7 @@ def test_an_artifact_keys_steps_are_listed_by_run_and_a_window_of_them_is_fetche
 
 
 def test_fetches_are_of_the_runs_asked_for_and_of_every_run_when_none_are(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     kept, other = (store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(2))
     for run in (kept, other):
@@ -433,7 +443,10 @@ def test_fetches_are_of_the_runs_asked_for_and_of_every_run_when_none_are(
     ],
 )
 def test_get_or_create_page_requires_exactly_one_id(
-    store: SQLLiteStore, run_id: int | None, experiment_id_: int | None, project_id: int | None
+    store: SQLLiteStore,
+    run_id: int | None,
+    experiment_id_: models.ExperimentId | None,
+    project_id: int | None,
 ) -> None:
     with pytest.raises(ValueError, match="Exactly one"):
         store.get_or_create_page(
@@ -516,7 +529,9 @@ def test_update_user_persists_scope_changes(store: SQLLiteStore) -> None:
     assert store.get_or_create_user(models.Principal.unverified("alice")).scopes == [models.Scope.PURGE]
 
 
-def test_get_or_create_page_is_idempotent_and_updatable(store: SQLLiteStore, experiment_id: int) -> None:
+def test_get_or_create_page_is_idempotent_and_updatable(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     page = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     again = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     assert again.id == page.id
@@ -536,13 +551,13 @@ def test_get_or_create_page_is_idempotent_and_updatable(store: SQLLiteStore, exp
     assert stored.id == page.id
 
 
-def _shared_page_count(store: SQLLiteStore, experiment_id: int) -> int:
+def _shared_page_count(store: SQLLiteStore, experiment_id: models.ExperimentId) -> int:
     pages = store.tables[models.Page]
     return _count(store, models.Page, pages.c.experiment_id == experiment_id, pages.c.owner_id.is_(None))
 
 
 def test_get_or_create_page_rejects_a_second_shared_page_for_one_experiment(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """
     `get_or_create_page`'s check-then-insert used to race: two callers that both find no shared
@@ -567,7 +582,7 @@ def test_get_or_create_page_rejects_a_second_shared_page_for_one_experiment(
 
 
 def test_concurrent_get_or_create_page_converges_on_one_shared_page(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """Same race as above, but the real thing: many threads racing a brand-new experiment at once."""
     page_ids: list[int] = []
@@ -589,17 +604,17 @@ def test_concurrent_get_or_create_page_converges_on_one_shared_page(
     assert _shared_page_count(store, experiment_id) == 1
 
 
-def test_experiment_revision_starts_at_zero(store: SQLLiteStore, experiment_id: int) -> None:
+def test_experiment_revision_starts_at_zero(store: SQLLiteStore, experiment_id: models.ExperimentId) -> None:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
     assert experiment.revision == 0
 
 
-def _mutate_via_create_run(store: SQLLiteStore, experiment_id: int, _run_id: int) -> None:
+def _mutate_via_create_run(store: SQLLiteStore, experiment_id: models.ExperimentId, _run_id: int) -> None:
     store.create_run(models.NewRun(experiment_id=experiment_id))
 
 
-def _mutate_via_log_metrics(store: SQLLiteStore, experiment_id: int, run_id: int) -> None:
+def _mutate_via_log_metrics(store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int) -> None:
     store.log_metrics(
         [
             models.LoggedMetrics(
@@ -609,11 +624,13 @@ def _mutate_via_log_metrics(store: SQLLiteStore, experiment_id: int, run_id: int
     )
 
 
-def _mutate_via_log_hyperparams(store: SQLLiteStore, experiment_id: int, run_id: int) -> None:
+def _mutate_via_log_hyperparams(store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int) -> None:
     store.log_hyperparams(models.NewHyperParams.from_raw(run_id, experiment_id, {"lr": 0.1}))
 
 
-def _mutate_via_log_artifact_refs(store: SQLLiteStore, experiment_id: int, run_id: int) -> None:
+def _mutate_via_log_artifact_refs(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int
+) -> None:
     store.log_artifact_refs(
         [
             models.Artifact(
@@ -623,7 +640,7 @@ def _mutate_via_log_artifact_refs(store: SQLLiteStore, experiment_id: int, run_i
     )
 
 
-def _mutate_via_finish_run(store: SQLLiteStore, _experiment_id: int, run_id: int) -> None:
+def _mutate_via_finish_run(store: SQLLiteStore, _experiment_id: models.ExperimentId, run_id: int) -> None:
     store.finish_run(run_id, models.RunStatus.FINISHED, _TS)
 
 
@@ -641,7 +658,7 @@ def _mutate_via_finish_run(store: SQLLiteStore, _experiment_id: int, run_id: int
     ],
 )
 def test_mutation_bumps_experiment_revision_by_one(
-    store: SQLLiteStore, experiment_id: int, mutate: Callable[[SQLLiteStore, int, int], None]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, mutate: Callable[[SQLLiteStore, int, int], None]
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     before = store.get_experiment(experiment_id)
@@ -655,7 +672,7 @@ def test_mutation_bumps_experiment_revision_by_one(
 
 
 def test_mutation_does_not_bump_an_unrelated_experiments_revision(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     project = store.create_project(models.NewProject(name="other", description="d"))
     other_experiment = store.create_experiment(models.NewExperiment(project_id=project.id))
@@ -666,7 +683,7 @@ def test_mutation_does_not_bump_an_unrelated_experiments_revision(
 
 
 def test_update_experiment_does_not_clobber_a_concurrently_bumped_revision(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """
     `update_experiment` (editing the description) reads an `Experiment` snapshot, edits it, and
@@ -687,7 +704,7 @@ def test_update_experiment_does_not_clobber_a_concurrently_bumped_revision(
 
 
 def test_the_startup_check_passes_on_an_empty_store_and_on_a_logged_metric(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """Each backend returns a stored timestamp as the metric frame takes it, so the check passes on the real driver (#468)."""
     store.check_stored_timestamps()
@@ -697,7 +714,7 @@ def test_the_startup_check_passes_on_an_empty_store_and_on_a_logged_metric(
 
 
 def test_the_startup_check_refuses_a_driver_that_returns_a_timestamp_some_other_way(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _log_step(store, store.create_run(models.NewRun(experiment_id=experiment_id)), 0, loss=1.0)
 

@@ -13,7 +13,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from dlboard.conftest import NO_UPDATE, dom_id
-from dlboard.models import PinColor
+from dlboard.models import PinColor, ViewId
 from dlboard.serve._pages._run_list import RunAction, RunActionRequest
 from dlboard.serve._pages._run_list._bar import (
     _ACTION_GATE_JS,
@@ -42,7 +42,7 @@ def _buttons(draw: st.DrawFn) -> dict[str, str]:
         case RunAction.PIN | RunAction.UNPIN | RunAction.COMPARE_PINS:
             return _BUTTONS.of(action, color=draw(st.sampled_from(PinColor)))
         case RunAction.COMPARE_ADD:
-            return _BUTTONS.of(action, comparison_id=draw(st.integers(1, 9)))
+            return _BUTTONS.of(action, comparison_id=ViewId(draw(st.integers(1, 9))))
         case (
             RunAction.DRAW
             | RunAction.HIDE

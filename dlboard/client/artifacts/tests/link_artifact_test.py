@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import AnyUrl
 
+from dlboard import models
 from dlboard.client.artifacts.link import Link
 
 if TYPE_CHECKING:
@@ -16,7 +17,7 @@ def test_to_artifact_pairs_metadata_with_the_ref_unchanged(tmp_path: Path) -> No
     ref = AnyUrl("s3://bucket/prefix/already-uploaded.png")
     link = Link(key="frame", ref=ref, step=3, tags={"split": "val"})
 
-    artifact, returned_ref = link.to_artifact(tmp_path, run_id=1, experiment_id=2)
+    artifact, returned_ref = link.to_artifact(tmp_path, run_id=1, experiment_id=models.ExperimentId(2))
 
     assert returned_ref == ref
     assert artifact.key == "frame"
@@ -28,6 +29,8 @@ def test_to_artifact_pairs_metadata_with_the_ref_unchanged(tmp_path: Path) -> No
 
 
 def test_to_artifact_writes_nothing_under_local_temp(tmp_path: Path) -> None:
-    Link(key="frame", ref=AnyUrl("file:///a/b.png"), step=0).to_artifact(tmp_path, run_id=1, experiment_id=1)
+    Link(key="frame", ref=AnyUrl("file:///a/b.png"), step=0).to_artifact(
+        tmp_path, run_id=1, experiment_id=models.ExperimentId(1)
+    )
 
     assert list(tmp_path.iterdir()) == []

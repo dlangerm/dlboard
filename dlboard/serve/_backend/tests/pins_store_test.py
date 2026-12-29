@@ -22,9 +22,9 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
 
 class _World(NamedTuple):
     project_id: int
-    first: int
+    first: models.ExperimentId
     """An experiment of `alpha` and `beta`."""
-    second: int
+    second: models.ExperimentId
     """An experiment of `gamma`."""
     run: dict[str, int]
     user: dict[str, int]
@@ -302,7 +302,7 @@ def test_a_project_counts_its_runs_pinned_in_each_colour_once_whoever_pinned(
 def test_a_pin_moves_the_revision_of_its_experiment_on_so_a_live_page_finds_it_but_is_not_activity(
     store: SQLLiteStore, world: _World
 ) -> None:
-    def seen(experiment: int) -> tuple[int, object]:
+    def seen(experiment: models.ExperimentId) -> tuple[int, object]:
         stats = store.get_experiment(experiment)
         assert stats is not None
         return stats.revision, stats.last_activity_at

@@ -10,6 +10,7 @@ from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
+from dlboard.conftest import experiment_on
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
 from dlboard.serve._pages._run_list import RunListSurface
@@ -36,11 +37,13 @@ def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
         yield
 
 
-def _experiment_of_runs(page: Page, live_server_url: str, name: str, count: int) -> tuple[int, Locator]:
+def _experiment_of_runs(
+    page: Page, live_server_url: str, name: str, count: int
+) -> tuple[models.ExperimentId, Locator]:
     """An experiment of `count` runs, and the rows of its run table."""
     _create_project_and_experiment(page, live_server_url, name)
     page.locator(".experiment-card").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    experiment_id = experiment_on(page)
     _log_runs(
         BasicDlboardAPI(live_server_url), experiment_id, count, names=[f"run-{i}" for i in range(count)]
     )
@@ -171,7 +174,7 @@ def _project_with_pinned_runs(
     """A project of two experiments with two pinned runs, `alpha` in four pins and `gamma` in one: its id, and the runs."""
     _create_project_and_experiment(page, live_server_url, name)
     page.locator(".experiment-card").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    experiment_id = experiment_on(page)
     store = get_system_data_store()
     project_id = store.get_experiment(experiment_id).project_id  # pyrefly: ignore [missing-attribute]
     other = store.create_experiment(models.NewExperiment(project_id=project_id, name="the other one"))

@@ -12,6 +12,7 @@ from structlog.stdlib import get_logger
 
 from dlboard._compat import StrEnum
 from dlboard.models._column_affixes import ARTIFACT_COLUMN_SUFFIXES, is_misread_artifact_key
+from dlboard.models._ids import ExperimentId
 from dlboard.models._tag import TagValue
 
 if typing.TYPE_CHECKING:
@@ -202,7 +203,7 @@ class AnyArtifact(typing.Protocol):
         ...
 
     def to_artifact(
-        self, local_temp: Path, run_id: int, experiment_id: int
+        self, local_temp: Path, run_id: int, experiment_id: ExperimentId
     ) -> tuple[NewArtifact, Path | AnyUrl]:
         """
         Convert this artifact to a `NewArtifact`, plus either a local file to upload or a ref to link.
@@ -239,7 +240,7 @@ class NewArtifact(BaseModel, frozen=True, extra="ignore"):
     run_id: int
     """Run ID for this artifact."""
 
-    experiment_id: int
+    experiment_id: ExperimentId
     """Experiment ID for this artifact."""
 
     step: int | None

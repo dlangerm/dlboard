@@ -72,7 +72,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._projects: dict[int, models.Project] | None = None
         self._project_rows: dict[int, models.Project | None] = {}
         self._granted: dict[int, ProjectRole] | None = None
-        self._experiment_projects: dict[int, int | None] = {}
+        self._experiment_projects: dict[models.ExperimentId, int | None] = {}
         self._settings: dict[tuple[str, int], models.ScopedSettings] = {}
 
     @classmethod
@@ -163,14 +163,14 @@ class AuthorizingDataStore(models.DataStore[[]]):
         if user_id != self._actor.id:
             require_scope(self._actor, scope)
 
-    def _experiment_project(self, experiment_id: int) -> int | None:
+    def _experiment_project(self, experiment_id: models.ExperimentId) -> int | None:
         if experiment_id not in self._experiment_projects:
             experiment = self._inner.get_experiment(experiment_id)
             self._experiment_projects[experiment_id] = experiment.project_id if experiment else None
         return self._experiment_projects[experiment_id]
 
     def _page_project(
-        self, *, run_id: int | None, experiment_id: int | None, project_id: int | None
+        self, *, run_id: int | None, experiment_id: models.ExperimentId | None, project_id: int | None
     ) -> int | None:
         if run_id is not None:
             return self._run_project(run_id)
@@ -474,7 +474,9 @@ class AuthorizingDataStore(models.DataStore[[]]):
             limit=limit,
         )
 
-    def get_experiments_by_id(self, experiment_ids: Collection[int]) -> list[models.Experiment]:
+    def get_experiments_by_id(
+        self, experiment_ids: Collection[models.ExperimentId]
+    ) -> list[models.Experiment]:
         """Only the experiments of projects the viewer sees."""
         return [
             e
@@ -483,8 +485,8 @@ class AuthorizingDataStore(models.DataStore[[]]):
         ]
 
     def get_experiment_stats(
-        self, project_id: int, experiment_ids: Collection[int] | None = None
-    ) -> dict[int, models.ActivityStats]:
+        self, project_id: int, experiment_ids: Collection[models.ExperimentId] | None = None
+    ) -> dict[models.ExperimentId, models.ActivityStats]:
         self._require(project_id, ProjectRole.VIEWER)
         return self._inner.get_experiment_stats(project_id, experiment_ids)
 
@@ -518,7 +520,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     def get_runs(  # noqa: PLR0913 -- one keyword per filter of a run list
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         limit: int | None = 1000,
         offset: int = 0,
@@ -546,7 +548,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     def count_runs(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         before: tuple[datetime, int] | None = None,
         include_kept: bool = True,
@@ -569,7 +571,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     def fetch_metrics(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
@@ -580,7 +582,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     def fetch_metric_slices(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         slicing: models.MetricSlicing,
         *,
         keys: frozenset[str] | None = None,
@@ -590,34 +592,47 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return self._inner.fetch_metric_slices(experiment_id, slicing, keys=keys, run_ids=run_ids)
 
     def metric_series(
-        self, experiment_id: int, *, run_id: int, key: str, after: tuple[int, int] | None, limit: int
+        self,
+        experiment_id: models.ExperimentId,
+        *,
+        run_id: int,
+        key: str,
+        after: tuple[int, int] | None,
+        limit: int,
     ) -> list[models.UnderlyingMetricTableEntry]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.metric_series(experiment_id, run_id=run_id, key=key, after=after, limit=limit)
 
-    def summarize_metric_keys(self, experiment_id: int) -> list[str]:
+    def summarize_metric_keys(self, experiment_id: models.ExperimentId) -> list[str]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.summarize_metric_keys(experiment_id)
 
-    def summarize_metric_steps(self, experiment_id: int, keys: frozenset[str]) -> list[MetricKeySummary]:
+    def summarize_metric_steps(
+        self, experiment_id: models.ExperimentId, keys: frozenset[str]
+    ) -> list[MetricKeySummary]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.summarize_metric_steps(experiment_id, keys)
 
     def series_marks(
-        self, experiment_id: int, kind: SeriesKind, keys: frozenset[str], *, run_ids: frozenset[int] | None
+        self,
+        experiment_id: models.ExperimentId,
+        kind: SeriesKind,
+        keys: frozenset[str],
+        *,
+        run_ids: frozenset[int] | None,
     ) -> list[SeriesMark]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.series_marks(experiment_id, kind, keys, run_ids=run_ids)
 
     def fetch_series_bands(
-        self, experiment_id: int, reads: Sequence[models.SeriesBandRead]
+        self, experiment_id: models.ExperimentId, reads: Sequence[models.SeriesBandRead]
     ) -> list[list[models.SeriesBand]]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.fetch_series_bands(experiment_id, reads)
 
     def fetch_histograms(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         runs: Mapping[str, Set[int]],
         max_steps: int,
@@ -625,7 +640,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.fetch_histograms(experiment_id, runs=runs, max_steps=max_steps)
 
-    def summarize_histogram_keys(self, experiment_id: int) -> list[str]:
+    def summarize_histogram_keys(self, experiment_id: models.ExperimentId) -> list[str]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.summarize_histogram_keys(experiment_id)
 
@@ -634,7 +649,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return self._inner.log_hyperparams(hyperparams)
 
     def fetch_hyperparams(
-        self, experiment_id: int, *, run_ids: frozenset[int] | None
+        self, experiment_id: models.ExperimentId, *, run_ids: frozenset[int] | None
     ) -> Iterator[models.HyperParams]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.fetch_hyperparams(experiment_id, run_ids=run_ids)
@@ -653,11 +668,13 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self.require_runs_write({(context.run_id, context.experiment_id)})
         return self._inner.record_run_context(context)
 
-    def fetch_run_contexts(self, experiment_id: int, *, run_ids: frozenset[int]) -> list[models.RunContext]:
+    def fetch_run_contexts(
+        self, experiment_id: models.ExperimentId, *, run_ids: frozenset[int]
+    ) -> list[models.RunContext]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.fetch_run_contexts(experiment_id, run_ids=run_ids)
 
-    def has_run_contexts(self, experiment_id: int) -> bool:
+    def has_run_contexts(self, experiment_id: models.ExperimentId) -> bool:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.has_run_contexts(experiment_id)
 
@@ -683,7 +700,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     def fetch_artifacts(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         keys: frozenset[str] | None = None,
         key_prefixes: frozenset[str] = frozenset(),
@@ -696,26 +713,32 @@ class AuthorizingDataStore(models.DataStore[[]]):
         )
 
     def artifact_series(
-        self, experiment_id: int, *, run_id: int, key: str, after: tuple[int | None, int] | None, limit: int
+        self,
+        experiment_id: models.ExperimentId,
+        *,
+        run_id: int,
+        key: str,
+        after: tuple[int | None, int] | None,
+        limit: int,
     ) -> list[models.Artifact]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.artifact_series(experiment_id, run_id=run_id, key=key, after=after, limit=limit)
 
     def fetch_artifacts_at(
-        self, experiment_id: int, reads: Sequence[models.ArtifactRead]
+        self, experiment_id: models.ExperimentId, reads: Sequence[models.ArtifactRead]
     ) -> list[list[models.Artifact]]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.fetch_artifacts_at(experiment_id, reads)
 
     def artifact_steps(
-        self, experiment_id: int, *, keys: frozenset[str], run_ids: frozenset[int] | None
+        self, experiment_id: models.ExperimentId, *, keys: frozenset[str], run_ids: frozenset[int] | None
     ) -> dict[str, dict[int, list[int]]]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.artifact_steps(experiment_id, keys=keys, run_ids=run_ids)
 
     def artifact_ends(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         keys: frozenset[str] = frozenset(),
         key_prefixes: frozenset[str] = frozenset(),
@@ -725,12 +748,16 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return self._inner.artifact_ends(experiment_id, keys=keys, key_prefixes=key_prefixes, run_ids=run_ids)
 
     def artifact_family_marks(
-        self, experiment_id: int, key_prefixes: frozenset[str], *, run_ids: frozenset[int] | None
+        self,
+        experiment_id: models.ExperimentId,
+        key_prefixes: frozenset[str],
+        *,
+        run_ids: frozenset[int] | None,
     ) -> dict[str, list[FamilyMark]]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.artifact_family_marks(experiment_id, key_prefixes, run_ids=run_ids)
 
-    def summarize_artifact_keys(self, experiment_id: int) -> list[models.Artifact]:
+    def summarize_artifact_keys(self, experiment_id: models.ExperimentId) -> list[models.Artifact]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.summarize_artifact_keys(experiment_id)
 
@@ -741,7 +768,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         page_type: type[models.Page[Dataframe, Chart]],
         *,
         run_id: int | None = None,
-        experiment_id: int | None = None,
+        experiment_id: models.ExperimentId | None = None,
         project_id: int | None = None,
         new_page_type: type[models.NewPage[Dataframe, Chart]] | None = None,
     ) -> models.Page[Dataframe, Chart]:
@@ -789,7 +816,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return self._inner.create_view(page_type, view)
 
     def get_view[Dataframe, Chart](
-        self, page_type: type[models.Page[Dataframe, Chart]], view_id: int
+        self, page_type: type[models.Page[Dataframe, Chart]], view_id: models.ViewId
     ) -> models.Page[Dataframe, Chart] | None:
         """A view by id, if `self._actor` can see it: its owner, always; anyone else only if it's shared."""
         view = self._inner.get_view(page_type, view_id)
@@ -802,12 +829,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
         )
         return view if self._can(owner, ProjectRole.VIEWER) else None
 
-    def list_views(self, experiment_id: int, viewer_id: int) -> list[models.ViewSummary]:
+    def list_views(self, experiment_id: models.ExperimentId, viewer_id: int) -> list[models.ViewSummary]:
         self._require_self_or(viewer_id, Scope.ALL)
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.list_views(experiment_id, viewer_id)
 
-    def delete_view(self, view_id: int, owner_id: int) -> None:
+    def delete_view(self, view_id: models.ViewId, owner_id: int) -> None:
         self._require_self_or(owner_id, Scope.ALL)
         self._inner.delete_view(view_id, owner_id)
 
@@ -817,7 +844,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
     # the project if it is shared. Its runs are the one thing a shared one lets other people change: any editor of
     # the project may add and remove them, while its charts and settings stay its owner's (an edit forks a copy).
 
-    def _visible_comparison(self, page_id: int) -> models.Page[Any, Any]:
+    def _visible_comparison(self, page_id: models.ViewId) -> models.Page[Any, Any]:
         page = self.get_view(models.Page[Any, Any], page_id)
         if page is None or page.project_id is None:
             _forbid("there is no such comparison, or it is not yours to see")
@@ -827,7 +854,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         """The one rule of who changes a comparison's runs: its owner, or an editor of the project if it is shared."""
         return owner_id == self._actor.id or (shared and self._can(project_id, ProjectRole.EDITOR))
 
-    def _editable_comparison(self, page_id: int) -> models.Page[Any, Any]:
+    def _editable_comparison(self, page_id: models.ViewId) -> models.Page[Any, Any]:
         page = self._visible_comparison(page_id)
         if page.owner_id is None or not self._may_change_runs(
             page.owner_id, page.project_id, shared=page.shared
@@ -846,17 +873,17 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(comparison.project_id, ProjectRole.VIEWER)
         return self._inner.create_comparison(page_type, comparison, run_ids)
 
-    def comparison_runs(self, page_id: int) -> list[models.Run]:
+    def comparison_runs(self, page_id: models.ViewId) -> list[models.Run]:
         self._visible_comparison(page_id)
         return self._inner.comparison_runs(page_id)
 
-    def add_comparison_runs(self, page_id: int, run_ids: frozenset[int], *, added_by: int) -> int:
+    def add_comparison_runs(self, page_id: models.ViewId, run_ids: frozenset[int], *, added_by: int) -> int:
         if added_by != self._actor.id:
             _forbid("a run can only be added to a comparison as yourself")
         self._editable_comparison(page_id)
         return self._inner.add_comparison_runs(page_id, run_ids, added_by=added_by)
 
-    def remove_comparison_runs(self, page_id: int, run_ids: frozenset[int]) -> None:
+    def remove_comparison_runs(self, page_id: models.ViewId, run_ids: frozenset[int]) -> None:
         self._editable_comparison(page_id)
         self._inner.remove_comparison_runs(page_id, run_ids)
 
@@ -898,12 +925,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
             limit=limit,
         )
 
-    def comparison_summary(self, page_id: int) -> models.ComparisonSummary | None:
+    def comparison_summary(self, page_id: models.ViewId) -> models.ComparisonSummary | None:
         if self.get_view(models.Page[Any, Any], page_id) is None:
             return None
         return self._inner.comparison_summary(page_id)
 
-    def can_change_comparison_runs(self, page_id: int) -> bool:
+    def can_change_comparison_runs(self, page_id: models.ViewId) -> bool:
         page = self.get_view(models.Page[Any, Any], page_id)
         return (
             page is not None
@@ -918,7 +945,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(self._experiment_project(comment.experiment_id), ProjectRole.VIEWER)
         return self._inner.add_comment(comment)
 
-    def list_comments(self, experiment_id: int) -> list[models.Comment]:
+    def list_comments(self, experiment_id: models.ExperimentId) -> list[models.Comment]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.list_comments(experiment_id)
 
@@ -952,7 +979,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require_self_or(pinned_by, Scope.ALL)
         self._inner.unpin_runs(pinned_by, run_ids, color)
 
-    def run_experiments(self, run_ids: frozenset[int]) -> dict[int, int]:
+    def run_experiments(self, run_ids: frozenset[int]) -> dict[int, models.ExperimentId]:
         """Only the runs of experiments the actor can see: which experiment a run is of is not for anyone to ask."""
         found = self._inner.run_experiments(run_ids)
         return {
@@ -970,7 +997,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         }
 
     def pins_of(
-        self, experiment_id: int, *, run_ids: frozenset[int] | None
+        self, experiment_id: models.ExperimentId, *, run_ids: frozenset[int] | None
     ) -> dict[int, list[models.NamedPin]]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.pins_of(experiment_id, run_ids=run_ids)
@@ -981,7 +1008,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         *,
         colors: frozenset[models.PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
-        experiment_id: int | None = None,
+        experiment_id: models.ExperimentId | None = None,
         name_contains: str = "",
         limit: int,
     ) -> list[int]:
@@ -1005,7 +1032,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         *,
         colors: frozenset[models.PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
-        experiment_id: int | None = None,
+        experiment_id: models.ExperimentId | None = None,
         name_contains: str = "",
         limit: int = 25,
         offset: int = 0,
@@ -1034,7 +1061,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
     def _require_owner(self, project_id: int | None) -> None:
         self._require_scope_or_role(Scope.ALL, project_id, ProjectRole.OWNER)
 
-    def _run_projects(self, experiments: Mapping[int, int]) -> dict[int, set[int]]:
+    def _run_projects(self, experiments: Mapping[int, models.ExperimentId]) -> dict[int, set[int]]:
         """The project of each run (by the experiment each is of) that exists, with which of them are of it."""
         by_project: dict[int, set[int]] = {}
         for run_id, experiment_id in experiments.items():
@@ -1043,9 +1070,9 @@ class AuthorizingDataStore(models.DataStore[[]]):
                 by_project.setdefault(project_id, set()).add(run_id)
         return by_project
 
-    def _kept_among(self, experiments: Mapping[int, int]) -> frozenset[int]:
+    def _kept_among(self, experiments: Mapping[int, models.ExperimentId]) -> frozenset[int]:
         """Which of the runs (by the experiment each is of) are kept, an experiment at a time."""
-        by_experiment: dict[int, set[int]] = {}
+        by_experiment: dict[models.ExperimentId, set[int]] = {}
         for run_id, experiment_id in experiments.items():
             by_experiment.setdefault(experiment_id, set()).add(run_id)
         return frozenset().union(
@@ -1091,7 +1118,9 @@ class AuthorizingDataStore(models.DataStore[[]]):
             self._require_owner(project_id)
         self._inner.release_runs(run_ids, self._bound(actor))
 
-    def kept_runs(self, experiment_id: int, *, run_ids: frozenset[int] | None) -> frozenset[int]:
+    def kept_runs(
+        self, experiment_id: models.ExperimentId, *, run_ids: frozenset[int] | None
+    ) -> frozenset[int]:
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.kept_runs(experiment_id, run_ids=run_ids)
 
@@ -1144,7 +1173,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self,
         key: str,
         project_id: int,
-        experiment_id: int | None,
+        experiment_id: models.ExperimentId | None,
         value: dict[str, Any] | None,
         actor: models.User,
         *,
@@ -1205,7 +1234,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         require_scope(self._actor, Scope.PURGE)
         self._inner.purge_project(project_id, self._bound(actor), pace=pace)
 
-    def delete_experiment(self, experiment_id: int, actor: models.User) -> None:
+    def delete_experiment(self, experiment_id: models.ExperimentId, actor: models.User) -> None:
         """An experiment that holds a kept run is an owner's to delete, as the kept run is."""
         project_id = self._experiment_project(experiment_id)
         self._require_scope_or_role(Scope.EXPERIMENT_DELETE, project_id, ProjectRole.EDITOR)
@@ -1213,12 +1242,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
             self._require_owner(project_id)
         self._inner.delete_experiment(experiment_id, self._bound(actor))
 
-    def restore_experiment(self, experiment_id: int, actor: models.User) -> None:
+    def restore_experiment(self, experiment_id: models.ExperimentId, actor: models.User) -> None:
         require_scope(self._actor, Scope.RESTORE)
         self._inner.restore_experiment(experiment_id, self._bound(actor))
 
     def purge_experiment(
-        self, experiment_id: int, actor: models.User, *, pace: models.Pace | None = None
+        self, experiment_id: models.ExperimentId, actor: models.User, *, pace: models.Pace | None = None
     ) -> None:
         require_scope(self._actor, Scope.PURGE)
         self._inner.purge_experiment(experiment_id, self._bound(actor), pace=pace)
@@ -1230,7 +1259,9 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._inner.merge_projects(source_id, target_id, self._bound(actor))
         self._forget_projects()
 
-    def merge_experiments(self, source_id: int, target_id: int, actor: models.User) -> None:
+    def merge_experiments(
+        self, source_id: models.ExperimentId, target_id: models.ExperimentId, actor: models.User
+    ) -> None:
         """Whoever may delete the source, as it goes; no run is deleted, so a kept one needs no owner."""
         for experiment_id in (source_id, target_id):
             self._require_scope_or_role(

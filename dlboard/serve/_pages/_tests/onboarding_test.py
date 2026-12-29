@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from flask import Flask
 
+from dlboard import models
 from dlboard.serve._pages._onboarding import (
     first_experiment_snippet,
     first_project_snippet,
@@ -42,7 +43,7 @@ def _logger_call(snippet: str) -> tuple[str, tuple[Any, ...], dict[str, Any]]:
             ("DLBoardLogger", (), {"project_id": 4, "server_url": _SERVER}),
         ),
         (
-            lambda: first_run_snippet(4, 9),
+            lambda: first_run_snippet(4, models.ExperimentId(9)),
             ("DLBoardLogger", (), {"project_id": 4, "experiment_id": 9, "server_url": _SERVER}),
         ),
     ],

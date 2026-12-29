@@ -12,6 +12,7 @@ import pydantic
 import pytest
 import torch
 
+from dlboard import models
 from dlboard.client.artifacts.plotly import BINDINGS_MEMBER, MAX_DATA_VALUES, PlotlyData, PlotlyFigure, metric
 from dlboard.models import (
     PLOTLY_DATA_EXTENSION,
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
 
 
 def _written(artifact: PlotlyFigure | PlotlyData, tmp_path: Path) -> tuple[Any, Any]:
-    logged, target = artifact.to_artifact(tmp_path, run_id=1, experiment_id=2)
+    logged, target = artifact.to_artifact(tmp_path, run_id=1, experiment_id=models.ExperimentId(2))
     assert logged.fname == target.name
     assert (logged.run_id, logged.experiment_id) == (1, 2)
     return logged, json.loads(target.read_text())

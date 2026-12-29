@@ -148,7 +148,7 @@ def project_experiments(entity_id: int) -> Response:
     return page(*_paged(found.experiments, size, lambda e: _CreatedAfter(created_at=e.created_at, id=e.id)))
 
 
-def experiment_runs(entity_id: int) -> Response:
+def experiment_runs(entity_id: models.ExperimentId) -> Response:
     """An experiment's runs, newest first, sought from the `(created_at, id)` of the last run of the page before."""
     query = _Query.of_request()
     after, size = query.after(_CreatedAfter), query.size(MAX_RUNS)
@@ -163,12 +163,12 @@ def experiment_runs(entity_id: int) -> Response:
     return page(*_paged(list(runs), size, lambda run: _CreatedAfter(created_at=run.created_at, id=run.id)))
 
 
-def experiment_metric_keys(entity_id: int) -> Response:
+def experiment_metric_keys(entity_id: models.ExperimentId) -> Response:
     """The keys an experiment's runs logged metrics under, a page of them: found by hopping the index from key to key."""
     return page(*_key_page(get_data_store().summarize_metric_keys(entity_id), _Query.of_request()))
 
 
-def experiment_artifact_keys(entity_id: int) -> Response:
+def experiment_artifact_keys(entity_id: models.ExperimentId) -> Response:
     """The keys an experiment's runs logged artifacts under, a page of them."""
     keys = [artifact.key for artifact in get_data_store().summarize_artifact_keys(entity_id)]
     return page(*_key_page(keys, _Query.of_request()))

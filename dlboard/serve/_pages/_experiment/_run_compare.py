@@ -32,7 +32,7 @@ from dash.exceptions import PreventUpdate
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from dlboard._comma_separated import split_commas
-from dlboard.models import MetricReduction, Run
+from dlboard.models import ExperimentId, MetricReduction, Run
 from dlboard.serve import ClientsideScript, Icon, get_data_store, icon, series_swatch_class
 from dlboard.serve._component_ids import ButtonId, DivId, ModalId, StoreId, ValueId
 from dlboard.serve._grid import grid
@@ -290,7 +290,9 @@ def filtered_index(
     ]
 
 
-def comparison_columns(runs: list[Run], experiments: Mapping[int, str] | None = None) -> list[dict[str, Any]]:
+def comparison_columns(
+    runs: list[Run], experiments: Mapping[ExperimentId, str] | None = None
+) -> list[dict[str, Any]]:
     """
     Grid columns: the key and its kind, then one per run, highlighted where it departs from the baseline.
 
@@ -331,7 +333,7 @@ def compared_scope(
     picked = frozenset(run_ids)
     if page.experiment_id is not None:
         return {page.experiment_id: picked}
-    scope: dict[int, set[int]] = {}
+    scope: dict[ExperimentId, set[int]] = {}
     for run in store.comparison_runs(page.id):
         if run.id in picked:
             scope.setdefault(run.experiment_id, set()).add(run.id)
@@ -365,7 +367,7 @@ def load_compared(store: DataStore[...], scope: RunScope, run_ids: list[int]) ->
     return [by_id[run_id] for run_id in dict.fromkeys(run_ids) if run_id in by_id], described
 
 
-def run_experiment_names(store: DataStore[...], runs: list[Run]) -> Mapping[int, str]:
+def run_experiment_names(store: DataStore[...], runs: list[Run]) -> Mapping[ExperimentId, str]:
     """What each of `runs`' experiments is called in a run's name, once they are of more than one (`experiment_names`)."""
     return experiment_names(store, {run.experiment_id: frozenset[int]() for run in runs})
 
@@ -374,7 +376,7 @@ def _latest(
     store: DataStore[...], runs: list[Run], keys: frozenset[str] | None
 ) -> dict[int, dict[str, float]]:
     """The latest value of each of `keys` (every metric, if `None`) for each of `runs`: a read of each of their experiments."""
-    by_experiment: dict[int, set[int]] = {}
+    by_experiment: dict[ExperimentId, set[int]] = {}
     for run in runs:
         by_experiment.setdefault(run.experiment_id, set()).add(run.id)
     latest: dict[int, dict[str, float]] = {}
@@ -483,7 +485,7 @@ def compare_options(
     if page.experiment_id is not None:
         return run_options(store, page.experiment_id, search=search, keep=keep)
     members = store.comparison_runs(page.id)
-    scope: dict[int, set[int]] = {}
+    scope: dict[ExperimentId, set[int]] = {}
     for run in members:
         scope.setdefault(run.experiment_id, set()).add(run.id)
     names = experiment_names(store, {e: frozenset(ids) for e, ids in scope.items()})

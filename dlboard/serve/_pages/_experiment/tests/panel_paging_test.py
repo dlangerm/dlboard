@@ -8,7 +8,7 @@ import pytest
 
 from dlboard.conftest import find_all_props as _find_all_props
 from dlboard.conftest import find_props as _find_props
-from dlboard.models import MetricSlicing, NewRun
+from dlboard.models import ExperimentId, MetricSlicing, NewRun
 from dlboard.models._view import ChartInstance, PanelInstance
 from dlboard.plugins.charts.histogram import HistogramChart
 from dlboard.plugins.charts.line_chart import LineChart
@@ -33,7 +33,7 @@ FIVE_PER_PAGE = Paging(sizes=PageSizes(panels=5))
 
 def _render(  # noqa: PLR0913
     store: SQLLiteStore,
-    experiment_id: int,
+    experiment_id: ExperimentId,
     panels: list[PanelInstance[Any, Any]],
     paging: Paging,
     *,
@@ -64,20 +64,20 @@ def _numbered(count: int, tab: str = "") -> list[PanelInstance[Any, Any]]:
 
 @pytest.mark.parametrize(("page", "first", "last"), [(1, 0, 4), (2, 5, 9), (3, 10, 11), (99, 10, 11)])
 def test_only_the_requested_page_of_panels_is_rendered(
-    store: SQLLiteStore, experiment_id: int, page: int, first: int, last: int
+    store: SQLLiteStore, experiment_id: ExperimentId, page: int, first: int, last: int
 ) -> None:
     container = _render(store, experiment_id, _numbered(12), FIVE_PER_PAGE.with_panels(page=page))
 
     assert _shown(container) == [f"panel {i:02}" for i in range(first, last + 1)]
 
 
-def test_the_name_filter_is_applied_before_paging(store: SQLLiteStore, experiment_id: int) -> None:
+def test_the_name_filter_is_applied_before_paging(store: SQLLiteStore, experiment_id: ExperimentId) -> None:
     container = _render(store, experiment_id, _numbered(30), FIVE_PER_PAGE.with_panels(q="2 1"))
 
     assert _shown(container) == ["panel 12", "panel 21"]
 
 
-def test_only_the_active_tabs_panels_are_rendered(store: SQLLiteStore, experiment_id: int) -> None:
+def test_only_the_active_tabs_panels_are_rendered(store: SQLLiteStore, experiment_id: ExperimentId) -> None:
     panels = [*_numbered(2), *_numbered(2, tab="Images")]
 
     container = _render(store, experiment_id, panels, Paging(), active_tab="Images")
@@ -86,7 +86,7 @@ def test_only_the_active_tabs_panels_are_rendered(store: SQLLiteStore, experimen
     assert _find_props(container.children, panel_view.PANEL_ACCORDION.of("")) is None
 
 
-def test_the_emitted_paging_is_the_one_rendered(store: SQLLiteStore, experiment_id: int) -> None:
+def test_the_emitted_paging_is_the_one_rendered(store: SQLLiteStore, experiment_id: ExperimentId) -> None:
     container = _render(store, experiment_id, _numbered(12), FIVE_PER_PAGE.with_panels(page=99))
 
     carried = _find_props(container.children, ids.PANEL_PAGING_ID)
@@ -94,7 +94,9 @@ def test_the_emitted_paging_is_the_one_rendered(store: SQLLiteStore, experiment_
     assert Paging.model_validate_json(carried["data"]).panel_page == 3
 
 
-def test_a_chart_link_lands_on_the_page_of_panels_holding_it(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_chart_link_lands_on_the_page_of_panels_holding_it(
+    store: SQLLiteStore, experiment_id: ExperimentId
+) -> None:
     chart = ChartInstance[Any, Any](chart_type="line", parameters={"column": "loss", "x_axis": "step"})
     panels = [
         PanelInstance[Any, Any](name=f"panel {i:02}", charts=[chart] if i == 7 else []) for i in range(12)
@@ -125,7 +127,7 @@ SIX_CHARTS = Paging(sizes=PageSizes(charts=6))
     ("page", "expected"), [(1, range(6)), (2, range(6, 12)), (3, range(12, 14)), (99, range(12, 14))]
 )
 def test_only_the_requested_page_of_a_panels_charts_is_rendered_under_their_own_indexes(
-    store: SQLLiteStore, experiment_id: int, page: int, expected: range
+    store: SQLLiteStore, experiment_id: ExperimentId, page: int, expected: range
 ) -> None:
     panels = [PanelInstance[Any, Any](name="p", charts=_charts(14))]
     paging = SIX_CHARTS.with_charts("p", ChartPaging(page=page))
@@ -136,12 +138,12 @@ def test_only_the_requested_page_of_a_panels_charts_is_rendered_under_their_own_
 
 
 def test_a_panels_data_is_fetched_for_the_shown_charts_only(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fetched: list[frozenset[str] | None] = []
     fetch = store.fetch_metric_slices
 
-    def spy(experiment_id: int, slicing: MetricSlicing, **kwargs: Any) -> Any:  # noqa: ANN401
+    def spy(experiment_id: ExperimentId, slicing: MetricSlicing, **kwargs: Any) -> Any:  # noqa: ANN401
         fetched.append(kwargs["keys"])
         return fetch(experiment_id, slicing, **kwargs)
 
@@ -156,7 +158,9 @@ def test_a_panels_data_is_fetched_for_the_shown_charts_only(
     assert not keys & {"m0", "m5", "m12"}
 
 
-def test_the_chart_filter_matches_metric_names_before_paging(store: SQLLiteStore, experiment_id: int) -> None:
+def test_the_chart_filter_matches_metric_names_before_paging(
+    store: SQLLiteStore, experiment_id: ExperimentId
+) -> None:
     panels = [PanelInstance[Any, Any](name="p", charts=_charts(14))]
     paging = SIX_CHARTS.with_charts("p", ChartPaging(q="m1"))  # m1, m10 .. m13
 
@@ -170,7 +174,7 @@ def test_the_chart_filter_matches_metric_names_before_paging(store: SQLLiteStore
     [(0, "", "No charts yet"), (3, "nothing", "No charts match 'nothing'")],
 )
 def test_an_open_panel_showing_no_chart_says_whether_it_has_none_or_its_filter_matches_none(
-    store: SQLLiteStore, experiment_id: int, chart_count: int, query: str, says: str
+    store: SQLLiteStore, experiment_id: ExperimentId, chart_count: int, query: str, says: str
 ) -> None:
     panels = [PanelInstance[Any, Any](name="p", charts=_charts(chart_count))]
     paging = Paging().with_charts("p", ChartPaging(q=query))
@@ -181,7 +185,9 @@ def test_an_open_panel_showing_no_chart_says_whether_it_has_none_or_its_filter_m
     assert note["children"].startswith(says)
 
 
-def test_a_chart_link_lands_on_the_page_of_charts_holding_it(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_chart_link_lands_on_the_page_of_charts_holding_it(
+    store: SQLLiteStore, experiment_id: ExperimentId
+) -> None:
     charts = _charts(14)
     panels = [PanelInstance[Any, Any](name="p", charts=charts)]
 
@@ -194,7 +200,7 @@ def test_a_chart_link_lands_on_the_page_of_charts_holding_it(store: SQLLiteStore
 
 
 def test_the_page_size_choices_are_bare_numbers_in_the_footer_with_the_pager(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: ExperimentId
 ) -> None:
     container = _render(store, experiment_id, _numbered(12), Paging())
 
@@ -212,7 +218,7 @@ def test_the_page_size_choices_are_bare_numbers_in_the_footer_with_the_pager(
 )
 def test_a_page_size_choice_is_only_offered_once_something_is_big_enough_to_page(  # noqa: PLR0913
     store: SQLLiteStore,
-    experiment_id: int,
+    experiment_id: ExperimentId,
     panel_count: int,
     charts_per_panel: int,
     *,
@@ -235,7 +241,7 @@ def _panel_header_filter(container: html.Div, panel: str) -> dict[str, Any] | No
 
 
 def test_a_panel_with_enough_charts_has_its_chart_filter_in_its_header_and_its_pager_under_the_charts(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: ExperimentId
 ) -> None:
     panels = [PanelInstance[Any, Any](name="p", charts=_charts(14))]
     paging = SIX_CHARTS.with_charts("p", ChartPaging(q="m1"))
@@ -255,7 +261,7 @@ def test_a_panel_with_enough_charts_has_its_chart_filter_in_its_header_and_its_p
     ("chart_count", "query", "offered"), [(6, "", False), (7, "", True), (3, "m1", True)]
 )
 def test_a_panels_chart_filter_is_only_offered_when_there_are_charts_to_page_or_one_is_on(
-    store: SQLLiteStore, experiment_id: int, chart_count: int, query: str, *, offered: bool
+    store: SQLLiteStore, experiment_id: ExperimentId, chart_count: int, query: str, *, offered: bool
 ) -> None:
     panels = [PanelInstance[Any, Any](name="p", charts=_charts(chart_count))]
 
@@ -266,7 +272,7 @@ def test_a_panels_chart_filter_is_only_offered_when_there_are_charts_to_page_or_
 
 @pytest.mark.parametrize(("runs", "per_page"), [(0, 6), (1, 6), (2, 3), (3, 2), (4, 1), (9, 1)])
 def test_a_chart_drawing_a_plot_per_run_counts_each_against_the_charts_per_page(
-    store: SQLLiteStore, experiment_id: int, runs: int, per_page: int
+    store: SQLLiteStore, experiment_id: ExperimentId, runs: int, per_page: int
 ) -> None:
     for _ in range(runs):
         store.create_run(NewRun(experiment_id=experiment_id))

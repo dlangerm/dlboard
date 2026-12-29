@@ -15,6 +15,7 @@ from dlboard.serve._pages._experiment import _panel_view as panel_view
 from dlboard.serve._pages._experiment._paging import Paging
 
 if TYPE_CHECKING:
+    from dlboard.models import ExperimentId
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 LineChart.register(allow_override=True)
@@ -34,7 +35,7 @@ LineChart.register(allow_override=True)
 )
 def test_accordion_view_offers_auto_populate_only_for_an_empty_view(
     store: SQLLiteStore,
-    experiment_id: int,
+    experiment_id: ExperimentId,
     panels: list[PanelInstance[Any, Any]],
     *,
     auto_populate_offered: bool,
@@ -53,7 +54,7 @@ def test_accordion_view_offers_auto_populate_only_for_an_empty_view(
 
 
 def test_accordion_view_delete_panel_reachable_without_opening_a_panel(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: ExperimentId
 ) -> None:
     """The whole point: delete/rename/reorder must be usable without opening (fetching) the panel: its actions menu is."""
     page = store.get_or_create_page(page_model.BasicExperimentPage, experiment_id=experiment_id)

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from dlboard import models
 from dlboard.client.artifacts.file import File
 from dlboard.models import FILE_KIND_TAG, FileKind
 
@@ -22,7 +23,7 @@ def test_to_artifact_uploads_the_file_in_place_tagged_with_its_kind(tmp_path: Pa
 
     artifact, uploaded = File(
         key="checkpoints/epoch03", path=source, kind=kind, step=7, tags={"score": "0.9"}
-    ).to_artifact(scratch, run_id=1, experiment_id=2)
+    ).to_artifact(scratch, run_id=1, experiment_id=models.ExperimentId(2))
 
     assert uploaded == source
     assert artifact.fname == "epoch03.ckpt"

@@ -727,7 +727,7 @@ def test_a_window_of_pictures_draws_a_slider_over_every_step_and_says_which_step
 
 
 def test_a_slider_read_asks_the_store_for_the_experiments_of_the_window_and_for_nothing_per_run(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """It read each run by itself once, and so 20 queries more on every step of a default page (a comparison's reason)."""
     # `relative_path` reads Dash's process-global config, which only exists once some test has built a Dash app.
@@ -760,7 +760,7 @@ def test_a_slider_read_asks_the_store_for_the_experiments_of_the_window_and_for_
 
 
 def test_a_slider_read_gives_a_run_that_logs_less_often_the_picture_it_shows_with_its_overlay(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The window is of every run's steps: a run's own latest before it was left out, and it kept another step's picture."""
     monkeypatch.setattr(_artifact_download, "relative_path", str)

@@ -20,12 +20,12 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
     return request.param
 
 
-def _runs(store: SQLLiteStore, experiment_id: int, count: int) -> list[int]:
+def _runs(store: SQLLiteStore, experiment_id: models.ExperimentId, count: int) -> list[int]:
     return [store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(count)]
 
 
 def test_a_run_is_given_each_tag_once_whatever_its_case_or_spacing(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     first, second, untagged = _runs(store, experiment_id, 3)
 
@@ -39,7 +39,7 @@ def test_a_run_is_given_each_tag_once_whatever_its_case_or_spacing(
 
 
 def test_a_list_finds_the_runs_with_any_of_the_tags_it_is_filtered_to(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     baseline, ablation, other = _runs(store, experiment_id, 3)
     store.tag_runs(frozenset({baseline}), frozenset({"baseline"}), admin)
@@ -54,7 +54,7 @@ def test_a_list_finds_the_runs_with_any_of_the_tags_it_is_filtered_to(
 
 
 def test_a_projects_tags_are_listed_by_name_a_page_at_a_time(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     (run,) = _runs(store, experiment_id, 1)
     store.tag_runs(frozenset({run}), frozenset({"seed-1", "seed-2", "baseline"}), admin)
@@ -66,7 +66,7 @@ def test_a_projects_tags_are_listed_by_name_a_page_at_a_time(
 
 
 def test_untagging_takes_the_tag_off_those_runs_alone(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     first, second = _runs(store, experiment_id, 2)
     store.tag_runs(frozenset({first, second}), frozenset({"baseline"}), admin)
@@ -77,7 +77,7 @@ def test_untagging_takes_the_tag_off_those_runs_alone(
 
 
 def test_a_deleted_run_cannot_be_tagged_nor_the_runs_tagged_with_it(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     live, deleted = _runs(store, experiment_id, 2)
     store.delete_run(deleted, admin)
@@ -90,7 +90,7 @@ def test_a_deleted_run_cannot_be_tagged_nor_the_runs_tagged_with_it(
 
 
 def test_a_tag_on_a_run_says_who_put_it_there_and_when(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     (run,) = _runs(store, experiment_id, 1)
     before = pendulum.now(pendulum.UTC)

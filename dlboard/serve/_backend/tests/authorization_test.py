@@ -144,7 +144,7 @@ def _shared_chain(store: SQLLiteStore, role: ProjectRole | None) -> tuple[models
     return bob, (project, experiment, run)
 
 
-def _metric(experiment_id: int, run_id: int) -> models.LoggedMetrics:
+def _metric(experiment_id: models.ExperimentId, run_id: int) -> models.LoggedMetrics:
     return models.LoggedMetrics(
         metrics={"loss": 1.0},
         step=0,

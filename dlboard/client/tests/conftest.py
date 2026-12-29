@@ -43,7 +43,7 @@ class FakeAPI:
         return self.samplers[-1]
 
     def collect(
-        self, run_id: int, experiment_id: int, settings: ContextSettings
+        self, run_id: int, experiment_id: models.ExperimentId, settings: ContextSettings
     ) -> tuple[models.NewRunContext, Diff | None]:
         """Stands in for `_context.collect`: no git, no package listing, in a unit test."""
         del settings

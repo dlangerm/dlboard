@@ -16,7 +16,7 @@ import pandas as pd
 from dash.exceptions import PreventUpdate
 from pydantic import BaseModel
 
-from dlboard.models import EXPERIMENT_COLUMN, ArtifactRead, StepRange, steps_around
+from dlboard.models import EXPERIMENT_COLUMN, ArtifactRead, ExperimentId, StepRange, steps_around
 from dlboard.serve import ClientsideScript, build_artifacts_dataframe, get_data_store
 
 if typing.TYPE_CHECKING:
@@ -33,7 +33,7 @@ class LoadedSteps(BaseModel, frozen=True, extra="forbid"):
 
     first: int
     last: int
-    runs: dict[int, list[int]]
+    runs: dict[ExperimentId, list[int]]
     """The runs it draws, by the experiment each is of: a chart can draw the runs of several (a comparison), and a read is one's."""
 
 
@@ -66,20 +66,20 @@ def answer_window_ask[Loaded: LoadedSteps, Patch](
     return patch, window.model_dump(mode="json")
 
 
-def runs_by_experiment(df: pd.DataFrame) -> dict[int, list[int]] | None:
+def runs_by_experiment(df: pd.DataFrame) -> dict[ExperimentId, list[int]] | None:
     """The runs of `df` by their experiment, which a frame of a page's panel names beside each run; `None` if it does not."""
     if EXPERIMENT_COLUMN not in df.columns:
         return None
-    grouped: dict[int, list[int]] = {}
+    grouped: dict[ExperimentId, list[int]] = {}
     for run_id, experiment_id in df.drop_duplicates("run_id")[["run_id", EXPERIMENT_COLUMN]].itertuples(
         index=False
     ):
-        grouped.setdefault(int(experiment_id), []).append(int(run_id))
+        grouped.setdefault(ExperimentId(int(experiment_id)), []).append(int(run_id))
     return grouped
 
 
 def read_around(
-    store: DataStore[...], runs: dict[int, list[int]], window: ArtifactWindow, step: int
+    store: DataStore[...], runs: dict[ExperimentId, list[int]], window: ArtifactWindow, step: int
 ) -> tuple[pd.DataFrame, StepRange] | None:
     """
     `window`'s artifacts at about `window.steps` of the steps `window.key` logged, around `step`, rather than the first.

@@ -318,7 +318,7 @@ PAGE_SCOPE_FIELDS: tuple[PageScopeField, ...] = ("run_id", "experiment_id", "pro
 
 
 def _resolve_page_scope(
-    *, run_id: int | None, experiment_id: int | None, project_id: int | None
+    *, run_id: int | None, experiment_id: models.ExperimentId | None, project_id: int | None
 ) -> tuple[PageScopeField, int]:
     """
     Resolve the single scope (run, experiment, or project) a page belongs to.
@@ -584,13 +584,16 @@ def _at_a_step(table: sa.Table) -> list[sa.ColumnElement[bool]]:
     return [table.c.step.is_not(None)] if table.c.step.nullable else []
 
 
-def _live_runs(runs: sa.Table, experiment_id: int) -> list[sa.ColumnElement[bool]]:
+def _live_runs(runs: sa.Table, experiment_id: models.ExperimentId) -> list[sa.ColumnElement[bool]]:
     """What selects an experiment's runs that are not soft-deleted."""
     return [runs.c.experiment_id == experiment_id, runs.c.deleted_at.is_(None)]
 
 
 def _series(
-    table: sa.FromClause, experiment_id: int, key: sa.ColumnElement[str], run_id: sa.ColumnElement[int]
+    table: sa.FromClause,
+    experiment_id: models.ExperimentId,
+    key: sa.ColumnElement[str],
+    run_id: sa.ColumnElement[int],
 ) -> list[sa.ColumnElement[bool]]:
     """What selects one run's rows under `key` in a per-step `table`: a prefix of its `(experiment_id, key, run_id, step)` index."""
     return [table.c.experiment_id == experiment_id, table.c.key == key, table.c.run_id == run_id]
@@ -605,7 +608,7 @@ def _is_number(value: sa.ColumnElement[float | None]) -> sa.ColumnElement[bool]:
     return value <= math.inf
 
 
-def _distinct_keys(table: sa.Table, experiment_id: int) -> sa.CTE:
+def _distinct_keys(table: sa.Table, experiment_id: models.ExperimentId) -> sa.CTE:
     """
     Every key a per-step `table` holds for an experiment, ascending, found by one index probe per key.
 
@@ -624,7 +627,7 @@ def _distinct_keys(table: sa.Table, experiment_id: int) -> sa.CTE:
 
 def _keys_under(
     artifacts: sa.Table,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     keys: frozenset[str],
     key_prefixes: frozenset[str],
     dialect: sa.Dialect,
@@ -651,7 +654,7 @@ def _keys_under(
 
 def _under(
     artifacts: sa.Table,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     keys: frozenset[str],
     key_prefixes: frozenset[str],
     dialect: sa.Dialect,
@@ -738,7 +741,7 @@ def _grid_cells(first: int, last: int, grid: int) -> list[tuple[int, int]]:
         stride *= 2
 
 
-def _logged_keys(table: sa.Table, runs: sa.Table, experiment_id: int) -> sa.Subquery:
+def _logged_keys(table: sa.Table, runs: sa.Table, experiment_id: models.ExperimentId) -> sa.Subquery:
     """
     The keys a per-step `table` holds for a run of the experiment that is not soft-deleted, as a `key` column.
 
@@ -993,7 +996,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def _ensure_runs_not_deleted(
         self, run_ids: set[int], *, on: sa.Connection | None = None
-    ) -> dict[int, int]:
+    ) -> dict[int, models.ExperimentId]:
         """
         `_ensure_not_deleted` for many runs at once: one read, not one transaction a run (#436); the experiment of each.
 
@@ -1035,7 +1038,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def _touch(
         self,
-        experiment_ids: Collection[int],
+        experiment_ids: Collection[models.ExperimentId],
         change: _Touch,
         *,
         seen: Collection[int] = (),
@@ -1103,8 +1106,8 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         }
 
     def get_experiment_stats(
-        self, project_id: int, experiment_ids: Collection[int] | None = None
-    ) -> dict[int, models.ActivityStats]:
+        self, project_id: int, experiment_ids: Collection[models.ExperimentId] | None = None
+    ) -> dict[models.ExperimentId, models.ActivityStats]:
         """
         Each of a project's (non-deleted) experiments' activity, keyed by experiment id: of `experiment_ids`, if given.
 
@@ -1590,7 +1593,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             .limit(limit),
         )
 
-    def get_experiments_by_id(self, experiment_ids: Collection[int]) -> list[models.Experiment]:
+    def get_experiments_by_id(
+        self, experiment_ids: Collection[models.ExperimentId]
+    ) -> list[models.Experiment]:
         """The (non-deleted) experiments of `experiment_ids` that exist."""
         if not experiment_ids:
             return []
@@ -1654,7 +1659,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def get_runs(  # noqa: PLR0913 -- one keyword per filter of a run list
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         limit: int | None = 1000,
         offset: int = 0,
@@ -1696,7 +1701,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
 
     def _tagged(
-        self, runs: sa.Table, experiment_id: int, tags: frozenset[str]
+        self, runs: sa.Table, experiment_id: models.ExperimentId, tags: frozenset[str]
     ) -> list[sa.ColumnElement[bool]]:
         """
         What keeps the runs of the experiment with any of `tags` (normalized); nothing, for no tags.
@@ -1722,7 +1727,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def count_runs(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         before: tuple[datetime, int] | None = None,
         include_kept: bool = True,
@@ -1906,7 +1911,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def fetch_metrics(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         keys: frozenset[str] | None = None,
         run_ids: frozenset[int] | None,
@@ -1937,7 +1942,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def _metric_history(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         keys: frozenset[str] | None,
         run_ids: frozenset[int] | None,
     ) -> sa.Select[*tuple[Any, ...]]:
@@ -1961,7 +1966,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
 
     def _newest_runs(
-        self, experiment_id: int, keys: frozenset[str] | None, run_ids: frozenset[int] | None
+        self, experiment_id: models.ExperimentId, keys: frozenset[str] | None, run_ids: frozenset[int] | None
     ) -> Iterator[AnyRow | MetricRow]:
         """Every row of each live run's series of `keys`, but of those that `_past_the_limit` finds, which are only named."""
         keys = frozenset(self.summarize_metric_keys(experiment_id)) if keys is None else keys
@@ -1975,7 +1980,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def fetch_metric_slices(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         slicing: models.MetricSlicing,
         *,
         keys: frozenset[str] | None = None,
@@ -2014,7 +2019,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     def _past_the_limit(
         self,
         conn: sa.Connection,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         long: Mapping[tuple[int, str], tuple[int, int]],
         limit: int,
     ) -> set[tuple[int, str]]:
@@ -2069,7 +2074,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return {(run_id, key) for key, turn, run_id in in_turn if (key, turn) not in read}
 
     def _logged_again(
-        self, conn: sa.Connection, experiment_id: int, series: Collection[tuple[int, str]]
+        self, conn: sa.Connection, experiment_id: models.ExperimentId, series: Collection[tuple[int, str]]
     ) -> set[tuple[int, str]]:
         """The `series` (each a run and a key) with a step logged more than once, found by their index alone."""
         m = self._tables[models.UnderlyingMetricTableEntry]
@@ -2089,7 +2094,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     def _sliced(
         self,
         conn: sa.Connection,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         series: Set[tuple[int, str]],
         slices: Mapping[str, Slices],
         smoothings: Mapping[str, Sequence[float]],
@@ -2227,7 +2232,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     def _long_series(
         self,
         conn: sa.Connection,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         keys: frozenset[str],
         run_ids: frozenset[int] | None,
         *,
@@ -2275,7 +2280,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     def _short_series(
         self,
         conn: sa.Connection,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         keys: frozenset[str],
         run_ids: frozenset[int] | None,
         long: Collection[tuple[int, str]],
@@ -2325,7 +2330,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def _metric_ends(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         keys: frozenset[str] | None,
         run_ids: frozenset[int] | None,
         *,
@@ -2409,7 +2414,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return kept + [settled[pair] for pair in unsettled if pair in settled]
 
     def _settled_ends(
-        self, experiment_id: int, pairs: Sequence[tuple[int, str]], *, latest: bool
+        self, experiment_id: models.ExperimentId, pairs: Sequence[tuple[int, str]], *, latest: bool
     ) -> list[MetricRow]:
         """
         For each of `pairs` (a run and a key), its last (or first) row that is a number, by a probe through the index.
@@ -2458,7 +2463,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def _metric_summaries(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         keys: frozenset[str] | None,
         run_ids: frozenset[int] | None,
         summarize: Callable[[sa.ColumnElement[Any]], sa.ColumnElement[Any]],
@@ -2505,7 +2510,13 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return [MetricRow._make(row) for row in rows]
 
     def metric_series(
-        self, experiment_id: int, *, run_id: int, key: str, after: tuple[int, int] | None, limit: int
+        self,
+        experiment_id: models.ExperimentId,
+        *,
+        run_id: int,
+        key: str,
+        after: tuple[int, int] | None,
+        limit: int,
     ) -> list[models.UnderlyingMetricTableEntry]:
         """A page of one run's values under `key`, by `(step, id)`: sought by `(experiment_id, key, run_id, step)`."""
         table = self._tables[models.UnderlyingMetricTableEntry]
@@ -2515,7 +2526,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             page.where(*_after_step(table, after)).order_by(table.c.step, table.c.id).limit(limit),
         )
 
-    def _series(self, table: sa.Table, experiment_id: int, *, run_id: int, key: str) -> sa.Select[Any]:
+    def _series(
+        self, table: sa.Table, experiment_id: models.ExperimentId, *, run_id: int, key: str
+    ) -> sa.Select[Any]:
         """One series of a per-step table, unordered: one run's rows under one key, while the run is live."""
         runs = self._tables[models.Run]
         live = sa.exists(sa.select(runs.c.id).where(runs.c.id == run_id, runs.c.deleted_at.is_(None)))
@@ -2523,13 +2536,15 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             table.c.experiment_id == experiment_id, table.c.key == key, table.c.run_id == run_id, live
         )
 
-    def summarize_metric_keys(self, experiment_id: int) -> list[str]:
+    def summarize_metric_keys(self, experiment_id: models.ExperimentId) -> list[str]:
         """Every metric key logged in an experiment (non-deleted runs), sorted, without judging or fetching any."""
         m, r = self._tables[models.UnderlyingMetricTableEntry], self._tables[models.Run]
         keys = _logged_keys(m, r, experiment_id)
         return [key for (key,) in self._execute(sa.select(keys.c.key).order_by(keys.c.key))]
 
-    def summarize_metric_steps(self, experiment_id: int, keys: frozenset[str]) -> list[MetricKeySummary]:
+    def summarize_metric_steps(
+        self, experiment_id: models.ExperimentId, keys: frozenset[str]
+    ) -> list[MetricKeySummary]:
         """
         How many steps each of `keys` logged in a run, at most: the longest span of steps, judged on the newest runs.
 
@@ -2577,7 +2592,12 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 return self._tables[models.Artifact]
 
     def series_marks(
-        self, experiment_id: int, kind: SeriesKind, keys: frozenset[str], *, run_ids: frozenset[int] | None
+        self,
+        experiment_id: models.ExperimentId,
+        kind: SeriesKind,
+        keys: frozenset[str],
+        *,
+        run_ids: frozenset[int] | None,
     ) -> list[SeriesMark]:
         """How far each live run's series of each of `keys` has been written, by one probe of the index for each."""
         if not keys:
@@ -2601,7 +2621,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return [SeriesMark._make(row) for row in rows if row[2] is not None]
 
     def fetch_series_bands(
-        self, experiment_id: int, reads: Sequence[models.SeriesBandRead]
+        self, experiment_id: models.ExperimentId, reads: Sequence[models.SeriesBandRead]
     ) -> list[list[models.SeriesBand]]:
         """
         For each of `reads`, per live run and group, the spread of its keys' values over a grid of its steps.
@@ -2788,7 +2808,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return bands
 
     def _bands_left_out(
-        self, experiment_id: int, reads: Sequence[models.SeriesBandRead]
+        self, experiment_id: models.ExperimentId, reads: Sequence[models.SeriesBandRead]
     ) -> dict[tuple[int, int], int]:
         """The runs that `reads` of every value are not to read (`_past_the_limit`), by read and run: each one's first step."""
         asked = {
@@ -2814,7 +2834,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def fetch_histograms(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         runs: Mapping[str, Set[int]],
         max_steps: int,
@@ -2877,7 +2897,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             uncached=True,
         )
 
-    def summarize_histogram_keys(self, experiment_id: int) -> list[str]:
+    def summarize_histogram_keys(self, experiment_id: models.ExperimentId) -> list[str]:
         """Every histogram key logged in an experiment (non-deleted runs), sorted, without fetching any."""
         keys = _logged_keys(
             self._tables[models.UnderlyingHistogramTableEntry], self._tables[models.Run], experiment_id
@@ -2908,7 +2928,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return created
 
     def fetch_hyperparams(
-        self, experiment_id: int, *, run_ids: frozenset[int] | None
+        self, experiment_id: models.ExperimentId, *, run_ids: frozenset[int] | None
     ) -> Iterator[models.HyperParams]:
         """Every (non-deleted) run's hyperparameters for an experiment."""
         h, r = self._tables[models.HyperParams], self._tables[models.Run]
@@ -2936,7 +2956,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 return sql.construct(models.RunContext, existing)
             return sql.construct(models.RunContext, conn.execute(sql.insert(table, context)).mappings().one())
 
-    def fetch_run_contexts(self, experiment_id: int, *, run_ids: frozenset[int]) -> list[models.RunContext]:
+    def fetch_run_contexts(
+        self, experiment_id: models.ExperimentId, *, run_ids: frozenset[int]
+    ) -> list[models.RunContext]:
         """
         The recorded contexts of those of `run_ids` that are live runs of the experiment.
 
@@ -2953,7 +2975,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             )
         )
 
-    def has_run_contexts(self, experiment_id: int) -> bool:
+    def has_run_contexts(self, experiment_id: models.ExperimentId) -> bool:
         """Whether any live run of the experiment recorded a context: a probe of its first, not a read of them."""
         c, r = self._tables[models.RunContext], self._tables[models.Run]
         recorded = (
@@ -2968,7 +2990,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         page_type: type[models.Page[D, C]],
         *,
         run_id: int | None = None,
-        experiment_id: int | None = None,
+        experiment_id: models.ExperimentId | None = None,
         project_id: int | None = None,
         new_page_type: type[models.NewPage[D, C]] | None = None,
     ) -> models.Page[D, C]:
@@ -3036,7 +3058,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             self._add_members(conn, created.id, project_id, run_ids, added_by=comparison.owner_id)
         return created
 
-    def comparison_runs(self, page_id: int) -> list[models.Run]:
+    def comparison_runs(self, page_id: models.ViewId) -> list[models.Run]:
         """
         The members of a comparison that are still there, newest first.
 
@@ -3064,7 +3086,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             .order_by(runs.c.created_at.desc(), runs.c.id.desc()),
         )
 
-    def add_comparison_runs(self, page_id: int, run_ids: frozenset[int], *, added_by: int) -> int:
+    def add_comparison_runs(self, page_id: models.ViewId, run_ids: frozenset[int], *, added_by: int) -> int:
         """Add the runs of `run_ids` that belong to the comparison's project and are still there; how many were new."""
         pages = self._tables[models.Page]
         with self._begin() as conn:
@@ -3084,7 +3106,13 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             return self._add_members(conn, page_id, project_id, run_ids, added_by=added_by)
 
     def _add_members(
-        self, conn: sa.Connection, page_id: int, project_id: int, run_ids: frozenset[int], *, added_by: int
+        self,
+        conn: sa.Connection,
+        page_id: models.ViewId,
+        project_id: int,
+        run_ids: frozenset[int],
+        *,
+        added_by: int,
     ) -> int:
         """`add_comparison_runs` on `conn`, so that `create_comparison` can add a comparison's first members in its transaction."""
         members, runs, experiments = (
@@ -3128,7 +3156,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             )
         return len(new)
 
-    def remove_comparison_runs(self, page_id: int, run_ids: frozenset[int]) -> None:
+    def remove_comparison_runs(self, page_id: models.ViewId, run_ids: frozenset[int]) -> None:
         """Take `run_ids` out of a comparison."""
         members = self._tables[models.ComparisonRun]
         self._transaction(
@@ -3257,12 +3285,12 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         pages = self._tables[models.Page]
         return [sa.or_(pages.c.owner_id == viewer_id, pages.c.shared.is_(True))]
 
-    def comparison_summary(self, page_id: int) -> models.ComparisonSummary | None:
+    def comparison_summary(self, page_id: models.ViewId) -> models.ComparisonSummary | None:
         """One comparison as `list_comparisons` lists it, or `None` if there is no such comparison."""
         found = self._comparison_summaries([self._tables[models.Page].c.id == page_id], viewer_id=0)
         return next(iter(found), None)
 
-    def can_change_comparison_runs(self, page_id: int) -> bool:
+    def can_change_comparison_runs(self, page_id: models.ViewId) -> bool:
         """Whether a comparison's runs can be changed: here by anyone, for any comparison there is."""
         pages = self._tables[models.Page]
         return bool(
@@ -3273,7 +3301,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             )
         )
 
-    def get_view[D, C](self, page_type: type[models.Page[D, C]], view_id: int) -> models.Page[D, C] | None:
+    def get_view[D, C](
+        self, page_type: type[models.Page[D, C]], view_id: models.ViewId
+    ) -> models.Page[D, C] | None:
         """A named view by id, or `None` if there's no such view (a shared page's id doesn't count)."""
         pages = self._tables[models.Page]
         rows = self._fetch(
@@ -3281,7 +3311,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         return next(iter(rows), None)
 
-    def list_views(self, experiment_id: int, viewer_id: int) -> list[models.ViewSummary]:
+    def list_views(self, experiment_id: models.ExperimentId, viewer_id: int) -> list[models.ViewSummary]:
         """`viewer_id`'s own views of an experiment's page, plus anyone else's shared ones, by name."""
         pages = self._tables[models.Page]
         rows = self._execute(
@@ -3294,7 +3324,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         return [models.ViewSummary(id=view_id, name=name) for view_id, name in rows]
 
-    def delete_view(self, view_id: int, owner_id: int) -> None:
+    def delete_view(self, view_id: models.ViewId, owner_id: int) -> None:
         """Delete one of `owner_id`'s views; anyone else's (or the shared page) is left alone."""
         pages = self._tables[models.Page]
         self._execute(sa.delete(pages).where(pages.c.id == view_id, pages.c.owner_id == owner_id))
@@ -3306,7 +3336,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         self._touch({comment.experiment_id}, _Touch.NOTES)
         return created
 
-    def list_comments(self, experiment_id: int) -> list[models.Comment]:
+    def list_comments(self, experiment_id: models.ExperimentId) -> list[models.Comment]:
         """An experiment's notes, oldest first."""
         comments = self._tables[models.Comment]
         return self._fetch(
@@ -3366,7 +3396,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         self._touch(set(self.run_experiments(run_ids).values()), _Touch.VIEW)
 
-    def run_experiments(self, run_ids: frozenset[int]) -> dict[int, int]:
+    def run_experiments(self, run_ids: frozenset[int]) -> dict[int, models.ExperimentId]:
         """The experiment each of `run_ids` is of, whether or not it is deleted; a run that does not exist is left out."""
         runs = self._tables[models.Run]
         return {
@@ -3408,7 +3438,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             ]
 
     def pins_of(
-        self, experiment_id: int, *, run_ids: frozenset[int] | None
+        self, experiment_id: models.ExperimentId, *, run_ids: frozenset[int] | None
     ) -> dict[int, list[models.NamedPin]]:
         """The pins on an experiment's (non-deleted) runs, by run, oldest first: only `run_ids`' if given."""
         pins, runs, users = (self._tables[m] for m in (models.RunPin, models.Run, models.User))
@@ -3433,7 +3463,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         project_id: int,
         colors: frozenset[models.PinColor] | None,
         pinned_by: frozenset[int] | None,
-        experiment_id: int | None,
+        experiment_id: models.ExperimentId | None,
         name_contains: str,
     ) -> tuple[sa.Join, list[sa.ColumnElement[bool]]]:
         """
@@ -3468,7 +3498,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         project_id: int,
         colors: frozenset[models.PinColor] | None,
         pinned_by: frozenset[int] | None,
-        experiment_id: int | None,
+        experiment_id: models.ExperimentId | None,
         name_contains: str,
         limit: int,
         offset: int,
@@ -3499,7 +3529,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         *,
         colors: frozenset[models.PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
-        experiment_id: int | None = None,
+        experiment_id: models.ExperimentId | None = None,
         name_contains: str = "",
         limit: int = 25,
         offset: int = 0,
@@ -3561,7 +3591,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         *,
         colors: frozenset[models.PinColor] | None = None,
         pinned_by: frozenset[int] | None = None,
-        experiment_id: int | None = None,
+        experiment_id: models.ExperimentId | None = None,
         name_contains: str = "",
         limit: int,
     ) -> list[int]:
@@ -3687,7 +3717,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         self._touch(set(self.run_experiments(run_ids).values()), _Touch.VIEW)
 
-    def kept_runs(self, experiment_id: int, *, run_ids: frozenset[int] | None) -> frozenset[int]:
+    def kept_runs(
+        self, experiment_id: models.ExperimentId, *, run_ids: frozenset[int] | None
+    ) -> frozenset[int]:
         """Which of an experiment's (non-deleted) runs are kept, of `run_ids` if given: found by `idx_Run_kept`."""
         runs = self._tables[models.Run]
         return frozenset(
@@ -3746,7 +3778,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         self,
         key: str,
         project_id: int,
-        experiment_id: int | None,
+        experiment_id: models.ExperimentId | None,
         value: dict[str, Any] | None,
         actor: models.User,
         *,
@@ -3911,7 +3943,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def fetch_artifacts(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         keys: frozenset[str] | None = None,
         key_prefixes: frozenset[str] = frozenset(),
@@ -3954,7 +3986,13 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
 
     def artifact_series(
-        self, experiment_id: int, *, run_id: int, key: str, after: tuple[int | None, int] | None, limit: int
+        self,
+        experiment_id: models.ExperimentId,
+        *,
+        run_id: int,
+        key: str,
+        after: tuple[int | None, int] | None,
+        limit: int,
     ) -> list[models.Artifact]:
         """
         A page of one run's artifacts under `key`: those logged at a step by `(step, id)`, then those logged at none by id.
@@ -3993,7 +4031,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
 
     def fetch_artifacts_at(
-        self, experiment_id: int, reads: Sequence[models.ArtifactRead]
+        self, experiment_id: models.ExperimentId, reads: Sequence[models.ArtifactRead]
     ) -> list[list[models.Artifact]]:
         """
         For each of `reads`, the (non-deleted) artifacts under its keys and prefixes at the steps it names of each run.
@@ -4071,7 +4109,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return found
 
     def artifact_steps(
-        self, experiment_id: int, *, keys: frozenset[str], run_ids: frozenset[int] | None
+        self, experiment_id: models.ExperimentId, *, keys: frozenset[str], run_ids: frozenset[int] | None
     ) -> dict[str, dict[int, list[int]]]:
         """The steps each run logged a (non-deleted) artifact at under each of `keys`, in order: none of their metadata."""
         logged: dict[str, dict[int, list[int]]] = {key: {} for key in keys}
@@ -4096,7 +4134,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def artifact_ends(
         self,
-        experiment_id: int,
+        experiment_id: models.ExperimentId,
         *,
         keys: frozenset[str] = frozenset(),
         key_prefixes: frozenset[str] = frozenset(),
@@ -4129,7 +4167,11 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         }
 
     def artifact_family_marks(
-        self, experiment_id: int, key_prefixes: frozenset[str], *, run_ids: frozenset[int] | None
+        self,
+        experiment_id: models.ExperimentId,
+        key_prefixes: frozenset[str],
+        *,
+        run_ids: frozenset[int] | None,
     ) -> dict[str, list[FamilyMark]]:
         """
         What each live run logged under each prefix: how many, and the highest id.
@@ -4170,7 +4212,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             marks[prefix].append(FamilyMark._make(mark))
         return marks
 
-    def summarize_artifact_keys(self, experiment_id: int) -> list[models.Artifact]:
+    def summarize_artifact_keys(self, experiment_id: models.ExperimentId) -> list[models.Artifact]:
         """An experiment's latest (non-deleted) artifact under each key, sorted by key -- not every artifact logged under it."""
         a = self._tables[models.Artifact]
         keys = _distinct_keys(a, experiment_id)
@@ -4475,7 +4517,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         """Permanently delete an already soft-deleted project and everything under it, in chunks (`_drain_big_tables`)."""
         self._purge(models.Project, project_id, actor, entity_type=models.EntityType.PROJECT, pace=pace)
 
-    def delete_experiment(self, experiment_id: int, actor: models.User) -> None:
+    def delete_experiment(self, experiment_id: models.ExperimentId, actor: models.User) -> None:
         """Soft-delete an experiment and cascade to its runs and artifacts. Requires `Scope.EXPERIMENT_DELETE`."""
         self._mark_deleted(
             models.Experiment,
@@ -4485,7 +4527,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             action=models.AuditAction.SOFT_DELETE,
         )
 
-    def restore_experiment(self, experiment_id: int, actor: models.User) -> None:
+    def restore_experiment(self, experiment_id: models.ExperimentId, actor: models.User) -> None:
         """Restore a soft-deleted experiment and every run/artifact deleted with it. Requires `Scope.RESTORE`."""
         self._mark_deleted(
             models.Experiment,
@@ -4496,7 +4538,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
 
     def purge_experiment(
-        self, experiment_id: int, actor: models.User, *, pace: models.Pace | None = None
+        self, experiment_id: models.ExperimentId, actor: models.User, *, pace: models.Pace | None = None
     ) -> None:
         """Permanently delete an already soft-deleted experiment and everything under it, in chunks."""
         self._purge(
@@ -4518,7 +4560,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         with self._begin() as conn:
             self._lock_for_merge(conn, models.Project, source_id, target_id)
             # The target's experiment a name finds is its first (as `get_or_create_experiment` finds it).
-            named: dict[str, int] = {}
+            named: dict[str, models.ExperimentId] = {}
             for experiment_id, name in conn.execute(
                 sa.select(experiments.c.id, experiments.c.name)
                 .where(experiments.c.project_id == target_id, live)
@@ -4549,7 +4591,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             )
         self._touch_merged({target for _, target in clashes})
 
-    def merge_experiments(self, source_id: int, target_id: int, actor: models.User) -> None:
+    def merge_experiments(
+        self, source_id: models.ExperimentId, target_id: models.ExperimentId, actor: models.User
+    ) -> None:
         """See `DataStore.merge_experiments`."""
         experiments = self._tables[models.Experiment]
         with self._begin() as conn:
@@ -4702,7 +4746,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             )
         )
 
-    def _touch_merged(self, experiment_ids: set[int]) -> None:
+    def _touch_merged(self, experiment_ids: set[models.ExperimentId]) -> None:
         """Tell the live pages of the experiments merged into that their runs and notes changed."""
         self._touch(experiment_ids, _Touch.ACTIVITY)
         self._touch(experiment_ids, _Touch.NOTES)

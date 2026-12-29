@@ -69,18 +69,20 @@ def test_build_hparam_rows_merges_hparams_and_latest_metrics() -> None:
             id=1,
             run_id=1,
             experiment_id=1,
-            raw_hparams=NewHyperParams.from_raw(1, 1, {"lr": 0.1}).raw_hparams,
+            raw_hparams=NewHyperParams.from_raw(1, models.ExperimentId(1), {"lr": 0.1}).raw_hparams,
         ),
         2: HyperParams(
             id=2,
             run_id=2,
             experiment_id=1,
-            raw_hparams=NewHyperParams.from_raw(2, 1, {"lr": 0.2}).raw_hparams,
+            raw_hparams=NewHyperParams.from_raw(2, models.ExperimentId(1), {"lr": 0.2}).raw_hparams,
         ),
     }
     latest_metrics = {1: {"loss": 0.5}}
 
-    rows = run_table._build_hparam_rows(1, _listed(runs), hparams_by_run, latest_metrics, {})
+    rows = run_table._build_hparam_rows(
+        models.ExperimentId(1), _listed(runs), hparams_by_run, latest_metrics, {}
+    )
 
     assert rows == [
         {"run_id": 1, "run_name": "Run 1", **_fields(1), "lr": 0.1, "loss": 0.5},
@@ -92,7 +94,9 @@ def test_build_hparam_rows_includes_runs_with_no_logged_hyperparameters() -> Non
     """A run that hasn't called `log_hyperparams` yet must still show up, not disappear."""
     runs = [_run(1, name="baseline"), _run(2)]
 
-    rows = run_table._build_hparam_rows(1, _listed(runs), hparams_by_run={}, latest_metrics={}, pins={})
+    rows = run_table._build_hparam_rows(
+        models.ExperimentId(1), _listed(runs), hparams_by_run={}, latest_metrics={}, pins={}
+    )
 
     assert rows == [
         {"run_id": 1, "run_name": "baseline", **_fields(1)},
@@ -100,7 +104,9 @@ def test_build_hparam_rows_includes_runs_with_no_logged_hyperparameters() -> Non
     ]
 
 
-def _log_a_metric(store: SQLLiteStore, experiment_id: int, run_id: int, key: str, step: int = 0) -> None:
+def _log_a_metric(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int, key: str, step: int = 0
+) -> None:
     store.log_metrics(
         [
             models.LoggedMetrics(
@@ -111,7 +117,7 @@ def _log_a_metric(store: SQLLiteStore, experiment_id: int, run_id: int, key: str
 
 
 def test_load_hparam_view_data_shows_each_selected_metrics_latest_value(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """Used to read only the run's highest-step row, blanking any metric not logged at that exact step."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -134,7 +140,7 @@ def test_load_hparam_view_data_shows_each_selected_metrics_latest_value(
 
 
 def test_load_hparam_view_data_reports_available_metric_keys_without_fetching_values(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """`metric_keys` (for the Columns picker) must come from the cheap key listing, not a full
     fetch -- rows stay metric-free until a column is actually selected."""
@@ -165,7 +171,7 @@ def test_load_hparam_view_data_reports_available_metric_keys_without_fetching_va
 )
 def test_the_columns_picker_offers_the_newest_runs_keys_and_keeps_an_older_one_it_shows(
     store: SQLLiteStore,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     monkeypatch: pytest.MonkeyPatch,
     selected: list[str],
     offered: list[str],
@@ -217,7 +223,9 @@ def test_build_hparam_rows_shows_how_a_run_ended_and_how_long_it_took(
     ended_at = None if ran_for_s is None else _TS.add(seconds=ran_for_s)
     run = _run(1).model_copy(update={"status": status, "ended_at": ended_at})
 
-    (row,) = run_table._build_hparam_rows(1, _listed([run]), hparams_by_run={}, latest_metrics={}, pins={})
+    (row,) = run_table._build_hparam_rows(
+        models.ExperimentId(1), _listed([run]), hparams_by_run={}, latest_metrics={}, pins={}
+    )
 
     assert (row["_status"], row["_duration_s"], row["_status_mark"], row["_status_detail"]) == expected
 
@@ -230,7 +238,7 @@ def test_the_runs_table_redraws_when_a_run_finishes() -> None:
     )
 
     def signature(run: Run) -> str:
-        return run_table._render_signature(1, _listed([run]), [], {})
+        return run_table._render_signature(models.ExperimentId(1), _listed([run]), [], {})
 
     assert signature(running) != signature(finished)
     assert signature(finished) == signature(finished.model_copy())
@@ -253,7 +261,11 @@ def test_a_row_is_drawn_when_the_charts_draw_it_and_focused_when_the_page_is_ope
     runs = [_run(1), _run(2), _run(3)]
 
     rows = run_table._build_hparam_rows(
-        1, _listed(runs, shown=frozenset({2}), focus=2), hparams_by_run={}, latest_metrics={}, pins={}
+        models.ExperimentId(1),
+        _listed(runs, shown=frozenset({2}), focus=2),
+        hparams_by_run={},
+        latest_metrics={},
+        pins={},
     )
 
     assert [(row["_drawn"], row["_focused"]) for row in rows] == [
@@ -266,10 +278,20 @@ def test_a_row_is_drawn_when_the_charts_draw_it_and_focused_when_the_page_is_ope
 def test_the_runs_table_redraws_when_the_page_is_opened_on_a_run_or_a_view() -> None:
     """A link to a run stays in the view the page is of, and the run it links to is part of what the table is drawn from."""
     runs = [_run(1)]
-    plain = run_table._render_signature(1, _listed(runs), [], {})
+    plain = run_table._render_signature(models.ExperimentId(1), _listed(runs), [], {})
 
-    assert run_table._render_signature(1, _listed(runs, shown=frozenset({1}), focus=1), [], {}) != plain
-    assert run_table._render_signature(1, _listed(runs)._replace(view_id=7), [], {}) != plain
+    assert (
+        run_table._render_signature(
+            models.ExperimentId(1), _listed(runs, shown=frozenset({1}), focus=1), [], {}
+        )
+        != plain
+    )
+    assert (
+        run_table._render_signature(
+            models.ExperimentId(1), _listed(runs)._replace(view_id=models.ViewId(7)), [], {}
+        )
+        != plain
+    )
 
 
 def test_drawing_changes_exactly_the_rows_whose_eye_changed_and_clears_a_focus() -> None:
@@ -285,7 +307,7 @@ def test_a_pinned_runs_row_carries_the_colours_it_is_pinned_in() -> None:
     pins = {2: [PinCell(color=PinColor.RED, css="red", who=["alice"], mine=False)]}
 
     rows = run_table._build_hparam_rows(
-        1, _listed([_run(1), _run(2)]), hparams_by_run={}, latest_metrics={}, pins=pins
+        models.ExperimentId(1), _listed([_run(1), _run(2)]), hparams_by_run={}, latest_metrics={}, pins=pins
     )
 
     assert [[pin["color"] for pin in row["_pins"]] for row in rows] == [[], ["red"]]
@@ -295,9 +317,9 @@ def test_the_runs_table_finds_a_pin_someone_else_made_in_its_signature() -> None
     runs = [_run(1), _run(2)]
     pinned = {2: [PinCell(color=PinColor.RED, css="red", who=["bob"], mine=False)]}
 
-    plain = run_table._render_signature(1, _listed(runs), [], {})
+    plain = run_table._render_signature(models.ExperimentId(1), _listed(runs), [], {})
 
-    assert run_table._render_signature(1, _listed(runs), [], pinned) != plain
+    assert run_table._render_signature(models.ExperimentId(1), _listed(runs), [], pinned) != plain
 
 
 def test_the_grid_is_drawn_again_only_for_a_change_of_its_columns_not_of_its_runs() -> None:
@@ -309,7 +331,7 @@ def test_the_grid_is_drawn_again_only_for_a_change_of_its_columns_not_of_its_run
     more_rows: list[dict[str, object]] = [*rows, {"run_id": 4, "lr": 0.4}]
 
     def structure(rows: list[dict[str, object]], *, selected: list[str], hparams: list[str]) -> str:
-        return run_table._structure_signature(1, selected, hparams, ["loss"], rows)
+        return run_table._structure_signature(models.ExperimentId(1), selected, hparams, ["loss"], rows)
 
     drawn = structure(rows, selected=["lr"], hparams=["lr"])
 
@@ -332,7 +354,9 @@ def test_a_run_given_up_as_lost_says_its_process_likely_died() -> None:
         }
     )
 
-    (row,) = run_table._build_hparam_rows(1, _listed([run]), hparams_by_run={}, latest_metrics={}, pins={})
+    (row,) = run_table._build_hparam_rows(
+        models.ExperimentId(1), _listed([run]), hparams_by_run={}, latest_metrics={}, pins={}
+    )
 
     assert (row["_status_mark"], row["_status_detail"]) == (
         "?",

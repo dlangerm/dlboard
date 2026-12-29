@@ -186,7 +186,7 @@ class PlotlyFigure(pydantic.BaseModel, frozen=True, extra="forbid"):
         return cls(key=key, data=_encoded(raw), step=step, tags={**(tags or {}), **metrics})
 
     def to_artifact(
-        self, local_temp: Path, run_id: int, experiment_id: int
+        self, local_temp: Path, run_id: int, experiment_id: models.ExperimentId
     ) -> tuple[models.NewArtifact, Path]:
         """Convert this artifact."""
         target = local_temp / f"{uuid.uuid4()}{models.PLOTLY_FIGURE_EXTENSION}"
@@ -245,7 +245,7 @@ class PlotlyData(pydantic.BaseModel, frozen=True, extra="forbid"):
         return models.plotly_data_key(self.template)
 
     def to_artifact(
-        self, local_temp: Path, run_id: int, experiment_id: int
+        self, local_temp: Path, run_id: int, experiment_id: models.ExperimentId
     ) -> tuple[models.NewArtifact, Path]:
         """Convert this artifact."""
         target = local_temp / f"{uuid.uuid4()}{models.PLOTLY_DATA_EXTENSION}"

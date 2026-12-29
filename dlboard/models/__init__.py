@@ -89,6 +89,7 @@ from dlboard.models._histogram import (
     max_histogram_buckets,
 )
 from dlboard.models._hparams import FlatHparamDict, HyperParams, NewHyperParams, ValidJsonTypes
+from dlboard.models._ids import ExperimentId, ViewId
 from dlboard.models._key_patterns import KeyPatterns, family_template, literal_prefix
 from dlboard.models._metric import (
     DEFAULT_SLICES,
@@ -262,6 +263,7 @@ __all__ = [
     "EntityGoneError",
     "EntityType",
     "Experiment",
+    "ExperimentId",
     "ExperimentList",
     "ExperimentSource",
     "FileKind",
@@ -366,6 +368,7 @@ __all__ = [
     "User",
     "UsernameTakenError",
     "ValidJsonTypes",
+    "ViewId",
     "ViewSummary",
     "ViewerState",
     "WindowAt",

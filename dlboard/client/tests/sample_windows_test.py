@@ -24,6 +24,7 @@ from hypothesis import strategies as st
 from pydantic import TypeAdapter
 from typing_extensions import override
 
+from dlboard import models
 from dlboard._telemetry.system import SystemMetricsSettings
 from dlboard.client import _sample_windows, run
 from dlboard.client._sample_windows import (
@@ -46,7 +47,7 @@ _DEPTH = "system/dlboard.metrics.queue_depth"
 
 
 def _window(window_s: float = 60.0) -> SampleWindow:
-    return SampleWindow(window_s, experiment_id=2, run_id=99)
+    return SampleWindow(window_s, experiment_id=models.ExperimentId(2), run_id=99)
 
 
 def _sample(at: float, value: float = 1.0, step: int = 0) -> Samples:

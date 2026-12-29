@@ -7,7 +7,7 @@ from typing import Any, Self
 from pydantic import BaseModel, TypeAdapter, model_validator
 
 from dlboard._compat import StrEnum
-from dlboard.models import PinColor, TagName
+from dlboard.models import PinColor, TagName, ViewId
 
 
 class RunAction(StrEnum):
@@ -50,7 +50,7 @@ class RunActionRequest(BaseModel, frozen=True, extra="forbid"):
     run_ids: frozenset[int]
     color: PinColor | None = None
     """The colour of the pin an action pins, unpins or compares the pinned runs of."""
-    comparison_id: int | None = None
+    comparison_id: ViewId | None = None
     """The comparison `COMPARE_ADD` adds the runs to: only that action takes one."""
     tag: TagName | None = None
     """The tag `TAG` and `UNTAG` put on or take off the runs: only those actions take one."""

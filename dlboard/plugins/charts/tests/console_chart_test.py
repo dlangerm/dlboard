@@ -96,7 +96,7 @@ def test_only_the_console_key_is_charted_as_a_console() -> None:
     assert not ConsoleChart.can_display_artifact(artifact("notes.txt"))
 
 
-def _chunks(store: SQLLiteStore, experiment_id: int, steps: list[int]) -> models.Run:
+def _chunks(store: SQLLiteStore, experiment_id: models.ExperimentId, steps: list[int]) -> models.Run:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.log_artifact_refs(
         models.Artifact(
@@ -114,7 +114,7 @@ def _chunks(store: SQLLiteStore, experiment_id: int, steps: list[int]) -> models
 
 @pytest.mark.usefixtures("_plain_artifact_urls")
 def test_the_pager_goes_a_chunk_at_a_time_skipping_one_lost_or_to_either_end(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = _chunks(store, experiment_id, [0, 1, 3, 4, 6])
     # As the panel read it, before chunk 6 was logged.

@@ -58,7 +58,9 @@ SeriesBandChart.register(allow_override=True)
 _TS = pendulum.datetime(2026, 1, 1, tz="UTC")
 
 
-def _frame(store: SQLLiteStore, experiment_id: int, panel: PanelInstance[Any, Any]) -> pd.DataFrame:
+def _frame(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, panel: PanelInstance[Any, Any]
+) -> pd.DataFrame:
     """The frame the panel's one chart is drawn from, of every run."""
     (chart,) = panel.charts
     return panel_data.fetch_panel_data(store, experiment_id, panel, run_ids=None).for_chart(chart)
@@ -75,7 +77,7 @@ def _hparams(hparam_id: int, run_id: int, **values: ValidJsonTypes) -> HyperPara
         id=hparam_id,
         run_id=run_id,
         experiment_id=1,
-        raw_hparams=NewHyperParams.from_raw(run_id, 1, values).raw_hparams,
+        raw_hparams=NewHyperParams.from_raw(run_id, models.ExperimentId(1), values).raw_hparams,
     )
 
 
@@ -194,7 +196,7 @@ def _histogram_hint_chart() -> Iterator[None]:
 
 @pytest.mark.usefixtures("_histogram_hint_chart")
 def test_a_panel_fetches_only_the_histograms_its_charts_show_thinned_to_the_cap(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DLBOARD_MAX_HISTOGRAM_STEPS", "4")
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -282,7 +284,9 @@ def test_build_artifacts_dataframe_carries_each_artifacts_file_name() -> None:
     assert df[artifact_fname_column("img")].iloc[0] == "a.png"
 
 
-def _log_a_metric(store: SQLLiteStore, experiment_id: int, run_id: int, key: str, step: int = 0) -> None:
+def _log_a_metric(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int, key: str, step: int = 0
+) -> None:
     store.log_metrics(
         [
             models.LoggedMetrics(
@@ -293,7 +297,9 @@ def _log_a_metric(store: SQLLiteStore, experiment_id: int, run_id: int, key: str
 
 
 @pytest.mark.usefixtures("_plain_artifact_urls")
-def test_a_metric_and_an_artifact_sharing_a_key_both_render(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_metric_and_an_artifact_sharing_a_key_both_render(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     """They used to be outer-merged into `img_x`/`img_y`, so a chart of either `img` raised `KeyError`."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     _log_a_metric(store, experiment_id, run.id, "img")
@@ -322,7 +328,7 @@ def test_a_metric_and_an_artifact_sharing_a_key_both_render(store: SQLLiteStore,
 
 @pytest.mark.usefixtures("_plain_artifact_urls")
 def test_an_image_chart_is_handed_every_step_but_a_window_of_pictures_and_a_chart_beside_it_every_one(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """A picture logged every step was read, pivoted and sent for every step of every run: now a window of them (#364)."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -360,7 +366,7 @@ def test_an_image_chart_is_handed_every_step_but_a_window_of_pictures_and_a_char
 
 @pytest.mark.usefixtures("_plain_artifact_urls")
 def test_a_table_of_runs_reads_each_runs_latest_file_with_the_overlays_of_its_step(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """
     Not the history of a file it shows one of, and the overlay the picture is drawn with though a later one
@@ -395,7 +401,7 @@ def test_a_table_of_runs_reads_each_runs_latest_file_with_the_overlays_of_its_st
 
 
 def test_a_histogram_chart_reads_only_the_newest_runs_it_draws_and_knows_of_how_many(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runs = [store.create_run(models.NewRun(experiment_id=experiment_id)).id for _ in range(5)]
     for run in runs[:4]:  # the newest logged none
@@ -437,7 +443,7 @@ def test_a_histogram_chart_reads_only_the_newest_runs_it_draws_and_knows_of_how_
 
 @pytest.mark.usefixtures("_plain_artifact_urls")
 def test_a_file_list_of_a_key_prefix_fetches_every_key_under_it_including_later_ones(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
 
@@ -524,7 +530,7 @@ def test_a_panel_is_split_only_when_different_charts_want_metrics_and_artifacts(
 
 
 def test_a_table_of_a_metric_pattern_fetches_the_metrics_it_matches_including_later_ones(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """A pattern is not a list of names, so the metrics it matches are those logged when the panel is drawn."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -550,7 +556,7 @@ def test_a_table_of_a_metric_pattern_fetches_the_metrics_it_matches_including_la
 
 
 def test_a_series_band_panel_reads_the_spread_of_the_matched_metrics_on_the_newest_run(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """The band reads only the grid steps of the newest run, and a metric matching the pattern logged later moves it."""
     older = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -600,7 +606,7 @@ def test_a_series_band_panel_reads_the_spread_of_the_matched_metrics_on_the_newe
 
 
 def test_a_series_band_panel_reads_a_band_for_each_group_of_a_family_in_one_read(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.log_metrics(
@@ -630,10 +636,10 @@ def test_a_series_band_panel_reads_a_band_for_each_group_of_a_family_in_one_read
     assert [(band.group, band.count, band.mean) for band in cell] == [("cat", 1, 10.0), ("dog", 2, 2.0)]
 
 
-def _two_experiments(store: SQLLiteStore) -> tuple[dict[str, int], dict[str, int]]:
+def _two_experiments(store: SQLLiteStore) -> tuple[dict[str, models.ExperimentId], dict[str, int]]:
     """A "baseline" and a "sweep" experiment of one project, each with a run called "fluffy" that logged a loss."""
     project = store.create_project(models.NewProject(name="p", description="d"))
-    experiments: dict[str, int] = {}
+    experiments: dict[str, models.ExperimentId] = {}
     runs: dict[str, int] = {}
     for offset, (name, extra) in enumerate((("baseline", None), ("sweep", "acc"))):
         experiment = store.create_experiment(models.NewExperiment(project_id=project.id, name=name))
@@ -733,7 +739,7 @@ _ONE_OF_MANY: dict[str, Callable[[int], dict[str, Any]]] = {
 @pytest.mark.usefixtures("_plain_artifact_urls")
 @pytest.mark.parametrize("chart_type", _ONE_OF_MANY)
 def test_a_panel_of_many_charts_asks_the_database_as_often_as_a_panel_of_one(
-    store: SQLLiteStore, experiment_id: int, chart_type: str
+    store: SQLLiteStore, experiment_id: models.ExperimentId, chart_type: str
 ) -> None:
     """And hands each what it would be handed by itself, whatever the others ask for."""
     for first in range(3):
@@ -796,7 +802,7 @@ def test_a_panel_of_many_charts_asks_the_database_as_often_as_a_panel_of_one(
 
 @pytest.mark.parametrize("chart_type", [LineChart.name, ImageChart.name, FileListChart.name])
 def test_a_live_update_asks_the_database_as_often_of_many_charts_as_of_one(
-    store: SQLLiteStore, experiment_id: int, chart_type: str
+    store: SQLLiteStore, experiment_id: models.ExperimentId, chart_type: str
 ) -> None:
     """Every page left open asks every few seconds, of all of its charts at once."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -821,7 +827,7 @@ def test_a_live_update_asks_the_database_as_often_of_many_charts_as_of_one(
 
 @pytest.mark.parametrize("reserved", COLUMN_PREFIXES)
 def test_a_metric_stored_before_its_name_was_reserved_does_not_fail_its_panel(
-    store: SQLLiteStore, experiment_id: int, reserved: str
+    store: SQLLiteStore, experiment_id: models.ExperimentId, reserved: str
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     for key in ("loss", f"{reserved}old"):

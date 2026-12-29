@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, State
 
-from dlboard.models import Run
+from dlboard.models import ExperimentId, Run
 from dlboard.serve import _constants as constants
 from dlboard.serve import get_data_store
 from dlboard.serve._pages._dataframe_helpers import run_display_name
@@ -28,7 +28,7 @@ RUN_PICKER_LIMIT: Final = 50
 
 
 def run_options(
-    store: DataStore[...], experiment_id: int, *, search: str = "", keep: Iterable[str] = ()
+    store: DataStore[...], experiment_id: ExperimentId, *, search: str = "", keep: Iterable[str] = ()
 ) -> list[dict[str, str]]:
     """
     A picker's options: the runs it has picked (`keep`, as its values) and the newest `RUN_PICKER_LIMIT` `search` finds.
@@ -63,5 +63,7 @@ def register_run_search(app: Dash, picker: str) -> None:
         State(constants.STATE_EXPERIMENT_ID, "data"),
         prevent_initial_call=True,
     )
-    def search_runs(search: str | None, picked: list[str] | None, experiment_id: int) -> list[dict[str, str]]:
+    def search_runs(
+        search: str | None, picked: list[str] | None, experiment_id: ExperimentId
+    ) -> list[dict[str, str]]:
         return run_options(get_data_store(), experiment_id, search=search or "", keep=picked or ())

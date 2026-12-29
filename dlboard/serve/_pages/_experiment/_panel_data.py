@@ -155,10 +155,12 @@ class ExperimentReads:
     How many runs a chart with a plot for each draws at once (`RenderContext.page_size`): the newest that many
     are read. The viewer's, so it has no default to fall back on unnoticed.
     """
-    _keys: dict[int, list[str]] = field(default_factory=dict)
-    _names: dict[tuple[int, frozenset[int] | None], pd.DataFrame] = field(default_factory=dict)
+    _keys: dict[models.ExperimentId, list[str]] = field(default_factory=dict)
+    _names: dict[tuple[models.ExperimentId, frozenset[int] | None], pd.DataFrame] = field(
+        default_factory=dict
+    )
 
-    def metric_keys(self, experiment_id: int) -> list[str]:
+    def metric_keys(self, experiment_id: models.ExperimentId) -> list[str]:
         """The names of the metrics logged to the experiment."""
         if experiment_id not in self._keys:
             self._keys[experiment_id] = _read(
@@ -166,7 +168,7 @@ class ExperimentReads:
             )
         return self._keys[experiment_id]
 
-    def run_names(self, experiment_id: int, run_ids: frozenset[int] | None) -> pd.DataFrame:
+    def run_names(self, experiment_id: models.ExperimentId, run_ids: frozenset[int] | None) -> pd.DataFrame:
         """Each of `run_ids` (every run, if `None`) of the experiment, by its id: its name and its experiment."""
         key = (experiment_id, run_ids)
         if key not in self._names:
@@ -400,7 +402,7 @@ def panel_frames(
     }
 
 
-def experiment_names(store: DataStore[...], scope: RunScope) -> Mapping[int, str]:
+def experiment_names(store: DataStore[...], scope: RunScope) -> Mapping[models.ExperimentId, str]:
     """
     What each experiment of `scope` is called in a run's name, once there is more than one: none for a single experiment.
 
@@ -420,7 +422,7 @@ def scope_panel_data(
     store: DataStore[...],
     scope: RunScope,
     panel: models.PanelInstance[Any, Any],
-    names: Mapping[int, str] | None = None,
+    names: Mapping[models.ExperimentId, str] | None = None,
     reads: ExperimentReads | None = None,
 ) -> PanelData:
     """
@@ -504,7 +506,7 @@ def metrics_by_reduction(
 
 def fetch_panel_data(
     store: DataStore[...],
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     panel: models.PanelInstance[Any, Any],
     run_ids: frozenset[int] | None,
     reads: ExperimentReads | None = None,
@@ -644,7 +646,7 @@ def fetch_panel_data(
 
 
 def _listed_runs(
-    reads: ExperimentReads, experiment_id: int, run_ids: frozenset[int] | None
+    reads: ExperimentReads, experiment_id: models.ExperimentId, run_ids: frozenset[int] | None
 ) -> frozenset[int]:
     """`run_ids`, or for `None` every run of the experiment: what a read that needs the runs named is given."""
     if run_ids is not None:
@@ -666,7 +668,7 @@ def build_run_contexts_dataframe(contexts: Iterable[models.RunContext]) -> pd.Da
 
 def _artifacts_frame(
     store: DataStore[...],
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     requests: Sequence[models.DataRequest],
     run_ids: frozenset[int] | None,
     *,
@@ -699,7 +701,7 @@ def _artifacts_frame(
 
 def _histograms_frame(
     store: DataStore[...],
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     keys: frozenset[str],
     run_ids: frozenset[int] | None,
     most_runs: int,
@@ -742,7 +744,7 @@ def _histograms_frame(
 
 def _artifact_window_frames(
     store: DataStore[...],
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     windows: Collection[models.ArtifactWindow],
     run_ids: frozenset[int] | None,
 ) -> dict[models.ArtifactWindow, pd.DataFrame]:
@@ -812,7 +814,7 @@ def build_series_band_dataframe(
 
 def _series_band_frames(
     store: DataStore[...],
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     requests: Sequence[models.SeriesBandRequest],
     known_keys: typing.Sequence[str],
     run_ids: frozenset[int] | None,
@@ -844,7 +846,7 @@ def _series_band_frames(
     }
 
 
-def any_lightning(data_store: DataStore[...], experiment_ids: Iterable[int]) -> bool:
+def any_lightning(data_store: DataStore[...], experiment_ids: Iterable[models.ExperimentId]) -> bool:
     """
     Whether any of `experiment_ids`' metrics were logged through `DLBoardLogger`.
 
@@ -955,7 +957,10 @@ class _Marked:
 
 
 def _marks_of(
-    store: DataStore[...], experiment_id: int, marked: Collection[_Marked], run_ids: frozenset[int] | None
+    store: DataStore[...],
+    experiment_id: models.ExperimentId,
+    marked: Collection[_Marked],
+    run_ids: frozenset[int] | None,
 ) -> tuple[dict[SeriesKind, list[SeriesMark]], dict[str, list[FamilyMark]]]:
     """The marks of all that is `marked`, in order: each kind of series', and each family of artifacts' by its prefix."""
     series = {
@@ -973,7 +978,7 @@ def chart_stamps(
     store: DataStore[...],
     scope: RunScope,
     charts: Iterable[models.ChartInstance[Any, Any]],
-    names: Mapping[int, str],
+    names: Mapping[models.ExperimentId, str],
     reads: ExperimentReads,
 ) -> Mapping[str, str]:
     """

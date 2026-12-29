@@ -150,7 +150,7 @@ class GitDiffSettings(BaseModel, frozen=True, extra="forbid", use_attribute_docs
 class Shown(BaseModel, frozen=True, extra="forbid"):
     """The page on show, of which run's diff, and how a page is cut: all the server needs to draw it."""
 
-    experiment_id: int
+    experiment_id: models.ExperimentId
     run_id: int
     key: str
     page: int = Field(default=1, ge=1)

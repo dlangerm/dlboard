@@ -35,13 +35,13 @@ def _log(store: SQLLiteStore, run: models.Run, step: int, **metrics: float) -> N
     )
 
 
-def _other_experiment(store: SQLLiteStore) -> int:
+def _other_experiment(store: SQLLiteStore) -> models.ExperimentId:
     project = store.create_project(models.NewProject(name="other", description="d"))
     return store.create_experiment(models.NewExperiment(project_id=project.id)).id
 
 
 def test_summarize_metric_keys_says_which_keys_every_run_logged_once(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     _log(store, run, 0, loss=0.5, acc=0.1)
@@ -57,7 +57,7 @@ def test_summarize_metric_keys_says_which_keys_every_run_logged_once(
 @given(logged=st.lists(st.tuples(st.integers(0, 2), st.integers(0, 9)), max_size=8))
 @settings(max_examples=40, suppress_health_check=[HealthCheck.function_scoped_fixture])  # an experiment each
 def test_summarize_metric_steps_is_the_longest_span_a_run_logged_a_key_over(
-    store: SQLLiteStore, experiment_id: int, logged: list[tuple[int, int]]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, logged: list[tuple[int, int]]
 ) -> None:
     """Exactly 1 when no run logged two steps (re-sending one is no second step), and 0 when none logged it."""
     shared = store.get_experiment(experiment_id)
@@ -74,7 +74,7 @@ def test_summarize_metric_steps_is_the_longest_span_a_run_logged_a_key_over(
 
 
 def test_summarize_metric_steps_judges_a_key_on_the_newest_runs_only(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """The oldest run logged two steps, but it is older than the newest runs a summary looks at, so it does not count."""
     # Creation times are distinct and ascending: runs made in one tight loop can tie, and then "newest" is a coin toss.
@@ -93,7 +93,7 @@ def test_summarize_metric_steps_judges_a_key_on_the_newest_runs_only(
 
 
 def test_summarize_metric_keys_excludes_deleted_runs_and_other_experiments(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     other = store.create_run(models.NewRun(experiment_id=_other_experiment(store)))
     deleted = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -123,7 +123,7 @@ def _artifact(run: models.Run, key: str, step: int) -> models.Artifact:
 
 
 def test_summarize_artifact_keys_returns_the_latest_live_artifact_of_each_key(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     first, second = (store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(2))
     other = store.create_run(models.NewRun(experiment_id=_other_experiment(store)))

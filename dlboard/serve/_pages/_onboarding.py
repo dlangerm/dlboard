@@ -28,6 +28,8 @@ from dlboard.serve._pages._dash_helpers import busy_while_running
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
+    from dlboard.models import ExperimentId
+
 
 class _Onboarding:
     """Page tag: marks a component id as belonging to `_onboarding.py`."""
@@ -72,7 +74,7 @@ def first_experiment_snippet(project_id: int) -> str:
     return _snippet("DLBoardLogger", f"project_id={project_id}")
 
 
-def first_run_snippet(project_id: int, experiment_id: int) -> str:
+def first_run_snippet(project_id: int, experiment_id: ExperimentId) -> str:
     """Log runs into this experiment."""
     return _snippet("DLBoardLogger", f"project_id={project_id}", f"experiment_id={experiment_id}")
 

@@ -86,7 +86,7 @@ class _Screen:
     page: page_model.BasicExperimentPage
 
     @classmethod
-    def of(cls, store: SQLLiteStore, experiment_id: int) -> _Screen:
+    def of(cls, store: SQLLiteStore, experiment_id: models.ExperimentId) -> _Screen:
         page = store.get_or_create_page(page_model.BasicExperimentPage, experiment_id=experiment_id)
         panel = PanelInstance[Any, Any](name="p", charts=_CHARTS)
         store.update_page(page.model_copy(update={"panels": [panel]}))
@@ -298,7 +298,7 @@ def _logged(store: SQLLiteStore, run: models.Run, key: str, step: int) -> None:
 
 
 def test_a_poll_reads_only_the_charts_whose_series_were_logged_to(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     _logged(store, run, "loss", 0)
@@ -331,7 +331,7 @@ def test_a_poll_reads_only_the_charts_whose_series_were_logged_to(
 
 
 def test_a_chart_read_again_for_nothing_is_not_read_by_the_poll_after(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """
     A batch a client sent twice is the same data: the charts stay as they are, and carry on from its stamp.
@@ -354,7 +354,7 @@ def test_a_chart_read_again_for_nothing_is_not_read_by_the_poll_after(
 
 
 def test_a_page_load_reads_the_histograms_of_as_many_runs_as_the_viewer_sees_on_a_page(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """As a poll of it does, which would otherwise redraw it with more of them."""
     runs = [

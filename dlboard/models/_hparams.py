@@ -8,6 +8,8 @@ from typing import TypeAlias
 from pydantic import BaseModel, TypeAdapter
 from structlog.stdlib import get_logger
 
+from dlboard.models._ids import ExperimentId
+
 _log = get_logger(__name__)
 
 ValidJsonTypes: TypeAlias = str | int | float | bool | None
@@ -21,14 +23,14 @@ class NewHyperParams(BaseModel, frozen=True, extra="ignore"):
     run_id: int
     """The run ID for this set of hyperparameters."""
 
-    experiment_id: int
+    experiment_id: ExperimentId
     """Experiment attached to the run."""
 
     raw_hparams: str
     """The hyperparameters to store."""
 
     @classmethod
-    def from_raw(cls, run_id: int, experiment_id: int, hparams: FlatHparamDict) -> NewHyperParams:
+    def from_raw(cls, run_id: int, experiment_id: ExperimentId, hparams: FlatHparamDict) -> NewHyperParams:
         """
         Create a new hyperparameter blob from a flat dict of JSON-scalar values.
 

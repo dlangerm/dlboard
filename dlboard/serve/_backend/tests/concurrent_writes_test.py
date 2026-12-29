@@ -37,7 +37,9 @@ def test_a_sweep_starting_at_once_gets_one_experiment(store: SQLLiteStore) -> No
     assert [e.id for e in store.get_experiments(project.id)] == got[:1]
 
 
-def test_a_run_keeps_the_first_hyperparameters_logged_to_it(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_run_keeps_the_first_hyperparameters_logged_to_it(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     """Regression: processes sharing a run both stored theirs, and a second call was dropped without a word."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     sent = [models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": float(i)}) for i in range(_RACERS)]

@@ -134,7 +134,7 @@ def _purge(store: DataStore[...], purge: EntityPurge, actor: models.User, pace: 
         case models.EntityType.PROJECT:
             store.purge_project(purge.entity_id, actor, pace=pace)
         case models.EntityType.EXPERIMENT:
-            store.purge_experiment(purge.entity_id, actor, pace=pace)
+            store.purge_experiment(models.ExperimentId(purge.entity_id), actor, pace=pace)
         case models.EntityType.RUN:
             store.purge_run(purge.entity_id, actor, pace=pace)
         case models.EntityType.ARTIFACT:

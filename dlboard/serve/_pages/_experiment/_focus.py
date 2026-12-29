@@ -14,18 +14,20 @@ from dlboard.serve._url import relative_path
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
-    from dlboard.models import DataStore
+    from dlboard.models import DataStore, ExperimentId, ViewId
     from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
     from dlboard.serve._pages._experiment._paging import Paging
 
 
-def experiment_href(experiment_id: int, *, view_id: int | None = None, run_id: int | None = None) -> str:
+def experiment_href(
+    experiment_id: ExperimentId, *, view_id: ViewId | None = None, run_id: int | None = None
+) -> str:
     """The address of an experiment's page: of a view of it, and with just one run drawn (`Paging.focus`), if given."""
     query = urlencode({k: v for k, v in (("view", view_id), ("run", run_id)) if v is not None})
     return relative_path(f"/experiment/{experiment_id}" + (f"?{query}" if query else ""))
 
 
-def unfocused_href(experiment_id: int, page: BasicExperimentPage) -> str:
+def unfocused_href(experiment_id: ExperimentId, page: BasicExperimentPage) -> str:
     """The address of the experiment's `page` with no run focused: the view's own runs drawn again, as it was saved."""
     return experiment_href(experiment_id, view_id=page.id if page.owner_id is not None else None)
 

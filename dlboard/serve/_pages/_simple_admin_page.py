@@ -91,7 +91,7 @@ def _restore(store: DataStore[...], entity_type: models.EntityType, entity_id: i
         case models.EntityType.PROJECT:
             store.restore_project(entity_id, actor)
         case models.EntityType.EXPERIMENT:
-            store.restore_experiment(entity_id, actor)
+            store.restore_experiment(models.ExperimentId(entity_id), actor)
         case models.EntityType.RUN:
             store.restore_run(entity_id, actor)
         case models.EntityType.ARTIFACT:

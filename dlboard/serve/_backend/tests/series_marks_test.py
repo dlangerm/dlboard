@@ -56,7 +56,9 @@ _BATCHES = st.lists(
 )
 
 
-def _family(store: SQLLiteStore, experiment_id: int, *, run_ids: frozenset[int] | None) -> list[FamilyMark]:
+def _family(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, *, run_ids: frozenset[int] | None
+) -> list[FamilyMark]:
     return store.artifact_family_marks(experiment_id, frozenset({"f/"}), run_ids=run_ids)["f/"]
 
 
@@ -90,7 +92,7 @@ def test_every_batch_moves_the_mark_of_each_series_it_logs_to_and_only_one_behin
 
 @pytest.mark.parametrize("kind", SeriesKind)
 def test_only_the_live_runs_and_the_keys_asked_for_have_marks(
-    store: SQLLiteStore, experiment_id: int, kind: SeriesKind
+    store: SQLLiteStore, experiment_id: models.ExperimentId, kind: SeriesKind
 ) -> None:
     kept, unasked, deleted = (store.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(3))
     for run in (kept, unasked, deleted):
@@ -109,7 +111,7 @@ def test_only_the_live_runs_and_the_keys_asked_for_have_marks(
 
 
 def test_an_artifact_deleted_or_restored_moves_the_marks_of_its_run(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """Even one that is not its series' newest, which nothing else would tell a page of."""
     admin = store.get_or_create_user(models.Principal.unverified("admin"))

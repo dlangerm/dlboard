@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from dlboard.models import FILE_KIND_TAG, FileKind, NewArtifact, TagValue
+from dlboard.models import FILE_KIND_TAG, ExperimentId, FileKind, NewArtifact, TagValue
 
 
 class File(BaseModel, frozen=True, extra="forbid"):
@@ -29,7 +29,12 @@ class File(BaseModel, frozen=True, extra="forbid"):
     step: int
     """The global step of the trainer."""
 
-    def to_artifact(self, local_temp: Path, run_id: int, experiment_id: int) -> tuple[NewArtifact, Path]:  # noqa: ARG002
+    def to_artifact(
+        self,
+        local_temp: Path,  # noqa: ARG002
+        run_id: int,
+        experiment_id: ExperimentId,
+    ) -> tuple[NewArtifact, Path]:
         """Pair this file's metadata with its path -- nothing is written under `local_temp`."""
         obj = NewArtifact(
             key=self.key,

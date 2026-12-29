@@ -77,7 +77,7 @@ def test_a_newly_registered_owned_table_participates_with_no_other_code_change()
 
     class _FakeChild(BaseModel, frozen=True, extra="forbid"):
         id: int
-        experiment_id: int
+        experiment_id: models.ExperimentId
 
     original = dict(store_base.FOREIGN_KEYS)
     try:

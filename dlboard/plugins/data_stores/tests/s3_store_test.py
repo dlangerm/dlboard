@@ -8,6 +8,7 @@ import pytest
 import requests
 from pydantic import AnyHttpUrl, AnyUrl
 
+from dlboard import models
 from dlboard.plugins.data_stores import s3 as s3_module
 from dlboard.plugins.data_stores._blob_store import RefAccess, blob_key
 from dlboard.plugins.data_stores.s3 import S3Blobs, S3DownloadMode, S3Settings, _client
@@ -53,7 +54,7 @@ def test_prefix_is_normalized_regardless_of_a_leading_or_trailing_slash(raw_pref
     backend = S3Blobs(settings)
 
     assert settings.prefix == "dlboard"
-    ref = backend.ref_for(blob_key(1, 1, "img", 0, "a.png"))
+    ref = backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, "a.png"))
     assert backend.access(ref) is RefAccess.OWNED
 
 
@@ -163,7 +164,7 @@ def test_plug_waits_for_an_endpoint_that_is_not_reachable_yet_and_then_gives_up(
 def _write(backend: S3Blobs, key: str, content: bytes, tmp_path: Path) -> AnyUrl:
     staged = tmp_path / key
     staged.write_bytes(content)
-    ref = backend.ref_for(blob_key(1, 1, "img", 0, key))
+    ref = backend.ref_for(blob_key(models.ExperimentId(1), 1, "img", 0, key))
     backend.write(staged, ref)
     return ref
 

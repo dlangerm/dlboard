@@ -42,7 +42,9 @@ def artifact_backend(request: pytest.FixtureRequest) -> ArtifactBackend:
     return request.param
 
 
-def _log_one_artifact(api: BasicDlboardAPI, run: models.Run, experiment_id: int, path: Path) -> None:
+def _log_one_artifact(
+    api: BasicDlboardAPI, run: models.Run, experiment_id: models.ExperimentId, path: Path
+) -> None:
     path.write_bytes(b"hello")
     new_artifact = models.NewArtifact(
         key="img", fname=path.name, run_id=run.id, experiment_id=experiment_id, step=0
@@ -50,7 +52,7 @@ def _log_one_artifact(api: BasicDlboardAPI, run: models.Run, experiment_id: int,
     api.log_artifact_batch([(new_artifact, path)])
 
 
-def _wait_for_artifact(store: SQLStoreBase[Any], experiment_id: int) -> models.Artifact:
+def _wait_for_artifact(store: SQLStoreBase[Any], experiment_id: models.ExperimentId) -> models.Artifact:
     """The server records an uploaded artifact's ref asynchronously (see `BlobArtifactStore`)."""
     deadline = time.monotonic() + _INGEST_TIMEOUT_S
     while not (stored := list(store.fetch_artifacts(experiment_id=experiment_id, run_ids=None))):

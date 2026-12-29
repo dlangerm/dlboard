@@ -8,7 +8,7 @@ from dlboard._compat import StrEnum
 from dlboard.serve._component_ids import ButtonId, DivId, PatternId, StoreId
 
 if TYPE_CHECKING:
-    from dlboard.models import PinColor
+    from dlboard.models import PinColor, ViewId
     from dlboard.serve._pages._run_list._model import RunAction
 
 
@@ -75,7 +75,7 @@ class ActionButton(PatternId[RunList]):
     KEYS: ClassVar[tuple[str, ...]] = ("action", "color", "comparison_id")
 
     def of(
-        self, action: RunAction, *, color: PinColor | None = None, comparison_id: int | None = None
+        self, action: RunAction, *, color: PinColor | None = None, comparison_id: ViewId | None = None
     ) -> dict[str, str]:
         """The id of the button for `action`: the colour or comparison it names, or an empty string where it names none."""
         return {

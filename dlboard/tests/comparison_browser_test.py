@@ -40,7 +40,7 @@ def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
 
 
 class _Comparison(NamedTuple):
-    id: int
+    id: models.ViewId
     project_id: int
     run_ids: list[int]
 

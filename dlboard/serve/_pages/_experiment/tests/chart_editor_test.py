@@ -43,7 +43,7 @@ LineChart.register(allow_override=True)
 TableChart.register(allow_override=True)
 
 
-def _log_a_run(store: SQLLiteStore, experiment_id: int) -> models.Run:
+def _log_a_run(store: SQLLiteStore, experiment_id: models.ExperimentId) -> models.Run:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.log_metrics(
         [
@@ -61,7 +61,7 @@ def _log_a_run(store: SQLLiteStore, experiment_id: int) -> models.Run:
 
 
 def test_render_chart_preview_draws_the_selected_runs_like_the_real_panel(
-    store: SQLLiteStore, experiment_id: int, sign_in_as: Callable[[str], None]
+    store: SQLLiteStore, experiment_id: models.ExperimentId, sign_in_as: Callable[[str], None]
 ) -> None:
     """It used to render from the whole experiment, so it showed runs the panel itself leaves out."""
     sign_in_as("alice")
@@ -102,7 +102,9 @@ def _draft_ids(*cards: tuple[str, int]) -> list[ChartID]:
     return [ChartID(type=CHART_DRAFT.type, panel=panel, index=index) for panel, index in cards]
 
 
-def _page_with_a_chart(store: SQLLiteStore, experiment_id: int) -> tuple[models.PanelInstance[Any, Any], str]:
+def _page_with_a_chart(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> tuple[models.PanelInstance[Any, Any], str]:
     panel = models.PanelInstance[Any, Any](
         name="train",
         charts=[models.ChartInstance(chart_type="line", parameters={"column": "acc", "x_axis": "step"})],
@@ -113,7 +115,7 @@ def _page_with_a_chart(store: SQLLiteStore, experiment_id: int) -> tuple[models.
 
 
 def test_an_edited_chart_is_drawn_in_its_own_card_under_ids_of_its_own_and_the_other_cards_stay_empty(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     panel, page_json = _page_with_a_chart(store, experiment_id)
     location = ChartLocation(panel, 0, panel.charts[0])
@@ -136,7 +138,7 @@ def test_an_edited_chart_is_drawn_in_its_own_card_under_ids_of_its_own_and_the_o
 
 
 def test_a_form_that_makes_no_valid_chart_leaves_the_draft_as_it_was_and_says_why(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     panel, page_json = _page_with_a_chart(store, experiment_id)
     location = ChartLocation(panel, 0, panel.charts[0])
@@ -160,7 +162,7 @@ def test_a_form_that_makes_no_valid_chart_leaves_the_draft_as_it_was_and_says_wh
 
 
 def test_a_display_only_edit_is_drawn_without_reading_again_until_the_experiment_changes(
-    span_exporter: InMemorySpanExporter, store: SQLLiteStore, experiment_id: int
+    span_exporter: InMemorySpanExporter, store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """Opening the editor reads the chart's data once; a change of height asks for the same, and a new write does not."""
     panel, page_json = _page_with_a_chart(store, experiment_id)

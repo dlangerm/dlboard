@@ -30,6 +30,7 @@ from dlboard.serve._pages._experiment import _panel_view as panel_view
 from dlboard.serve._pages._experiment._panel_actions import PanelActions, PanelSettings
 
 if TYPE_CHECKING:
+    from dlboard.models import ExperimentId
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 LineChart.register(allow_override=True)
@@ -226,7 +227,9 @@ def test_add_chart_to_panel_by_name_appends_to_existing_panel() -> None:
 # ---- panel tabs: grouping panels under `PanelInstance.tab` ----
 
 
-def test_render_with_no_tabbed_panels_shows_no_tabs_chrome(store: SQLLiteStore, experiment_id: int) -> None:
+def test_render_with_no_tabbed_panels_shows_no_tabs_chrome(
+    store: SQLLiteStore, experiment_id: ExperimentId
+) -> None:
     """The common case (nobody has tabbed a panel) must look exactly like a plain accordion."""
     page = store.get_or_create_page(page_model.BasicExperimentPage, experiment_id=experiment_id)
     page = store.update_page(page.model_copy(update={"panels": [PanelInstance[Any, Any](name="a")]}))
@@ -237,7 +240,9 @@ def test_render_with_no_tabbed_panels_shows_no_tabs_chrome(store: SQLLiteStore, 
     assert _find_props(rendered, panel_view.PANEL_ACCORDION.of("")) is not None
 
 
-def test_render_groups_panels_into_tabs_by_the_tab_field(store: SQLLiteStore, experiment_id: int) -> None:
+def test_render_groups_panels_into_tabs_by_the_tab_field(
+    store: SQLLiteStore, experiment_id: ExperimentId
+) -> None:
     page = store.get_or_create_page(page_model.BasicExperimentPage, experiment_id=experiment_id)
     page = store.update_page(
         page.model_copy(

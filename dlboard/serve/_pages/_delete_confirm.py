@@ -89,12 +89,12 @@ def register_modal_toggle(app: Dash, modal: str, *, opener: str, closer: str) ->
         return ctx.triggered_id == opener
 
 
-def register_delete_callbacks(
+def register_delete_callbacks[I: int](
     app: Dash,
     ids: DeleteConfirmIds,
     entity_id_state: State,
     *,
-    on_confirm: Callable[[int], str],
+    on_confirm: Callable[[I], str],
 ) -> None:
     """
     Wire up open/confirm/cancel for one delete control that navigates away after deleting.
@@ -120,7 +120,7 @@ def register_delete_callbacks(
         entity_id_state,
         prevent_initial_call=True,
     )
-    def confirm_delete(n_clicks: int, entity_id: int | None) -> tuple[str, bool, bool]:
+    def confirm_delete(n_clicks: int, entity_id: I | None) -> tuple[str, bool, bool]:
         if not n_clicks or entity_id is None:
             raise PreventUpdate
         return on_confirm(entity_id), True, False

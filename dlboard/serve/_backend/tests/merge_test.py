@@ -33,13 +33,15 @@ def _experiment(store: SQLLiteStore, project_id: int, name: str = "exp") -> mode
     return store.create_experiment(models.NewExperiment(project_id=project_id, name=name))
 
 
-def _ended_run(store: SQLLiteStore, experiment_id: int) -> int:
+def _ended_run(store: SQLLiteStore, experiment_id: models.ExperimentId) -> int:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.finish_run(run.id, models.RunStatus.FINISHED, pendulum.now("UTC"))
     return run.id
 
 
-def _log_everything(store: SQLLiteStore, experiment_id: int, run_id: int, user: models.User) -> None:
+def _log_everything(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, run_id: int, user: models.User
+) -> None:
     """A metric, hyperparameters, an artifact, a tag, a pin, a note and a view: one of each thing a merge moves."""
     store.log_metrics(
         [

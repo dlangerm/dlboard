@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
+from dlboard.conftest import experiment_on
 from dlboard.tests.browser_test import _auto_generate_charts, _create_project_and_experiment
 
 if TYPE_CHECKING:
@@ -28,7 +29,7 @@ def _a_panel_of_two_families_of_charts(
     """An experiment whose one panel ("g") holds a line chart of each of 7 `loss` and 7 `acc` metrics: its chart filter, and its charts."""
     _create_project_and_experiment(page, live_server_url, name)
     page.locator(".experiment-card").click()
-    experiment_id = int(page.url.rstrip("/").rsplit("/", 1)[-1])
+    experiment_id = experiment_on(page)
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     letters = "abcdefg"[:_FAMILY_SIZE]

@@ -46,7 +46,7 @@ _BY_RUN = frozenset(
 """The tables that deleting a run reaches by its `run_id`: the per-step ones, and the comparisons it is a member of."""
 _COUNTED_BY_PAGE = "(page_id, run_id)"
 """How a comparison's members are also reached when a run is purged: the audit log counts them under the pages the run owns, too."""
-_READS: dict[str, Callable[[PostgresStore, int], object]] = {
+_READS: dict[str, Callable[[PostgresStore, models.ExperimentId], object]] = {
     "summarize_metric_keys": lambda s, e: s.summarize_metric_keys(e),
     "summarize_metric_steps": lambda s, e: s.summarize_metric_steps(e, frozenset({"loss"})),
     "series_marks, of metrics": lambda s, e: s.series_marks(
@@ -180,7 +180,7 @@ def _assert_seeks(
 
 @pytest.mark.parametrize("read", _READS)
 def test_a_read_seeks_a_table_by_experiment(
-    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: int, read: str
+    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: models.ExperimentId, read: str
 ) -> None:
     statement, parameters = _recorded(store, lambda: _READS[read](store, experiment_id))[-1]
     _assert_seeks(store, postgres_settings, statement, parameters)
@@ -189,7 +189,7 @@ def test_a_read_seeks_a_table_by_experiment(
 def test_a_read_of_the_newest_runs_is_three_statements_that_each_seek_the_series_they_read(
     store: PostgresStore,
     postgres_settings: PostgresSettings,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Which series are long, which of those fit, and every row of the runs that do."""
@@ -227,7 +227,7 @@ def test_a_read_of_the_newest_runs_is_three_statements_that_each_seek_the_series
 def test_a_sliced_read_is_as_many_statements_however_many_series_it_is_of_and_each_seeks_them(
     store: PostgresStore,
     postgres_settings: PostgresSettings,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
@@ -269,7 +269,7 @@ def test_a_sliced_read_is_as_many_statements_however_many_series_it_is_of_and_ea
 
 
 def test_a_page_of_a_projects_cards_seeks_its_experiments_by_project(
-    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: int
+    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: models.ExperimentId
 ) -> None:
     """The project page's cards: a page of its experiments, their stats, and a page of its comparisons (#502)."""
     experiment = store.get_experiment(experiment_id)
@@ -294,7 +294,7 @@ def test_a_page_of_a_projects_cards_seeks_its_experiments_by_project(
 
 
 def test_a_search_of_every_project_and_a_read_of_experiments_by_id_seek_their_tables(
-    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: int
+    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: models.ExperimentId
 ) -> None:
     """The Ctrl+K palette's search of every project the viewer sees, and a read of just some experiments (#590)."""
     experiment = store.get_experiment(experiment_id)
@@ -318,7 +318,7 @@ def test_a_search_of_every_project_and_a_read_of_experiments_by_id_seek_their_ta
 
 
 def test_listing_a_projects_pins_seeks_the_pin_table_by_experiment(
-    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: int
+    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: models.ExperimentId
 ) -> None:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
@@ -352,7 +352,7 @@ def test_listing_a_projects_pins_seeks_the_pin_table_by_experiment(
 def test_deleting_and_purging_a_run_seek_the_per_step_tables_by_run(
     store: PostgresStore,
     postgres_settings: PostgresSettings,
-    experiment_id: int,
+    experiment_id: models.ExperimentId,
     admin: models.User,
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -383,7 +383,7 @@ def test_deleting_and_purging_a_run_seek_the_per_step_tables_by_run(
 
 
 def test_reading_a_comparison_seeks_its_members_by_page(
-    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: int
+    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: models.ExperimentId
 ) -> None:
     experiment = store.get_experiment(experiment_id)
     assert experiment is not None
@@ -412,7 +412,10 @@ def test_reading_a_comparison_seeks_its_members_by_page(
 
 
 def test_finding_what_has_been_in_the_trash_longest_reads_only_the_trash(
-    store: PostgresStore, postgres_settings: PostgresSettings, experiment_id: int, admin: models.User
+    store: PostgresStore,
+    postgres_settings: PostgresSettings,
+    experiment_id: models.ExperimentId,
+    admin: models.User,
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.delete_run(run.id, admin)

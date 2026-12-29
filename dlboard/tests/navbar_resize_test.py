@@ -32,7 +32,7 @@ _EDGES = """() => {
 """Where the navbar ends, and where the page beside it starts (its padding, less the gap it keeps on either side)."""
 
 
-def _experiment(live_server_url: str, runs: int = 0) -> int:
+def _experiment(live_server_url: str, runs: int = 0) -> models.ExperimentId:
     api = BasicDlboardAPI(live_server_url)
     project = api.create_project(models.NewProject(name="Resize Project", description=""))
     experiment = api.create_experiment(models.NewExperiment(project_id=project.id, name="Resize Experiment"))

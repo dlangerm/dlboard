@@ -166,7 +166,9 @@ def test_refresh_tokens_are_due_longest_unchecked_first_one_per_user(store: SQLL
     assert store.refresh_credentials_due(now.add(minutes=1), limit=1)[0].user_id == bob.id
 
 
-def test_a_run_is_fetched_by_id_until_it_is_deleted(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_run_is_fetched_by_id_until_it_is_deleted(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     actor = store.get_or_create_user(models.Principal.unverified("alice"))
 

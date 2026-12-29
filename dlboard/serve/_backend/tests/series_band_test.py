@@ -48,7 +48,12 @@ def _log(
 
 
 def _bands(
-    store: SQLLiteStore, experiment_id: int, groups: dict[str, str], grid: int, *, every_value: bool = False
+    store: SQLLiteStore,
+    experiment_id: models.ExperimentId,
+    groups: dict[str, str],
+    grid: int,
+    *,
+    every_value: bool = False,
 ) -> list[models.SeriesBand]:
     """One chart's bands, over every run."""
     runs = frozenset(run.id for run in store.get_runs(experiment_id, run_ids=None))
@@ -59,17 +64,17 @@ def _bands(
 
 
 def _band(
-    store: SQLLiteStore, experiment_id: int, keys: set[str], grid: int, *, group: str = ""
+    store: SQLLiteStore, experiment_id: models.ExperimentId, keys: set[str], grid: int, *, group: str = ""
 ) -> list[models.SeriesBand]:
     return _bands(store, experiment_id, dict.fromkeys(keys, group), grid)
 
 
-def _run(store: SQLLiteStore, experiment_id: int) -> models.Run:
+def _run(store: SQLLiteStore, experiment_id: models.ExperimentId) -> models.Run:
     return store.create_run(models.NewRun(experiment_id=experiment_id))
 
 
 def test_the_band_of_five_keys_is_their_nearest_ranks_and_says_which_keys_the_extremes_are(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = _run(store, experiment_id)
     _log(store, run, 0, {f"k{value}": float(value) for value in range(1, 6)})
@@ -80,7 +85,7 @@ def test_the_band_of_five_keys_is_their_nearest_ranks_and_says_which_keys_the_ex
 
 
 def test_a_cell_counts_only_the_keys_that_logged_a_number_in_it(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = _run(store, experiment_id)
     _log(store, run, 0, {"a": 1.0, "b": 3.0, "c": math.nan})
@@ -92,7 +97,9 @@ def test_a_cell_counts_only_the_keys_that_logged_a_number_in_it(
     ]
 
 
-def test_a_step_logged_twice_counts_its_newest_write(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_step_logged_twice_counts_its_newest_write(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     run = _run(store, experiment_id)
     _log(store, run, 0, {"a": 10.0, "b": 5.0})
     _log(store, run, 0, {"a": 20.0})
@@ -103,7 +110,7 @@ def test_a_step_logged_twice_counts_its_newest_write(store: SQLLiteStore, experi
 
 
 def test_a_newest_write_that_is_not_a_number_leaves_that_key_with_no_value_there(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = _run(store, experiment_id)
     _log(store, run, 0, {"a": 1.0, "b": 4.0})
@@ -134,7 +141,7 @@ def test_the_grid_runs_end_to_end_from_the_first_step_to_the_last_and_is_as_fine
 
 
 def test_a_run_that_logs_every_fifty_steps_has_a_band_wherever_it_logged(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """Lightning logs every `log_every_n_steps`; a grid that probed exact steps would find almost none of them."""
     run = _run(store, experiment_id)
@@ -149,7 +156,9 @@ def test_a_run_that_logs_every_fifty_steps_has_a_band_wherever_it_logged(
     assert band[-1].minimum == 4999.0
 
 
-def test_a_cell_takes_each_keys_newest_step_in_it(store: SQLLiteStore, experiment_id: int) -> None:
+def test_a_cell_takes_each_keys_newest_step_in_it(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     run = _run(store, experiment_id)
     for step in range(5):
         _log(store, run, step, {"a": float(step)})
@@ -157,7 +166,9 @@ def test_a_cell_takes_each_keys_newest_step_in_it(store: SQLLiteStore, experimen
     assert [(b.step, b.minimum) for b in _band(store, experiment_id, {"a"}, grid=2)] == [(0, 0.0), (4, 4.0)]
 
 
-def test_the_grid_starts_where_the_keys_first_logged(store: SQLLiteStore, experiment_id: int) -> None:
+def test_the_grid_starts_where_the_keys_first_logged(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     run = _run(store, experiment_id)
     for step in (1000, 1001, 1002):
         _log(store, run, step, {"a": float(step)})
@@ -165,7 +176,7 @@ def test_the_grid_starts_where_the_keys_first_logged(store: SQLLiteStore, experi
     assert [b.step for b in _band(store, experiment_id, {"a"}, grid=8)] == [1000, 1001, 1002]
 
 
-def test_each_run_is_banded_apart(store: SQLLiteStore, experiment_id: int) -> None:
+def test_each_run_is_banded_apart(store: SQLLiteStore, experiment_id: models.ExperimentId) -> None:
     first, second = _run(store, experiment_id), _run(store, experiment_id)
     _log(store, first, 0, {"a": 1.0})
     _log(store, second, 0, {"a": 9.0})
@@ -176,7 +187,9 @@ def test_each_run_is_banded_apart(store: SQLLiteStore, experiment_id: int) -> No
     ]
 
 
-def test_each_group_is_banded_apart_in_the_one_read(store: SQLLiteStore, experiment_id: int) -> None:
+def test_each_group_is_banded_apart_in_the_one_read(
+    store: SQLLiteStore, experiment_id: models.ExperimentId
+) -> None:
     run = _run(store, experiment_id)
     _log(
         store,
@@ -199,7 +212,7 @@ def test_each_group_is_banded_apart_in_the_one_read(store: SQLLiteStore, experim
 
 
 def test_a_key_with_quotes_and_percents_in_its_name_is_read_like_any_other(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     run = _run(store, experiment_id)
     awkward = 'it\'s 100%: \\:x \\ "done" ? %s :named'
@@ -244,7 +257,7 @@ def test_a_band_of_every_value_is_of_all_that_was_logged_in_each_cell(
 
 
 def test_a_value_sent_again_is_counted_once_and_one_that_is_no_number_not_at_all(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     """A batch whose answer was lost is sent again: the same step and time, unlike another value at that step."""
     run = _run(store, experiment_id)
@@ -257,7 +270,7 @@ def test_a_value_sent_again_is_counted_once_and_one_that_is_no_number_not_at_all
 
 
 def test_of_runs_with_more_values_than_are_read_together_the_newest_are_read_whole(
-    store: SQLLiteStore, experiment_id: int, monkeypatch: pytest.MonkeyPatch
+    store: SQLLiteStore, experiment_id: models.ExperimentId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each other has a band of no values, for the chart to say it is left out; a short run is read whatever its age."""
     many, few = 2 * models.DEFAULT_SLICES + 1, 5

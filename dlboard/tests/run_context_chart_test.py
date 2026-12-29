@@ -18,7 +18,9 @@ if TYPE_CHECKING:
 RunContextChart.register(allow_override=True)
 
 
-def _run(store: SQLLiteStore, experiment_id: int, commit: str | None, *, diff: bool = False) -> int:
+def _run(
+    store: SQLLiteStore, experiment_id: models.ExperimentId, commit: str | None, *, diff: bool = False
+) -> int:
     """A run named for its commit, which recorded a context (with `commit`, unless `None`) and, if `diff`, its changes."""
     run = store.create_run(models.NewRun(experiment_id=experiment_id, name=commit or "none"))
     if commit is not None:
@@ -49,7 +51,12 @@ def _run(store: SQLLiteStore, experiment_id: int, commit: str | None, *, diff: b
     return run.id
 
 
-def _render(store: SQLLiteStore, experiment_id: int, run_ids: set[int], **settings: Any) -> list[Any]:  # noqa: ANN401
+def _render(
+    store: SQLLiteStore,
+    experiment_id: models.ExperimentId,
+    run_ids: set[int],
+    **settings: Any,  # noqa: ANN401
+) -> list[Any]:
     """The chart's parts, drawn from what its panel reads of `run_ids`: the table (or what it says instead), then links."""
     chart = models.ChartInstance[pd.DataFrame, object](chart_type=RunContextChart.name, parameters=settings)
     panel = models.PanelInstance[pd.DataFrame, object](name="p", charts=[chart])
@@ -68,7 +75,7 @@ def _facts(table: Any) -> dict[tuple[str, str], list[str | None]]:  # noqa: ANN4
 
 @pytest.mark.usefixtures("_plain_artifact_urls")
 def test_each_run_shown_with_a_context_is_a_column_of_its_facts_with_its_changes_linked(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     clean, dirty = _run(store, experiment_id, "abc"), _run(store, experiment_id, "def", diff=True)
     unrecorded, not_shown = _run(store, experiment_id, None), _run(store, experiment_id, "zzz")
@@ -99,7 +106,10 @@ def test_each_run_shown_with_a_context_is_a_column_of_its_facts_with_its_changes
     ],
 )
 def test_its_settings_say_which_facts_it_lists(
-    store: SQLLiteStore, experiment_id: int, settings: dict[str, Any], listed: list[tuple[str, str]]
+    store: SQLLiteStore,
+    experiment_id: models.ExperimentId,
+    settings: dict[str, Any],
+    listed: list[tuple[str, str]],
 ) -> None:
     runs = {_run(store, experiment_id, "abc"), _run(store, experiment_id, "def")}
 
@@ -109,7 +119,7 @@ def test_its_settings_say_which_facts_it_lists(
 
 
 def test_runs_shown_that_recorded_no_context_are_said_to_have_none(
-    store: SQLLiteStore, experiment_id: int
+    store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
     (message,) = _render(store, experiment_id, {_run(store, experiment_id, None)})
 
@@ -117,7 +127,7 @@ def test_runs_shown_that_recorded_no_context_are_said_to_have_none(
 
 
 def test_an_experiment_offers_the_chart_once_a_live_run_recorded_a_context(
-    store: SQLLiteStore, experiment_id: int, admin: models.User
+    store: SQLLiteStore, experiment_id: models.ExperimentId, admin: models.User
 ) -> None:
     _run(store, experiment_id, None)
     assert not store.has_run_contexts(experiment_id)
