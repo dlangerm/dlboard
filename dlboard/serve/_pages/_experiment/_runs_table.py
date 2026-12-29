@@ -12,11 +12,10 @@ from __future__ import annotations
 import hashlib
 import json
 import typing
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, NamedTuple
 
 import dash_mantine_components as dmc
-from dash import Dash, Input, Output, State, ctx, html, no_update
+from dash import Dash, Input, NoUpdate, Output, State, ctx, html, no_update
 from dash.dcc import Store
 from dash.exceptions import PreventUpdate
 from structlog.stdlib import get_logger
@@ -523,6 +522,20 @@ class _TableReads(CallbackStates):
     ] = None
 
 
+class _DrawnTable(NamedTuple):
+    """
+    What `render_navbar_hparams` writes, in the order of its outputs.
+
+    Either the table drawn again, or a value for each of the row updates, heads and signatures on the page.
+    """
+
+    table: Component | NoUpdate
+    row_updates: list[dict[str, Any] | NoUpdate]
+    heads: list[list[Component] | NoUpdate]
+    signatures: list[str | NoUpdate]
+    revision: str | None
+
+
 def _register_hparam_table(app: Dash) -> None:
     @app.callback(
         Output(constants.NAVBAR_RUN_LIST_ID, "children"),
@@ -534,7 +547,7 @@ def _register_hparam_table(app: Dash) -> None:
         _TableReads.states(),
         prevent_initial_call=True,
     )
-    def render_navbar_hparams(**states: Any) -> tuple[Any, ...]:  # noqa: ANN401 -- validated on the first line
+    def render_navbar_hparams(**states: Any) -> _DrawnTable:  # noqa: ANN401 -- validated on the first line
         reads = _TableReads.model_validate(states)
         experiment_id, page_json, view_id, paging_json = (
             reads.experiment_id,
@@ -603,14 +616,15 @@ def _register_hparam_table(app: Dash) -> None:
             ctx.triggered_id,
         )
         matched_rows, matched_head, matched_signature = typing.cast("list[list[Any]]", ctx.outputs_list)[1:4]
+        as_it_was = _DrawnTable(
+            table=no_update,
+            row_updates=[no_update] * len(matched_rows),
+            heads=[no_update] * len(matched_head),
+            signatures=[no_update] * len(matched_signature),
+            revision=read_at,
+        )
         if signature == prev_signature:
-            return (
-                no_update,
-                [no_update] * len(matched_rows),
-                [no_update] * len(matched_head),
-                [no_update] * len(matched_signature),
-                read_at,
-            )
+            return as_it_was
 
         hparam_keys, metric_keys, rows = _load_hparam_view_data(store, experiment_id, listed, selected, pins)
         # The chips are what the grid is filtered to, kept across a change of what is above it.
@@ -624,12 +638,10 @@ def _register_hparam_table(app: Dash) -> None:
             rows_in_place = _rows.RowUpdates(
                 grid=NAVBAR_HPARAM_DATATABLE_ID, replace=grid_rows(rows, swatches=True)
             )
-            return (
-                no_update,
-                [rows_in_place.dump()] * len(matched_rows),
-                [head] * len(matched_head),
-                [signature] * len(matched_signature),
-                read_at,
+            return as_it_was._replace(
+                row_updates=[rows_in_place.dump()] * len(matched_rows),
+                heads=[head] * len(matched_head),
+                signatures=[signature] * len(matched_signature),
             )
         # Selecting runs is work in progress, and the table is drawn again when the columns change under it: what was selected
         # stays so.
@@ -648,13 +660,7 @@ def _register_hparam_table(app: Dash) -> None:
             ],
             gap="xs",
         )
-        return (
-            drawn,
-            [no_update] * len(matched_rows),
-            [no_update] * len(matched_head),
-            [no_update] * len(matched_signature),
-            read_at,
-        )
+        return as_it_was._replace(table=drawn)
 
     register_columns_picker(app, NAVBAR_COLUMNS_PICKER)
 
@@ -691,6 +697,16 @@ class _Newest(edits.ChartsOnScreen):
     ]
 
 
+class _NewestDrawn(NamedTuple):
+    """The newest runs drawn: each field is an output of `show_newest_runs`, in its order."""
+
+    page_json: str
+    bodies: edits.ChartBodies
+    row_updates: dict[str, Any]
+    head: list[Component]
+    signature: str
+
+
 def _register_newest_runs(app: Dash) -> None:
     @app.callback(
         Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
@@ -703,7 +719,7 @@ def _register_newest_runs(app: Dash) -> None:
     )
     def show_newest_runs(
         **states: Any,  # noqa: ANN401 -- validated on the first line
-    ) -> tuple[str, list[Any], dict[str, Any], list[Component], str]:
+    ) -> _NewestDrawn:
         """Go back to drawing the newest runs, redrawing in place just the charts that changes (#616)."""
         newest = _Newest.model_validate(states)
         if not newest.clicks:
@@ -722,48 +738,36 @@ def _register_newest_runs(app: Dash) -> None:
         )
         shown_now = shown_run_ids(store, experiment_id, page.document)
         bodies = newest.redraw(store, page, paging).bodies
-        return (
-            page.model_dump_json(),
-            bodies,
-            _drawn_rows(shown_before, shown_now, paging.focus).dump(),
-            *_head_and_signature(store, page, experiment_id, newest.chips or []),
+        head, signature = _head_and_signature(store, page, experiment_id, newest.chips or [])
+        return _NewestDrawn(
+            page_json=page.model_dump_json(),
+            bodies=bodies,
+            row_updates=_drawn_rows(shown_before, shown_now, paging.focus).dump(),
+            head=head,
+            signature=signature,
         )
 
 
-@dataclass(frozen=True)
-class _Outputs:
-    """What `act_on_runs` changes on the page: whatever it leaves out stays as it was."""
+class _Outputs(NamedTuple):
+    """What `act_on_runs` changes on the page, in the order of its outputs: whatever it leaves out stays as it was."""
 
-    page_json: Any = no_update
-    bodies: list[Any] | None = None
+    page_json: str | NoUpdate = no_update
+    bodies: edits.ChartBodies | None = None
     """The charts redrawn in place (`ChartsOnScreen.redraw`), one value for each chart on screen; `None` leaves them be."""
-    notices: Any = no_update
-    delete_opened: Any = no_update
-    delete_body: Any = no_update
-    delete_pending: Any = no_update
-    diff_runs: Any = no_update
-    diff_opened: Any = no_update
-    row_updates: Any = no_update
-    head: Any = no_update
-    signature: Any = no_update
-    destination: Any = no_update
+    notices: list[dict[str, Any]] | NoUpdate | None = no_update
+    delete_opened: bool | NoUpdate = no_update
+    delete_body: str | NoUpdate = no_update
+    delete_pending: list[int] | NoUpdate = no_update
+    diff_runs: list[str] | NoUpdate = no_update
+    diff_opened: bool | NoUpdate = no_update
+    row_updates: dict[str, Any] | NoUpdate | None = no_update
+    head: list[Component] | NoUpdate = no_update
+    signature: str | NoUpdate = no_update
+    destination: str | NoUpdate = no_update
 
-    def outputs(self, charts: edits.ChartsOnScreen) -> tuple[Any, ...]:
-        """The values, in the order of `act_on_runs`'s `Output`s, for the `charts` on screen."""
-        return (
-            self.page_json,
-            charts.unchanged() if self.bodies is None else self.bodies,
-            self.notices,
-            self.delete_opened,
-            self.delete_body,
-            self.delete_pending,
-            self.diff_runs,
-            self.diff_opened,
-            self.row_updates,
-            self.head,
-            self.signature,
-            self.destination,
-        )
+    def outputs(self, charts: edits.ChartsOnScreen) -> _Outputs:
+        """These, with a value for each of the `charts` on screen."""
+        return self if self.bodies is not None else self._replace(bodies=charts.unchanged())
 
 
 class _Act(edits.ChartsOnScreen):
@@ -866,7 +870,7 @@ def _register_run_actions(app: Dash) -> None:
     )
     def act_on_runs(
         **states: Any,  # noqa: ANN401 -- validated on the first line
-    ) -> tuple[Any, ...]:
+    ) -> _Outputs:
         act = _Act.model_validate(states)
         if act.request is None:
             raise PreventUpdate

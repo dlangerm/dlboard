@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import typing
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 import dash_mantine_components as dmc
-from dash import Dash, Input, Output, State, no_update
+from dash import Dash, Input, NoUpdate, Output, State, no_update
 from dash.exceptions import PreventUpdate
 
 from dlboard.models import PinColor
@@ -172,42 +172,39 @@ def _pinned_runs(colors: Collection[PinColor], page_json: str) -> set[int]:
     )
 
 
-def _add(run_ids: Collection[int], page_json: str, paging_json: str) -> tuple[Any, ...]:
-    """Add `run_ids` to the comparison on screen: its panel area, page, revision and a toast, and whether the modal closes."""
+class _Added(NamedTuple):
+    """What adding runs writes, in the order of the callbacks' outputs: the comparison stays as it was if none were."""
+
+    notices: list[dict[str, Any]]
+    opened: bool
+    container: Component | NoUpdate = no_update
+    page_json: str | NoUpdate = no_update
+    revision: int | NoUpdate = no_update
+
+
+def _add(run_ids: Collection[int], page_json: str, paging_json: str) -> _Added:
+    """Add `run_ids` to the comparison on screen, and say how that went."""
     store = get_data_store()
     held = page_model.BasicExperimentPage.model_validate_json(page_json)
     try:
         added = store.add_comparison_runs(held.id, frozenset(run_ids), added_by=get_current_user().id)
     except PermissionError:
-        return (
-            no_update,
-            no_update,
-            no_update,
-            notice(
-                "Not yours to change",
-                "Only its owner, or an editor of a shared comparison, can add runs to it.",
-                color=NoticeColor.RED,
-            ),
-            False,
-        )
+        refusal = "Only its owner, or an editor of a shared comparison, can add runs to it."
+        return _Added(notice("Not yours to change", refusal, color=NoticeColor.RED), opened=False)
     except ValueError as refused:
-        return (
-            no_update,
-            no_update,
-            no_update,
-            notice("Not added", str(refused), color=NoticeColor.RED),
-            False,
-        )
+        return _Added(notice("Not added", str(refused), color=NoticeColor.RED), opened=False)
     if not added:
-        return (
-            no_update,
-            no_update,
-            no_update,
-            notice("Nothing new", "Those runs are already in it.", color=NoticeColor.YELLOW),
-            False,
+        return _Added(
+            notice("Nothing new", "Those runs are already in it.", color=NoticeColor.YELLOW), opened=False
         )
-    message = f"Added {added} run{'s' if added != 1 else ''}."
-    return (*membership_changed(page_json, paging_json), notice("Runs added", message), True)
+    container, page, revision = membership_changed(page_json, paging_json)
+    return _Added(
+        notice("Runs added", f"Added {added} run{'s' if added != 1 else ''}."),
+        opened=True,
+        container=container,
+        page_json=page,
+        revision=revision,
+    )
 
 
 _OPEN_ON_CLICK_JS = ClientsideScript(Path(__file__).with_name("open_on_click.js"))
@@ -259,17 +256,17 @@ def register_add_runs_callbacks(app: Dash) -> None:
         return run_options(get_data_store(), int(experiment), search=search or "", keep=picked or ())
 
     outputs = (
+        Output(VIEW_NOTIFY_ID, "sendNotifications", allow_duplicate=True),
+        Output(ADD_RUNS_MODAL_ID, "opened", allow_duplicate=True),
         Output(experiment_ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
         Output(experiment_ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
         Output(ids.MEMBERS_REVISION_ID, "data", allow_duplicate=True),
-        Output(VIEW_NOTIFY_ID, "sendNotifications", allow_duplicate=True),
-        Output(ADD_RUNS_MODAL_ID, "opened", allow_duplicate=True),
     )
 
     @app.callback(*outputs, _Add.states(), prevent_initial_call=True)
     def add_pinned(
         **states: Any,  # noqa: ANN401 -- validated on the first line
-    ) -> tuple[Any, ...]:
+    ) -> _Added:
         add = _Add.model_validate(states)
         if not add.clicks:
             raise PreventUpdate
@@ -278,7 +275,7 @@ def register_add_runs_callbacks(app: Dash) -> None:
     @app.callback(*outputs, _AddPicked.states(), prevent_initial_call=True)
     def add_picked(
         **states: Any,  # noqa: ANN401 -- validated on the first line
-    ) -> tuple[Any, ...]:
+    ) -> _Added:
         add = _AddPicked.model_validate(states)
         if not add.clicks or not add.runs:
             raise PreventUpdate

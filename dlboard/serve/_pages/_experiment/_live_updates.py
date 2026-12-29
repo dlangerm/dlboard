@@ -10,7 +10,7 @@ callbacks that keep switching it off and the label's clock off the server entire
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 import dash_mantine_components as dmc
 import pendulum
@@ -126,6 +126,17 @@ def page_revision(experiments: Iterable[models.Experiment]) -> str:
     return ",".join(f"{e.id}:{e.revision}" for e in sorted(experiments, key=lambda e: e.id))
 
 
+class _Polled(NamedTuple):
+    """What a poll tick writes: each field is an output of `poll_for_updates`, in its order."""
+
+    bodies: edits.ChartBodies
+    stamps: list[str | NoUpdate]
+    revision: str | NoUpdate
+    fetched_at: str | NoUpdate
+    status: Component
+    notes_revision: int | NoUpdate
+
+
 def register_live_update_callbacks(app: Dash) -> None:
     """The live-update poll, and the clientside switch and clock beside it."""
 
@@ -155,16 +166,7 @@ def register_live_update_callbacks(app: Dash) -> None:
         _PollStates.states(),
         prevent_initial_call=True,
     )
-    def poll_for_updates(
-        _n_intervals: int, states: dict[str, Any]
-    ) -> tuple[
-        edits.ChartBodies,
-        list[str | NoUpdate],
-        str | NoUpdate,
-        str | NoUpdate,
-        Component,
-        int | NoUpdate,
-    ]:
+    def poll_for_updates(_n_intervals: int, states: dict[str, Any]) -> _Polled:
         polled = _PollStates.model_validate(states)
         drawn = page_model.BasicExperimentPage.model_validate_json(polled.page_json)
         store = get_data_store()
@@ -196,38 +198,30 @@ def register_live_update_callbacks(app: Dash) -> None:
         # though to the one it already holds.
         table_behind = polled.run_table_revision not in {None, revision}
 
+        as_it_was = _Polled(
+            bodies=polled.unchanged(),
+            stamps=polled.restamped({}),
+            revision=no_update,
+            fetched_at=fetched_at,
+            status=live_status_badge(ok=ok),
+            notes_revision=notes_revision,
+        )
         if not ok or not experiments or (revision == polled.last_known_revision and not table_behind):
-            return (
-                polled.unchanged(),
-                polled.restamped({}),
-                no_update,
-                fetched_at,
-                live_status_badge(ok=ok),
-                notes_revision,
-            )
+            return as_it_was
 
         try:
             page = repo.load_page(store, repo.ref_of(drawn))
         except LookupError:  # a comparison that is gone, or no longer yours: nothing to draw it from
             _log.warning("Live-update poll found page %s gone", drawn.id)
-            return (
-                polled.unchanged(),
-                polled.restamped({}),
-                no_update,
-                fetched_at,
-                live_status_badge(ok=False),
-                notes_revision,
-            )
+            return as_it_was._replace(status=live_status_badge(ok=False))
         redrawn = polled.redraw(store, page, Paging.model_validate_json(polled.paging_json))
         # The revision moves on only once every chart is drawn from it: kept back, the next tick tries a chart that
         # failed again (and the badge says so meanwhile), where moved on it would find "nothing changed" and say Live.
-        return (
-            redrawn.bodies,
-            polled.restamped(redrawn.stamps),
-            revision if redrawn.ok else no_update,
-            fetched_at,
-            live_status_badge(ok=redrawn.ok),
-            notes_revision,
+        return as_it_was._replace(
+            bodies=redrawn.bodies,
+            stamps=polled.restamped(redrawn.stamps),
+            revision=revision if redrawn.ok else no_update,
+            status=live_status_badge(ok=redrawn.ok),
         )
 
     # Both pure client-side, deliberately never round-tripping to the server -- see

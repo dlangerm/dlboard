@@ -50,7 +50,7 @@ from dlboard.serve import app as build_app
 from dlboard.serve._assets import DOM_JS
 from dlboard.serve._backend import _auth, _sql
 from dlboard.serve._backend._data_store import ARTIFACT_STORE
-from dlboard.serve._backend._metric_frame import MetricFrame
+from dlboard.serve._backend._metric_frame import MetricFrame, MetricRow
 from dlboard.serve._custodian import TaskContext, get_system_task_store, registered_tasks
 from dlboard.serve._custodian._supervisor import CustodianSettings
 from dlboard.serve._pages._experiment._panel_data import NO_STAMP, PanelData, WideHistory
@@ -904,7 +904,7 @@ def panel_data_of(wide: pd.DataFrame) -> PanelData:
     rows = logged.assign(timestamp_utc="2026-01-01T00:00:00+00:00")[
         ["run_id", "step", "key", "value", "timestamp_utc"]
     ]
-    whole = MetricFrame.from_rows(rows.itertuples(index=False, name=None))
+    whole = MetricFrame.from_rows(map(MetricRow._make, rows.itertuples(index=False, name=None)))
     return PanelData(
         # A series short enough to read whole is not cut into slices.
         metrics={

@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import typing
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import dash_mantine_components as dmc
 import pendulum
-from dash import ALL, Input, Output, State, ctx, html, no_update
+from dash import ALL, Input, NoUpdate, Output, State, ctx, html, no_update
 from dash.dcc import Store
 from dash.exceptions import PreventUpdate
 
@@ -220,6 +220,17 @@ def _thread(store: DataStore[...], experiment_id: int) -> tuple[Component, int]:
     return thread, len(comments)
 
 
+class _Posted(NamedTuple):
+    """What `post_note` writes, in the order of its outputs: whatever it leaves out stays as it was."""
+
+    thread: Component | NoUpdate = no_update
+    count: str | NoUpdate = no_update
+    body: str | NoUpdate = no_update
+    error: str | None = None
+    run_ids: list[str] | NoUpdate = no_update
+    user_ids: list[str] | NoUpdate = no_update
+
+
 def register_notes_callbacks(app: Dash) -> None:
     """Wire the notes drawer: open, load/refresh, post, delete."""
     register_run_search(app, NOTES_RUNS_ID)
@@ -276,11 +287,11 @@ def register_notes_callbacks(app: Dash) -> None:
     )
     def post_note(
         n_clicks: int | None, body: str | None, run_ids: list[str], user_ids: list[str], experiment_id: int
-    ) -> tuple[Any, ...]:
+    ) -> _Posted:
         if not n_clicks:
             raise PreventUpdate
         if not body or not body.strip():
-            return no_update, no_update, no_update, "Write something first", no_update, no_update
+            return _Posted(error="Write something first")
         store = get_data_store()
         store.add_comment(
             models.NewComment(
@@ -292,7 +303,7 @@ def register_notes_callbacks(app: Dash) -> None:
             )
         )
         thread, count = _thread(store, experiment_id)
-        return thread, str(count), "", None, [], []
+        return _Posted(thread=thread, count=str(count), body="", run_ids=[], user_ids=[])
 
     _register_note_deletion(app)
 

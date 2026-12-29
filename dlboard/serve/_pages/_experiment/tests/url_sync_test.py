@@ -5,7 +5,7 @@ reads it back, other params left alone.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -21,30 +21,40 @@ if TYPE_CHECKING:
 _ONE_PAGE = settings(max_examples=50, suppress_health_check=[HealthCheck.function_scoped_fixture])
 
 
+class _Modal(NamedTuple):
+    """What the modal's inputs send the callback."""
+
+    opened: bool
+    runs: list[int] | None
+    mode: CompareMode
+    search: str | None
+    page: int | None
+
+
 @_ONE_PAGE
 @given(
-    # What the modal's inputs send the callback: whether it is open, its runs, mode, search and page.
-    sent=st.tuples(
-        st.booleans(),
-        st.none() | st.lists(st.integers(min_value=1, max_value=9), unique=True, max_size=MAX_COMPARED_RUNS),
-        st.sampled_from(CompareMode),
-        st.none() | st.text(alphabet="a ,&=+%#", max_size=4),
-        st.none() | st.integers(min_value=1, max_value=3),
+    sent=st.builds(
+        _Modal,
+        opened=st.booleans(),
+        runs=st.none()
+        | st.lists(st.integers(min_value=1, max_value=9), unique=True, max_size=MAX_COMPARED_RUNS),
+        mode=st.sampled_from(CompareMode),
+        search=st.none() | st.text(alphabet="a ,&=+%#", max_size=4),
+        page=st.none() | st.integers(min_value=1, max_value=3),
     ),
     before=st.sampled_from(["", "?view=2", "?compare=4,5&compare_q=old&compare_page=3&view=2"]),
 )
 def test_a_link_opens_the_comparison_it_was_made_from(
-    script_page: ScriptPage,
-    sent: tuple[bool, list[int] | None, CompareMode, str | None, int | None],
-    before: str,
+    script_page: ScriptPage, sent: _Modal, before: str
 ) -> None:
-    opened, runs, mode, search, page = sent
     script_page.visit(before)
 
     assert script_page.call(run_compare._SYNC_URL, *sent) == NO_UPDATE
 
-    shown = CompareQuery(runs=runs or [], mode=mode, search=search or "", page=page or 1)
-    assert CompareQuery.from_query(script_page.query) == (shown if opened and runs else CompareQuery())
+    shown = CompareQuery(runs=sent.runs or [], mode=sent.mode, search=sent.search or "", page=sent.page or 1)
+    assert CompareQuery.from_query(script_page.query) == (
+        shown if sent.opened and sent.runs else CompareQuery()
+    )
     assert script_page.query.get("view") == ("2" if before else None)
 
 

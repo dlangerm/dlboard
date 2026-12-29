@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import typing
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import dash_mantine_components as dmc
 from dash import Input, NoUpdate, Output, State, html, no_update
@@ -507,6 +507,16 @@ def _register_switching(app: Dash) -> None:
         )
 
 
+class _Duplicated(NamedTuple):
+    """What `duplicate_view` writes, in the order of its outputs: whatever it leaves out stays as it was."""
+
+    page_json: str | NoUpdate = no_update
+    opened: bool | NoUpdate = no_update
+    error: str | None = None
+    name: str | NoUpdate = no_update
+    duplicated: bool | NoUpdate = no_update
+
+
 def _register_duplicate(app: Dash) -> None:
     # The new view looks exactly like the page on screen, so there's nothing to re-render: writing
     # it to `STATE_PAGE_STORAGE` hands off to `sync_view_after_edit`, the same as an edit branching
@@ -526,14 +536,14 @@ def _register_duplicate(app: Dash) -> None:
     )
     def duplicate_view(
         n_clicks: int | None, n_submit: int | None, name: str | None, page_json: str, experiment_id: int
-    ) -> tuple[Any, ...]:
+    ) -> _Duplicated:
         if not n_clicks and not n_submit:
             raise PreventUpdate
         if not name or not name.strip():
-            return no_update, no_update, "Give the view a name", no_update, no_update
+            return _Duplicated(error="Give the view a name")
         page = page_model.BasicExperimentPage.model_validate_json(page_json)
         created = _create_view(get_data_store(), experiment_id, ViewFile.of(page, name=name.strip()))
-        return created.model_dump_json(), False, None, "", True
+        return _Duplicated(page_json=created.model_dump_json(), opened=False, name="", duplicated=True)
 
 
 def _register_rename(app: Dash) -> None:
@@ -700,6 +710,23 @@ def _register_export_import(app: Dash) -> None:
         return _options(store, experiment_id), str(created.id), False, None
 
 
+class _SyncedView(NamedTuple):
+    """The header caught up with the view on screen: each field is an output of `sync_view_after_edit`, in its order."""
+
+    options: list[dict[str, str]]
+    selected: str
+    view_id: int | None
+    suppress_navigation: bool
+    menu_class: str
+    fork_hint_style: dict[str, str]
+    share_switch_style: dict[str, str]
+    shared: bool
+    forked_opened: bool | NoUpdate = no_update
+    forked_text: str | NoUpdate = no_update
+    forked: dict[str, Any] | NoUpdate = no_update
+    duplicated: bool = False
+
+
 def _register_sync_after_edit(app: Dash) -> None:
     app.clientside_callback(
         _GATE_VIEW_SYNC_JS.source,
@@ -732,7 +759,7 @@ def _register_sync_after_edit(app: Dash) -> None:
         current_view_id: int | None,
         experiment_id: int,
         duplicated: bool,  # noqa: FBT001
-    ) -> tuple[Any, ...]:
+    ) -> _SyncedView:
         """
         Keep the picker and `STATE_VIEW_ID` in step with whichever page an edit actually landed in.
 
@@ -759,12 +786,16 @@ def _register_sync_after_edit(app: Dash) -> None:
         if effective == current_view_id:
             raise PreventUpdate
         store = get_data_store()
-        value = str(effective) if effective is not None else SHARED_VIEW
         is_owner = page.owner_id == get_current_user().id
-        asked: tuple[bool, str, dict[str, Any]] | tuple[NoUpdate, NoUpdate, NoUpdate] = (
-            no_update,
-            no_update,
-            no_update,
+        synced = _SyncedView(
+            options=_options(store, experiment_id),
+            selected=str(effective) if effective is not None else SHARED_VIEW,
+            view_id=effective,
+            suppress_navigation=True,
+            menu_class=_menu_class(is_owner=is_owner),
+            fork_hint_style=_fork_hint_style(is_owner=is_owner),
+            share_switch_style=_share_switch_style(is_owner=is_owner),
+            shared=page.shared,
         )
         if is_owner and effective is not None and not duplicated:
             previous = (
@@ -778,19 +809,9 @@ def _register_sync_after_edit(app: Dash) -> None:
                 f"{original} is unchanged. Keep your view (rename it from the ⋯ menu), or undo the change "
                 "and go back."
             )
-            asked = (True, said, Forked(view_id=effective, source_view_id=current_view_id).model_dump())
-        return (
-            _options(store, experiment_id),
-            value,
-            effective,
-            True,
-            _menu_class(is_owner=is_owner),
-            _fork_hint_style(is_owner=is_owner),
-            _share_switch_style(is_owner=is_owner),
-            page.shared,
-            *asked,
-            False,
-        )
+            forked = Forked(view_id=effective, source_view_id=current_view_id)
+            return synced._replace(forked_opened=True, forked_text=said, forked=forked.model_dump())
+        return synced
 
     @app.callback(
         Output(VIEW_FORKED_MODAL_ID, "opened", allow_duplicate=True),

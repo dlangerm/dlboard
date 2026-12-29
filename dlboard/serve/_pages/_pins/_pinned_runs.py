@@ -13,11 +13,11 @@ from __future__ import annotations
 import math
 import typing
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 from urllib.parse import parse_qsl
 
 import dash_mantine_components as dmc
-from dash import Dash, Input, Output, State, ctx, html, no_update
+from dash import Dash, Input, NoUpdate, Output, State, ctx, html, no_update
 from dash.dcc import Store
 from dash.exceptions import PreventUpdate
 from pydantic import BeforeValidator, Field
@@ -342,12 +342,23 @@ class _Act(CallbackStates):
     project_id: Annotated[int | None, State(PINNED_PROJECT_ID, "data", allow_optional=True)]
 
 
-def _act(request: _run_list.RunActionRequest, act: _Act) -> tuple[Any, ...]:
-    """What to change on the page for `request`, in the order of `act_on_pinned_runs`'s `Output`s."""
+class _Outputs(NamedTuple):
+    """What `act_on_pinned_runs` changes, in the order of its outputs: whatever it leaves out stays as it was."""
+
+    row_updates: dict[str, Any] | NoUpdate | None = no_update
+    notices: list[dict[str, Any]] | NoUpdate = no_update
+    delete_opened: bool | NoUpdate = no_update
+    delete_body: str | NoUpdate = no_update
+    delete_pending: list[int] | NoUpdate = no_update
+    destination: str | NoUpdate = no_update
+
+
+def _act(request: _run_list.RunActionRequest, act: _Act) -> _Outputs:
+    """What to change on the page for `request`."""
     match request.action:
         case _run_list.RunAction.PIN | _run_list.RunAction.UNPIN:
             pinned = pin_or_unpin(request, PINNED_GRID_ID, _run_list.RunListSurface.PROJECT)
-            return pinned.rows, pinned.notice, no_update, no_update, no_update, no_update
+            return _Outputs(row_updates=pinned.rows, notices=pinned.notice)
         case (
             _run_list.RunAction.KEEP
             | _run_list.RunAction.RELEASE
@@ -355,10 +366,10 @@ def _act(request: _run_list.RunActionRequest, act: _Act) -> tuple[Any, ...]:
             | _run_list.RunAction.UNTAG
         ):
             marked = _run_list.mark_runs(request, PINNED_GRID_ID)
-            return marked.rows or no_update, marked.notice, no_update, no_update, no_update, no_update
+            return _Outputs(row_updates=marked.rows or no_update, notices=marked.notice)
         case _run_list.RunAction.DELETE:
             asked = ask_to_delete(request.run_ids)
-            return no_update, no_update, asked.opened, asked.body, asked.pending, no_update
+            return _Outputs(delete_opened=asked.opened, delete_body=asked.body, delete_pending=asked.pending)
         case (
             _run_list.RunAction.COMPARE_NEW
             | _run_list.RunAction.COMPARE_ADD
@@ -367,13 +378,9 @@ def _act(request: _run_list.RunActionRequest, act: _Act) -> tuple[Any, ...]:
             if act.project_id is None:
                 raise PreventUpdate
             compared = compare(request, project_id=act.project_id, layout=None)
-            return (
-                no_update,
-                no_update if compared.notice is None else compared.notice,
-                no_update,
-                no_update,
-                no_update,
-                no_update if compared.destination is None else compared.destination,
+            return _Outputs(
+                notices=no_update if compared.notice is None else compared.notice,
+                destination=no_update if compared.destination is None else compared.destination,
             )
         case (
             _run_list.RunAction.DRAW
@@ -383,6 +390,16 @@ def _act(request: _run_list.RunActionRequest, act: _Act) -> tuple[Any, ...]:
         ):
             # The project page draws nothing and holds no comparison, so its list offers none of these.
             raise PreventUpdate
+
+
+class _RedrawnList(NamedTuple):
+    """The list as `redraw_pinned_runs` draws it: each field is an output of it, in its order."""
+
+    runs: Component
+    count: str
+    pages: int
+    page: int
+    pager_style: dict[str, str]
 
 
 def register(app: Dash) -> None:
@@ -414,7 +431,7 @@ def register(app: Dash) -> None:
     )
     def redraw_pinned_runs(
         **states: Any,  # noqa: ANN401 -- validated on the first line
-    ) -> tuple[Component, str, int, int, dict[str, Any]]:
+    ) -> _RedrawnList:
         shown = _Redraw.model_validate(states)
         if shown.project_id is None:
             raise PreventUpdate
@@ -429,12 +446,12 @@ def register(app: Dash) -> None:
         store = get_data_store()
         found, pages = _fetch(store, shown.project_id, flt)
         props = pager_props(pages, flt.page)
-        return (
-            pinned_runs_list(store, found, get_current_user().id, flt),
-            _count(found),
-            props["total"],
-            props["value"],
-            props["style"],
+        return _RedrawnList(
+            runs=pinned_runs_list(store, found, get_current_user().id, flt),
+            count=_count(found),
+            pages=props["total"],
+            page=props["value"],
+            pager_style=props["style"],
         )
 
     app.clientside_callback(
@@ -458,7 +475,7 @@ def register(app: Dash) -> None:
     )
     def act_on_pinned_runs(
         **states: Any,  # noqa: ANN401 -- validated on the first line
-    ) -> tuple[Any, ...]:
+    ) -> _Outputs:
         act = _Act.model_validate(states)
         if act.request is None:
             raise PreventUpdate

@@ -786,6 +786,19 @@ def _add_charts(page_json: str, paging_json: str, chosen: list[_chart_autogen.Su
     return container, page.model_dump_json()
 
 
+class _OpenedDrawer(NamedTuple):
+    """The suggestions drawer as `refresh_suggestions` lists it: each field is an output of it, in its order."""
+
+    opened: bool | NoUpdate
+    title: str | NoUpdate
+    content: Component
+    scope: str | None
+    selected: list[str]
+    filter_text: str | NoUpdate
+    exclude: str | NoUpdate
+    page: int
+
+
 def _register_suggestions(app: Dash) -> None:
     @app.callback(
         Output(SUGGEST_DRAWER_ID, "opened", allow_duplicate=True),
@@ -803,9 +816,7 @@ def _register_suggestions(app: Dash) -> None:
     )
     def refresh_suggestions(
         n_clicks: int, panel_request: dict[str, Any] | None, states: dict[str, Any]
-    ) -> tuple[
-        bool | NoUpdate, str | NoUpdate, Component, str | None, list[str], str | NoUpdate, str | NoUpdate, int
-    ]:
+    ) -> _OpenedDrawer:
         suggest_ctx = _SuggestCtx.model_validate(states)
         # The page's Suggest button mounting for the first time reports itself as "triggered" with `n_clicks` still 0:
         # it is rendered into a container of its own (the panel controls row), separate from the delimiter/mode inputs
@@ -830,7 +841,16 @@ def _register_suggestions(app: Dash) -> None:
             else dmc.Text(_NO_KEYS_MESSAGE, c="dimmed", size="sm")
         )
         # A different scope, or a regrouping, is a different list: whatever was ticked no longer applies.
-        return opened, title, content, scope, [], filter_value, exclude_value, 1
+        return _OpenedDrawer(
+            opened=opened,
+            title=title,
+            content=content,
+            scope=scope,
+            selected=[],
+            filter_text=filter_value,
+            exclude=exclude_value,
+            page=1,
+        )
 
     @app.callback(
         Output(SUGGEST_CONTENT_ID, "children", allow_duplicate=True),
@@ -911,6 +931,16 @@ def _register_suggestions(app: Dash) -> None:
     )
 
 
+class _AddedCharts(NamedTuple):
+    """What adding suggested charts writes, in the order of the callbacks' outputs."""
+
+    container: Component
+    page_json: str
+    content: Component
+    selected: list[str]
+    opened: bool
+
+
 def _register_suggestion_adds(app: Dash) -> None:
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
@@ -922,9 +952,7 @@ def _register_suggestion_adds(app: Dash) -> None:
         _DrawerEdit.states(),
         prevent_initial_call=True,
     )
-    def add_suggested_chart(
-        _n_clicks_list: list[int], states: dict[str, Any]
-    ) -> tuple[Any, str, Component, list[str], bool]:
+    def add_suggested_chart(_n_clicks_list: list[int], states: dict[str, Any]) -> _AddedCharts:
         drawer = _DrawerEdit.model_validate(states)
         clicked = require_triggered_id(_SuggestionID)
         picked = frozenset({(clicked.kind, clicked.key)})
@@ -933,12 +961,12 @@ def _register_suggestion_adds(app: Dash) -> None:
         _catalog, suggestions = _listed(saved_page, drawer, catalog)
         still_ticked = [v for v in drawer.selected or [] if _chart_autogen.parse_selection([v]) != picked]
         # Closes the drawer, so the chart just added is in view.
-        return (
-            container,
-            saved_page,
-            _listing(suggestions, drawer),
-            still_ticked,
-            False,
+        return _AddedCharts(
+            container=container,
+            page_json=saved_page,
+            content=_listing(suggestions, drawer),
+            selected=still_ticked,
+            opened=False,
         )
 
     @app.callback(
@@ -951,9 +979,7 @@ def _register_suggestion_adds(app: Dash) -> None:
         _DrawerEdit.states(),
         prevent_initial_call=True,
     )
-    def add_selected_suggestions(
-        n_clicks: int | None, states: dict[str, Any]
-    ) -> tuple[Any, str, Component, list[str], bool]:
+    def add_selected_suggestions(n_clicks: int | None, states: dict[str, Any]) -> _AddedCharts:
         """Add every ticked suggestion's chart at once, wherever the current filter has scrolled them."""
         drawer = _DrawerEdit.model_validate(states)
         if not n_clicks:
@@ -962,7 +988,13 @@ def _register_suggestion_adds(app: Dash) -> None:
         catalog, chosen = _suggestions_to_add(drawer.page_json, drawer, picked)
         container, saved_page = _add_charts(drawer.page_json, drawer.paging_json, chosen)
         _catalog, suggestions = _listed(saved_page, drawer, catalog)
-        return container, saved_page, _listing(suggestions, drawer), [], False
+        return _AddedCharts(
+            container=container,
+            page_json=saved_page,
+            content=_listing(suggestions, drawer),
+            selected=[],
+            opened=False,
+        )
 
 
 def register_chart_suggestions_callbacks(app: Dash) -> None:

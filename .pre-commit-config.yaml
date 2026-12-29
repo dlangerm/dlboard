@@ -145,6 +145,13 @@ repos:
         args: [--fix]
         types_or: [python, pyi]
         pass_filenames: true
+      - id: long-tuples
+        # A tuple of more than four members is read by position, which says nothing: it is a `NamedTuple` instead.
+        name: tuples of more than four members are named
+        language: system
+        entry: uv run --no-project python tools/long_tuples.py
+        types_or: [python, pyi]
+        pass_filenames: true
       - id: address-through-url-js
         # A script changes the page's address through `window.dlUrl` (`serve/url.js`), which tells Dash's router of
         # it, never `history` itself. Listening for the router's `_dashprivate_pushstate` is fine; dispatching it is not.

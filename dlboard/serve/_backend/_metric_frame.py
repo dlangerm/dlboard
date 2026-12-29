@@ -43,8 +43,8 @@ class MetricRow(NamedTuple):
     step: int
     key: str
     value: float | None
-    timestamp_utc: str
-    """ISO-8601, as stored."""
+    timestamp_utc: str | datetime | None
+    """ISO-8601 as stored, or an aware datetime; `None` for a row that was not logged itself."""
 
 
 def _last_valid(values: np.ndarray) -> np.ndarray:
@@ -76,13 +76,11 @@ class MetricFrame:
     @classmethod
     def from_rows(
         cls,
-        rows: Iterable[AnyRow | tuple[int, int, str, float | None, str | datetime | None]],
+        rows: Iterable[AnyRow | MetricRow],
         more: Iterable[pd.DataFrame] = (),
     ) -> MetricFrame:
         """
-        Pivot stored rows (a `MetricRow` each, as a tuple of its fields), in the order they were written, into wide form.
-
-        A timestamp is an ISO-8601 string or an aware datetime, or `None` for a row that was not logged itself.
+        Pivot stored rows (a `MetricRow` each, or a result row of its columns), in the order they were written, into wide form.
 
         A key logged more than once at the same `(run_id, step)` keeps the value written *last*; a
         row's timestamp is the earliest of those logged at its `(run_id, step)`. `more` is rows already in

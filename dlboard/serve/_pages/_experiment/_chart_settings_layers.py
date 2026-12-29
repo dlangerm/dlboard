@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Final, cast
+from typing import TYPE_CHECKING, Annotated, Any, Final, NamedTuple, cast
 
 import dash_mantine_components as dmc
 from dash import Dash, Input, NoUpdate, Output, State, html, no_update
@@ -362,8 +362,19 @@ def _scope(target: SettingsTarget, reached: list[models.ChartInstance[Any, Any]]
     )
 
 
-def _opened(page_json: str, target: SettingsTarget) -> tuple[Any, ...]:
-    """The modal opened on `target`: its target, what it is for, and its form; or a notice why there is nothing to set."""
+class _Opened(NamedTuple):
+    """The modal opened, or a notice why it was not, in the order of the opening callbacks' outputs."""
+
+    opened: bool
+    target: dict[str, Any] | NoUpdate = no_update
+    scope: Component | NoUpdate = no_update
+    """What it is for."""
+    form: list[Component] | NoUpdate = no_update
+    notices: list[dict[str, Any]] | NoUpdate = no_update
+
+
+def _opened(page_json: str, target: SettingsTarget) -> _Opened:
+    """The modal opened on `target`, if there is anything to set there."""
     page = page_model.BasicExperimentPage.model_validate_json(page_json)
     reached = _reached(page, target)
     fields = layerable_fields(chart.chart_type for chart in reached)
@@ -373,11 +384,11 @@ def _opened(page_json: str, target: SettingsTarget) -> tuple[Any, ...]:
             if target.query and not reached
             else "No chart here has a setting to set."
         )
-        return False, no_update, no_update, no_update, notice("No settings to set", why)
+        return _Opened(opened=False, notices=notice("No settings to set", why))
     catalog = ColumnCatalog.of_page(get_data_store(), page)
     unlocked = [chart for chart in reached if not chart.locked]
     form = _form(fields, _current(page, target), catalog, unlocked)
-    return True, target.model_dump(), _scope(target, reached), form, no_update
+    return _Opened(opened=True, target=target.model_dump(), scope=_scope(target, reached), form=form)
 
 
 def _applied(ctx: _ApplyCtx, target: SettingsTarget) -> edits.PageEdit:
@@ -475,7 +486,7 @@ def _register_open(app: Dash) -> None:
         State(ids.PANEL_PAGING_ID, "data"),
         prevent_initial_call=True,
     )
-    def open_panel_settings(data: dict[str, Any], page_json: str, paging_json: str) -> tuple[Any, ...]:
+    def open_panel_settings(data: dict[str, Any], page_json: str, paging_json: str) -> _Opened:
         panel = PanelCommandRequest.model_validate(data).panel
         paging = Paging.model_validate_json(paging_json)
         tab = paging.shown_tab(page_model.BasicExperimentPage.model_validate_json(page_json).panels)
@@ -490,7 +501,7 @@ def _register_open(app: Dash) -> None:
         State(ids.PANEL_PAGING_ID, "data"),
         prevent_initial_call=True,
     )
-    def open_page_settings(n_clicks: int | None, page_json: str, paging_json: str) -> tuple[Any, ...]:
+    def open_page_settings(n_clicks: int | None, page_json: str, paging_json: str) -> _Opened:
         if not n_clicks:
             raise PreventUpdate
         paging = Paging.model_validate_json(paging_json)

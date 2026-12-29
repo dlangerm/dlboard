@@ -768,11 +768,12 @@ def _logged_keys(table: sa.Table, runs: sa.Table, experiment_id: int) -> sa.Subq
 
 def _named_left_out(
     ends: Mapping[tuple[int, str], tuple[int, int]], left_out: Collection[tuple[int, str]]
-) -> Iterator[tuple[int, int, str, float, None]]:
+) -> Iterator[MetricRow]:
     """What says that each series `left_out` was not read (`left_out_column`): a row at its first step, of its `ends`."""
     # The first step stays put while the run logs on.
     return (
-        (run_id, ends[run_id, key][0], models.left_out_column(key), 1.0, None) for run_id, key in left_out
+        MetricRow(run_id, ends[run_id, key][0], models.left_out_column(key), 1.0, None)
+        for run_id, key in left_out
     )
 
 
@@ -1961,7 +1962,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def _newest_runs(
         self, experiment_id: int, keys: frozenset[str] | None, run_ids: frozenset[int] | None
-    ) -> Iterator[AnyRow | tuple[int, int, str, float, None]]:
+    ) -> Iterator[AnyRow | MetricRow]:
         """Every row of each live run's series of `keys`, but of those that `_past_the_limit` finds, which are only named."""
         keys = frozenset(self.summarize_metric_keys(experiment_id)) if keys is None else keys
         if not keys:
@@ -3035,11 +3036,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             self._add_members(conn, created.id, project_id, run_ids, added_by=comparison.owner_id)
         return created
 
-    def _members_in_project(
-        self,
-    ) -> tuple[sa.Table, sa.Table, sa.Table, sa.Table, sa.Join, list[sa.ColumnElement[bool]]]:
+    def comparison_runs(self, page_id: int) -> list[models.Run]:
         """
-        The tables of a comparison's members, and what keeps the members that are still its to show.
+        The members of a comparison that are still there, newest first.
 
         A member is shown while its run and its experiment are not deleted (restoring either brings it back) and its
         experiment is in the comparison's own project: an experiment can be moved to another project, and its runs must
@@ -3048,32 +3047,20 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         pages, members, runs, experiments = (
             self._tables[m] for m in (models.Page, models.ComparisonRun, models.Run, models.Experiment)
         )
-        joined = (
-            members.join(pages, pages.c.id == members.c.page_id)
-            .join(runs, runs.c.id == members.c.run_id)
-            .join(experiments, experiments.c.id == runs.c.experiment_id)
-        )
-        return (
-            pages,
-            members,
-            runs,
-            experiments,
-            joined,
-            [
-                runs.c.deleted_at.is_(None),
-                experiments.c.deleted_at.is_(None),
-                experiments.c.project_id == pages.c.project_id,
-            ],
-        )
-
-    def comparison_runs(self, page_id: int) -> list[models.Run]:
-        """The members of a comparison that are still there, newest first."""
-        _pages, members, runs, _experiments, joined, shown = self._members_in_project()
         return self._fetch(
             models.Run,
             sa.select(runs)
-            .select_from(joined)
-            .where(members.c.page_id == page_id, *shown)
+            .select_from(
+                members.join(pages, pages.c.id == members.c.page_id)
+                .join(runs, runs.c.id == members.c.run_id)
+                .join(experiments, experiments.c.id == runs.c.experiment_id)
+            )
+            .where(
+                members.c.page_id == page_id,
+                runs.c.deleted_at.is_(None),
+                experiments.c.deleted_at.is_(None),
+                experiments.c.project_id == pages.c.project_id,
+            )
             .order_by(runs.c.created_at.desc(), runs.c.id.desc()),
         )
 

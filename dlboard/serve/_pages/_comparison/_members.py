@@ -12,13 +12,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 import dash_mantine_components as dmc
 import pendulum
-from dash import Dash, Input, Output, State, html, no_update
+from dash import Dash, Input, NoUpdate, Output, State, html, no_update
 from dash.dcc import Store
 from dash.exceptions import PreventUpdate
 
@@ -313,38 +312,25 @@ class _Act(edits.ChartsOnScreen):
     paging_json: Annotated[str, State(experiment_ids.PANEL_PAGING_ID, "data")]
 
 
-@dataclass(frozen=True)
-class _Outputs:
-    """What `act_on_members` changes on the page: whatever it leaves out stays as it was."""
+class _Outputs(NamedTuple):
+    """What `act_on_members` changes on the page, in the order of its outputs: whatever it leaves out stays as it was."""
 
-    container: Any = no_update
-    page_json: Any = no_update
-    revision: Any = no_update
-    notices: Any = no_update
-    row_updates: Any = no_update
-    destination: Any = no_update
-    diff_runs: Any = no_update
-    diff_opened: Any = no_update
-    bodies: list[Any] | None = None
+    container: Component | NoUpdate = no_update
+    page_json: str | NoUpdate = no_update
+    revision: int | NoUpdate = no_update
+    notices: list[dict[str, Any]] | NoUpdate | None = no_update
+    row_updates: dict[str, Any] | NoUpdate | None = no_update
+    destination: str | NoUpdate = no_update
+    diff_runs: list[str] | NoUpdate = no_update
+    diff_opened: bool | NoUpdate = no_update
+    bodies: edits.ChartBodies | None = None
     """The charts redrawn in place (`ChartsOnScreen.redraw`), one value for each chart on screen; `None` leaves them be."""
-    paging_json: Any = no_update
-    hidden_count: Any = no_update
+    paging_json: str | NoUpdate = no_update
+    hidden_count: str | NoUpdate = no_update
 
-    def outputs(self, charts: edits.ChartsOnScreen) -> tuple[Any, ...]:
-        """The values, in the order of `act_on_members`'s `Output`s, for the `charts` on screen."""
-        return (
-            self.container,
-            self.page_json,
-            self.revision,
-            self.notices,
-            self.row_updates,
-            self.destination,
-            self.diff_runs,
-            self.diff_opened,
-            charts.unchanged() if self.bodies is None else self.bodies,
-            self.paging_json,
-            self.hidden_count,
-        )
+    def outputs(self, charts: edits.ChartsOnScreen) -> _Outputs:
+        """These, with a value for each of the `charts` on screen."""
+        return self if self.bodies is not None else self._replace(bodies=charts.unchanged())
 
 
 def _hide_or_show(request: _run_list.RunActionRequest, act: _Act) -> _Outputs:
@@ -545,7 +531,7 @@ def register_members_callbacks(app: Dash) -> None:
     )
     def act_on_members(
         **states: Any,  # noqa: ANN401 -- validated on the first line
-    ) -> tuple[Any, ...]:
+    ) -> _Outputs:
         act = _Act.model_validate(states)
         if act.request is None:
             raise PreventUpdate

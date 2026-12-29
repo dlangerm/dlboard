@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import typing
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import dash_mantine_components as dmc
-from dash import Dash, Input, Output, State, no_update
+from dash import Dash, Input, NoUpdate, Output, State, no_update
 from dash.exceptions import PreventUpdate
 
 from dlboard.models import ActivityStats, NewExperiment, ProjectRole, Scope, has_scope
@@ -229,6 +229,21 @@ def render_project_page(project_id: int, query: Mapping[str, str]) -> list[Compo
     return [page, *pinned_runs_shells(project_id)]
 
 
+class _Created(NamedTuple):
+    """What `create_experiment` writes, in the order of its outputs: whatever it leaves out stays as it was."""
+
+    cards: Component | NoUpdate | None = no_update
+    count: Component | NoUpdate = no_update
+    pages: int | NoUpdate = no_update
+    page: int | NoUpdate = no_update
+    pager_style: dict[str, str] | NoUpdate = no_update
+    filter_style: dict[str, str] | NoUpdate = no_update
+    filter_text: str | NoUpdate = no_update
+    name: str | NoUpdate = no_update
+    error: str | None = None
+    tab: str | NoUpdate = no_update
+
+
 def register(app: Dash) -> None:
     """Wire the project page's create/edit/delete actions, and the sidebar of pinned runs."""
     _card_grid.register_card_grid(app, EXPERIMENT_CARDS)
@@ -254,18 +269,18 @@ def register(app: Dash) -> None:
     )
     def create_experiment(
         n_clicks: int | None, n_submit: int | None, project_id: int, name: str | None
-    ) -> tuple[typing.Any, ...]:
+    ) -> _Created:
         if not n_clicks and not n_submit:
             raise PreventUpdate
         if not name or not name.strip():
-            return *(no_update,) * 8, "Give the experiment a name", no_update
+            return _Created(error="Give the experiment a name")
         store = get_data_store()
         store.create_experiment(
             NewExperiment(project_id=project_id, name=name.strip(), created_by=get_current_user().id)
         )
         # The new experiment is the newest: the first page, unfiltered, shows it, on the Experiments tab.
         cards = _card_grid.redraw_cards(EXPERIMENT_CARDS, store, project_id, _card_grid.CardQuery())
-        return *cards, "", "", None, str(ProjectPageTab.EXPERIMENTS)
+        return _Created(*cards, filter_text="", name="", tab=str(ProjectPageTab.EXPERIMENTS))
 
     def _fetch_project_header(project_id: int) -> tuple[str, str]:
         project = _visible_project(project_id)

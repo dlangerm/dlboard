@@ -17,7 +17,7 @@ import functools
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple, cast
 
 import dash_mantine_components as dmc
 from dash import Dash, Input, NoUpdate, Output, State, html, no_update
@@ -357,6 +357,18 @@ def render_card_drafts(  # noqa: PLR0913
     return [drawn if (i.panel, i.index) == here else None for i in draft_ids], ""
 
 
+class _OpenedEditor(NamedTuple):
+    """The editor as `open_chart_editor` opens it: each field is an output of it, in its order."""
+
+    hidden: bool
+    target: dict[str, Any]
+    chart_type: str | None
+    title: str
+    save_label: str
+    form: list[Component]
+    form_for: dict[str, Any]
+
+
 def _register_open_and_cancel(app: Dash) -> None:
     @app.callback(
         Output(CHART_EDITOR_DOCK_ID, "hidden", allow_duplicate=True),
@@ -371,22 +383,20 @@ def _register_open_and_cancel(app: Dash) -> None:
         State(ids.STATE_PAGE_STORAGE, "data"),
         prevent_initial_call=True,
     )
-    def open_chart_editor(
-        _add_clicks: list[int], _edit_clicks: list[int], page_json: str
-    ) -> tuple[bool, dict[str, Any], str | None, str, str, list[Component], dict[str, Any]]:
+    def open_chart_editor(_add_clicks: list[int], _edit_clicks: list[int], page_json: str) -> _OpenedEditor:
         """Opens the editor, with its form built in this same round trip: it is what the person is waiting for."""
         opened = require_triggered_id(_OpenedFrom)
 
         if opened.type == panel_view.OPEN_CHART_BUTTON.type:
             adding = AddChart(panel=opened.panel).model_dump()
-            return (
-                False,
-                adding,
-                None,
-                "Add chart",
-                "Add chart",
-                [],
-                _form_for(adding, None),
+            return _OpenedEditor(
+                hidden=False,
+                target=adding,
+                chart_type=None,
+                title="Add chart",
+                save_label="Add chart",
+                form=[],
+                form_for=_form_for(adding, None),
             )
 
         if opened.index is None:
@@ -404,14 +414,14 @@ def _register_open_and_cancel(app: Dash) -> None:
             raise PreventUpdate  # the chart went from another tab since its button was drawn: there is nothing to open on
         chart = panel.charts[opened.index]
         editing = EditChart(chart_id=chart.id).model_dump()
-        return (
-            False,
-            editing,
-            chart.chart_type,
-            "Edit chart",
-            "Save changes",
-            _settings_form(editing, chart.chart_type, page_json),
-            _form_for(editing, chart.chart_type),
+        return _OpenedEditor(
+            hidden=False,
+            target=editing,
+            chart_type=chart.chart_type,
+            title="Edit chart",
+            save_label="Save changes",
+            form=_settings_form(editing, chart.chart_type, page_json),
+            form_for=_form_for(editing, chart.chart_type),
         )
 
     app.clientside_callback(
@@ -545,6 +555,16 @@ def _placed(
     return [page_model.upsert_chart(p, panel_name, index, chart) for p in stored]
 
 
+class _Saved(NamedTuple):
+    """What `save_chart` writes, in the order of its outputs: an error leaves the page and the editor as they were."""
+
+    container: Component | NoUpdate = no_update
+    hidden: bool | NoUpdate = no_update
+    target: dict[str, Any] | NoUpdate | None = no_update
+    error: str = ""
+    page_json: str | NoUpdate = no_update
+
+
 def _register_save(app: Dash) -> None:
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
@@ -557,9 +577,7 @@ def _register_save(app: Dash) -> None:
         running=busy_while_running(CHART_EDITOR_SAVE_ID),
         prevent_initial_call=True,
     )
-    def save_chart(
-        n_clicks: int, states: dict[str, Any]
-    ) -> tuple[Any, bool | NoUpdate, dict[str, Any] | NoUpdate | None, str, str | NoUpdate]:
+    def save_chart(n_clicks: int, states: dict[str, Any]) -> _Saved:
         form = _FormValues.model_validate(states)
         chart_type_name, target = form.chart_type_name, form.target
         if not n_clicks or not chart_type_name or target is None:
@@ -584,7 +602,7 @@ def _register_save(app: Dash) -> None:
         try:
             chart = _chart_settings_form.build_validated_chart_instance(chart_type_name, parameters, chart_id)
         except (ValidationError, KeyError) as exc:
-            return no_update, no_update, no_update, f"Invalid parameters: {exc}", no_update
+            return _Saved(error=f"Invalid parameters: {exc}")
         shown = page_model.BasicExperimentPage.model_validate_json(form.page_json)
         if held := page_model.locate_chart(shown.panels, chart_id):
             # Against the page the editor showed it on: what its chart settings drew it with is what the form started from.
@@ -600,8 +618,8 @@ def _register_save(app: Dash) -> None:
                 ),
             )
         except page_model.NotOnThePageError:
-            return no_update, no_update, no_update, _NO_LONGER_ON_THE_PAGE, no_update
-        return container, True, None, "", page.model_dump_json()
+            return _Saved(error=_NO_LONGER_ON_THE_PAGE)
+        return _Saved(container=container, hidden=True, target=None, page_json=page.model_dump_json())
 
 
 def _register_key_search(app: Dash) -> None:

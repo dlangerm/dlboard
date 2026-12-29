@@ -218,7 +218,7 @@ Ask whether to change them too or, in the middle of a long-running task, open an
 ### Code Style
 
 Always prefer strong-types, enums, literals, classes, protocols, etc. Never use stringly-typed interfaces, they are brittle and hard to maintain.
-A tuple of more than four members is a `NamedTuple`, whose fields say what each one is, a callback's return included (Dash takes it as the tuple it is).
+A tuple of more than four members is a `NamedTuple`, whose fields say what each one is, a callback's return included (Dash takes it as the tuple it is); the `long-tuples` hook refuses any other.
 Rely on static analysis wherever possible, specifically ensuring codepaths can only execute deterministically (use `match` in place of multiple `if/elif` where appropritate, leave off the default case so the static analyzer can catch failures).
 Prefer end to end tests that assert behavior, not implementation.
 Don't make man-in-the-middle functions that only exist to call other functions, prefer logical breakdowns of functional units that do actual work.
