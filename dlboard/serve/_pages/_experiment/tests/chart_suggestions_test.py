@@ -15,12 +15,9 @@ from dlboard.serve._pages._experiment import _chart_suggestions as suggestions
 
 
 def _preview(n_panels: int, page: int = 1) -> list[dict[str, Any]]:
-    groups = {
-        f"panel {i}": autogen.PanelKeys(autogen.AutoTab.METRICS, [(f"key{i}", ColumnKind.METRIC)])
-        for i in range(n_panels)
-    }
+    listed = [s._replace(panel_name=f"panel {s.key}") for s in _uncharted(n_panels)]
     return component_nodes(
-        json.loads(cast("str", to_json(suggestions._render_auto_preview(groups, page=page))))
+        json.loads(cast("str", to_json(suggestions._render_auto_preview(listed, page=page))))
     )
 
 
@@ -57,7 +54,7 @@ def _uncharted(total: int) -> list[autogen.Suggestion]:
             key=f"m{i:04}",
             kind=ColumnKind.METRIC,
             panel_name="p",
-            charts=(autogen.default_chart_for_metric(f"m{i:04}"),),
+            metrics=(f"m{i:04}",),
         )
         for i in range(total)
     ]
@@ -119,9 +116,7 @@ def test_the_exclude_patterns_leave_out_what_they_match(exclude: str, left_out: 
 
 
 def test_the_preview_says_how_many_charts_auto_generate_left_out() -> None:
-    preview = suggestions._render_auto_preview(
-        {"p": autogen.PanelKeys(autogen.AutoTab.METRICS, [("a", ColumnKind.METRIC)])}, left_out=7
-    )
+    preview = suggestions._render_auto_preview(_uncharted(1), left_out=7)
     texts = [n["props"]["children"] for n in component_nodes(json.loads(cast("str", to_json(preview))))]
 
     assert "7 more charts not made here: Suggest charts can add them." in texts

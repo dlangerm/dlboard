@@ -104,7 +104,13 @@ def _registered(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_auto_generate_charts_claimed_keys_their_way_in_the_panel_of_the_first_key() -> None:
-    panels = autogen.build_auto_panels(_CATALOG, delimiter="/", mode="prefix")
+    uncharted = autogen.find_uncharted_keys([], _CATALOG)
+
+    panels = autogen.panels_with(
+        [],
+        autogen.build_suggestions(uncharted, _CATALOG, delimiter="/", mode="prefix"),
+        single_value=lambda _metrics: frozenset(),
+    )
 
     charts = {panel.name: [(c.chart_type, c.parameters) for c in panel.charts] for panel in panels}
     assert charts["val"] == [
@@ -127,7 +133,7 @@ def test_the_suggestions_offer_a_claimed_chart_in_place_of_a_chart_of_each_key()
 
     suggestions = autogen.build_suggestions(uncharted, _CATALOG, delimiter="/", mode="prefix")
 
-    assert sorted((s.kind, s.key, s.panel_name, s.charts[0].chart_type) for s in suggestions) == [
+    assert sorted((s.kind, s.key, s.panel_name, s.charts()[0].chart_type) for s in suggestions) == [
         (ColumnKind.ARTIFACT, "samples/c.png", "samples (artifacts)", "image"),
         (ColumnKind.CLAIMED, "audio/a.wav", "audio (artifacts)", _Sound.name),
         (ColumnKind.CLAIMED, "val/cm/0,0", "val", _Matrix.name),

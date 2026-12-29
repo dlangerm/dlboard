@@ -34,7 +34,7 @@ from dlboard.serve._pages._experiment import _chart_autogen as autogen
 from dlboard.serve._pages._experiment._column_catalog import ColumnCatalog
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
 HistogramChart.register(allow_override=True)
 LineChart.register(allow_override=True)
@@ -65,6 +65,21 @@ def _drawn(chart: ChartInstance[typing.Any, typing.Any]) -> str:
 
 def _image(key: str) -> ChartInstance[object, object]:
     return ChartInstance[object, object](chart_type="image", parameters={"key": key})
+
+
+def _auto_panels(
+    catalog: ColumnCatalog,
+    *,
+    delimiter: str,
+    mode: autogen.SplitMode,
+    lightning: bool = False,
+    single_value: Callable[[list[str]], frozenset[str]] = lambda _metrics: frozenset(),
+) -> list[PanelInstance[typing.Any, typing.Any]]:
+    """The panels auto-generate makes of an empty view."""
+    suggestions = autogen.build_suggestions(
+        autogen.find_uncharted_keys([], catalog), catalog, delimiter=delimiter, mode=mode, lightning=lightning
+    )
+    return autogen.panels_with([], autogen.within_limit(suggestions), single_value=single_value)
 
 
 # ---- split_group_name ----
@@ -141,12 +156,12 @@ def test_panel_name_for_group_granularity_splits_the_panel() -> None:
     assert autogen.panel_name_for_group("train", ColumnKind.METRIC, granularity=None) == "train"
 
 
-# ---- build_auto_panels ----
+# ---- what auto-generate makes ----
 
 
-def test_build_auto_panels_groups_metrics_by_prefix() -> None:
+def test_auto_generate_groups_metrics_by_prefix() -> None:
     catalog = ColumnCatalog(metrics=("train/loss", "train/acc", "val/loss"))
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix")
 
     by_name = {p.name: p for p in panels}
     assert set(by_name) == {"train", "val"}
@@ -154,18 +169,18 @@ def test_build_auto_panels_groups_metrics_by_prefix() -> None:
     assert {_drawn(c) for c in by_name["val"].charts} == {"val/loss"}
 
 
-def test_build_auto_panels_groups_metrics_by_suffix() -> None:
+def test_auto_generate_groups_metrics_by_suffix() -> None:
     catalog = ColumnCatalog(metrics=("train/loss", "val/loss", "val/acc"))
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="suffix")
+    panels = _auto_panels(catalog, delimiter="/", mode="suffix")
 
     by_name = {p.name: p for p in panels}
     assert set(by_name) == {"loss", "acc"}
     assert {_drawn(c) for c in by_name["loss"].charts} == {"train/loss", "val/loss"}
 
 
-def test_build_auto_panels_groups_undelimited_metrics_into_one_shared_panel() -> None:
+def test_auto_generate_groups_undelimited_metrics_into_one_shared_panel() -> None:
     catalog = ColumnCatalog(metrics=("loss", "accuracy", "train/lr"))
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix")
 
     by_name = {p.name: p for p in panels}
     assert set(by_name) == {autogen.UNGROUPED_GROUP_NAME, "train"}
@@ -176,10 +191,10 @@ def test_build_auto_panels_groups_undelimited_metrics_into_one_shared_panel() ->
     assert {_drawn(c) for c in by_name["train"].charts} == {"train/lr"}
 
 
-def test_build_auto_panels_keeps_artifacts_in_their_own_panel_even_on_name_collision() -> None:
+def test_auto_generate_keeps_artifacts_in_their_own_panel_even_on_name_collision() -> None:
     """A metric group and an artifact group sharing a name must never merge into one panel."""
     catalog = ColumnCatalog(metrics=("train/loss",), artifact_chart_types={"train/sample_image": "image"})
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix")
 
     by_name = {p.name: p for p in panels}
     assert set(by_name) == {"train", f"train{autogen.ARTIFACT_PANEL_SUFFIX}"}
@@ -187,9 +202,9 @@ def test_build_auto_panels_keeps_artifacts_in_their_own_panel_even_on_name_colli
     assert by_name[f"train{autogen.ARTIFACT_PANEL_SUFFIX}"].charts[0].chart_type == "image"
 
 
-def test_build_auto_panels_default_chart_params() -> None:
+def test_auto_generate_default_chart_params() -> None:
     catalog = ColumnCatalog(metrics=("loss",), artifact_chart_types={"img": "image"})
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix")
 
     metric_chart = next(c for p in panels for c in p.charts if c.chart_type == "line")
     assert metric_chart.parameters == {"metrics": ["loss"], "x_axis": "step"}
@@ -213,7 +228,7 @@ def test_an_images_overlay_is_drawn_over_it_by_its_chart_instead_of_charted_on_i
         artifact_chart_types={"img": "image", **overlay_chart_types},
     )
 
-    charts = [c for p in autogen.build_auto_panels(catalog, delimiter="/", mode="prefix") for c in p.charts]
+    charts = [c for p in _auto_panels(catalog, delimiter="/", mode="prefix") for c in p.charts]
 
     assert [c.parameters for c in charts] == [{"key": "img"}]  # the chart draws every overlay logged over it
 
@@ -222,7 +237,7 @@ def test_every_overlay_of_an_image_is_left_to_its_chart_not_charted_on_its_own()
     truth, pred = overlay_key("img", "truth"), overlay_key("img", "prediction")
     catalog = ColumnCatalog(artifacts=("img", truth, pred), artifact_chart_types={"img": "image"})
 
-    charts = [c for p in autogen.build_auto_panels(catalog, delimiter="/", mode="prefix") for c in p.charts]
+    charts = [c for p in _auto_panels(catalog, delimiter="/", mode="prefix") for c in p.charts]
 
     assert [c.parameters for c in charts] == [{"key": "img"}]
 
@@ -235,7 +250,7 @@ def test_a_plotly_template_bound_to_metrics_is_charted_reading_them() -> None:
         template_metrics={"curve": ("step", "train/loss")},
     )
 
-    charts = [c for p in autogen.build_auto_panels(catalog, delimiter="/", mode="prefix") for c in p.charts]
+    charts = [c for p in _auto_panels(catalog, delimiter="/", mode="prefix") for c in p.charts]
 
     assert [c.parameters for c in charts] == [
         {"key": "curve", "metrics": ["step", "train/loss"]},
@@ -247,14 +262,14 @@ def test_an_overlay_named_artifact_with_no_image_to_go_over_is_charted_as_any_ot
     key = f"lonely{OVERLAY_KEY_SUFFIX}"
     catalog = ColumnCatalog(artifacts=(key,), artifact_chart_types={key: "image"})
 
-    charts = [c for p in autogen.build_auto_panels(catalog, delimiter="/", mode="prefix") for c in p.charts]
+    charts = [c for p in _auto_panels(catalog, delimiter="/", mode="prefix") for c in p.charts]
 
     assert [c.parameters for c in charts] == [{"key": key}]
 
 
-def test_build_auto_panels_lightning_splits_step_and_epoch_variants_into_adjacent_panels() -> None:
+def test_auto_generate_lightning_splits_step_and_epoch_variants_into_adjacent_panels() -> None:
     catalog = ColumnCatalog(metrics=("train/loss_step", "train/loss_epoch", "train/lr"))
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix", lightning=True)
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix", lightning=True)
 
     by_name = {p.name: p for p in panels}
     assert set(by_name) == {"train (step)", "train (epoch)", "train"}
@@ -263,16 +278,16 @@ def test_build_auto_panels_lightning_splits_step_and_epoch_variants_into_adjacen
     assert {_drawn(c) for c in by_name["train"].charts} == {"train/lr"}
 
 
-def test_build_auto_panels_ignores_lightning_suffixes_when_not_lightning() -> None:
+def test_auto_generate_ignores_lightning_suffixes_when_not_lightning() -> None:
     catalog = ColumnCatalog(metrics=("train/loss_step", "train/loss_epoch"))
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix", lightning=False)
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix", lightning=False)
 
     assert [p.name for p in panels] == ["train"]
     assert {_drawn(c) for c in panels[0].charts} == {"train/loss_step", "train/loss_epoch"}
 
 
-def test_build_auto_panels_empty_catalog_produces_no_panels() -> None:
-    assert autogen.build_auto_panels(ColumnCatalog(), delimiter="/", mode="prefix") == []
+def test_auto_generate_empty_catalog_produces_no_panels() -> None:
+    assert _auto_panels(ColumnCatalog(), delimiter="/", mode="prefix") == []
 
 
 def _family(size: int) -> list[str]:
@@ -314,42 +329,9 @@ def test_auto_generate_charts_every_key_it_was_given_so_nothing_is_left_to_sugge
         metrics=metrics, artifacts=tuple(artifacts), artifact_chart_types=artifacts, histograms=histograms
     )
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode=mode)
+    panels = _auto_panels(catalog, delimiter="/", mode=mode)
 
     assert autogen.find_uncharted_keys(panels, catalog) == autogen.LoggedKeys(metrics=[], artifacts=[])
-
-
-# Words to filter and exclude by, from the names' own alphabet, with a pattern's `*` and a list's comma.
-_WORDS = st.text(alphabet="ab1/*, ", max_size=6)
-
-
-@given(
-    metrics=st.builds(_once_each, st.lists(_METRIC_NAMES, max_size=20), _FAMILY, _WINDOWED),
-    artifacts=st.dictionaries(_NAMES | st.just(CONSOLE_KEY), st.sampled_from(["image", "files"])),
-    histograms=st.lists(_NAMES, unique=True, max_size=4).map(tuple),
-    text=_WORDS,
-    exclude=_WORDS,
-)
-def test_auto_generate_keeps_what_suggest_charts_lists_for_the_same_filter_and_exclude(
-    metrics: tuple[str, ...], artifacts: dict[str, str], histograms: tuple[str, ...], text: str, exclude: str
-) -> None:
-    catalog = ColumnCatalog(
-        metrics=metrics, artifacts=tuple(artifacts), artifact_chart_types=artifacts, histograms=histograms
-    )
-    keep = autogen.KeyFilter.of(text, exclude)
-
-    claims = autogen.claimed_charts(catalog.metrics, tuple(artifacts))
-    groups = autogen.group_keys_into_panels(catalog, delimiter="/", mode="prefix", keep=keep, claims=claims)
-    suggestions = autogen.build_suggestions(
-        autogen.find_uncharted_keys([], catalog), catalog, delimiter="/", mode="prefix"
-    )
-    listed = autogen.visible_suggestions(
-        suggestions, text=text, exclude=exclude, sort=autogen.SuggestSort.NAME
-    )
-
-    assert {(key, panel, tab) for panel, (tab, keys) in groups.items() for key, _kind in keys} == {
-        (s.key, s.panel_name, s.tab) for s in listed
-    }
 
 
 # ---- find_uncharted_keys ----
@@ -392,7 +374,7 @@ def test_files_in_one_directory_share_one_chart_listing_the_directory() -> None:
         }
     )
 
-    by_name = {p.name: p for p in autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")}
+    by_name = {p.name: p for p in _auto_panels(catalog, delimiter="/", mode="prefix")}
 
     assert [(c.chart_type, c.parameters) for c in by_name["checkpoints (artifacts)"].charts] == [
         ("files", {"key_prefix": "checkpoints/"})
@@ -401,18 +383,6 @@ def test_files_in_one_directory_share_one_chart_listing_the_directory() -> None:
         ("files", {"key": "model.onnx"})
     ]
     assert len(by_name["samples (artifacts)"].charts) == 2
-
-
-def test_the_auto_generate_preview_counts_a_directory_of_files_as_one_chart() -> None:
-    catalog = ColumnCatalog(artifact_chart_types={f"checkpoints/{n}.ckpt": "files" for n in range(40)})
-
-    groups = autogen.group_keys_into_panels(catalog, delimiter="/", mode="prefix")
-
-    assert groups == {
-        "checkpoints (artifacts)": autogen.PanelKeys(
-            autogen.AutoTab.ARTIFACTS, [("checkpoints/", ColumnKind.ARTIFACT)]
-        )
-    }
 
 
 def test_keys_under_a_charted_prefix_are_not_suggested_again() -> None:
@@ -425,7 +395,7 @@ def test_keys_under_a_charted_prefix_are_not_suggested_again() -> None:
     suggestions = autogen.build_suggestions(uncharted, catalog, delimiter="/", mode="prefix")
 
     assert uncharted.artifacts == ["other/b.ckpt", "other/c.ckpt"]
-    assert [(s.key, s.charts[0].parameters) for s in suggestions] == [("other/", {"key_prefix": "other/"})]
+    assert [(s.key, s.charts()[0].parameters) for s in suggestions] == [("other/", {"key_prefix": "other/"})]
 
 
 @pytest.mark.parametrize("delimiter", ["/", "_"])
@@ -464,7 +434,7 @@ def test_auto_generate_puts_each_kind_of_key_on_a_tab_of_its_own(mode: autogen.S
         run_context=True,
     )
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode=mode)
+    panels = _auto_panels(catalog, delimiter="/", mode=mode)
 
     assert [(p.tab, p.name, [c.chart_type for c in p.charts]) for p in panels] == [
         ("", group, ["line"]),
@@ -485,12 +455,12 @@ def test_the_runs_context_is_suggested_until_a_chart_shows_it() -> None:
         autogen.find_uncharted_keys([], catalog), catalog, delimiter="/", mode="prefix"
     )
 
-    assert (suggestion.kind, suggestion.panel_name, suggestion.charts[0].chart_type) == (
+    assert (suggestion.kind, suggestion.panel_name, suggestion.charts()[0].chart_type) == (
         ColumnKind.RUN_CONTEXT,
         autogen.RUN_CONTEXT_PANEL.name,
         "run_context",
     )
-    assert not autogen.find_uncharted_keys([_panel("p", *suggestion.charts)], catalog).run_context
+    assert not autogen.find_uncharted_keys([_panel("p", *suggestion.charts())], catalog).run_context
 
 
 # ---- build_suggestions ----
@@ -503,58 +473,32 @@ def test_build_suggestions_pairs_each_key_with_its_default_chart_and_target_pane
 
     suggestions = autogen.build_suggestions(uncharted, catalog, delimiter="/", mode="prefix")
 
-    assert suggestions == [
-        autogen.Suggestion(
-            key="train/acc",
-            kind=ColumnKind.METRIC,
-            panel_name="train",
-            charts=(
-                ChartInstance[object, object](
-                    chart_type="line", parameters={"metrics": ["train/acc"], "x_axis": "step"}
-                ),
-            ),
+    assert [(s.key, s.kind, s.panel_name, s.tab, s.charts()) for s in suggestions] == [
+        (
+            "train/acc",
+            ColumnKind.METRIC,
+            "train",
+            autogen.AutoTab.METRICS,
+            [autogen.default_chart_for_metric("train/acc")],
         ),
-        autogen.Suggestion(
-            key="train/sample",
-            kind=ColumnKind.ARTIFACT,
-            panel_name=f"train{autogen.ARTIFACT_PANEL_SUFFIX}",
-            charts=(ChartInstance[object, object](chart_type="image", parameters={"key": "train/sample"}),),
-            tab=autogen.AutoTab.ARTIFACTS,
+        (
+            "train/sample",
+            ColumnKind.ARTIFACT,
+            f"train{autogen.ARTIFACT_PANEL_SUFFIX}",
+            autogen.AutoTab.ARTIFACTS,
+            [_image("train/sample")],
         ),
     ]
 
 
-def test_build_suggestions_single_value_metric_gets_a_bar_chart_across_runs() -> None:
-    uncharted = autogen.LoggedKeys(metrics=["final_accuracy"], artifacts=[])
-
-    suggestions = autogen.build_suggestions(
-        uncharted,
-        ColumnCatalog(),
-        delimiter="/",
-        mode="prefix",
-        single_value=frozenset({"final_accuracy"}),
-    )
-
-    assert suggestions == [
-        autogen.Suggestion(
-            key="final_accuracy",
-            kind=ColumnKind.METRIC,
-            panel_name=autogen.UNGROUPED_GROUP_NAME,
-            charts=(
-                ChartInstance[object, object](
-                    chart_type="bar", parameters={"metrics": ["final_accuracy"], "x_axis": "run_id"}
-                ),
-            ),
-        )
-    ]
-
-
-def test_build_auto_panels_single_value_metric_gets_a_bar_chart() -> None:
+def test_auto_generate_single_value_metric_gets_a_bar_chart() -> None:
     catalog = ColumnCatalog(metrics=("final_accuracy",))
-    panels = autogen.build_auto_panels(
+    panels = _auto_panels(
         catalog, delimiter="/", mode="prefix", single_value=lambda _keys: frozenset({"final_accuracy"})
     )
-    assert panels[0].charts[0].chart_type == "bar"
+    assert [(c.chart_type, c.parameters) for c in panels[0].charts] == [
+        ("bar", {"metrics": ["final_accuracy"], "x_axis": "run_id"})
+    ]
 
 
 def test_build_suggestions_lightning_splits_panel_by_granularity() -> None:
@@ -564,18 +508,7 @@ def test_build_suggestions_lightning_splits_panel_by_granularity() -> None:
         uncharted, ColumnCatalog(), delimiter="/", mode="prefix", lightning=True
     )
 
-    assert suggestions == [
-        autogen.Suggestion(
-            key="train/loss_epoch",
-            kind=ColumnKind.METRIC,
-            panel_name="train (epoch)",
-            charts=(
-                ChartInstance[object, object](
-                    chart_type="line", parameters={"metrics": ["train/loss_epoch"], "x_axis": "step"}
-                ),
-            ),
-        )
-    ]
+    assert [(s.key, s.panel_name) for s in suggestions] == [("train/loss_epoch", "train (epoch)")]
 
 
 def _artifact(fname: str, **tags: str) -> Artifact:
@@ -614,7 +547,7 @@ def test_an_artifact_key_no_chart_type_can_display_gets_no_generated_chart() -> 
     catalog = ColumnCatalog(artifacts=("grads",))
 
     assert not catalog.has_chartable_keys
-    assert autogen.build_auto_panels(catalog, delimiter="/", mode="prefix") == []
+    assert _auto_panels(catalog, delimiter="/", mode="prefix") == []
     assert autogen.find_uncharted_keys([], catalog) == autogen.LoggedKeys(metrics=[], artifacts=[])
 
 
@@ -623,11 +556,11 @@ def test_each_artifact_key_is_charted_as_the_catalog_says() -> None:
 
     auto = {
         c.parameters["key"]: c.chart_type
-        for p in autogen.build_auto_panels(catalog, delimiter="", mode="prefix")
+        for p in _auto_panels(catalog, delimiter="", mode="prefix")
         for c in p.charts
     }
     suggested = {
-        s.key: s.charts[0].chart_type
+        s.key: s.charts()[0].chart_type
         for s in autogen.build_suggestions(
             autogen.LoggedKeys(metrics=[], artifacts=["ckpt", "img"]), catalog, delimiter="", mode="prefix"
         )
@@ -645,7 +578,7 @@ def test_each_histogram_key_gets_a_heatmap_in_a_panel_of_its_own_kind_whether_ge
         ChartInstance[typing.Any, typing.Any](chart_type="histogram", parameters={"key": key}) for key in keys
     ]
 
-    panels = {p.name: p for p in autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")}
+    panels = {p.name: p for p in _auto_panels(catalog, delimiter="/", mode="prefix")}
     suggestions = autogen.build_suggestions(
         autogen.LoggedKeys(metrics=[], artifacts=[], histograms=keys),
         catalog,
@@ -656,7 +589,7 @@ def test_each_histogram_key_gets_a_heatmap_in_a_panel_of_its_own_kind_whether_ge
     # Apart from the metric panel of the same group, as artifacts are.
     assert set(panels) == {"grad", "grad (histograms)"}
     assert panels["grad (histograms)"].charts == heatmaps
-    assert [(s.kind, s.panel_name, *s.charts) for s in suggestions] == [
+    assert [(s.kind, s.panel_name, *s.charts()) for s in suggestions] == [
         (ColumnKind.HISTOGRAM, "grad (histograms)", chart) for chart in heatmaps
     ]
 
@@ -693,7 +626,7 @@ def test_auto_generate_only_opens_a_panel_small_enough_to_render_at_once(
 def _suggestion(
     key: str, panel_name: str, kind: autogen.SuggestionKind = ColumnKind.METRIC
 ) -> autogen.Suggestion:
-    return autogen.Suggestion(key=key, kind=kind, panel_name=panel_name, charts=(_line(key),))
+    return autogen.Suggestion(key=key, kind=kind, panel_name=panel_name, metrics=(key,))
 
 
 _SUGGESTIONS = [
@@ -773,7 +706,7 @@ def test_a_family_is_one_chart_of_its_shape(members: int, single_value: bool, dr
         judged.append(keys)
         return frozenset(keys) if single_value else frozenset()
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix", single_value=judge)
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix", single_value=judge)
 
     assert _charts(panels) == [(drawn, "layer_#/grad_norm")]
     assert judged == [["layer_0/grad_norm"]]  # one metric judges the family's shape, however many it has
@@ -783,7 +716,7 @@ def test_a_family_is_one_chart_of_its_shape(members: int, single_value: bool, dr
 def test_a_family_too_small_to_fold_keeps_a_chart_per_key() -> None:
     catalog = ColumnCatalog(metrics=tuple(f"layer_{i}/grad_norm" for i in range(autogen.FAMILY_MIN_KEYS - 1)))
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix")
 
     assert [chart.chart_type for panel in panels for chart in panel.charts] == ["line", "line"]
 
@@ -797,7 +730,7 @@ def test_the_classes_of_a_metric_are_a_family_and_the_metrics_of_a_split_are_not
         metrics=("test/f1/cat", "test/f1/dog", "test/f1/eel", "train/loss", "train/acc", "train/lr")
     )
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode=mode)
+    panels = _auto_panels(catalog, delimiter="/", mode=mode)
 
     family_panel = next(panel for panel in panels if _drawn(panel.charts[0]) == "test/f1/cat")
     assert family_panel.name == {"prefix": "test", "suffix": "f1"}[mode]
@@ -828,7 +761,7 @@ def test_the_classes_of_a_metric_are_a_bar_chart_of_all_of_them_or_as_series_a_c
     """
     catalog = ColumnCatalog(metrics=_classes(classes))
 
-    panels = autogen.build_auto_panels(
+    panels = _auto_panels(
         catalog,
         delimiter="/",
         mode="prefix",
@@ -846,19 +779,16 @@ def test_the_classes_of_a_metric_are_suggested_as_one_and_added_as_a_chart_each(
     (listed,) = autogen.build_suggestions(
         autogen.find_uncharted_keys([], catalog), catalog, delimiter="/", mode="prefix"
     )
-    added = autogen.family_suggestion(
-        listed.key, _classes(3), single_value=frozenset(), delimiter="/", mode="prefix"
-    )
 
     assert (listed.kind, listed.key) == (ColumnKind.FAMILY, "test/f1/*")
-    assert [_drawn(chart) for chart in added.charts] == list(_classes(3))
+    assert [_drawn(chart) for chart in listed.charts()] == list(_classes(3))
 
 
 def test_classes_whose_pattern_would_name_a_deeper_key_are_charted_a_key_each() -> None:
     """`test/f1/*` would draw `test/f1/cat/top5` too, which is charted on its own."""
     catalog = ColumnCatalog(metrics=("test/f1/cat", "test/f1/dog", "test/f1/eel", "test/f1/cat/top5"))
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix")
 
     assert [chart_type for chart_type, _ in _charts(panels)] == ["line"] * 4
 
@@ -877,7 +807,7 @@ def test_a_metric_of_two_families_goes_to_the_larger() -> None:
 def test_keys_a_family_covers_are_not_suggested_again() -> None:
     """A layer logged after the family's chart was made is in it already, while `loss` is not in any chart."""
     family = tuple(f"layer_{i}/grad_norm" for i in range(autogen.FAMILY_MIN_KEYS))
-    family_only = autogen.build_auto_panels(ColumnCatalog(metrics=family), delimiter="/", mode="prefix")
+    family_only = _auto_panels(ColumnCatalog(metrics=family), delimiter="/", mode="prefix")
     catalog = ColumnCatalog(metrics=(*family, "layer_40/grad_norm", "loss"))
 
     assert autogen.find_uncharted_keys(family_only, catalog).metrics == ["loss"]
@@ -888,7 +818,7 @@ def test_a_family_chart_draws_its_family_only_and_keys_that_only_look_like_it_ar
     strays = ("layer_3/attn/grad_norm", "layer_x/grad_norm")
     catalog = ColumnCatalog(metrics=(*family, *strays))
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix")
 
     assert _charts(panels) == [
         ("line", "layer_#/grad_norm"),
@@ -905,7 +835,7 @@ def test_a_family_that_is_uncharted_is_suggested_as_one_chart_and_one_partly_cha
     def suggested(panels: list[PanelInstance[typing.Any, typing.Any]]) -> list[tuple[ColumnKind, str, str]]:
         uncharted = autogen.find_uncharted_keys(panels, catalog)
         suggestions = autogen.build_suggestions(uncharted, catalog, delimiter="/", mode="prefix")
-        return [(s.kind, s.key, s.charts[0].chart_type) for s in suggestions]
+        return [(s.kind, s.key, s.charts()[0].chart_type) for s in suggestions]
 
     assert suggested([]) == [
         (ColumnKind.METRIC, "loss", "line"),
@@ -934,7 +864,7 @@ def test_auto_generate_charts_at_most_the_limit_and_leaves_the_rest_uncharted() 
     """Thousands of keys that are not one family must not become thousands of charts; the rest stay for suggestions."""
     catalog = ColumnCatalog(metrics=tuple(f"m{_letters(i)}" for i in range(11_000)))
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix")
 
     assert sum(len(panel.charts) for panel in panels) == autogen.AUTO_MAX_CHARTS
     assert len(autogen.find_uncharted_keys(panels, catalog).metrics) == 11_000 - autogen.AUTO_MAX_CHARTS
@@ -945,7 +875,7 @@ def test_the_limit_is_spent_on_families_and_histograms_before_metrics_that_each_
     metrics = tuple(f"m{_letters(i)}" for i in range(autogen.AUTO_MAX_CHARTS))
     catalog = ColumnCatalog(metrics=(*metrics, *family), histograms=("weights",))
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix")
 
     kinds = Counter(chart.chart_type for panel in panels for chart in panel.charts)
     assert kinds == {"line": autogen.AUTO_MAX_CHARTS - 2, "series_band": 1, "histogram": 1}
@@ -959,7 +889,7 @@ def test_a_metrics_shape_is_judged_only_if_the_limit_leaves_its_chart() -> None:
         judged.append(keys)
         return frozenset()
 
-    autogen.build_auto_panels(catalog, delimiter="/", mode="prefix", single_value=single_value)
+    _auto_panels(catalog, delimiter="/", mode="prefix", single_value=single_value)
 
     assert [len(keys) for keys in judged] == [autogen.AUTO_MAX_CHARTS]
 
@@ -990,7 +920,7 @@ def test_a_metric_logged_a_window_at_a_time_is_one_band_of_every_value(
     """In place of a chart of its mean and of each statistic; a metric for each of several GPUs, a line for each."""
     catalog = ColumnCatalog(metrics=tuple(_windows_of(metrics)))
 
-    panels = autogen.build_auto_panels(catalog, delimiter="/", mode="prefix")
+    panels = _auto_panels(catalog, delimiter="/", mode="prefix")
 
     made = [chart for panel in panels for chart in panel.charts]
     assert {chart.chart_type for chart in made} == {SeriesBandChart.name}

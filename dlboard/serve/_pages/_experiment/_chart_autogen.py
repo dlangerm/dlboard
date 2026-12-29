@@ -26,7 +26,7 @@ from dlboard.plugins.charts.line_chart import DEFAULT_MAX_METRICS, LineChart
 from dlboard.plugins.charts.plotly_chart import PlotlyChart
 from dlboard.plugins.charts.run_context import RunContextChart
 from dlboard.plugins.charts.series_band import SeriesBandChart
-from dlboard.serve._pages._experiment._page_model import UNGROUPED_TAB
+from dlboard.serve._pages._experiment._page_model import UNGROUPED_TAB, add_chart_to_panel_by_name
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -199,20 +199,8 @@ def histogram_panel(key: str, delimiter: str, mode: SplitMode) -> PanelTarget:
     return PanelTarget(panel_name_for_group(group, models.ColumnKind.HISTOGRAM), AutoTab.HISTOGRAMS)
 
 
-def default_chart_for_metric(
-    column: str, *, single_value: bool = False
-) -> models.ChartInstance[typing.Any, typing.Any]:
-    """
-    The sensible default chart for a metric column: a line chart against `step`.
-
-    `single_value` (every run logs this metric at most once, per
-    `single_value_metrics`) switches that to a bar chart comparing the
-    value across runs instead -- a line chart of a single point per run isn't a chart at all.
-    """
-    if single_value:
-        return models.ChartInstance(
-            chart_type=BarChart.name, parameters={"metrics": [column], "x_axis": "run_id"}
-        )
+def default_chart_for_metric(column: str) -> models.ChartInstance[typing.Any, typing.Any]:
+    """The chart of a metric logged as a series: a line chart against `step`."""
     return models.ChartInstance(chart_type=LineChart.name, parameters={"metrics": [column], "x_axis": "step"})
 
 
@@ -439,17 +427,15 @@ family of that many series.
 
 
 def family_charts(
-    template: str, members: typing.Sequence[str], *, single_value: bool
+    template: str, members: typing.Sequence[str]
 ) -> list[models.ChartInstance[typing.Any, typing.Any]]:
     """
     The charts of the family of `members` that `template` names, in place of a chart of each, by the family's shape.
 
-    A bar chart of each run's value of each if they are single values. As series, the classes of a metric (a template of
+    The classes of a metric (a template of
     a key's last segment, `test/f1/*`) are a line chart each, up to `CLASS_CHARTS_MAX`; other families (`layer_#/grad_norm`)
     are one line chart of all of them, and past what a line chart draws (`DEFAULT_MAX_METRICS`) a band of their spread.
     """
-    if single_value:
-        return [models.ChartInstance(chart_type=BarChart.name, parameters={"metrics": [template]})]
     if template.endswith("*") and len(members) <= CLASS_CHARTS_MAX:
         return [default_chart_for_metric(member) for member in members]
     if len(members) <= DEFAULT_MAX_METRICS:
@@ -493,73 +479,6 @@ class KeyFilter(typing.NamedTuple):
         )
 
 
-class PanelKeys(typing.NamedTuple):
-    """The keys auto-generate charts in one panel, each with its kind, and the tab the panel goes on."""
-
-    tab: AutoTab
-    keys: list[tuple[str, models.ColumnKind]]
-
-
-PanelGroups = dict[str, PanelKeys]
-"""The panels auto-generate would make, by name."""
-
-
-def group_keys_into_panels(  # noqa: PLR0913
-    catalog: ColumnCatalog,
-    *,
-    delimiter: str,
-    mode: SplitMode,
-    lightning: bool = False,
-    keep: KeyFilter = KeyFilter(),  # noqa: B008 -- immutable
-    claims: typing.Sequence[ClaimedChart] = (),
-) -> PanelGroups:
-    """
-    Every known metric/artifact key, grouped by `delimiter`/`mode` under the panel it'd land in, tab by tab (`AutoTab`).
-
-    Metric keys and artifact keys are grouped independently, so a metric group and an artifact
-    group with the same name still land in two distinct panels (see `panel_name_for_group`).
-    `lightning` further splits each metric group by step/epoch granularity (see
-    `lightning_granularity`) -- only meaningful for experiments logged through `DLBoardLogger`, so
-    callers should gate it on `ExperimentSource.PYTORCH_LIGHTNING`.
-    Only the keys `keep` keeps are grouped, so a panel it leaves empty is not there at all.
-    """
-    # The panels of no key's group come in this order on their tabs: the runs' context first, then what they printed.
-    panels: PanelGroups = {
-        fixed.name: PanelKeys(fixed.tab, [])
-        for fixed in (RUN_CONTEXT_PANEL, CONSOLE_PANEL, PROGRESS_PANEL, SYSTEM_PANEL)
-    }
-
-    def put(panel: PanelTarget, key: str, kind: models.ColumnKind) -> None:
-        panels.setdefault(panel.name, PanelKeys(panel.tab, [])).keys.append((key, kind))
-
-    if catalog.run_context and default_run_context_chart() is not None:
-        put(RUN_CONTEXT_PANEL, RUN_CONTEXT_LABEL, models.ColumnKind.RUN_CONTEXT)
-    covered = frozenset[str]().union(*(claim.metrics for claim in claims))
-    families = {
-        t: keys for t, keys in metric_families(catalog.metrics, delimiter).items() if covered.isdisjoint(keys)
-    }
-    in_family = {key for members in families.values() for key in members}
-    for column in catalog.metrics:
-        if column not in in_family and column not in covered:
-            put(metric_panel(column, delimiter, mode, lightning=lightning), column, models.ColumnKind.METRIC)
-    for template in families:
-        put(family_panel(template, delimiter, mode), template, models.ColumnKind.FAMILY)
-    for claim in claims:
-        put(claim.panel(delimiter, mode), claim.key, models.ColumnKind.CLAIMED)
-    claimed_artifacts = frozenset[str]().union(*(claim.artifacts for claim in claims))
-    unclaimed_artifacts = [key for key in catalog.artifact_chart_types if key not in claimed_artifacts]
-    for artifact in default_artifact_charts(unclaimed_artifacts, catalog):
-        put(artifact_panel(artifact.group_key, delimiter, mode), artifact.label, models.ColumnKind.ARTIFACT)
-    for key in catalog.histograms:
-        put(histogram_panel(key, delimiter, mode), key, models.ColumnKind.HISTOGRAM)
-    kept = {
-        name: PanelKeys(tab, [(key, kind) for key, kind in keys if keep.keeps(key, name)])
-        for name, (tab, keys) in panels.items()
-    }
-    tabs = list(AutoTab)
-    return dict(sorted(((n, p) for n, p in kept.items() if p.keys), key=lambda item: tabs.index(item[1].tab)))
-
-
 def panel_to_open(panels: typing.Sequence[models.PanelInstance[typing.Any, typing.Any]]) -> list[str]:
     """The panels auto-generate leaves open: the first one small enough to render at once, or none."""
     return [p.name for p in panels if len(p.charts) <= AUTO_OPEN_MAX_CHARTS][:1]
@@ -570,95 +489,6 @@ AUTO_MAX_CHARTS: Final = 1000
 Most charts auto-generate makes at once. Keys that are not one family, so cannot fold into one chart, would otherwise make a
 chart each, and a page of thousands of charts. The keys left out stay uncharted, so "Suggest charts" still reaches them.
 """
-
-
-def limit_panel_groups(groups: PanelGroups, limit: int = AUTO_MAX_CHARTS) -> tuple[PanelGroups, int]:
-    """
-    At most `limit` charts of `groups`, and how many charts were left out.
-
-    A family, an artifact or a histogram charts a whole family or a whole key (a family in one chart, or the classes of a
-    metric in at most `CLASS_CHARTS_MAX`), so they are kept first and the metrics, a chart each, take what is left. What
-    is kept stays in its order.
-    """
-    entries = [(panel, entry) for panel, (_tab, entries) in groups.items() for entry in entries]
-    spend_first = sorted(range(len(entries)), key=lambda at: entries[at][1][1] is models.ColumnKind.METRIC)
-    kept_at = set(spend_first[:limit])
-    kept: PanelGroups = {}
-    for at, (panel, entry) in enumerate(entries):
-        if at in kept_at:
-            kept.setdefault(panel, PanelKeys(groups[panel].tab, [])).keys.append(entry)
-    return kept, len(entries) - len(kept_at)
-
-
-def build_auto_panels(  # noqa: PLR0913
-    catalog: ColumnCatalog,
-    *,
-    delimiter: str,
-    mode: SplitMode,
-    lightning: bool = False,
-    keep: KeyFilter = KeyFilter(),  # noqa: B008 -- immutable
-    single_value: Callable[[list[str]], frozenset[str]] = lambda _keys: frozenset(),
-) -> list[models.PanelInstance[typing.Any, typing.Any]]:
-    """
-    A full set of panels for a brand-new (empty) view: one default chart per key `keep` keeps, grouped by panel.
-
-    The panels are those of `group_keys_into_panels`.
-
-    `single_value` says which of the metrics given to it are single-valued (a bar chart). It is asked about the metrics
-    that are charted, after `AUTO_MAX_CHARTS` has left the rest out, so judging a key's shape costs what the page shows.
-    """
-    claims = claimed_charts(catalog.metrics, list(catalog.artifact_chart_types))
-    groups, _ = limit_panel_groups(
-        group_keys_into_panels(
-            catalog, delimiter=delimiter, mode=mode, lightning=lightning, keep=keep, claims=claims
-        )
-    )
-    claimed = {claim.key: claim.chart for claim in claims}
-    artifact_charts = {
-        a.label: a.chart for a in default_artifact_charts(catalog.artifact_chart_types, catalog)
-    }
-    families = metric_families(catalog.metrics, delimiter)
-    charted = [(key, kind) for _tab, entries in groups.values() for key, kind in entries]
-    # A family is judged by one of its metrics: they share a name, and so how they were logged.
-    single = single_value(
-        [
-            *(key for key, kind in charted if kind is models.ColumnKind.METRIC),
-            *(families[key][0] for key, kind in charted if kind is models.ColumnKind.FAMILY),
-        ]
-    )
-    run_context = default_run_context_chart()
-
-    def charts_for(key: str, kind: models.ColumnKind) -> list[models.ChartInstance[typing.Any, typing.Any]]:
-        match kind:
-            case models.ColumnKind.METRIC:
-                return [default_chart_for_metric(key, single_value=key in single)]
-            case models.ColumnKind.ARTIFACT:
-                return [artifact_charts[key]]
-            case models.ColumnKind.HISTOGRAM:
-                return [default_chart_for_histogram(key)]
-            case models.ColumnKind.FAMILY:
-                return family_charts(key, families[key], single_value=families[key][0] in single)
-            case models.ColumnKind.CLAIMED:
-                return [claimed[key]]
-            case models.ColumnKind.RUN_CONTEXT if run_context is not None:
-                return [run_context]
-            case (
-                models.ColumnKind.HPARAM
-                | models.ColumnKind.GROUPING
-                | models.ColumnKind.LAYER
-                | models.ColumnKind.RUN_CONTEXT
-                | models.ColumnKind.SERIES_BAND
-                | models.ColumnKind.SLICE
-            ):
-                msg = f"no chart is generated for a {kind} key"
-                raise ValueError(msg)
-
-    return [
-        models.PanelInstance(
-            name=panel_name, tab=tab, charts=[chart for key, kind in keys for chart in charts_for(key, kind)]
-        )
-        for panel_name, (tab, keys) in groups.items()
-    ]
 
 
 class LoggedKeys(typing.NamedTuple):
@@ -740,30 +570,39 @@ SuggestionKind = Literal[
 
 
 class Suggestion(typing.NamedTuple):
-    """One uncharted key, with the charts it would get if added (a family's may be several) and their target panel."""
+    """One uncharted key, and the panel its charts (`charts`; a family's may be several) go in if it is added."""
 
     key: str
     kind: SuggestionKind
     panel_name: str
-    charts: tuple[models.ChartInstance[typing.Any, typing.Any], ...]
     tab: str = AutoTab.METRICS
     """The tab its panel is made on, if the page has no panel of that name yet."""
-
-    @classmethod
-    def into(
-        cls,
-        key: str,
-        kind: SuggestionKind,
-        panel: PanelTarget,
-        charts: typing.Iterable[models.ChartInstance[typing.Any, typing.Any]],
-    ) -> Suggestion:
-        """The suggestion of `charts` of `key`, into `panel`."""
-        return cls(key, kind, panel.name, tuple(charts), panel.tab)
+    metrics: tuple[str, ...] = ()
+    """The metrics whose shape says what its charts are: a metric's own key, or a family's members. Any other kind has none."""
+    chart: models.ChartInstance[typing.Any, typing.Any] | None = None
+    """The chart of any other kind. A metric's is made only as it is added: thousands are listed for the few that are."""
 
     @property
     def selection_value(self) -> str:
         """What a checkbox for this suggestion carries, and `parse_selection` reads back."""
         return f"{self.kind.value}:{self.key}"
+
+    def charts(self, *, single_value: bool = False) -> list[models.ChartInstance[typing.Any, typing.Any]]:
+        """
+        The charts it is added as: of its metrics' values across runs, if every run logs them at most once.
+
+        A bar chart, then: a line of a single point is no chart at all. A metric's has a bar for each run, while a
+        family's, of several metrics, is refused an axis of its own.
+        """
+        if self.chart is not None:
+            return [self.chart]
+        is_family = self.kind is models.ColumnKind.FAMILY
+        if single_value:
+            parameters: dict[str, typing.Any] = {"metrics": [self.key]}
+            if not is_family:
+                parameters["x_axis"] = "run_id"
+            return [models.ChartInstance(chart_type=BarChart.name, parameters=parameters)]
+        return family_charts(self.key, self.metrics) if is_family else [default_chart_for_metric(self.key)]
 
 
 class SuggestSort(StrEnum):
@@ -793,40 +632,23 @@ def visible_suggestions(
             return sorted(matching, key=lambda s: (s.panel_name, s.key))
 
 
-def family_suggestion(
-    template: str,
-    members: typing.Sequence[str],
-    *,
-    single_value: frozenset[str],
-    delimiter: str,
-    mode: SplitMode,
-) -> Suggestion:
-    """The suggestion of the family `template` names (`metric_families`): its charts by its shape (`family_charts`)."""
-    return Suggestion.into(
-        template,
-        models.ColumnKind.FAMILY,
-        family_panel(template, delimiter, mode),
-        family_charts(template, members, single_value=members[0] in single_value),
-    )
-
-
-def build_suggestions(  # noqa: PLR0913
+def build_suggestions(
     uncharted: LoggedKeys,
     catalog: ColumnCatalog,
     *,
     delimiter: str,
     mode: SplitMode,
     lightning: bool = False,
-    single_value: frozenset[str] = frozenset(),
 ) -> list[Suggestion]:
     """
-    Turn uncharted keys into ready-to-add `Suggestion`s, grouped the same way as auto-populate.
+    The charts of `uncharted`, as a `Suggestion` for each and the panel it goes in: all of a new view's, or what one lacks.
 
-    `single_value` says which metrics are single-valued (a bar chart), and `catalog` which chart type displays each
-    artifact key, exactly as they do for `build_auto_panels`. A family of the catalog's metrics (`metric_families`) none of
-    which is charted yet is one chart suggested for all of them (the key of a `FAMILY` suggestion is its template), not a
-    chart each.
+    They are in the order their panels are made in: tab by tab (`AutoTab`), the panels of no key's group first on theirs,
+    and each panel's together, in the order below. `catalog` says which chart type displays each artifact key. A family of the catalog's metrics (`metric_families`) none of
+    which is charted yet is one suggestion for all of them (its key is the family's template), not one each.
     Keys a registered chart type claims (`claimed_charts`) are suggested as its charts, before any of this.
+    `lightning` splits each metric group by step/epoch granularity (`lightning_granularity`), which only means something for
+    an experiment logged through `DLBoardLogger`.
     """
     claims = claimed_charts(uncharted.metrics, uncharted.artifacts)
     claimed_metrics = frozenset[str]().union(*(claim.metrics for claim in claims))
@@ -836,51 +658,93 @@ def build_suggestions(  # noqa: PLR0913
         t: keys for t, keys in metric_families(catalog.metrics, delimiter).items() if left.issuperset(keys)
     }
     folded = claimed_metrics.union(*families.values())
-    suggestions = [
-        Suggestion.into(
+    suggestions: list[Suggestion] = []
+    if uncharted.run_context and (run_context := default_run_context_chart()) is not None:
+        suggestions.append(
+            Suggestion(
+                RUN_CONTEXT_LABEL, models.ColumnKind.RUN_CONTEXT, *RUN_CONTEXT_PANEL, chart=run_context
+            )
+        )
+    suggestions.extend(
+        Suggestion(
             column,
             models.ColumnKind.METRIC,
-            metric_panel(column, delimiter, mode, lightning=lightning),
-            [default_chart_for_metric(column, single_value=column in single_value)],
+            *metric_panel(column, delimiter, mode, lightning=lightning),
+            metrics=(column,),
         )
         for column in uncharted.metrics
         if column not in folded
-    ]
+    )
     suggestions.extend(
-        family_suggestion(template, members, single_value=single_value, delimiter=delimiter, mode=mode)
+        Suggestion(
+            template,
+            models.ColumnKind.FAMILY,
+            *family_panel(template, delimiter, mode),
+            metrics=tuple(members),
+        )
         for template, members in families.items()
     )
     suggestions.extend(
-        Suggestion.into(claim.key, models.ColumnKind.CLAIMED, claim.panel(delimiter, mode), [claim.chart])
+        Suggestion(claim.key, models.ColumnKind.CLAIMED, *claim.panel(delimiter, mode), chart=claim.chart)
         for claim in claims
     )
     suggestions.extend(
-        Suggestion.into(
+        Suggestion(
             artifact.label,
             models.ColumnKind.ARTIFACT,
-            artifact_panel(artifact.group_key, delimiter, mode),
-            [artifact.chart],
+            *artifact_panel(artifact.group_key, delimiter, mode),
+            chart=artifact.chart,
         )
         for artifact in default_artifact_charts(
             [k for k in uncharted.artifacts if k not in claimed_artifacts], catalog
         )
     )
     suggestions.extend(
-        Suggestion.into(
+        Suggestion(
             key,
             models.ColumnKind.HISTOGRAM,
-            histogram_panel(key, delimiter, mode),
-            [default_chart_for_histogram(key)],
+            *histogram_panel(key, delimiter, mode),
+            chart=default_chart_for_histogram(key),
         )
         for key in uncharted.histograms
     )
-    if uncharted.run_context and (run_context := default_run_context_chart()) is not None:
-        suggestions.append(
-            Suggestion.into(
-                RUN_CONTEXT_LABEL, models.ColumnKind.RUN_CONTEXT, RUN_CONTEXT_PANEL, [run_context]
-            )
-        )
-    return suggestions
+    tabs = list(AutoTab)
+    fixed = (panel.name for panel in (RUN_CONTEXT_PANEL, CONSOLE_PANEL, PROGRESS_PANEL, SYSTEM_PANEL))
+    panels = dict.fromkeys((*fixed, *(s.panel_name for s in suggestions)))
+    order = {name: at for at, name in enumerate(panels)}
+    return sorted(suggestions, key=lambda s: (tabs.index(AutoTab(s.tab)), order[s.panel_name]))
+
+
+def panels_with(
+    panels: list[models.PanelInstance[typing.Any, typing.Any]],
+    suggestions: typing.Sequence[Suggestion],
+    *,
+    single_value: Callable[[list[str]], frozenset[str]],
+) -> list[models.PanelInstance[typing.Any, typing.Any]]:
+    """
+    `panels` with every chart of `suggestions` added to the panel it goes in, made on its tab if there is none.
+
+    `single_value` says which of the metrics given to it every run logs at most once. It reads what was logged, so it is
+    asked only about what is being added, and a family by one of its metrics: they share a name, and so how they were logged.
+    """
+    single = single_value([s.metrics[0] for s in suggestions if s.metrics])
+    for s in suggestions:
+        for chart in s.charts(single_value=not single.isdisjoint(s.metrics[:1])):
+            panels = add_chart_to_panel_by_name(panels, s.panel_name, chart, tab=s.tab)
+    return panels
+
+
+def within_limit(suggestions: typing.Sequence[Suggestion], limit: int = AUTO_MAX_CHARTS) -> list[Suggestion]:
+    """
+    At most `limit` of `suggestions`, in their order.
+
+    A family, an artifact or a histogram charts a whole family or a whole key (a family in one chart, or the classes of a
+    metric in at most `CLASS_CHARTS_MAX`), so they are kept first and the metrics, a chart each, take what is left.
+    """
+    spend_first = sorted(
+        range(len(suggestions)), key=lambda at: suggestions[at].kind is models.ColumnKind.METRIC
+    )
+    return [suggestions[at] for at in sorted(spend_first[:limit])]
 
 
 def suggestions_for_panel(

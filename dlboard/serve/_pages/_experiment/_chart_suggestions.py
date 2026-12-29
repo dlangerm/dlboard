@@ -427,8 +427,7 @@ def _listed(
     `catalog` is the one already loaded for this request, if there is one: adding a chart changes the page, not the keys.
 
     Built for each request rather than kept in the browser, which would otherwise hold a list that grows with every
-    metric. A listed suggestion needs only its key and its panel, so its chart is built without judging each key's
-    shape: `_suggestions_to_add` gives the ones actually added their real chart.
+    metric. What charts one gets is only worked out as it is added (`_with_charts`).
     """
     curr_page = page_model.BasicExperimentPage.model_validate_json(page_json)
     store = get_data_store()
@@ -477,42 +476,12 @@ def _listing(suggestions: list[_chart_autogen.Suggestion], view: _View) -> Compo
     )
 
 
-def _suggestions_to_add(
-    page_json: str, listing: _Listing, picked: frozenset[tuple[ColumnKind, str]]
+def _picked(
+    drawer: _Drawer, picked: frozenset[tuple[ColumnKind, str]]
 ) -> tuple[ColumnCatalog, list[_chart_autogen.Suggestion]]:
-    """
-    The suggestions `picked` names, with the charts they would be added as, and the catalog they were made from.
-
-    They are those the drawer lists (`_chart_autogen.build_suggestions` of every uncharted key), but a metric's chart depends on its
-    shape, so the picked metrics, and one metric of each picked family, are judged.
-    """
-    curr_page = page_model.BasicExperimentPage.model_validate_json(page_json)
-    store = get_data_store()
-    experiments = page_experiments(store, curr_page)
-    catalog = ColumnCatalog.of_page(store, curr_page)
-    uncharted = _chart_autogen.find_uncharted_keys(curr_page.panels, catalog)
-    delimiter, split_mode = (
-        listing.delimiter or _DEFAULT_DELIMITER,
-        _SPLIT_MODE.validate_python(listing.mode),
-    )
-    families = _chart_autogen.metric_families(catalog.metrics, delimiter)
-    judged = [
-        key if kind is ColumnKind.METRIC else families[key][0]
-        for kind, key in picked
-        if kind is ColumnKind.METRIC or (kind is ColumnKind.FAMILY and key in families)
-    ]
-    suggestions = _chart_autogen.build_suggestions(
-        uncharted,
-        catalog,
-        single_value=single_value_metrics(store, experiments, judged),
-        delimiter=delimiter,
-        mode=split_mode,
-        lightning=panel_data.any_lightning(store, experiments),
-    )
-    chosen = [s for s in suggestions if (s.kind, s.key) in picked]
-    # A panel's own drawer lists suggestions moved into it (`_chart_autogen.suggestions_for_panel`), so they are added there too.
-    scope = listing.scope
-    return catalog, chosen if scope is None else [s._replace(panel_name=scope) for s in chosen]
+    """The suggestions of `drawer` that `picked` names, and the catalog they came from."""
+    catalog, suggestions = _listed(drawer.page_json, drawer)
+    return catalog, [s for s in suggestions if (s.kind, s.key) in picked]
 
 
 def _plural(n: int, noun: str) -> str:
@@ -527,45 +496,42 @@ Previous/Next turn the rest, as the suggestions drawer does. The heading counts 
 """
 
 
-def _auto_groups(
+def _auto_suggestions(
     grouping: _AutoPreviewCtx | _AutoPopulateCtx,
-) -> tuple[ColumnCatalog, _chart_autogen.PanelGroups, int]:
-    """The catalog of the page `grouping` is of, the panels auto-generate would make of it, and the charts it leaves out."""
-    store = get_data_store()
-    page = page_model.BasicExperimentPage.model_validate_json(grouping.page_json)
-    catalog = ColumnCatalog.of_page(store, page)
-    groups, left_out = _chart_autogen.limit_panel_groups(
-        _chart_autogen.group_keys_into_panels(
-            catalog,
-            delimiter=grouping.delimiter or _DEFAULT_DELIMITER,
-            mode=_SPLIT_MODE.validate_python(grouping.mode),
-            lightning=panel_data.any_lightning(store, page_experiments(store, page)),
-            keep=_chart_autogen.KeyFilter.of(grouping.filter_text, grouping.exclude),
-            claims=_chart_autogen.claimed_charts(catalog.metrics, list(catalog.artifact_chart_types)),
-        )
+) -> tuple[ColumnCatalog, list[_chart_autogen.Suggestion], int]:
+    """The catalog of the page `grouping` is of, what auto-generate would chart of it, and how many charts it leaves out."""
+    catalog, suggestions = _listed(
+        grouping.page_json, _Listing(delimiter=grouping.delimiter, mode=grouping.mode, scope=None)
     )
-    return catalog, groups, left_out
+    keep = _chart_autogen.KeyFilter.of(grouping.filter_text, grouping.exclude)
+    kept = [s for s in suggestions if keep.keeps(s.key, s.panel_name)]
+    made = _chart_autogen.within_limit(kept)
+    return catalog, made, len(kept) - len(made)
 
 
 def _preview_page(
-    groups: _chart_autogen.PanelGroups, number: int | None
-) -> _Page[tuple[str, _chart_autogen.PanelKeys]]:
-    return _Page.of(list(groups.items()), number, _PREVIEW_PANELS_PER_PAGE)
+    suggestions: list[_chart_autogen.Suggestion], number: int | None
+) -> _Page[list[_chart_autogen.Suggestion]]:
+    """Page `number` of the panels `suggestions` go in, each as the suggestions that do."""
+    panels: dict[str, list[_chart_autogen.Suggestion]] = {}
+    for s in suggestions:
+        panels.setdefault(s.panel_name, []).append(s)
+    return _Page.of(list(panels.values()), number, _PREVIEW_PANELS_PER_PAGE)
 
 
 def _render_auto_preview(
-    groups: _chart_autogen.PanelGroups, *, page: int | None = 1, left_out: int = 0
+    suggestions: list[_chart_autogen.Suggestion], *, page: int | None = 1, left_out: int = 0
 ) -> Component:
     """
     What "Create charts" would add: page `page` of its panels (`_PREVIEW_PANELS_PER_PAGE` each), with the keys in each.
 
     `left_out` counts the charts past the limit, which "Create charts" leaves for "Suggest charts" to add.
     """
-    n_charts = sum(len(keys) for _tab, keys in groups.values())
-    listed = _preview_page(groups, page)
+    listed = _preview_page(suggestions, page)
+    n_charts = len(suggestions)
     return dmc.Stack(
         [
-            dmc.Text(f"{_plural(len(groups), 'panel')} · {_plural(n_charts, 'chart')}", size="sm", fw=600),
+            dmc.Text(f"{_plural(listed.total, 'panel')} · {_plural(n_charts, 'chart')}", size="sm", fw=600),
             dmc.ScrollAreaAutosize(
                 dmc.Stack(
                     [
@@ -573,16 +539,16 @@ def _render_auto_preview(
                             [
                                 dmc.Group(
                                     [
-                                        dmc.Text(panel_name, size="sm", fw=600),
+                                        dmc.Text(panel[0].panel_name, size="sm", fw=600),
                                         dmc.Group(
                                             [
                                                 dmc.Text(
-                                                    tab or page_model.UNGROUPED_TAB_LABEL,
+                                                    panel[0].tab or page_model.UNGROUPED_TAB_LABEL,
                                                     size="xs",
                                                     c="dimmed",
                                                 ),
                                                 dmc.Badge(
-                                                    _plural(len(keys), "chart"), variant="light", size="sm"
+                                                    _plural(len(panel), "chart"), variant="light", size="sm"
                                                 ),
                                             ],
                                             gap="xs",
@@ -592,16 +558,14 @@ def _render_auto_preview(
                                     justify="space-between",
                                     wrap="nowrap",
                                 ),
-                                dmc.Text(
-                                    ", ".join(key for key, _kind in keys), size="xs", c="dimmed", lineClamp=2
-                                ),
+                                dmc.Text(", ".join(s.key for s in panel), size="xs", c="dimmed", lineClamp=2),
                             ],
                             withBorder=True,
                             radius="sm",
                             px="sm",
                             py="xs",
                         )
-                        for panel_name, (tab, keys) in listed.items
+                        for panel in listed.items
                     ],
                     gap="xs",
                 ),
@@ -645,13 +609,13 @@ def _register_auto_preview(app: Dash) -> None:
         opening = cast("str | None", ctx.triggered_id) == panel_view.AUTO_POPULATE_OPEN_ID
         if (opening and not n_clicks) or (not opening and not preview.opened):
             raise PreventUpdate
-        catalog, groups, left_out = _auto_groups(preview)
+        catalog, suggestions, left_out = _auto_suggestions(preview)
         if not catalog.has_chartable_keys:
             return True, dmc.Text(_NO_KEYS_MESSAGE, c="dimmed", size="sm"), True, 1
         opened = True if opening else no_update
-        if not groups:
+        if not suggestions:
             return opened, dmc.Text(_FILTERED_OUT_MESSAGE, c="dimmed", size="sm"), True, 1
-        return opened, _render_auto_preview(groups, left_out=left_out), False, 1
+        return opened, _render_auto_preview(suggestions, left_out=left_out), False, 1
 
     @app.callback(
         Output(AUTO_POPULATE_PREVIEW_ID, "children", allow_duplicate=True),
@@ -669,10 +633,10 @@ def _register_auto_preview(app: Dash) -> None:
         # The buttons mount with no clicks each time the preview is drawn, which is nothing to turn.
         if not (prev_clicks or next_clicks):
             raise PreventUpdate
-        _catalog, groups, left_out = _auto_groups(_AutoPopulateCtx.model_validate(states))
+        _catalog, suggestions, left_out = _auto_suggestions(_AutoPopulateCtx.model_validate(states))
         step = 1 if cast("str | None", ctx.triggered_id) == AUTO_POPULATE_NEXT_ID else -1
-        turned = _preview_page(groups, (number or 1) + step).number
-        return _render_auto_preview(groups, page=turned, left_out=left_out), turned
+        turned = _preview_page(suggestions, (number or 1) + step).number
+        return _render_auto_preview(suggestions, page=turned, left_out=left_out), turned
 
 
 def _register_auto_populate(app: Dash) -> None:
@@ -692,23 +656,10 @@ def _register_auto_populate(app: Dash) -> None:
         auto_populate_ctx = _AutoPopulateCtx.model_validate(states)
         if not n_clicks:
             raise PreventUpdate
-        store = get_data_store()
-        shown = page_model.BasicExperimentPage.model_validate_json(auto_populate_ctx.page_json)
-        experiments = page_experiments(store, shown)
-        catalog = ColumnCatalog.of_page(store, shown)
+        catalog, suggestions, _left_out = _auto_suggestions(auto_populate_ctx)
         if not catalog.has_chartable_keys:
             raise ValueError(_NO_KEYS_MESSAGE)
-        split_mode = _SPLIT_MODE.validate_python(auto_populate_ctx.mode)
-        lightning = panel_data.any_lightning(store, experiments)
-
-        panels = _chart_autogen.build_auto_panels(
-            catalog,
-            delimiter=auto_populate_ctx.delimiter or _DEFAULT_DELIMITER,
-            mode=split_mode,
-            lightning=lightning,
-            keep=_chart_autogen.KeyFilter.of(auto_populate_ctx.filter_text, auto_populate_ctx.exclude),
-            single_value=lambda keys: single_value_metrics(store, experiments, keys),
-        )
+        panels = _with_charts(auto_populate_ctx.page_json, [], suggestions)
         if not panels:  # pressed before the preview could say that nothing matches, and disable the button
             raise PreventUpdate
         page, container = edits.commit(
@@ -759,6 +710,19 @@ class _SuggestCtx(_View):
     current_scope: Annotated[str | None, State(SUGGEST_SCOPE_STORE_ID, "data")]
 
 
+def _with_charts(
+    page_json: str,
+    panels: list[PanelInstance[Any, Any]],
+    suggestions: list[_chart_autogen.Suggestion],
+) -> list[PanelInstance[Any, Any]]:
+    """`panels` with the charts of `suggestions` (`_chart_autogen.panels_with`), by what the page's experiments logged."""
+    store = get_data_store()
+    experiments = page_experiments(store, page_model.BasicExperimentPage.model_validate_json(page_json))
+    return _chart_autogen.panels_with(
+        panels, suggestions, single_value=lambda metrics: single_value_metrics(store, experiments, metrics)
+    )
+
+
 def _add_charts(page_json: str, paging_json: str, chosen: list[_chart_autogen.Suggestion]) -> tuple[Any, str]:
     """
     Add the chart of every suggestion in `chosen` to its panel, in one page update.
@@ -769,13 +733,11 @@ def _add_charts(page_json: str, paging_json: str, chosen: list[_chart_autogen.Su
     if not chosen:
         raise PreventUpdate
 
-    def add_all(panels: list[Any]) -> list[Any]:
-        for s in chosen:
-            for chart in s.charts:
-                panels = page_model.add_chart_to_panel_by_name(panels, s.panel_name, chart, tab=s.tab)
-        return panels
-
-    page, container = edits.commit(page_json, paging_json, edits.PageEdit(panels=add_all))
+    page, container = edits.commit(
+        page_json,
+        paging_json,
+        edits.PageEdit(panels=lambda panels: _with_charts(page_json, panels, chosen)),
+    )
     return container, page.model_dump_json()
 
 
@@ -943,7 +905,7 @@ def _register_suggestion_adds(app: Dash) -> None:
         drawer = _DrawerEdit.model_validate(states)
         clicked = _dash_helpers.require_triggered_id(_SuggestionID)
         picked = frozenset({(clicked.kind, clicked.key)})
-        catalog, chosen = _suggestions_to_add(drawer.page_json, drawer, picked)
+        catalog, chosen = _picked(drawer, picked)
         container, saved_page = _add_charts(drawer.page_json, drawer.paging_json, chosen)
         _catalog, suggestions = _listed(saved_page, drawer, catalog)
         still_ticked = [v for v in drawer.selected or [] if _chart_autogen.parse_selection([v]) != picked]
@@ -972,7 +934,7 @@ def _register_suggestion_adds(app: Dash) -> None:
         if not n_clicks:
             raise PreventUpdate
         picked = _chart_autogen.parse_selection(drawer.selected or [])
-        catalog, chosen = _suggestions_to_add(drawer.page_json, drawer, picked)
+        catalog, chosen = _picked(drawer, picked)
         container, saved_page = _add_charts(drawer.page_json, drawer.paging_json, chosen)
         _catalog, suggestions = _listed(saved_page, drawer, catalog)
         return _AddedCharts(
