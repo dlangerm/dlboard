@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
 from dlboard import models
-from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend
+from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend, logged_steps
 from dlboard.models._view import PanelInstance
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 
@@ -235,13 +235,7 @@ def test_log_hyperparams_skips_duplicate_run(store: SQLLiteStore, experiment_id:
 def _log_step(
     store: SQLLiteStore, run: models.Run, step: int, ts: datetime = _TS, **metrics: float | None
 ) -> None:
-    store.log_metrics(
-        [
-            models.LoggedMetrics(
-                metrics=metrics, step=step, experiment_id=run.experiment_id, run_id=run.id, timestamp_utc=ts
-            )
-        ]
-    )
+    store.log_metrics(logged_steps(run, metrics, first_step=step, at=ts))
 
 
 def test_fetch_metrics_pivots_to_one_row_per_run_and_step(

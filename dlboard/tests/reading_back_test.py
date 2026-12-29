@@ -10,6 +10,7 @@ import pytest
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI, pages
+from dlboard.conftest import logged_steps
 from dlboard.plugins.backend import _reads
 
 if TYPE_CHECKING:
@@ -24,17 +25,7 @@ def _experiment(api: BasicDlboardAPI, name: str) -> models.ExperimentId:
 
 
 def _log(api: BasicDlboardAPI, run: models.Run, metrics: dict[str, float], step: int) -> None:
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=run.experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics=metrics,
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, metrics, first_step=step))
 
 
 def test_a_series_is_read_back_whole_in_step_order_a_page_at_a_time(backend_server: BackendServer) -> None:

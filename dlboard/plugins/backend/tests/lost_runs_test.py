@@ -8,7 +8,7 @@ import pendulum
 import pytest
 
 from dlboard import models
-from dlboard.conftest import dispose_stores, run_task
+from dlboard.conftest import dispose_stores, logged_steps, run_task
 from dlboard.plugins import BUILTIN_BACKEND, LOCAL_AUTH
 from dlboard.plugins.backend import lost_runs
 from dlboard.plugins.backend.lost_runs import LostRunTask
@@ -48,17 +48,7 @@ def _experiment(store: SQLStoreBase[Any]) -> models.ExperimentId:
 
 
 def _log(store: SQLStoreBase[Any], run: models.Run) -> None:
-    store.log_metrics(
-        [
-            models.LoggedMetrics(
-                metrics={"loss": 1.0},
-                step=0,
-                experiment_id=run.experiment_id,
-                run_id=run.id,
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    store.log_metrics(logged_steps(run, {"loss": 1.0}))
 
 
 def _run(store: SQLStoreBase[Any], run: models.Run) -> models.Run:

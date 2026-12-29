@@ -19,9 +19,6 @@ from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE
 from dlboard.tests.browser_test import _CURVES, _auto_generate_charts, _hover_names_until, _is_inside
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
@@ -29,13 +26,6 @@ pytestmark = pytest.mark.browser
 _CHECKBOX = ".ag-selection-checkbox input"
 _EXPERIMENT_ROWS = f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row"
 _COMPARISON_ROWS = "#comparison-members-grid .ag-center-cols-container .ag-row"
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    """Read stores off `dlboard_app` in this module's helpers, as `browser_test.py` does."""
-    with dlboard_app.server.app_context():
-        yield
 
 
 def _project_of_two_experiments(name: str) -> tuple[int, dict[str, models.ExperimentId]]:

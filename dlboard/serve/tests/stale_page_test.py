@@ -7,16 +7,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from dlboard.conftest import dispose_stores
-from dlboard.plugins import BUILTIN_BACKEND, LOCAL_AUTH
-from dlboard.plugins.data_stores import filesystem, sqlite
-from dlboard.serve import app as build_app
 from dlboard.serve._jump import JUMP_MODAL_ID, JUMP_SELECT_ID
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
-
     from flask.testing import FlaskClient
 
 _UPDATE = "/_dash-update-component"
@@ -25,15 +18,6 @@ _MODAL_CLOSED = {"id": JUMP_MODAL_ID, "property": "opened", "value": False}
 _NOTHING_TYPED = {"id": JUMP_SELECT_ID, "property": "searchValue", "value": ""}
 _INPUTS = [_MODAL_CLOSED, _NOTHING_TYPED]
 """The palette's callback's inputs: whether it is open, and what is typed in it."""
-
-
-@pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FlaskClient]:
-    monkeypatch.setenv("DLBOARD_SQLITE_LOCATION", str(tmp_path / "db.sqlite"))
-    monkeypatch.setenv("DLBOARD_ARTIFACT_STORE_LOCATION", str(tmp_path / "artifacts"))
-    app = build_app([sqlite, filesystem, *LOCAL_AUTH, *BUILTIN_BACKEND])
-    yield app.server.test_client()
-    dispose_stores(app)
 
 
 def _post(client: FlaskClient, **body: Any) -> int:  # noqa: ANN401

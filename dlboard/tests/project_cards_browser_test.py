@@ -13,20 +13,11 @@ from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._card_grid import PAGE_SIZE, CardGrid
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
 
 _EXPERIMENTS = CardGrid.EXPERIMENTS
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    with dlboard_app.server.app_context():
-        yield
 
 
 def test_a_project_shows_its_newest_experiments_a_page_at_a_time_and_its_link_keeps_the_page_and_filter(

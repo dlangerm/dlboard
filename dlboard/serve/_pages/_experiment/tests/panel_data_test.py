@@ -12,7 +12,7 @@ import pytest
 from pydantic import BaseModel
 
 from dlboard import models
-from dlboard.conftest import panel_data_of, recorded_statements
+from dlboard.conftest import logged_steps, panel_data_of, recorded_statements
 from dlboard.models import (
     HPARAM_COLUMN_PREFIX,
     RUN_NAME_COLUMN,
@@ -574,13 +574,7 @@ def test_a_series_band_panel_reads_the_spread_of_the_matched_metrics_on_the_newe
     newer = store.create_run(models.NewRun(experiment_id=experiment_id))
 
     def log(run: models.Run, step: int, metrics: dict[str, float]) -> None:
-        store.log_metrics(
-            [
-                models.LoggedMetrics(
-                    metrics=metrics, step=step, experiment_id=experiment_id, run_id=run.id, timestamp_utc=_TS
-                )
-            ]
-        )
+        store.log_metrics(logged_steps(run, metrics, first_step=step, at=_TS))
 
     for run in (older, newer):
         for step in range(3):
@@ -621,15 +615,7 @@ def test_a_series_band_panel_reads_a_band_for_each_group_of_a_family_in_one_read
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.log_metrics(
-        [
-            models.LoggedMetrics(
-                metrics={"acc/1/dog": 1.0, "acc/2/dog": 3.0, "acc/1/cat": 10.0, "loss": 9.0},
-                step=0,
-                experiment_id=experiment_id,
-                run_id=run.id,
-                timestamp_utc=_TS,
-            )
-        ]
+        logged_steps(run, {"acc/1/dog": 1.0, "acc/2/dog": 3.0, "acc/1/cat": 10.0, "loss": 9.0}, at=_TS)
     )
     panel = PanelInstance[pd.DataFrame, object](
         name="p",
@@ -656,14 +642,7 @@ def _two_experiments(store: SQLLiteStore) -> tuple[dict[str, models.ExperimentId
         experiment = store.create_experiment(models.NewExperiment(project_id=project.id, name=name))
         run = store.create_run(models.NewRun(experiment_id=experiment.id, name="fluffy"))
         store.log_metrics(
-            models.LoggedMetrics(
-                metrics={"loss": 1.0 / (offset + 1), **({extra: 0.9} if extra else {})},
-                step=step,
-                experiment_id=experiment.id,
-                run_id=run.id,
-                timestamp_utc=_TS,
-            )
-            for step in range(3)
+            logged_steps(run, *[{"loss": 1.0 / (offset + 1), **({extra: 0.9} if extra else {})}] * 3, at=_TS)
         )
         experiments[name], runs[name] = experiment.id, run.id
     return experiments, runs

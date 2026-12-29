@@ -13,12 +13,12 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-import pendulum
 import pytest
 from pydantic import BaseModel
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
+from dlboard.conftest import logged_steps
 from dlboard.serve import get_system_data_store
 
 if TYPE_CHECKING:
@@ -76,18 +76,7 @@ def test_each_page_load_stays_within_its_callback_budget(
     project = api.create_project(models.NewProject(name="Budget Project", description=""))
     experiment = api.create_experiment(models.NewExperiment(project_id=project.id, name="Budget Experiment"))
     run = api.create_run(models.NewRun(experiment_id=experiment.id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment.id,
-                run_id=run.id,
-                step=step,
-                metrics={"loss": 1.0 / (step + 1)},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(3)
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, *({"loss": 1.0 / (step + 1)} for step in range(3))))
     with dlboard_app.server.app_context():
         comparison_id = _a_comparison(project.id, run.id)
     urls = {

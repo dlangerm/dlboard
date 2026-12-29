@@ -7,7 +7,7 @@ import shutil
 import struct
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 import pytest
 import requests
@@ -16,6 +16,7 @@ from dlboard import models
 from dlboard.client import _tfevents, tensorboard
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.client.tensorboard import import_logdir
+from dlboard.tests.conftest import DownAfter
 
 if TYPE_CHECKING:
     from dlboard.conftest import BackendServer
@@ -63,22 +64,6 @@ def test_a_logdir_becomes_an_experiment_of_a_run_for_each_directory_of_event_fil
         time.sleep(0.1)
 
 
-class _DownAfter(BasicDlboardAPI):
-    """A server that goes down after taking `calls` metric batches: an import stopped partway, as a killed one is."""
-
-    def __init__(self, url: str, calls: int) -> None:
-        super().__init__(url)
-        self.calls = calls
-
-    @override
-    def log_metric_batch(self, metrics: list[models.LoggedMetrics]) -> None:
-        if self.calls == 0:
-            msg = "the server went down"
-            raise requests.ConnectionError(msg)
-        self.calls -= 1
-        super().log_metric_batch(metrics)
-
-
 @pytest.mark.parametrize("taken", [0, 1], ids=["before-its-first-batch", "partway-through-a-file"])
 def test_an_import_stopped_partway_makes_no_run_twice_and_logs_no_step_twice(
     backend_server: BackendServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, taken: int
@@ -87,7 +72,7 @@ def test_an_import_stopped_partway_makes_no_run_twice_and_logs_no_step_twice(
     logdir, project = _logdir(tmp_path), f"stopped-{taken}"
 
     with pytest.raises(requests.ConnectionError):
-        import_logdir(_DownAfter(backend_server.url, taken), logdir, project=project)
+        import_logdir(DownAfter(backend_server.url, taken), logdir, project=project)
     import_logdir(BasicDlboardAPI(backend_server.url), logdir, project=project)
 
     store = backend_server.store

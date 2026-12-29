@@ -42,7 +42,7 @@ from dlboard.client.artifacts.image import Image
 from dlboard.client.artifacts.overlay import DEFAULT_CLASS_COLORS, Box, Overlay, Point, Polygon, Shape
 from dlboard.client.artifacts.plotly import PlotlyData, PlotlyFigure, metric
 from dlboard.client.histograms import ExponentialBinning
-from dlboard.conftest import experiment_on, run_task
+from dlboard.conftest import experiment_on, logged_steps, run_task
 from dlboard.models import OVERLAY_KEY_SUFFIX, RUN_NAME_COLUMN, PanelInstance, overlay_key
 from dlboard.plugins.backend.artifact_purge_worker import PurgeTask
 from dlboard.plugins.charts._chart_tooltip import TOOLTIP_OFFSET
@@ -100,7 +100,7 @@ from dlboard.serve._series import SERIES_SLOTS
 from dlboard.serve.app import PAGE_LOADING_CLASS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
     from pathlib import Path
 
     from dash import Dash
@@ -109,18 +109,6 @@ if TYPE_CHECKING:
     from dlboard.serve._backend._sql_store_base import SQLStoreBase
 
 pytestmark = pytest.mark.browser
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    """
-    Read stores off `dlboard_app` in this module's helpers, not whichever app the process built last.
-
-    Off the request thread there is no request to say which app is meant, and other test modules build
-    apps of their own; with its Flask app context pushed, `get_system_data_store()` resolves this one.
-    """
-    with dlboard_app.server.app_context():
-        yield
 
 
 def _create_project_and_experiment(page: Page, live_server_url: str, name: str) -> None:
@@ -141,6 +129,36 @@ def _create_project_and_experiment(page: Page, live_server_url: str, name: str) 
     # Created, and its callback done: it also puts the page back on its Experiments tab, which would undo a tab clicked
     # before it returns.
     expect(page.locator(".experiment-card", has_text=name)).to_be_visible()
+
+
+def open_new_experiment(page: Page, live_server_url: str, name: str) -> models.ExperimentId:
+    """Create `name` as `_create_project_and_experiment` does, open the experiment's page, and say which it is."""
+    _create_project_and_experiment(page, live_server_url, name)
+    page.locator(".experiment-card", has_text=name).click()
+    return experiment_on(page)
+
+
+def share_panel(
+    experiment_id: models.ExperimentId, name: str, *charts: models.ChartInstance[Any, Any]
+) -> None:
+    """Make one panel of `charts` all that the page everyone shares of the experiment holds."""
+    store = get_system_data_store()
+    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
+    panel = PanelInstance[Any, Any](name=name, charts=list(charts))
+    store.update_page(shared.model_copy(update={"panels": [panel]}))
+
+
+def view_address(
+    live_server_url: str, experiment_id: models.ExperimentId, *panels: models.PanelInstance[Any, Any]
+) -> str:
+    """The address of a new view of `panels`, someone else's than the reader's."""
+    store = get_system_data_store()
+    owner = store.get_or_create_user(models.Principal.unverified("viewer"))
+    page = models.NewPage[Any, Any](
+        experiment_id=experiment_id, owner_id=owner.id, name="A view", panels=list(panels)
+    )
+    view = store.create_view(BasicExperimentPage, page)
+    return f"{live_server_url}/experiment/{experiment_id}?view={view.id}"
 
 
 def _diff_runs(page: Page, *runs: models.Run) -> None:
@@ -220,24 +238,10 @@ def test_logged_metrics_render_as_a_real_chart(
     JS chart library drew real SVG from it in a browser, after the "Auto-generate charts" action --
     none of which a Python-level test can see.
     """
-    _create_project_and_experiment(page, live_server_url, "Browser Test Experiment")
-    page.locator(".experiment-card").click()
-
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Browser Test Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"loss": 1.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(3)
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, *[{"loss": 1.0}] * 3))
 
     page.reload()
     _auto_generate_charts(page)
@@ -256,8 +260,7 @@ def test_a_hint_shows_its_label_beside_what_it_is_on_inside_the_window_and_goes_
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """`tooltip`'s hint (#878): one floating element for the page, for the pointer and the keyboard alike."""
-    _create_project_and_experiment(page, live_server_url, "Hint Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Hint Experiment")
     bubble = page.locator(".dl-hint-bubble")
     live = page.locator("[data-dl-hint='Live updates']")
 
@@ -317,8 +320,7 @@ def test_panel_header_hover_controls_toggle_and_delete_without_disturbing_siblin
     actually removes it -- and (c) doing so doesn't also toggle or otherwise disturb a different,
     currently-open panel.
     """
-    _create_project_and_experiment(page, live_server_url, "Panel Hover Controls Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Panel Hover Controls Experiment")
 
     for panel_name in ("keep", "delete-me"):
         _create_panel(page, panel_name)
@@ -485,8 +487,7 @@ def test_drag_and_drop_reorders_panels(page: Page, live_server_url: str, console
     end to end: a Python-level test can render the resulting markup but can't simulate an actual
     browser drag gesture or its `dragover`/`drop` event flow.
     """
-    _create_project_and_experiment(page, live_server_url, "Drag Reorder Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Drag Reorder Experiment")
 
     for panel_name in ("alpha", "beta", "gamma"):
         _create_panel(page, panel_name)
@@ -563,25 +564,12 @@ def test_drag_and_drop_reorders_charts_within_a_panel(
     Same proof as `test_drag_and_drop_reorders_panels`, one level down: dragging a chart's handle
     onto a sibling chart in the same panel reorders just those two, via `CHART_REORDER_STORE_ID`.
     """
-    _create_project_and_experiment(page, live_server_url, "Drag Reorder Charts Experiment")
-    page.locator(".experiment-card").click()
-
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Drag Reorder Charts Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     # No delimiter in any of these names, so auto-generate collapses them into one "Ungrouped"
     # panel with three charts, alphabetically: accuracy, loss, lr.
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics={"loss": 1.0, "accuracy": 0.5, "lr": 0.01},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {"loss": 1.0, "accuracy": 0.5, "lr": 0.01}))
 
     page.reload()
     _auto_generate_charts(page)
@@ -625,25 +613,12 @@ def test_drag_and_drop_moves_a_chart_into_a_different_panel(
     the target panel's existing charts (inserts next to it) and, separately, onto its otherwise-empty
     body (appends).
     """
-    _create_project_and_experiment(page, live_server_url, "Move Chart Between Panels Experiment")
-    page.locator(".experiment-card").click()
-
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Move Chart Between Panels Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     # A "/" prefix in each name splits these into two panels, "train" and "val", one chart each --
     # auto-generate would otherwise collapse same-named metrics into one shared panel.
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics={"train/loss": 1.0, "val/loss": 0.5},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {"train/loss": 1.0, "val/loss": 0.5}))
     page.reload()
     _auto_generate_charts(page)
     # Auto-generating on the shared page branches into a view of your own (see `save_page`) --
@@ -710,24 +685,12 @@ def test_navbar_columns_picker_applies_a_selected_column(
     `assert console_errors == []` alone can't catch it, since ag-grid logs it via `console.warn`,
     not `console.error`) and that rebuilding the grid doesn't leave a phantom empty row.
     """
-    _create_project_and_experiment(page, live_server_url, "Columns Picker Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Columns Picker Experiment")
 
     api = BasicDlboardAPI(live_server_url)
     for _ in range(2):
         run = api.create_run(models.NewRun(experiment_id=experiment_id))
-        api.log_metric_batch(
-            [
-                models.LoggedMetrics(
-                    experiment_id=experiment_id,
-                    run_id=run.id,
-                    step=0,
-                    metrics={"accuracy": 0.5},
-                    timestamp_utc=pendulum.now("UTC"),
-                )
-            ]
-        )
+        api.log_metric_batch(logged_steps(run, {"accuracy": 0.5}))
     page.reload()
 
     ag_grid_warnings: list[str] = []
@@ -770,8 +733,7 @@ def test_assign_panel_to_a_new_tab_and_switch_back(
     panels -- proves both tabs stay reachable, each shows only its own panels, drag-to-move and
     rename both work, and it all survives a reload.
     """
-    _create_project_and_experiment(page, live_server_url, "Panel Tabs Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Panel Tabs Experiment")
 
     for panel_name in ("keep", "tabbed"):
         _create_panel(page, panel_name)
@@ -856,23 +818,10 @@ def test_new_tab_without_panels_gets_an_empty_panel_that_accepts_a_dragged_chart
     moves that one chart into it -- and switches straight to that tab, rather than leaving the
     chart you just dragged out of view on the tab you dragged it from.
     """
-    _create_project_and_experiment(page, live_server_url, "Chart To Tab Experiment")
-    page.locator(".experiment-card").click()
-
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Chart To Tab Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics={"loss": 1.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {"loss": 1.0}))
     page.reload()
     _auto_generate_charts(page)
     # The rebuild that lands the generated panels also re-renders the new-tab button; wait for it
@@ -928,8 +877,7 @@ def test_dragging_near_the_top_of_the_viewport_auto_scrolls_the_page(
     drag-and-drop it can't drive natively -- keeps this a genuine test of the page's own scroll
     response, not of Playwright doing the scrolling for it.
     """
-    _create_project_and_experiment(page, live_server_url, "Auto Scroll Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Auto Scroll Experiment")
 
     _create_panel(page, "only-panel")
     handle = page.locator(".dl-panel-drag-handle").first
@@ -988,8 +936,7 @@ def test_panel_area_layout_is_not_squeezed_by_the_new_panel_controls(
     - The toolbar once butted straight up against the first panel's border -- with or without tabs,
       it must leave a visible gap above the panels.
     """
-    _create_project_and_experiment(page, live_server_url, "Layout Regression Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Layout Regression Experiment")
 
     for panel_name in ("keep", "tabbed"):
         _create_panel(page, panel_name)
@@ -1039,8 +986,7 @@ def test_switching_tabs_does_not_remount_the_navbar_run_table(
     switching tabs and proves that exact node (not a freshly rendered lookalike) is still there
     after, rather than counting requests or checking visible content.
     """
-    _create_project_and_experiment(page, live_server_url, "Navbar Flicker Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Navbar Flicker Experiment")
 
     for panel_name in ("keep", "tabbed"):
         _create_panel(page, panel_name)
@@ -1078,25 +1024,12 @@ def test_each_run_is_drawn_in_its_own_palette_color_and_dash_matching_its_run_ta
     dash, so it reads as the charts' legend. Nine runs are more than the palette's colors, so two
     share one and are told apart by a dash (#500).
     """
-    _create_project_and_experiment(page, live_server_url, "Palette Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Palette Experiment")
     api = BasicDlboardAPI(live_server_url)
     runs = SERIES_SLOTS + 1
     for _ in range(runs):
         run = api.create_run(models.NewRun(experiment_id=experiment_id))
-        api.log_metric_batch(
-            [
-                models.LoggedMetrics(
-                    experiment_id=experiment_id,
-                    run_id=run.id,
-                    step=step,
-                    metrics={"loss": 1.0 / (step + 1)},
-                    timestamp_utc=pendulum.now("UTC"),
-                )
-                for step in range(3)
-            ]
-        )
+        api.log_metric_batch(logged_steps(run, *({"loss": 1.0 / (step + 1)} for step in range(3))))
     page.reload()
     _auto_generate_charts(page)
 
@@ -1127,24 +1060,11 @@ def test_the_charts_draw_the_newest_runs_until_the_run_table_selects_others(
     An experiment of many runs draws only the newest 20 until told otherwise, and its table still lists, filters
     and selects any run: find the oldest one by name, tick it and it is drawn too; "Newest 20" puts it back.
     """
-    _create_project_and_experiment(page, live_server_url, "Many Runs Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Many Runs Experiment")
     api = BasicDlboardAPI(live_server_url)
     runs = [api.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(24)]
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"loss": 1.0 / (step + 1)},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for run in runs
-            for step in range(3)
-        ]
-    )
+    for run in runs:
+        api.log_metric_batch(logged_steps(run, *({"loss": 1.0 / (step + 1)} for step in range(3))))
     page.reload()
     _auto_generate_charts(page)
 
@@ -1187,19 +1107,8 @@ def _log_runs(
         )
         for i in range(count)
     ]
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"loss": 1.0 / (step + 1)},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for run in runs
-            for step in range(3)
-        ]
-    )
+    for run in runs:
+        api.log_metric_batch(logged_steps(run, *({"loss": 1.0 / (step + 1)} for step in range(3))))
     return runs
 
 
@@ -1208,9 +1117,7 @@ def test_a_selection_past_the_run_cap_is_refused_and_the_charts_keep_the_last_on
 ) -> None:
     """With a cap of two, a third run shown is refused with a notice, and the charts still draw the two before it."""
     monkeypatch.setenv("DLBOARD_MAX_SHOWN_RUNS", "2")
-    _create_project_and_experiment(page, live_server_url, "Capped Runs Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Capped Runs Experiment")
     _log_runs(BasicDlboardAPI(live_server_url), experiment_id, 3)
     page.reload()
     _auto_generate_charts(page)
@@ -1234,9 +1141,7 @@ def test_runs_logged_after_a_selection_are_counted_as_not_drawn(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """Selecting the newest run and logging one more leaves that run out of the charts, and the table says so."""
-    _create_project_and_experiment(page, live_server_url, "Selected Runs Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Selected Runs Experiment")
     api = BasicDlboardAPI(live_server_url)
     _log_runs(api, experiment_id, 3)
     page.reload()
@@ -1275,27 +1180,14 @@ def test_chart_tooltip_shows_every_series_at_every_hovered_x_position(
     and since a closest value isn't necessarily *from* the hovered x, that run's tooltip row says
     where it came from (e.g. "@ 3") whenever it was filled in from elsewhere.
     """
-    _create_project_and_experiment(page, live_server_url, "Tooltip Consistency Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Tooltip Consistency Experiment")
 
     api = BasicDlboardAPI(live_server_url)
     run_a = api.create_run(models.NewRun(experiment_id=experiment_id))
     run_b = api.create_run(models.NewRun(experiment_id=experiment_id))
     # Run A logs every step 0-9; Run B only every third step -- a routine mismatch (different
     # epoch counts, different sampling rates), not an artificial edge case.
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run_a.id,
-                step=step,
-                metrics={"loss": 1.0 - step * 0.05},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(10)
-        ]
-    )
+    api.log_metric_batch(logged_steps(run_a, *({"loss": 1.0 - step * 0.05} for step in range(10))))
     api.log_metric_batch(
         [
             models.LoggedMetrics(
@@ -1356,23 +1248,10 @@ def test_a_chart_tooltip_near_the_windows_right_edge_turns_to_stay_in_it(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """A chart that reaches the window's right edge, hovered there: its tooltip is drawn left of the point, not past it."""
-    _create_project_and_experiment(page, live_server_url, "Tooltip Edge Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Tooltip Edge Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"loss": 1.0 / (step + 1)},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(10)
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, *({"loss": 1.0 / (step + 1)} for step in range(10))))
     # A window just wider than the page with its navbar and one chart: the chart reaches the window's right edge.
     page.set_viewport_size({"width": 920, "height": 900})
     page.reload()
@@ -1416,23 +1295,11 @@ def test_live_update_poll_shows_a_new_run_without_a_reload(
     `test_switching_tabs_does_not_remount_the_navbar_run_table` uses for the sibling flicker
     regression this feature was built to avoid.
     """
-    _create_project_and_experiment(page, live_server_url, "Live Update Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Live Update Experiment")
 
     api = BasicDlboardAPI(live_server_url)
     first_run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=first_run.id,
-                step=0,
-                metrics={"loss": 1.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(first_run, {"loss": 1.0}))
     page.reload()
     _auto_generate_charts(page)
     # Nothing in the URL says which panels are open yet for a brand new experiment, so
@@ -1449,17 +1316,7 @@ def test_live_update_poll_shows_a_new_run_without_a_reload(
     # A second run, started entirely through the backend -- nothing from here on ever touches the
     # page until the assertions below.
     second_run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=second_run.id,
-                step=0,
-                metrics={"loss": 0.8},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(second_run, {"loss": 0.8}))
 
     # The poll interval is 2s in this test session (`browser_test.py`'s `dlboard_app` fixture) --
     # give it comfortably more than one full cycle rather than racing Playwright's default 5s
@@ -1479,9 +1336,7 @@ def test_a_run_table_behind_its_experiment_catches_up_on_the_next_poll(
     A run written without moving the experiment's revision is one no poll would show: the table, told it read an older
     revision than the experiment's (`STATE_RUN_TABLE_REVISION`), lists it on the next poll all the same.
     """
-    _create_project_and_experiment(page, live_server_url, "Behind Table Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Behind Table Experiment")
     BasicDlboardAPI(live_server_url).create_run(models.NewRun(experiment_id=experiment_id, name="seen"))
     page.reload()
     rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")
@@ -1515,25 +1370,13 @@ def test_live_update_poll_patches_only_the_chart_whose_data_changed(
     one of them: the untouched chart's DOM node must survive exactly as it was, while the updated
     one gets a real new node.
     """
-    _create_project_and_experiment(page, live_server_url, "Chart Granularity Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Chart Granularity Experiment")
 
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     # No delimiter in either name, so auto-generate collapses them into one "Ungrouped" panel with
     # two charts, alphabetically: cold_metric, hot_metric.
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics={"cold_metric": 1.0, "hot_metric": 1.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {"cold_metric": 1.0, "hot_metric": 1.0}))
     page.reload()
     _auto_generate_charts(page)
 
@@ -1548,17 +1391,7 @@ def test_live_update_poll_patches_only_the_chart_whose_data_changed(
         node.evaluate("el => el.setAttribute('data-marker', 'untouched')")
 
     # Only "hot_metric" gets new data from here on -- "cold_metric" is never touched again.
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=1,
-                metrics={"hot_metric": 2.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {"hot_metric": 2.0}, first_step=1))
 
     # The poll interval is 2s in this test session -- give it comfortably more than one full cycle.
     expect(hot_chart).not_to_have_attribute("data-marker", "untouched", timeout=8000)
@@ -1581,9 +1414,7 @@ def test_a_live_update_that_finds_the_same_data_leaves_the_chart_and_moves_its_s
     Two steps, for a line chart: one of a single step a run is a bar chart of its latest value, which has no
     stamp.
     """
-    _create_project_and_experiment(page, live_server_url, "Resent Batch Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Resent Batch Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     batch = [
@@ -1624,23 +1455,11 @@ def test_live_update_toggle_pauses_polling_and_persists_across_reload(
     state must survive a reload via the browser's own `localStorage` (`persistence_type="local"`),
     not the experiment's persisted `page_settings`, which every other viewer would then inherit.
     """
-    _create_project_and_experiment(page, live_server_url, "Live Toggle Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Live Toggle Experiment")
 
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics={"loss": 1.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {"loss": 1.0}))
     page.reload()
 
     grid = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID}")
@@ -1775,22 +1594,13 @@ def test_a_copied_chart_link_opens_that_chart_without_changing_the_shared_layout
     experiment's saved layout (the panel still closed, for everyone else) is untouched.
     """
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-    _create_project_and_experiment(page, live_server_url, "Deep Link Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Deep Link Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"train/loss": 1.0 / (step + 1), "val/loss": 2.0 / (step + 1)},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(3)
-        ]
+        logged_steps(
+            run, *({"train/loss": 1.0 / (step + 1), "val/loss": 2.0 / (step + 1)} for step in range(3))
+        )
     )
     page.reload()
     _auto_generate_charts(page)
@@ -1829,16 +1639,13 @@ def test_changes_in_a_saved_view_leave_the_shared_view_alone(
     Save the page as a personal view, change it there (a panel's layout), and the shared page --
     what everyone else sees -- keeps its own layout; switching back shows exactly that.
     """
-    _create_project_and_experiment(page, live_server_url, "Views Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Views Experiment")
     # Seeded directly on the shared page, bypassing the UI -- going through "Auto-generate charts"
     # instead would itself already branch into a view of the saving user's own (`save_page` forks
     # on *every* structural edit, including this one), leaving the shared page with nothing to
     # keep for this test to actually prove.
     store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
-    store.update_page(shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Losses")]}))
+    share_panel(experiment_id, "Losses")
     page.reload()
     expect(page.get_by_role("textbox", name="View", exact=True)).to_have_value("Shared view")
 
@@ -1898,9 +1705,7 @@ def test_a_run_stays_in_the_url_as_its_page_is_edited_and_its_view_switched(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """A page opened on one run (`?run=`) keeps it through auto-generating charts and through every pick in the view picker."""
-    _create_project_and_experiment(page, live_server_url, "Sticky Run Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Sticky Run Experiment")
     run = _log_runs(BasicDlboardAPI(live_server_url), experiment_id, 1)[0]
     on_the_run = f"{live_server_url}/experiment/{experiment_id}?run={run.id}"
     banner = page.locator("#focus-banner")
@@ -1940,29 +1745,18 @@ def test_editing_the_shared_page_branches_into_your_own_view_and_asks_whether_to
     `?view=<id>` with no page reload) and deletes it there instead, then asks whether to keep that
     view (#735): Undo deletes it and goes back to the shared page, as it was.
     """
-    _create_project_and_experiment(page, live_server_url, f"Branch On Edit {'Kept' if keep else 'Undone'}")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(
+        page, live_server_url, f"Branch On Edit {'Kept' if keep else 'Undone'}"
+    )
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics={"loss": 1.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {"loss": 1.0}))
     # Seeded directly on the shared page, bypassing the UI, so deleting it below is the *first*
     # edit anyone's made -- auto-generating it through the UI first would itself already have
     # branched into a view of the deleting user's own (`save_page` forks on *every* structural
     # edit, not just this one), leaving nothing here to prove.
     store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
-    store.update_page(shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Losses")]}))
+    share_panel(experiment_id, "Losses")
     page.remove_locator_handler(fork_modal)  # the modal is what this asserts
     page.reload()
     expect(page.get_by_role("textbox", name="View", exact=True)).to_have_value("Shared view")
@@ -2041,9 +1835,7 @@ def test_editing_a_view_you_do_not_own_branches_into_a_separate_view_of_your_own
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """Opening someone else's view from a link and editing it must not change what they see either."""
-    _create_project_and_experiment(page, live_server_url, "Foreign View Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Foreign View Experiment")
     store = get_system_data_store()
     alice = store.get_or_create_user(models.Principal.unverified("alice-owns-this-view"))
     alices_view = store.create_view(
@@ -2090,8 +1882,7 @@ def test_editing_a_view_you_do_not_own_branches_into_a_separate_view_of_your_own
 def test_renaming_a_view_you_own_updates_the_picker(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    _create_project_and_experiment(page, live_server_url, "Rename View Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Rename View Experiment")
 
     page.get_by_role("button", name="View actions").click()
     page.get_by_role("menuitem", name="Duplicate this view…").click()
@@ -2116,12 +1907,9 @@ def test_a_view_branched_by_an_edit_can_be_deleted_without_a_reload(
     `save_page`). The header isn't rebuilt when that happens, so its delete item has to appear in
     place, not only after a reload.
     """
-    _create_project_and_experiment(page, live_server_url, "Delete Branched View Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Delete Branched View Experiment")
     store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
-    store.update_page(shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Losses")]}))
+    share_panel(experiment_id, "Losses")
     page.reload()
 
     _open_panel_menu(page)
@@ -2206,9 +1994,7 @@ def test_notes_post_to_the_thread_and_arrive_live_from_others(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """Post a note about a run; then someone else's note shows up in the open thread without a reload."""
-    _create_project_and_experiment(page, live_server_url, "Notes Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Notes Experiment")
     api = BasicDlboardAPI(live_server_url)
     api.create_run(models.NewRun(experiment_id=experiment_id, name="baseline-run"))
     page.reload()
@@ -2271,9 +2057,7 @@ def test_run_compare_modal_diffs_runs_and_its_state_is_a_shareable_link(
     Only a browser sees the clientside URL sync and the cell highlighting, and the modal opening
     already filled in from a link.
     """
-    _create_project_and_experiment(page, live_server_url, "Compare Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Compare Experiment")
 
     api = BasicDlboardAPI(live_server_url)
     runs: list[models.Run] = []
@@ -2283,17 +2067,7 @@ def test_run_compare_modal_diffs_runs_and_its_state_is_a_shareable_link(
         api.log_hyperparams(
             models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.1, "optimizer": optimizer})
         )
-        api.log_metric_batch(
-            [
-                models.LoggedMetrics(
-                    experiment_id=experiment_id,
-                    run_id=run.id,
-                    step=0,
-                    metrics={"loss": loss},
-                    timestamp_utc=pendulum.now("UTC"),
-                )
-            ]
-        )
+        api.log_metric_batch(logged_steps(run, {"loss": loss}))
     page.reload()
 
     _diff_runs(page, *runs)
@@ -2326,9 +2100,7 @@ def test_run_compare_finds_a_run_its_picker_does_not_list_by_searching_for_it(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """The picker lists the newest runs, not every one (#374): a run past them is found on the server as one types."""
-    _create_project_and_experiment(page, live_server_url, "Compare Many Runs")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Compare Many Runs")
     api = BasicDlboardAPI(live_server_url)
     runs = [
         api.create_run(models.NewRun(experiment_id=experiment_id, name=f"many-{i:03d}"))
@@ -2354,9 +2126,7 @@ def test_run_compare_lists_its_keys_a_page_at_a_time_and_its_page_is_a_shareable
     The compare modal lists its keys a page at a time, with a count and a pager. A new search goes back to the
     first page, and the page in the address bar reopens that page.
     """
-    _create_project_and_experiment(page, live_server_url, "Compare Paging Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Compare Paging Experiment")
 
     api = BasicDlboardAPI(live_server_url)
     names = [f"metric_{i:03d}" for i in range(COMPARE_PAGE_SIZE + 10)]
@@ -2364,17 +2134,7 @@ def test_run_compare_lists_its_keys_a_page_at_a_time_and_its_page_is_a_shareable
     for offset in (0.0, 1.0):
         run = api.create_run(models.NewRun(experiment_id=experiment_id))
         runs.append(run)
-        api.log_metric_batch(
-            [
-                models.LoggedMetrics(
-                    experiment_id=experiment_id,
-                    run_id=run.id,
-                    step=0,
-                    metrics={name: i + offset for i, name in enumerate(names)},
-                    timestamp_utc=pendulum.now("UTC"),
-                )
-            ]
-        )
+        api.log_metric_batch(logged_steps(run, {name: i + offset for i, name in enumerate(names)}))
     page.reload()
 
     _diff_runs(page, *runs)
@@ -2415,23 +2175,10 @@ def test_changing_a_grids_column_count_restyles_it_without_rebuilding_its_charts
     hundreds of charts that blanked the page. A chart's DOM node surviving the change is what tells
     "restyled in place" from "torn down and rebuilt".
     """
-    _create_project_and_experiment(page, live_server_url, "Grid Columns Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Grid Columns Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"loss": 1.0 - step * 0.1},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(5)
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, *({"loss": 1.0 - step * 0.1} for step in range(5))))
     page.reload()
     _auto_generate_charts(page)
     _open_panel_menu(page)
@@ -2464,25 +2211,12 @@ def test_auto_generate_leaves_a_huge_panel_closed_and_opens_a_small_one(
     the whole page wait for it right after "Create charts". It stays closed now, with its chart count
     on its header, and the first panel small enough to render at once is opened instead.
     """
-    _create_project_and_experiment(page, live_server_url, "Big Panel Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Big Panel Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     # Letters, not numbers: keys that differ only in digits are one family, which auto-generate charts as one band.
     many = {f"big/{chr(ord('a') + i)}": 1.0 for i in range(AUTO_OPEN_MAX_CHARTS + 1)}
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={**many, "small/x": 1.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(3)
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, *[{**many, "small/x": 1.0}] * 3))
     page.reload()
     _auto_generate_charts(page)
 
@@ -2492,21 +2226,11 @@ def test_auto_generate_leaves_a_huge_panel_closed_and_opens_a_small_one(
 
 def test_auto_generate_charts_only_what_its_filter_and_exclude_keep(page: Page, live_server_url: str) -> None:
     """The filter and exclude work as Suggest charts' do: the preview follows them, and so does what is created."""
-    _create_project_and_experiment(page, live_server_url, "Filtered Auto-generate Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Filtered Auto-generate Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics={"train/loss": 1.0, "train/acc": 1.0, "val/loss": 1.0, "grad/norm": 1.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
+        logged_steps(run, {"train/loss": 1.0, "train/acc": 1.0, "val/loss": 1.0, "grad/norm": 1.0})
     )
     page.reload()
     page.get_by_role("button", name="Auto-generate charts").click()
@@ -2527,8 +2251,7 @@ def test_a_button_pressed_right_after_a_filter_is_typed_acts_on_what_it_leaves(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """The boxes waited to say what was typed: "Create charts" and "Select all" acted on what they had said before."""
-    _create_project_and_experiment(page, live_server_url, "Quick Filter Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Quick Filter Experiment")
     _log_two_metrics(live_server_url, experiment_on(page))
     page.reload()
     listings: list[str] = []
@@ -2571,24 +2294,12 @@ def test_a_button_pressed_right_after_a_filter_is_typed_acts_on_what_it_leaves(
 
 def test_auto_generate_preview_scrolls_and_turns_pages_of_panels(page: Page, live_server_url: str) -> None:
     """Its list did not scroll and stopped at 20 panels: it scrolls, and pages through every panel as Suggest charts does."""
-    _create_project_and_experiment(page, live_server_url, "Paged Auto-generate Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Paged Auto-generate Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     # A panel each (`pa` .. `py`): letters, not numbers, which would make the keys one family and one band.
     metrics = {f"p{chr(ord('a') + i)}/x": 1.0 for i in range(25)}
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics=metrics,
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, metrics))
     page.reload()
     page.get_by_role("button", name="Auto-generate charts").click()
     dialog = page.get_by_role("dialog")
@@ -2614,23 +2325,10 @@ def test_suggest_charts_filters_selects_and_adds_many_at_once(page: Page, live_s
     rebuilds) on an experiment with a hundred un-charted metrics. A filter narrows the list, "Select
     all" ticks what it shows, and one button adds everything ticked in a single update.
     """
-    _create_project_and_experiment(page, live_server_url, "Suggest Many Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Suggest Many Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"train/loss": 1.0, "train/acc": 0.5, "val/loss": 0.9},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(3)
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, *[{"train/loss": 1.0, "train/acc": 0.5, "val/loss": 0.9}] * 3))
     page.reload()
     page.locator(f"#{NEW_PANEL_OPEN_ID}").click()
     page.locator(f"#{NEW_PANEL_NAME_ID}").fill("Scratch")
@@ -2660,9 +2358,7 @@ def test_suggest_charts_turns_pages_and_excludes_what_its_patterns_name(
     A long list used to be one page of rows that was too long to scroll, with nothing to leave out. It is a page
     at a time now, and an exclude pattern leaves out what it names (#478).
     """
-    _create_project_and_experiment(page, live_server_url, "Suggest Paged Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Suggest Paged Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     api.log_metric_batch(
@@ -2698,9 +2394,7 @@ def test_suggest_charts_turns_pages_and_excludes_what_its_patterns_name(
 
 def test_the_runs_table_shows_how_each_run_ended_and_for_how_long(page: Page, live_server_url: str) -> None:
     """A crashed run used to look exactly like a finished one, and nothing said how long either took."""
-    _create_project_and_experiment(page, live_server_url, "Run Status Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Run Status Experiment")
     api = BasicDlboardAPI(live_server_url)
     still_running = api.create_run(models.NewRun(experiment_id=experiment_id, name="still-going"))
     crashed = api.create_run(models.NewRun(experiment_id=experiment_id, name="crashed"))
@@ -2735,8 +2429,7 @@ def test_panel_menu_controls_mount_only_when_the_menu_opens(page: Page, live_ser
     A header's less-used controls cost every update of the page while they are on it, which made a page of many panels
     seconds slower to draw again -- so they live in a menu built in the browser once it opens (`panel_actions.js`).
     """
-    _create_project_and_experiment(page, live_server_url, "Lazy Panel Menu Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Lazy Panel Menu Experiment")
     _create_panel(page, "only")
 
     sync_switch = page.get_by_role("switch", name="Sync crosshair and step across charts")
@@ -2772,9 +2465,7 @@ def test_checkpoints_are_one_tabbed_list_with_download_links(page: Page, live_se
     Auto-generate gives a directory of checkpoint files (one key apiece) a single list, split into a
     tab per kind with a link to each file -- AG Grid's own rendering, which only a browser shows.
     """
-    _create_project_and_experiment(page, live_server_url, "Checkpoint List Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Checkpoint List Experiment")
 
     store = get_system_data_store()
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
@@ -2812,9 +2503,7 @@ def test_panels_are_paged_and_filtered_and_the_page_is_a_shareable_link(
     the viewer. Which page and filter is in the URL, so the link reproduces it; the page size is the
     viewer's own, and survives a reload without being in the link.
     """
-    _create_project_and_experiment(page, live_server_url, "Paged Panels Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Paged Panels Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     api.log_metric_batch(
@@ -2883,9 +2572,7 @@ def test_a_panels_charts_are_paged_and_filtered_by_metric_name(
     A panel with many charts mounts one page of them, narrowed by a fuzzy filter on the metric names the
     charts show. Both the page and the filter are in the URL, and a reload lands on the same charts.
     """
-    _create_project_and_experiment(page, live_server_url, "Paged Charts Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Paged Charts Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     api.log_metric_batch(
@@ -2964,9 +2651,7 @@ def test_an_image_charts_per_tag_display_is_edited_as_table_rows_in_the_chart_ed
     page: Page, live_server_url: str, tmp_path: Path
 ) -> None:
     """A unit tag shows in the largest unit that fits, until the chart's editor maps that tag to another."""
-    _create_project_and_experiment(page, live_server_url, "Tag Display Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Tag Display Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     api.log_artifact_batch(
@@ -3019,9 +2704,7 @@ def test_image_series_charts_are_titled_fill_their_chart_and_share_a_synced_pane
     than a third of it. Its step slider moves the other image charts' in a panel that syncs, each to
     the latest step it has, and leaves them alone once the panel's sync is switched off.
     """
-    _create_project_and_experiment(page, live_server_url, "Image Series Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Image Series Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     wide = np.zeros((400, 1600, 3), dtype=np.uint8)
@@ -3067,9 +2750,7 @@ def test_a_logged_plotly_figure_is_drawn_interactive_and_scrubbed_by_step(
     A Plotly figure logged at every step is drawn by Plotly itself in the browser, fetched from its artifact, and the
     chart's slider swaps in another step's figure, even one past the window of steps the page read (#619).
     """
-    _create_project_and_experiment(page, live_server_url, "Plotly Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Plotly Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     last = PLOTLY_WINDOW_STEPS + 9
@@ -3087,12 +2768,8 @@ def test_a_logged_plotly_figure_is_drawn_interactive_and_scrubbed_by_step(
         ]
     )
     _wait_for_artifacts(experiment_id, last + 1)
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     chart = models.ChartInstance[Any, Any](chart_type=PlotlyChart.name, parameters={"key": "eval/pr"})
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Figures", charts=[chart])]})
-    )
+    share_panel(experiment_id, "Figures", chart)
     page.reload()
 
     plot = page.locator(".dl-panel-body .js-plotly-plot")
@@ -3115,23 +2792,10 @@ def test_a_plotly_template_draws_the_metrics_its_traces_are_bound_to(
     A template bound to a metric the run logs draws its series; one with data logged into it too draws the metric's
     value at each step of the data, beside the data's own column (#620).
     """
-    _create_project_and_experiment(page, live_server_url, "Plotly Metrics Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Plotly Metrics Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"loss": 10.0 - step},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(4)
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, *({"loss": 10.0 - step} for step in range(4))))
     curve = {0: {"x": metric("step"), "y": metric("loss")}}
     artifacts = [
         PlotlyFigure.from_figure({"data": [{"type": "scatter"}]}, "curve", bind=curve).to_artifact(
@@ -3151,17 +2815,13 @@ def test_a_plotly_template_draws_the_metrics_its_traces_are_bound_to(
     ]
     api.log_artifact_batch(artifacts)
     _wait_for_artifacts(experiment_id, len(artifacts))
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     charts = [
         models.ChartInstance[Any, Any](
             chart_type=PlotlyChart.name, parameters={"key": key, "metrics": metrics}
         )
         for key, metrics in {"curve": ["step", "loss"], "aligned": ["loss"]}.items()
     ]
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Templates", charts=charts)]})
-    )
+    share_panel(experiment_id, "Templates", *charts)
     page.reload()
 
     curve_plot, aligned_plot = (
@@ -3196,9 +2856,7 @@ def test_a_page_with_a_logged_figure_on_it_loads_nothing_from_another_server(
     )
     threading.Thread(target=elsewhere.serve_forever, daemon=True).start()
     remote = f"http://127.0.0.1:{elsewhere.server_port}"
-    _create_project_and_experiment(page, live_server_url, "Plotly Remote Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Plotly Remote Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     picture = {
@@ -3215,12 +2873,8 @@ def test_a_page_with_a_logged_figure_on_it_loads_nothing_from_another_server(
         [PlotlyFigure.from_figure(figure, "pr").to_artifact(tmp_path, run.id, experiment_id)]
     )
     _wait_for_artifacts(experiment_id, 1)
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     chart = models.ChartInstance[Any, Any](chart_type=PlotlyChart.name, parameters={"key": "pr"})
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Figures", charts=[chart])]})
-    )
+    share_panel(experiment_id, "Figures", chart)
     page.add_init_script(
         "document.addEventListener('securitypolicyviolation', (e) => (window.dlRefused ??= []).push(e.blockedURI));"
     )
@@ -3256,9 +2910,7 @@ def test_a_synced_panel_moves_plotly_and_image_charts_step_sliders_together(
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """A prediction's picture and its PR curve, in one synced panel: moving either chart's slider moves the other (#621)."""
-    _create_project_and_experiment(page, live_server_url, "Synced Plotly Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Synced Plotly Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     picture = np.zeros((8, 8, 3), dtype=np.uint8)
@@ -3276,15 +2928,11 @@ def test_a_synced_panel_moves_plotly_and_image_charts_step_sliders_together(
     ]
     api.log_artifact_batch(artifacts)
     _wait_for_artifacts(experiment_id, len(artifacts))
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     charts = [
         models.ChartInstance[Any, Any](chart_type=ImageChart.name, parameters={"key": "pred"}),
         models.ChartInstance[Any, Any](chart_type=PlotlyChart.name, parameters={"key": "pr"}),
     ]
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Predictions", charts=charts)]})
-    )
+    share_panel(experiment_id, "Predictions", *charts)
     page.reload()
 
     image_slider, plotly_slider = (
@@ -3309,9 +2957,7 @@ def test_a_plotly_template_is_drawn_with_the_data_each_run_logged_into_it(
     run holding both steps' points, beside the template's own unbound trace, and a heatmap of the latest step is drawn
     once per run.
     """
-    _create_project_and_experiment(page, live_server_url, "Plotly Template Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Plotly Template Experiment")
     api = BasicDlboardAPI(live_server_url)
     runs = [api.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(2)]
     curve = {
@@ -3341,8 +2987,6 @@ def test_a_plotly_template_is_drawn_with_the_data_each_run_logged_into_it(
     ]
     api.log_artifact_batch(artifacts)
     _wait_for_artifacts(experiment_id, len(artifacts))
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     charts = [
         models.ChartInstance[Any, Any](
             chart_type=PlotlyChart.name, parameters={"key": "curve", "combine_runs": True}
@@ -3351,9 +2995,7 @@ def test_a_plotly_template_is_drawn_with_the_data_each_run_logged_into_it(
             chart_type=PlotlyChart.name, parameters={"key": "confusion", "data_steps": "latest"}
         ),
     ]
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Templates", charts=charts)]})
-    )
+    share_panel(experiment_id, "Templates", *charts)
     page.reload()
 
     plots = page.locator(".dl-panel-body .js-plotly-plot")
@@ -3398,9 +3040,7 @@ def test_a_scrubbed_thumbnail_shows_a_spinner_until_its_new_step_has_loaded(
     Moving an image chart's slider to a step whose picture is still downloading dims the old picture under a
     spinner rather than presenting it as that step's, and the spinner goes once the new picture has arrived.
     """
-    _create_project_and_experiment(page, live_server_url, "Image Loader Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Image Loader Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     picture = np.zeros((32, 32, 3), dtype=np.uint8)
@@ -3444,9 +3084,7 @@ def test_an_edited_image_chart_still_scrubs_and_opens_its_enlarged_view(
     The editor's preview renders the chart under the very ids the saved chart gets. Left in the page, it made Dash
     unable to resolve the saved chart's callbacks, so its slider and enlarged view died until the page was reloaded.
     """
-    _create_project_and_experiment(page, live_server_url, "Edited Image Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Edited Image Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     api.log_artifact_batch(
@@ -3519,18 +3157,7 @@ def test_a_line_charts_smoothing_is_a_slider_in_the_chart_editor(
     experiment = store.create_experiment(models.NewExperiment(project_id=project.id, name="noisy"))
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment.id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment.id,
-                run_id=run.id,
-                step=step,
-                metrics={"loss": 1.0 / (step + 1)},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(5)
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, *({"loss": 1.0 / (step + 1)} for step in range(5))))
     shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment.id)
     line = models.ChartInstance[Any, Any](chart_type="line", parameters={"column": "loss", "x_axis": "step"})
     store.update_page(
@@ -3569,9 +3196,7 @@ def test_the_chart_editor_lists_the_layers_a_chart_draws_and_hides_removes_and_a
     off, add an artifact as another, and the chart (its legend, and what is drawn) follows. An overlay's row is shown
     by its name, and is the chart's to keep: it cannot be renamed, checked or removed, only restyled.
     """
-    _create_project_and_experiment(page, live_server_url, "Layer Editor Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Layer Editor Experiment")
     _log_masks_over_a_picture(live_server_url, tmp_path, experiment_id, extra_layer=True)
     page.reload()
     _auto_generate_charts(page)
@@ -3623,9 +3248,7 @@ def test_a_layer_typed_into_a_new_row_is_kept_when_save_is_pressed(
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """A layer typed into a new row and never confirmed (no Enter, no click away) is still there once Save is pressed."""
-    _create_project_and_experiment(page, live_server_url, "Typed Layer Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Typed Layer Experiment")
     _log_masks_over_a_picture(live_server_url, tmp_path, experiment_id, extra_layer=True)
     page.reload()
     _auto_generate_charts(page)
@@ -3646,9 +3269,7 @@ def test_a_draft_that_lands_after_the_editor_closed_is_emptied(
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """A draw still in flight when Save closed the editor must not leave a second copy of the chart in its card."""
-    _create_project_and_experiment(page, live_server_url, "Stale Draft Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Stale Draft Experiment")
     _log_masks_over_a_picture(live_server_url, tmp_path, experiment_id)
     page.reload()
     _auto_generate_charts(page)
@@ -3685,9 +3306,7 @@ def test_an_image_chart_draws_the_overlay_logged_at_each_pictures_step_over_it(
     step over it, in the thumbnail and in the enlarged view. An image with several (each named) has them all drawn. A
     step with no overlay shows its picture alone, and each drawing covers its picture.
     """
-    _create_project_and_experiment(page, live_server_url, "Overlay Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Overlay Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     picture = np.full((48, 64, 3), 128, dtype=np.uint8)
@@ -3766,9 +3385,7 @@ def test_an_image_chart_draws_a_mask_in_an_overlay_with_its_classes_in_their_col
     left_pixel: list[int],
 ) -> None:
     """A run-length encoded mask in an `Overlay` is painted over its picture: its colored class at its opacity, the rest see-through."""
-    _create_project_and_experiment(page, live_server_url, f"Mask Overlay Experiment {left_pixel}")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, f"Mask Overlay Experiment {left_pixel}")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     picture = np.full((48, 64, 3), 128, dtype=np.uint8)
@@ -3835,9 +3452,7 @@ def test_a_mask_is_made_at_the_size_its_thumbnail_is_drawn_and_at_its_own_in_the
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """A large mask over a small thumbnail costs the thumbnail's pixels, not the picture's (#868), its classes where they were."""
-    _create_project_and_experiment(page, live_server_url, "Large Mask Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Large Mask Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     labels = np.zeros((900, 1200), dtype=np.int64)
@@ -3880,9 +3495,7 @@ def test_a_thumbnail_is_drawn_from_the_pictures_thumbnail_and_the_enlarged_view_
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """A picture bigger than a thumbnail is fetched small for the chart, and whole only when enlarged (#783)."""
-    _create_project_and_experiment(page, live_server_url, "Thumbnail Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Thumbnail Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     picture = np.full((900, 1200, 3), 90, dtype=np.uint8)
@@ -3910,9 +3523,7 @@ def test_an_image_chart_draws_an_image_logged_beside_its_pictures_over_them_as_a
     page: Page, live_server_url: str, tmp_path: Path
 ) -> None:
     """Any artifact can be a layer: an image logged beside a picture (a mask, say) is drawn over it, scaled with it."""
-    _create_project_and_experiment(page, live_server_url, "Mask Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Mask Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     mask = np.zeros((12, 16, 3), dtype=np.uint8)
@@ -3942,9 +3553,7 @@ def test_an_image_charts_runs_follow_their_panels_grid_columns(
     page: Page, live_server_url: str, tmp_path: Path
 ) -> None:
     """The columns an image chart puts its runs in are the panel's, at once when changed and when rebuilt."""
-    _create_project_and_experiment(page, live_server_url, "Image Columns Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Image Columns Experiment")
     api = BasicDlboardAPI(live_server_url)
     for _ in range(4):
         run = api.create_run(models.NewRun(experiment_id=experiment_id))
@@ -3976,9 +3585,7 @@ def test_a_tables_numbers_are_shown_by_what_they_are(page: Page, live_server_url
     dash-ag-grid silently ignores a formatter its expression parser can't evaluate (it shows the raw
     value), so only a real grid says the formatter works.
     """
-    _create_project_and_experiment(page, live_server_url, "Table Numbers Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Table Numbers Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     shown = {  # metric: (logged, as shown)
@@ -3989,23 +3596,9 @@ def test_a_tables_numbers_are_shown_by_what_they_are(page: Page, live_server_url
         "tinier": (1.5e-7, "1.5e-7"),
         "negative": (-0.25, "-0.25"),
     }
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics={name: logged for name, (logged, _) in shown.items()},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
+    api.log_metric_batch(logged_steps(run, {name: logged for name, (logged, _) in shown.items()}))
     table = models.ChartInstance[Any, Any](chart_type="table", parameters={"show_metrics": ["*"]})
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Numbers", charts=[table])]})
-    )
+    share_panel(experiment_id, "Numbers", table)
     page.reload()
 
     for name, (_, expected) in shown.items():
@@ -4020,9 +3613,7 @@ def test_a_tables_sort_filter_and_page_survive_a_live_update_redrawing_it(
     is persisted (and put back on its page) so that what the viewer did to it is still there. Only a
     browser shows whether Dash's persistence really restores an AG Grid's sort and filter on a remount.
     """
-    _create_project_and_experiment(page, live_server_url, "Table State Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Table State Experiment")
 
     api = BasicDlboardAPI(live_server_url)
     runs = [
@@ -4031,28 +3622,14 @@ def test_a_tables_sort_filter_and_page_survive_a_live_update_redrawing_it(
     ]
 
     def log_loss(run: models.Run, step: int, loss: float) -> None:
-        api.log_metric_batch(
-            [
-                models.LoggedMetrics(
-                    experiment_id=experiment_id,
-                    run_id=run.id,
-                    step=step,
-                    metrics={"loss": loss},
-                    timestamp_utc=pendulum.now("UTC"),
-                )
-            ]
-        )
+        api.log_metric_batch(logged_steps(run, {"loss": loss}, first_step=step))
 
     for n, run in enumerate(runs):
         log_loss(run, 0, float(n))
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     table = models.ChartInstance[Any, Any](
         chart_type="table", parameters={"show_metrics": ["*"], "page_size": 3}
     )
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Runs", charts=[table])]})
-    )
+    share_panel(experiment_id, "Runs", table)
     page.reload()
 
     chart = page.locator(".dl-chart-item")
@@ -4083,9 +3660,7 @@ def test_a_table_of_artifacts_shows_thumbnails_and_sorts_by_a_tag(
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """The thumbnails really load and are fitted to their rows, and a numeric tag column sorts as a number."""
-    _create_project_and_experiment(page, live_server_url, "Artifact Table Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Artifact Table Experiment")
     api = BasicDlboardAPI(live_server_url)
     tall = np.zeros((400, 100, 3), dtype=np.uint8)
     for score in (2.0, 10.0, 9.0):
@@ -4094,15 +3669,11 @@ def test_a_table_of_artifacts_shows_thumbnails_and_sorts_by_a_tag(
         api.log_artifact_batch([image.to_artifact(tmp_path, run.id, experiment_id)])
     _wait_for_artifacts(experiment_id, 3)
 
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     table = models.ChartInstance[Any, Any](
         chart_type="table",
         parameters={"mode": "artifacts", "artifact_key": "eval/", "artifact_key_is_prefix": True},
     )
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Samples", charts=[table])]})
-    )
+    share_panel(experiment_id, "Samples", table)
     page.reload()
 
     chart = page.locator(".dl-chart-item")
@@ -4132,13 +3703,9 @@ def test_a_table_of_artifacts_shows_thumbnails_and_sorts_by_a_tag(
 
 def _table_of_a_masked_picture(page: Page, live_server_url: str, tmp_path: Path, name: str) -> Locator:
     """An experiment of a picture with two masks over it (`_log_masks_over_a_picture`), in a table of artifacts; the chart."""
-    _create_project_and_experiment(page, live_server_url, name)
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, name)
     _log_masks_over_a_picture(live_server_url, tmp_path, experiment_id)
 
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     table = models.ChartInstance[Any, Any](
         chart_type="table",
         parameters={
@@ -4148,9 +3715,7 @@ def _table_of_a_masked_picture(page: Page, live_server_url: str, tmp_path: Path,
             "show_hparams": [],
         },
     )
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Samples", charts=[table])]})
-    )
+    share_panel(experiment_id, "Samples", table)
     page.reload()
     return page.locator(".dl-chart-item")
 
@@ -4207,9 +3772,7 @@ def test_a_tables_editor_opens_an_old_table_as_its_new_settings_and_takes_a_type
     page: Page, live_server_url: str, tmp_path: Path
 ) -> None:
     """A table saved with the old `mode` settings is edited as the ones that replaced them, and a prefix can be typed."""
-    _create_project_and_experiment(page, live_server_url, "Table Editor Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Table Editor Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     pixels = np.zeros((8, 8, 3), dtype=np.uint8)
@@ -4221,15 +3784,11 @@ def test_a_tables_editor_opens_an_old_table_as_its_new_settings_and_takes_a_type
     )
     _wait_for_artifacts(experiment_id, 3)
 
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     table = models.ChartInstance[Any, Any](
         chart_type="table",
         parameters={"mode": "artifacts", "artifact_key": "eval/", "artifact_key_is_prefix": True},
     )
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Samples", charts=[table])]})
-    )
+    share_panel(experiment_id, "Samples", table)
     page.reload()
 
     chart = page.locator(".dl-chart-item")
@@ -4258,9 +3817,7 @@ def test_logged_histograms_render_in_each_display_and_the_step_slider_moves(
     What a Python test can't see: that Plotly accepts the figures each display builds, draws them, and that the
     step view's slider (frames, not a callback) moves the figure on without a server round trip.
     """
-    _create_project_and_experiment(page, live_server_url, "Histogram Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Histogram Experiment")
     api = BasicDlboardAPI(live_server_url)
     rng = np.random.default_rng(0)
     binning = ExponentialBinning()
@@ -4284,15 +3841,11 @@ def test_logged_histograms_render_in_each_display_and_the_step_slider_moves(
                 for step in range(steps)
             ]
         )
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     charts = [
         models.ChartInstance[Any, Any](chart_type="histogram", parameters={"key": "grad", "display": display})
         for display in ("heatmap", "bands", "step")
     ]
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Gradients", charts=charts)]})
-    )
+    share_panel(experiment_id, "Gradients", *charts)
     page.reload()
 
     heatmap, bands, step = (page.locator(".dl-histogram").nth(i) for i in range(3))
@@ -4313,32 +3866,23 @@ def test_a_series_band_is_drawn_in_its_runs_palette_colors_in_either_color_schem
     resolves them (`themed_figure.js`): this checks the part a Python test can't, that each run's band is drawn in
     the very color the run table's swatch and the other charts give it, and that it follows a change of color scheme.
     """
-    _create_project_and_experiment(page, live_server_url, "Band Palette Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Band Palette Experiment")
     api = BasicDlboardAPI(live_server_url)
     for _ in range(2):
         run = api.create_run(models.NewRun(experiment_id=experiment_id))
         api.log_metric_batch(
-            [
-                models.LoggedMetrics(
-                    experiment_id=experiment_id,
-                    run_id=run.id,
-                    step=step,
-                    metrics={f"layer_{layer}/grad_norm": float(layer + step) for layer in range(12)},
-                    timestamp_utc=pendulum.now("UTC"),
-                )
-                for step in range(4)
-            ]
+            logged_steps(
+                run,
+                *(
+                    {f"layer_{layer}/grad_norm": float(layer + step) for layer in range(12)}
+                    for step in range(4)
+                ),
+            )
         )
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     band = models.ChartInstance[Any, Any](
         chart_type="series_band", parameters={"metrics": ["layer_#/grad_norm"], "runs": 2}
     )
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Grads", charts=[band])]})
-    )
+    share_panel(experiment_id, "Grads", band)
     page.reload()
 
     # A band's median is the thick line; the extremes and the quartiles are hairlines or none.
@@ -4376,9 +3920,7 @@ def test_a_series_bands_tooltip_follows_the_cursor_and_brings_out_the_line_under
     Plotly's own hover is off (`series_band_tooltip.js`): one card, next to the cursor wherever it moves in the plot, and
     the line nearest it brought out (its bands filled in), until the cursor leaves the plot.
     """
-    _create_project_and_experiment(page, live_server_url, "Band Tooltip Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Band Tooltip Experiment")
     api = BasicDlboardAPI(live_server_url)
     runs = [api.create_run(models.NewRun(experiment_id=experiment_id)) for _ in range(2)]
     api.log_metric_batch(
@@ -4394,14 +3936,10 @@ def test_a_series_bands_tooltip_follows_the_cursor_and_brings_out_the_line_under
             for step in range(4)
         ]
     )
-    store = get_system_data_store()
-    shared = store.get_or_create_page(BasicExperimentPage, experiment_id=experiment_id)
     band = models.ChartInstance[Any, Any](
         chart_type="series_band", parameters={"metrics": ["layer_#/grad_norm"], "runs": 2}
     )
-    store.update_page(
-        shared.model_copy(update={"panels": [PanelInstance[Any, Any](name="Grads", charts=[band])]})
-    )
+    share_panel(experiment_id, "Grads", band)
     page.reload()
     graph = page.locator(".dl-series-band .js-plotly-plot")
     expect(graph.locator(".scatterlayer .trace")).not_to_have_count(0)
@@ -4437,16 +3975,7 @@ def test_a_series_bands_tooltip_follows_the_cursor_and_brings_out_the_line_under
 def _log_two_metrics(live_server_url: str, experiment_id: models.ExperimentId) -> None:
     run = BasicDlboardAPI(live_server_url).create_run(models.NewRun(experiment_id=experiment_id))
     BasicDlboardAPI(live_server_url).log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"train/loss": 1.0 / (step + 1), "train/acc": step / 3},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(3)
-        ]
+        logged_steps(run, *({"train/loss": 1.0 / (step + 1), "train/acc": step / 3} for step in range(3)))
     )
 
 
@@ -4463,9 +3992,7 @@ def test_a_chart_being_edited_is_drawn_in_its_own_card_beside_the_page_and_cance
     The editor is docked beside the panels, so the page stays in view. The chart being edited is drawn as the form has
     it in its own card, in place of the saved chart, which stays under it; cancelling puts the saved chart back as it was.
     """
-    _create_project_and_experiment(page, live_server_url, "Docked Editor Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Docked Editor Experiment")
     _log_two_metrics(live_server_url, experiment_id)
     page.reload()
     _auto_generate_charts(page)
@@ -4501,21 +4028,10 @@ def test_switching_the_editor_to_a_chart_in_another_panel_moves_the_outline_and_
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """Opening an edit on another chart is quick and clean: no chart is drawn from the previous form's values."""
-    _create_project_and_experiment(page, live_server_url, "Dock Switch Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Dock Switch Experiment")
     run = BasicDlboardAPI(live_server_url).create_run(models.NewRun(experiment_id=experiment_id))
     BasicDlboardAPI(live_server_url).log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={"a/loss": 1.0 / (step + 1), "b/loss": 2.0 / (step + 1)},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(3)
-        ]
+        logged_steps(run, *({"a/loss": 1.0 / (step + 1), "b/loss": 2.0 / (step + 1)} for step in range(3)))
     )
     page.reload()
     _auto_generate_charts(page)
@@ -4554,22 +4070,10 @@ def test_a_key_picker_lists_a_page_of_thousands_of_metrics_and_finds_the_rest_as
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """Every name went to the browser with every picker, 250 KB for 11,000 metrics (#416): the rest are searched for."""
-    _create_project_and_experiment(page, live_server_url, "Many Keys Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Many Keys Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                metrics={f"layer_{i:04d}/grad_norm": 1.0 for i in range(3000)},
-                step=0,
-                experiment_id=experiment_id,
-                run_id=run.id,
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {f"layer_{i:04d}/grad_norm": 1.0 for i in range(3000)}))
     page.reload()
     _create_panel(page, "keys")
 
@@ -4594,9 +4098,7 @@ def test_a_chart_is_added_from_the_dock_with_its_preview_there_and_lands_at_the_
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """A chart being added has no card yet, so the dock previews it; saving adds it, and closes the dock."""
-    _create_project_and_experiment(page, live_server_url, "Dock Add Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Dock Add Experiment")
     _log_two_metrics(live_server_url, experiment_id)
     page.reload()
     _auto_generate_charts(page)
@@ -4626,22 +4128,10 @@ def test_a_live_update_while_a_chart_is_being_edited_redraws_the_chart_under_its
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     """The poll replaces a chart's body, never its draft, so what is being edited is not clobbered by new data."""
-    _create_project_and_experiment(page, live_server_url, "Draft Poll Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Draft Poll Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics={"hot_metric": 1.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {"hot_metric": 1.0}))
     page.reload()
     _auto_generate_charts(page)
 
@@ -4654,17 +4144,7 @@ def test_a_live_update_while_a_chart_is_being_edited_redraws_the_chart_under_its
     for node in (draft, body_chart):
         node.evaluate("el => el.setAttribute('data-marker', 'untouched')")
 
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=1,
-                metrics={"hot_metric": 2.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {"hot_metric": 2.0}, first_step=1))
 
     expect(body_chart).not_to_have_attribute(
         "data-marker", "untouched", timeout=8000
@@ -4703,9 +4183,7 @@ def test_a_layer_is_hidden_and_shown_from_the_legend_without_fetching_and_the_ch
     request, and the change is the viewer's own (kept for the tab, it survives a reload). The card offers to save it as
     the chart's own settings, or to reset it.
     """
-    _create_project_and_experiment(page, live_server_url, "Legend Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Legend Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     picture = np.full((48, 64, 3), 128, dtype=np.uint8)
@@ -4799,9 +4277,7 @@ def test_a_layer_shown_or_hidden_in_one_view_of_an_experiment_is_not_so_in_anoth
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """The same chart in two views of one experiment keeps the viewer's changes to its layers apart."""
-    _create_project_and_experiment(page, live_server_url, "Two Views Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Two Views Experiment")
     _log_masks_over_a_picture(live_server_url, tmp_path, experiment_id)
     page.reload()
     _auto_generate_charts(page)
@@ -4857,9 +4333,7 @@ def test_the_legend_over_a_picture_lists_what_each_layer_holds_and_hides_peeks_a
     another, however alike. An eye hides every layer and holding a picture peeks without them; shift-clicking a layer shows
     it alone; a layer the picture on show lacks is dimmed; and the legend folds down to its title.
     """
-    _create_project_and_experiment(page, live_server_url, "Legend Details Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Legend Details Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     picture = np.full((48, 64, 3), 128, dtype=np.uint8)
@@ -4960,9 +4434,7 @@ def test_a_layer_that_does_not_load_is_struck_out_in_the_legend_with_why(
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """Regression (#672): a layer whose file did not load was listed as if it were drawn, the reason only in the console."""
-    _create_project_and_experiment(page, live_server_url, "Failed Layer Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Failed Layer Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     boxes: list[Shape] = [Box(x=0.125, y=0.25, width=0.375, height=0.25, label="dog")]
@@ -5054,9 +4526,7 @@ def test_the_enlarged_view_zooms_and_pans_its_picture_with_its_layers_and_keeps_
     dragging pans, double-clicking fits, and the controls zoom too; the layers stay on the picture throughout, a mask is
     magnified in blocks, and holding the eye peeks past the layers.
     """
-    _create_project_and_experiment(page, live_server_url, "Enlarged View Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Enlarged View Experiment")
     _log_tagged_pictures_with_a_mask(live_server_url, tmp_path, experiment_id)
     page.reload()
     _auto_generate_charts(page)
@@ -5160,9 +4630,7 @@ def test_the_arrow_keys_move_the_enlarged_view_through_steps_and_runs_and_keep_i
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """Left and right move along the steps (as the slider does), up and down along the runs; its title and tags follow."""
-    _create_project_and_experiment(page, live_server_url, "Enlarged View Keys Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Enlarged View Keys Experiment")
     _log_tagged_pictures_with_a_mask(live_server_url, tmp_path, experiment_id, runs=2)
     page.reload()
     _auto_generate_charts(page)
@@ -5214,9 +4682,7 @@ def test_the_enlarged_view_steps_with_its_buttons_and_timeline(
     The buttons beside the picture step it back and forward and give out at the ends, the timeline scrubs along the steps
     (the chart's slider follows), and Download gives the picture at its own size with the layers shown drawn over it.
     """
-    _create_project_and_experiment(page, live_server_url, "Enlarged View Timeline Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Enlarged View Timeline Experiment")
     _log_tagged_pictures_with_a_mask(live_server_url, tmp_path, experiment_id)
     page.reload()
     _auto_generate_charts(page)
@@ -5259,9 +4725,7 @@ def test_the_enlarged_view_shows_a_loader_over_the_picture_until_the_next_one_ha
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """Stepping on dims the picture on show with a spinner, which goes when the new picture has loaded."""
-    _create_project_and_experiment(page, live_server_url, "Enlarged View Loader Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Enlarged View Loader Experiment")
     _log_tagged_pictures_with_a_mask(live_server_url, tmp_path, experiment_id)
     page.reload()
     _auto_generate_charts(page)
@@ -5304,9 +4768,7 @@ def _legend_panel_share(pixels: npt.NDArray[np.uint8]) -> float:
 
 def _open_the_enlarged_view(page: Page, live_server_url: str, tmp_path: Path, name: str) -> Locator:
     """An experiment of tagged pictures with a mask (64 by 48), charted, and its first picture opened enlarged; the dialog."""
-    _create_project_and_experiment(page, live_server_url, name)
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, name)
     _log_tagged_pictures_with_a_mask(live_server_url, tmp_path, experiment_id)
     page.reload()
     _auto_generate_charts(page)
@@ -5513,9 +4975,7 @@ def test_a_thumbnails_picture_and_legend_behave_the_same_whatever_the_size_of_th
     A picture is fitted in its thumbnail, its layers cover it, and its legend is in the thumbnail's corner as a list that
     works -- none of it depending on how big or small, or how long and thin, the picture is.
     """
-    _create_project_and_experiment(page, live_server_url, f"Thumbnail Sizes {width}x{height} Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, f"Thumbnail Sizes {width}x{height} Experiment")
     _log_a_picture_of_size(live_server_url, tmp_path, experiment_id, width, height)
     page.reload()
     _auto_generate_charts(page)
@@ -5556,9 +5016,7 @@ def test_the_enlarged_views_legend_and_controls_stay_usable_on_a_tiny_picture_at
     page: Page, live_server_url: str, tmp_path: Path, console_errors: list[str]
 ) -> None:
     """The legend is in the view's corner and the controls at its foot, not fitted to a picture shown at 100% that is a speck."""
-    _create_project_and_experiment(page, live_server_url, "Tiny Enlarged Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Tiny Enlarged Experiment")
     _log_a_picture_of_size(live_server_url, tmp_path, experiment_id, 16, 12)
     page.reload()
     _auto_generate_charts(page)
@@ -5598,9 +5056,7 @@ def test_scrubbing_the_enlarged_views_timeline_puts_in_only_the_pictures_it_stop
     times, the picture on show is replaced only by a picture that has loaded, and it ends on the step let go at. Pictures
     that arrive at once leave no spinner behind.
     """
-    _create_project_and_experiment(page, live_server_url, "Scrubbing Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Scrubbing Experiment")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     api.log_artifact_batch(

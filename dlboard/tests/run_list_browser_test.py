@@ -28,12 +28,9 @@ from dlboard.serve._pages._experiment._runs_table import (
 from dlboard.serve._pages._run_list import RunListSurface
 from dlboard.serve._pages._run_list._columns import NAME_MIN_WIDTH, VALUE_MIN_WIDTH
 from dlboard.serve._pages._run_list._ids import bar_id
-from dlboard.tests.browser_test import _auto_generate_charts, _create_project_and_experiment, _log_runs
+from dlboard.tests.browser_test import _auto_generate_charts, _log_runs, open_new_experiment
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Locator, Page
 
 pytestmark = pytest.mark.browser
@@ -42,20 +39,11 @@ _CURVES = ".dl-panel-body .recharts-line-curve"
 _CHECKBOX = ".ag-selection-checkbox input"
 
 
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    """Read stores off `dlboard_app` in this module's helpers, as `browser_test.py` does."""
-    with dlboard_app.server.app_context():
-        yield
-
-
 def _experiment_of_runs(
     page: Page, live_server_url: str, name: str, count: int
 ) -> tuple[models.ExperimentId, list[models.Run], Locator]:
     """An experiment of `count` runs with its charts drawn: its id, the runs oldest first, and the rows of its run table."""
-    _create_project_and_experiment(page, live_server_url, name)
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, name)
     runs = _log_runs(BasicDlboardAPI(live_server_url), experiment_id, count)
     page.reload()
     _auto_generate_charts(page)
@@ -258,8 +246,7 @@ def test_a_selection_in_progress_survives_the_table_being_drawn_again(
 def test_the_breadcrumb_switches_to_another_experiment_of_the_project(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    _create_project_and_experiment(page, live_server_url, "Switch Project")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Switch Project")
     first_id = experiment_on(page)
     store = get_system_data_store()
     project_id = store.get_experiment(first_id).project_id  # pyrefly: ignore [missing-attribute]
@@ -390,9 +377,7 @@ def test_the_run_list_gives_the_name_its_room_and_scrolls_past_the_columns_that_
     run by how it ended, as the mark has none.
     """
     keys = [f"val/precision_at_{threshold}" for threshold in ("0.25", "0.5", "0.75", "0.9")]
-    _create_project_and_experiment(page, live_server_url, "Room Experiment")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Room Experiment")
     api = BasicDlboardAPI(live_server_url)
     runs = _log_runs(api, experiment_id, 2)
     api.log_metric_batch(

@@ -8,23 +8,10 @@ from typing import Any, cast
 import pytest
 from dash._utils import to_json
 
+from dlboard.conftest import component_nodes
 from dlboard.models._view import ColumnKind
 from dlboard.serve._pages._experiment import _chart_autogen as autogen
 from dlboard.serve._pages._experiment import _chart_suggestions as suggestions
-
-
-def _nodes(node: Any) -> list[dict[str, Any]]:  # noqa: ANN401
-    """Every component in a serialized Dash tree, depth first."""
-    match node:
-        case {"props": props}:
-            return [
-                cast("dict[str, Any]", node),
-                *_nodes(props.get("children")),  # pyrefly: ignore [unknown-argument-type]
-            ]
-        case list():
-            return [found for child in cast("list[Any]", node) for found in _nodes(child)]
-        case _:
-            return []
 
 
 def _preview(n_panels: int, page: int = 1) -> list[dict[str, Any]]:
@@ -32,7 +19,9 @@ def _preview(n_panels: int, page: int = 1) -> list[dict[str, Any]]:
         f"panel {i}": autogen.PanelKeys(autogen.AutoTab.METRICS, [(f"key{i}", ColumnKind.METRIC)])
         for i in range(n_panels)
     }
-    return _nodes(json.loads(cast("str", to_json(suggestions._render_auto_preview(groups, page=page)))))
+    return component_nodes(
+        json.loads(cast("str", to_json(suggestions._render_auto_preview(groups, page=page))))
+    )
 
 
 @pytest.mark.parametrize(
@@ -92,7 +81,7 @@ def test_the_drawer_mounts_one_page_of_suggestions_and_says_which_page_it_is(
 ) -> None:
     """A row is a checkbox and a button, so the browser mounts one page of them however many metrics are uncharted."""
     page = suggestions._render_suggestions(suggestions._page(_uncharted(total), _view()))
-    nodes = _nodes(json.loads(cast("str", to_json(page))))
+    nodes = component_nodes(json.loads(cast("str", to_json(page))))
 
     texts = [
         n["props"]["children"]
@@ -133,6 +122,6 @@ def test_the_preview_says_how_many_charts_auto_generate_left_out() -> None:
     preview = suggestions._render_auto_preview(
         {"p": autogen.PanelKeys(autogen.AutoTab.METRICS, [("a", ColumnKind.METRIC)])}, left_out=7
     )
-    texts = [n["props"]["children"] for n in _nodes(json.loads(cast("str", to_json(preview))))]
+    texts = [n["props"]["children"] for n in component_nodes(json.loads(cast("str", to_json(preview))))]
 
     assert "7 more charts not made here: Suggest charts can add them." in texts

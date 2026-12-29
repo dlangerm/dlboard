@@ -11,21 +11,12 @@ from dlboard.plugins.webhooks import _tab as webhooks
 from dlboard.tests.browser_test import _create_project_and_experiment
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
 
 _URL = "https://93.184.215.14/hook"
 """A public address, given as one: checking it needs no DNS."""
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    with dlboard_app.server.app_context():
-        yield
 
 
 def test_an_owner_adds_a_webhook_sees_its_secret_once_and_deletes_it(

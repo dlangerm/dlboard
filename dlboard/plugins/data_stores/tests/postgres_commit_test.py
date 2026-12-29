@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-import pendulum
 import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
 
 from dlboard import models
+from dlboard.conftest import logged_steps
 from dlboard.plugins.data_stores.postgres import PostgresSettings, PostgresStore
 
 if TYPE_CHECKING:
@@ -31,17 +31,7 @@ def postgres_store(postgres_settings: PostgresSettings) -> Iterator[PostgresStor
 
 
 def _metrics(store: PostgresStore, run: models.Run) -> None:
-    store.log_metrics(
-        [
-            models.LoggedMetrics(
-                metrics={"loss": 0.1},
-                step=0,
-                experiment_id=run.experiment_id,
-                run_id=run.id,
-                timestamp_utc=pendulum.now(pendulum.UTC),
-            )
-        ]
-    )
+    store.log_metrics(logged_steps(run, {"loss": 0.1}))
 
 
 def _artifacts(store: PostgresStore, run: models.Run) -> None:

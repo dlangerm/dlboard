@@ -10,21 +10,12 @@ from playwright.sync_api import expect
 from dlboard.conftest import experiment_on
 from dlboard.serve._pages._experiment._panel_selection import PANEL_SELECTION_BAR_ID
 from dlboard.serve._pages._experiment._panel_view import NEW_TAB_BUTTON_ID
-from dlboard.tests.browser_test import _create_panel, _create_project_and_experiment, _current_page_model
+from dlboard.tests.browser_test import _create_panel, _current_page_model, open_new_experiment
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Locator, Page
 
 pytestmark = pytest.mark.browser
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    with dlboard_app.server.app_context():
-        yield
 
 
 def _header(page: Page, panel: str) -> Locator:
@@ -48,8 +39,7 @@ def _tabs(page: Page) -> dict[str, str]:
 def test_selected_panels_move_to_tabs_and_are_deleted_together(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    _create_project_and_experiment(page, live_server_url, "Panel Selection Experiment")
-    page.locator(".experiment-card").click()
+    open_new_experiment(page, live_server_url, "Panel Selection Experiment")
     for panel in ("a", "b", "c", "d"):
         _create_panel(page, panel)
         expect(_header(page, panel)).to_be_visible()

@@ -12,21 +12,12 @@ from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.plugins.retention import _section as retention
 from dlboard.serve._pages._experiment_picker import EXPERIMENT_PICKER_LIMIT
-from dlboard.tests.browser_test import _create_project_and_experiment
+from dlboard.tests.browser_test import _create_project_and_experiment, open_new_experiment
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    with dlboard_app.server.app_context():
-        yield
 
 
 def test_a_project_is_held_to_a_rule_after_its_grace_period_and_the_change_can_be_cancelled(
@@ -62,8 +53,7 @@ def test_a_project_is_held_to_a_rule_after_its_grace_period_and_the_change_can_b
 def test_an_experiment_page_says_what_keeps_its_runs_and_links_to_where_that_is_set(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    _create_project_and_experiment(page, live_server_url, "Retention Link Project")
-    page.locator(".experiment-card", has_text="Retention Link Project").click()
+    open_new_experiment(page, live_server_url, "Retention Link Project")
     expect(page.get_by_text("Follows the project · Project: Keeps every run")).to_be_visible()
 
     page.get_by_role("link", name="Change →").click()

@@ -9,8 +9,7 @@ import pendulum
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from dlboard import models
-from dlboard.conftest import find_all_props, find_props, make_fake_chart
+from dlboard.conftest import find_all_props, find_props, log_a_run, make_fake_chart
 from dlboard.conftest import props as _to_props
 from dlboard.models._view import ColumnKind, ParameterField, ParameterFieldType
 from dlboard.plugins.charts.bar_chart import BarChart
@@ -22,6 +21,7 @@ from dlboard.serve._pages._experiment._chart_settings_form import build_chart_pa
 from dlboard.serve._pages._experiment._column_catalog import KEY_PICKER_LIMIT, ColumnCatalog
 
 if TYPE_CHECKING:
+    from dlboard import models
     from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 _TS = pendulum.datetime(2026, 1, 1, tz="UTC")
@@ -29,23 +29,6 @@ _TS = pendulum.datetime(2026, 1, 1, tz="UTC")
 BarChart.register(allow_override=True)
 LineChart.register(allow_override=True)
 TableChart.register(allow_override=True)
-
-
-def _log_a_run(store: SQLLiteStore, experiment_id: models.ExperimentId) -> models.Run:
-    run = store.create_run(models.NewRun(experiment_id=experiment_id))
-    store.log_metrics(
-        [
-            models.LoggedMetrics(
-                metrics={"loss": 0.5, "acc": 0.9},
-                step=0,
-                experiment_id=experiment_id,
-                run_id=run.id,
-                timestamp_utc=_TS,
-            )
-        ]
-    )
-    store.log_hyperparams(models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.1}))
-    return run
 
 
 def _props_by_field(form: Any) -> dict[str, dict[str, Any]]:  # noqa: ANN401 -- a Dash component tree
@@ -61,7 +44,7 @@ def _is_field(props: dict[str, Any]) -> bool:
 def test_build_chart_param_form_offers_the_experiments_columns(
     store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
-    _log_a_run(store, experiment_id)
+    log_a_run(store, experiment_id)
 
     line = _props_by_field(
         build_chart_param_form("line", None, catalog=ColumnCatalog.load(store, experiment_id))
@@ -105,7 +88,7 @@ def test_a_form_of_one_section_has_no_accordion(
 def test_a_table_takes_typed_names_and_prefixes_not_only_those_that_exist(
     store: SQLLiteStore, experiment_id: models.ExperimentId
 ) -> None:
-    _log_a_run(store, experiment_id)
+    log_a_run(store, experiment_id)
     table = _props_by_field(
         build_chart_param_form("table", None, catalog=ColumnCatalog.load(store, experiment_id))
     )

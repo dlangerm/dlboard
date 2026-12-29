@@ -14,7 +14,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from dlboard import models
-from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend
+from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend, logged_steps
 from dlboard.plugins.data_stores.sqlite import SQLLiteStore
 
 if TYPE_CHECKING:
@@ -32,13 +32,7 @@ def store_backend(request: pytest.FixtureRequest) -> StoreBackend:
 
 
 def _log(store: SQLLiteStore, run: models.Run, step: int, **metrics: float | None) -> None:
-    store.log_metrics(
-        [
-            models.LoggedMetrics(
-                metrics=metrics, step=step, experiment_id=run.experiment_id, run_id=run.id, timestamp_utc=_TS
-            )
-        ]
-    )
+    store.log_metrics(logged_steps(run, metrics, first_step=step, at=_TS))
 
 
 def _runs(store: SQLLiteStore, experiment_id: models.ExperimentId, count: int) -> list[models.Run]:

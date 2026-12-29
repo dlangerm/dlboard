@@ -12,13 +12,11 @@ from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.client.artifacts.plotly import PlotlyFigure
 from dlboard.serve import get_system_data_store
-from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
+from dlboard.tests.browser_test import view_address
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
@@ -37,13 +35,6 @@ new MutationObserver((changes) => {
 }).observe(document, { attributes: true, attributeFilter: ["style"], childList: true, subtree: true });
 """
 """What is behind each plot, noted whenever the page changes: a flash is over before a test could look for it."""
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    """Read stores off `dlboard_app` in this module's helpers, as `browser_test.py` does."""
-    with dlboard_app.server.app_context():
-        yield
 
 
 def test_a_plotly_chart_is_never_white_on_a_dark_page(
@@ -65,22 +56,17 @@ def test_a_plotly_chart_is_never_white_on_a_dark_page(
     )
     curve = PlotlyFigure.from_figure({"data": [{"type": "scatter", "y": [1, 2]}], "layout": {}}, "curve")
     BasicDlboardAPI(live_server_url).log_artifact_batch([curve.to_artifact(tmp_path, run.id, experiment.id)])
-    owner = store.get_or_create_user(models.Principal.unverified("dark"))
-    view = store.create_view(
-        BasicExperimentPage,
-        models.NewPage[Any, Any](
-            experiment_id=experiment.id,
-            owner_id=owner.id,
-            name="Dark",
-            panels=[
-                models.PanelInstance[Any, Any](name=name, tab=tab, charts=_CHARTS)
-                for name, tab in (("First", ""), ("Closed", ""), ("Elsewhere", "Other"))
-            ],
-        ),
+    address = view_address(
+        live_server_url,
+        experiment.id,
+        *[
+            models.PanelInstance[Any, Any](name=name, tab=tab, charts=_CHARTS)
+            for name, tab in (("First", ""), ("Closed", ""), ("Elsewhere", "Other"))
+        ],
     )
     page.add_init_script(_NOTE_BACKGROUNDS)
 
-    page.goto(f"{live_server_url}/experiment/{experiment.id}?view={view.id}")
+    page.goto(address)
     drawn = page.locator(".js-plotly-plot .scatterlayer .trace")
     expect(drawn).to_have_count(len(_CHARTS))
     page.get_by_text("Closed", exact=True).first.click()

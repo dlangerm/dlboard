@@ -8,6 +8,7 @@ import pendulum
 import pytest
 
 from dlboard import models
+from dlboard.conftest import logged_steps
 from dlboard.serve._pages._comparison import _members as members
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage, DocumentSettings
 
@@ -79,17 +80,7 @@ def test_a_metric_column_holds_the_latest_value_of_each_members_run(store: SQLLi
     page, (baseline, sweep) = _comparison_of_two_experiments(store)
     page = page.with_settings(DocumentSettings(hparam_columns=["lr", "val/acc"]))
     for run, acc in ((baseline, 0.5), (sweep, 0.9)):
-        store.log_metrics(
-            [
-                models.LoggedMetrics(
-                    metrics={"val/acc": acc},
-                    step=1,
-                    experiment_id=run.experiment_id,
-                    run_id=run.id,
-                    timestamp_utc=_TS,
-                )
-            ]
-        )
+        store.log_metrics(logged_steps(run, {"val/acc": acc}, first_step=1, at=_TS))
 
     rows = members._rows(store, store.comparison_runs(page.id), page, frozenset(), {})
 

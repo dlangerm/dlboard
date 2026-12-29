@@ -13,13 +13,11 @@ from dlboard import models
 from dlboard.client._console import ConsoleChunk
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.serve import get_system_data_store
-from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
+from dlboard.tests.browser_test import view_address
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
@@ -29,13 +27,6 @@ _CHUNKS = (
     "epoch 1: loss 1.0\n" + json.dumps({"event": "loss went up", "level": "warning", "lr": 0.1}) + "\n",
     "epoch 2: loss 0.5\n",
 )
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    """Read stores off `dlboard_app` in this module's helpers, as `browser_test.py` does."""
-    with dlboard_app.server.app_context():
-        yield
 
 
 def _console_of(
@@ -68,27 +59,19 @@ def _console_of(
     while len(list(store.fetch_artifacts(experiment.id, run_ids=None))) < len(chunks) * len(runs):
         assert time.monotonic() < deadline, "the chunks were never recorded"
         time.sleep(0.1)
-    owner = store.get_or_create_user(models.Principal.unverified("console"))
-    view = store.create_view(
-        BasicExperimentPage,
-        models.NewPage[Any, Any](
-            experiment_id=experiment.id,
-            owner_id=owner.id,
+    return view_address(
+        live_server_url,
+        experiment.id,
+        models.PanelInstance[Any, Any](
             name="Console",
-            panels=[
-                models.PanelInstance[Any, Any](
-                    name="Console",
-                    charts=[
-                        models.ChartInstance(
-                            chart_type="console", parameters={"key": models.CONSOLE_KEY, **(settings or {})}
-                        )
-                    ],
-                    **panel,
+            charts=[
+                models.ChartInstance(
+                    chart_type="console", parameters={"key": models.CONSOLE_KEY, **(settings or {})}
                 )
             ],
+            **panel,
         ),
     )
-    return f"{live_server_url}/experiment/{experiment.id}?view={view.id}"
 
 
 def test_the_run_picker_lists_the_newest_run_first_each_in_its_colours(

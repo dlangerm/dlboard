@@ -9,7 +9,7 @@ import pytest
 import sqlalchemy as sa
 
 from dlboard import models
-from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend, create_entity_chain
+from dlboard.conftest import EVERY_STORE_BACKEND, StoreBackend, create_entity_chain, logged_steps
 from dlboard.serve._backend import _sql_store_base as store_base
 from dlboard.serve._backend._purge_work import BlobDeletion, PurgeWork
 from dlboard.serve._custodian import WorkItem
@@ -206,17 +206,7 @@ def test_log_metrics_rejected_against_a_deleted_run(
     store.delete_run(run.id, admin)
 
     with pytest.raises(ValueError, match="has been deleted"):
-        store.log_metrics(
-            [
-                models.LoggedMetrics(
-                    metrics={"loss": 0.1},
-                    step=0,
-                    experiment_id=experiment_id,
-                    run_id=run.id,
-                    timestamp_utc=pendulum.now(pendulum.UTC),
-                )
-            ]
-        )
+        store.log_metrics(logged_steps(run, {"loss": 0.1}))
 
 
 def test_log_hyperparams_rejected_against_a_deleted_run(

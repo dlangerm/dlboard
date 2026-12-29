@@ -159,45 +159,26 @@ def test_oversized_request_bodies_get_a_413(tmp_path: Path, monkeypatch: pytest.
 # token (never attached automatically) cannot. `Sec-Fetch-Site`/`Origin` is what tells the two apart.
 
 
-def test_a_cross_site_post_riding_only_the_session_cookie_is_blocked(
-    deployment: PasswordDeployment,
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        ({"Sec-Fetch-Site": "cross-site"}, 403),
+        ({"Sec-Fetch-Site": "same-origin"}, 200),
+        # A browser old enough not to send `Sec-Fetch-Site` still sends `Origin` on a cross-site request.
+        ({"Origin": "https://evil.example"}, 403),
+    ],
+    ids=["cross-site", "same-site", "cross-origin-without-sec-fetch-site"],
+)
+def test_a_post_riding_only_the_session_cookie_is_blocked_from_another_site(
+    deployment: PasswordDeployment, headers: dict[str, str], status: int
 ) -> None:
     _sign_in(deployment.client, "alice")
 
     response = deployment.client.post(
-        f"/{get_or_create_path(Resource.PROJECTS)}",
-        json={"name": "p"},
-        headers={"Sec-Fetch-Site": "cross-site"},
+        f"/{get_or_create_path(Resource.PROJECTS)}", json={"name": "p"}, headers=headers
     )
 
-    assert response.status_code == 403
-
-
-def test_a_same_site_post_is_not_blocked(deployment: PasswordDeployment) -> None:
-    _sign_in(deployment.client, "alice")
-
-    response = deployment.client.post(
-        f"/{get_or_create_path(Resource.PROJECTS)}",
-        json={"name": "p"},
-        headers={"Sec-Fetch-Site": "same-origin"},
-    )
-
-    assert response.status_code == 200
-
-
-def test_a_cross_origin_post_with_no_sec_fetch_site_header_falls_back_to_origin(
-    deployment: PasswordDeployment,
-) -> None:
-    """A browser old enough to not send `Sec-Fetch-Site` still sends `Origin` on a cross-site request."""
-    _sign_in(deployment.client, "alice")
-
-    response = deployment.client.post(
-        f"/{get_or_create_path(Resource.PROJECTS)}",
-        json={"name": "p"},
-        headers={"Origin": "https://evil.example"},
-    )
-
-    assert response.status_code == 403
+    assert response.status_code == status
 
 
 def test_a_cross_site_post_with_a_bearer_token_is_not_blocked(deployment: PasswordDeployment) -> None:

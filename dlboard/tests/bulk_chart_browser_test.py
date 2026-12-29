@@ -5,14 +5,13 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-import pendulum
 import pytest
 from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
-from dlboard.conftest import experiment_on
-from dlboard.tests.browser_test import _auto_generate_charts, _create_project_and_experiment
+from dlboard.conftest import logged_steps
+from dlboard.tests.browser_test import _auto_generate_charts, open_new_experiment
 
 if TYPE_CHECKING:
     from playwright.sync_api import Locator, Page
@@ -27,25 +26,18 @@ def _a_panel_of_two_families_of_charts(
     page: Page, live_server_url: str, name: str
 ) -> tuple[Locator, Locator]:
     """An experiment whose one panel ("g") holds a line chart of each of 7 `loss` and 7 `acc` metrics: its chart filter, and its charts."""
-    _create_project_and_experiment(page, live_server_url, name)
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, name)
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     letters = "abcdefg"[:_FAMILY_SIZE]
     api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=step,
-                metrics={
-                    f"g/{family}_{letter}": 1.0 + step for family in ("loss", "acc") for letter in letters
-                },
-                timestamp_utc=pendulum.now("UTC"),
-            )
-            for step in range(2)
-        ]
+        logged_steps(
+            run,
+            *(
+                {f"g/{family}_{letter}": 1.0 + step for family in ("loss", "acc") for letter in letters}
+                for step in range(2)
+            ),
+        )
     )
     page.reload()
     _auto_generate_charts(page)

@@ -13,18 +13,9 @@ from dlboard import models
 from dlboard.serve import get_system_data_store
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    with dlboard_app.server.app_context():
-        yield
 
 
 def _merge_into(page: Page, entity_noun: str, target: str) -> None:

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pendulum
 
 from dlboard import models
+from dlboard.conftest import logged_steps
 from dlboard.models._view import ChartInstance, PanelInstance
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.serve._pages._experiment import _chart_view as chart_view
@@ -65,17 +66,7 @@ def test_a_comparison_polls_every_experiment_it_draws_and_reads_their_runs_but_t
     for _ in range(2):
         experiment_id = store.create_experiment(models.NewExperiment(project_id=project_id)).id
         run = store.create_run(models.NewRun(experiment_id=experiment_id))
-        store.log_metrics(
-            [
-                models.LoggedMetrics(
-                    metrics={"loss": 1.0},
-                    step=0,
-                    experiment_id=experiment_id,
-                    run_id=run.id,
-                    timestamp_utc=pendulum.now("UTC"),
-                )
-            ]
-        )
+        store.log_metrics(logged_steps(run, {"loss": 1.0}))
         runs.append(run)
     chart = ChartInstance[Any, Any](chart_type="line", parameters={"column": "loss", "x_axis": "step"})
     comparison = cast(

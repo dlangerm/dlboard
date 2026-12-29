@@ -12,12 +12,11 @@ from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
-from dlboard.conftest import experiment_on
+from dlboard.conftest import experiment_on, logged_steps
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._chart_editor import CHART_EDITOR_REDRAW_ID, CHART_EDITOR_SAVE_ID
 from dlboard.serve._pages._experiment._column_catalog import KEY_PICKER_LIMIT
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
-from dlboard.tests.browser_test import _session_app_is_current  # noqa: F401
 
 if TYPE_CHECKING:
     from playwright.sync_api import Locator, Page
@@ -239,17 +238,7 @@ def test_an_x_axis_past_the_first_page_of_names_is_found_by_typing_it(
     experiment_id = experiment_on(page)
     (run,) = store.get_runs(experiment_id, run_ids=None)
     many = {f"a_{i:03}": 0.0 for i in range(KEY_PICKER_LIMIT)}
-    BasicDlboardAPI(live_server_url).log_metric_batch(
-        [
-            models.LoggedMetrics(
-                experiment_id=experiment_id,
-                run_id=run.id,
-                step=0,
-                metrics={**many, "epoch": 0.0},
-                timestamp_utc=pendulum.now("UTC"),
-            )
-        ]
-    )
+    BasicDlboardAPI(live_server_url).log_metric_batch(logged_steps(run, {**many, "epoch": 0.0}))
 
     dialog = _chart_settings(page)
     x_axis = dialog.get_by_role("textbox", name="X axis", exact=True)

@@ -10,25 +10,15 @@ from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.serve import get_system_data_store
-from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
+from dlboard.tests.browser_test import view_address
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
 
 _HIDDEN_SIZES = (64, 64, 128, 256)
 _BAR = ".recharts-bar-rectangle path"
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    """Read stores off `dlboard_app` in this module's helpers, as `browser_test.py` does."""
-    with dlboard_app.server.app_context():
-        yield
 
 
 def test_a_bar_chart_draws_each_run_as_a_bar_of_its_own_in_the_group_of_its_hyperparameter(
@@ -50,27 +40,18 @@ def test_a_bar_chart_draws_each_run_as_a_bar_of_its_own_in_the_group_of_its_hype
             )
             for step in range(3)
         )
-    owner = store.get_or_create_user(models.Principal.unverified("bars"))
-    view = store.create_view(
-        BasicExperimentPage,
-        models.NewPage[Any, Any](
-            experiment_id=experiment.id,
-            owner_id=owner.id,
+    address = view_address(
+        live_server_url,
+        experiment.id,
+        models.PanelInstance[Any, Any](
             name="Bars",
-            panels=[
-                models.PanelInstance[Any, Any](
-                    name="Bars",
-                    charts=[
-                        models.ChartInstance(
-                            chart_type="bar", parameters={"metrics": ["loss"], "x_axis": "hidden"}
-                        )
-                    ],
-                )
+            charts=[
+                models.ChartInstance(chart_type="bar", parameters={"metrics": ["loss"], "x_axis": "hidden"})
             ],
         ),
     )
 
-    page.goto(f"{live_server_url}/experiment/{experiment.id}?view={view.id}")
+    page.goto(address)
 
     # Four groups' worth of runs, not three: the two runs that share a hidden size are two bars side by side.
     expect(page.locator(_BAR)).to_have_count(len(_HIDDEN_SIZES))

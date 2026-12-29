@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import atexit
 import time
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 import numpy as np
-import pendulum
 import pytest
 import requests
 
@@ -15,6 +13,8 @@ from dlboard import models
 from dlboard.client import _offline, _resumable, run
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.client.artifacts.image import Image
+from dlboard.conftest import logged_steps
+from dlboard.tests.conftest import DownAfter, stop_shipping
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -22,15 +22,6 @@ if TYPE_CHECKING:
     from dlboard.conftest import BackendServer
 
 pytestmark = pytest.mark.filterwarnings("ignore:dlboard's logging worker processes took")
-
-
-def _stop(started: run.Run) -> None:
-    """Stop a finished test run's shippers and exit hook, so nothing is left for interpreter exit."""
-    atexit.unregister(started._exit_hook)
-    shipping = started._shipping
-    assert shipping is not None
-    for shipper in (shipping.metrics, shipping.artifacts):
-        shipper.worker.stop()
 
 
 def _server_runs(backend_server: BackendServer, experiment: str) -> list[models.Run]:
@@ -54,7 +45,7 @@ def test_a_run_logged_to_a_folder_reaches_a_server_whole_when_the_folder_is_sync
         for step in range(3):
             started.log_metrics({"loss": 1.0 / (step + 1)}, step=step)
         started.log_artifact([Image(key="sample", image=np.zeros((4, 4, 3), dtype=np.uint8), step=0)])
-    _stop(started)
+    stop_shipping(started)
     api = BasicDlboardAPI(backend_server.url)
 
     first = _offline.sync(api, folder)
@@ -83,17 +74,7 @@ def test_a_sync_sends_a_line_cut_short_only_once_it_is_whole(
     experiment = offline.get_or_create_experiment(project.id, "cut")
     local = offline.create_run(models.NewRun(experiment_id=experiment.id, name="killed"))
     for step in range(2):
-        offline.log_metric_batch(
-            [
-                models.LoggedMetrics(
-                    experiment_id=experiment.id,
-                    run_id=local.id,
-                    step=step,
-                    metrics={"loss": 1.0},
-                    timestamp_utc=pendulum.now("UTC"),
-                )
-            ]
-        )
+        offline.log_metric_batch(logged_steps(local, {"loss": 1.0}, first_step=step))
     (segment,) = (tmp_path / "offline").glob("run-*/*.jsonl")
     whole = segment.read_bytes()
     segment.write_bytes(whole[:-5])  # the process was killed writing its second line
@@ -115,35 +96,9 @@ def _offline_run(folder: Path, name: str, steps: int) -> Path:
     experiment = offline.get_or_create_experiment(offline.get_or_create_project(name).id, name)
     local = offline.create_run(models.NewRun(experiment_id=experiment.id, name=name))
     for step in range(steps):
-        offline.log_metric_batch(
-            [
-                models.LoggedMetrics(
-                    experiment_id=experiment.id,
-                    run_id=local.id,
-                    step=step,
-                    metrics={"loss": 1.0},
-                    timestamp_utc=pendulum.now("UTC"),
-                )
-            ]
-        )
+        offline.log_metric_batch(logged_steps(local, {"loss": 1.0}, first_step=step))
     (segment,) = folder.glob(f"run-{local.id}/*.jsonl")
     return segment
-
-
-class _DownAfter(BasicDlboardAPI):
-    """A server that goes down after taking `calls` metric batches: a sync stopped partway, as a killed one is."""
-
-    def __init__(self, url: str, calls: int) -> None:
-        super().__init__(url)
-        self.calls = calls
-
-    @override
-    def log_metric_batch(self, metrics: list[models.LoggedMetrics]) -> None:
-        if self.calls == 0:
-            msg = "the server went down"
-            raise requests.ConnectionError(msg)
-        self.calls -= 1
-        super().log_metric_batch(metrics)
 
 
 @pytest.mark.parametrize("taken", [0, 2], ids=["before-its-first-call", "partway"])
@@ -153,7 +108,7 @@ def test_a_sync_stopped_partway_makes_no_run_twice_and_sends_nothing_twice(
     _offline_run(tmp_path / "offline", f"stopped-{taken}", steps=4)
 
     with pytest.raises(requests.ConnectionError):
-        _offline.sync(_DownAfter(backend_server.url, taken), tmp_path / "offline")
+        _offline.sync(DownAfter(backend_server.url, taken), tmp_path / "offline")
     resumed = _offline.sync(BasicDlboardAPI(backend_server.url), tmp_path / "offline")
 
     (synced,) = _server_runs(backend_server, f"stopped-{taken}")

@@ -8,16 +8,12 @@ import pytest
 from playwright.sync_api import expect
 
 from dlboard.client._rest_api import BasicDlboardAPI
-from dlboard.conftest import experiment_on
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
 from dlboard.serve._pages._run_list import RunListSurface
 from dlboard.serve._pages._run_list._ids import bar_id
-from dlboard.tests.browser_test import _create_project_and_experiment, _log_runs
+from dlboard.tests.browser_test import _log_runs, open_new_experiment
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
@@ -25,18 +21,10 @@ pytestmark = pytest.mark.browser
 _LOCK = ".dl-run-kept"
 
 
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    with dlboard_app.server.app_context():
-        yield
-
-
 def test_the_bar_keeps_the_selected_runs_and_releases_them(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    _create_project_and_experiment(page, live_server_url, "Kept Runs Experiment")
-    page.locator(".experiment-card").filter(has_text="Kept Runs Experiment").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Kept Runs Experiment")
     _log_runs(BasicDlboardAPI(live_server_url), experiment_id, 2)
     page.reload()
     rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")
@@ -59,9 +47,7 @@ def test_the_bar_keeps_the_selected_runs_and_releases_them(
 def test_a_rows_menu_keeps_and_tags_its_run_alone_and_selects_nothing(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    _create_project_and_experiment(page, live_server_url, "Row Menu Experiment")
-    page.locator(".experiment-card").filter(has_text="Row Menu Experiment").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Row Menu Experiment")
     _log_runs(BasicDlboardAPI(live_server_url), experiment_id, 2)
     page.reload()
     grid = f"#{NAVBAR_HPARAM_DATATABLE_ID}"

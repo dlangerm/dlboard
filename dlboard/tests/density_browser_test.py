@@ -12,12 +12,9 @@ from playwright.sync_api import expect
 from dlboard import models
 from dlboard.serve import get_system_data_store
 from dlboard.serve._density import Density
-from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
+from dlboard.tests.browser_test import view_address
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
@@ -46,13 +43,6 @@ def test_a_page_is_compact_until_its_viewer_chooses_comfortable_and_stays_as_the
     account_menu.click()
     expect(page.get_by_role("radio", name=Density.COMFORTABLE.capitalize())).to_be_checked()
     assert console_errors == []
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    """Read stores off `dlboard_app` in this module's helpers, as `browser_test.py` does."""
-    with dlboard_app.server.app_context():
-        yield
 
 
 _PLOTS: Final = {".recharts-surface": 300, ".js-plotly-plot .main-svg": 360}
@@ -84,22 +74,15 @@ def test_a_compact_page_draws_its_charts_two_thirds_as_tall_as_a_comfortable_one
         )
         for step in range(3)
     )
-    owner = store.get_or_create_user(models.Principal.unverified("density"))
     charts = [
         models.ChartInstance(chart_type="line", parameters={"metrics": ["loss"], "x_axis": "step"}),
         models.ChartInstance(chart_type="scatter", parameters={"x": "loss", "y": "acc"}),
     ]
-    view = store.create_view(
-        BasicExperimentPage,
-        models.NewPage[Any, Any](
-            experiment_id=experiment.id,
-            owner_id=owner.id,
-            name="Tall",
-            panels=[models.PanelInstance[Any, Any](name="Charts", charts=charts)],
-        ),
+    address = view_address(
+        live_server_url, experiment.id, models.PanelInstance[Any, Any](name="Charts", charts=charts)
     )
 
-    page.goto(f"{live_server_url}/experiment/{experiment.id}?view={view.id}")
+    page.goto(address)
     _drawn_at(page, 2 / 3)
     page.get_by_role("button", name=re.compile("^Account menu")).click()
     page.get_by_text(Density.COMFORTABLE.capitalize(), exact=True).click()

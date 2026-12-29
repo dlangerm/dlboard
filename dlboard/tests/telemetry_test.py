@@ -10,13 +10,12 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-import pendulum
 import pytest
 import requests
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
-from dlboard.conftest import scraped_total
+from dlboard.conftest import logged_steps, scraped_total
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -46,17 +45,7 @@ def test_a_scrape_reports_what_a_run_just_did_including_the_artifact_writer_proc
     api = BasicDlboardAPI(backend_server.url)
     experiment = api.get_or_create_experiment(api.get_or_create_project("p").id, "e")
     run = api.create_run(models.NewRun(experiment_id=experiment.id))
-    api.log_metric_batch(
-        [
-            models.LoggedMetrics(
-                metrics={"loss": 1.0, "acc": 0.5},
-                step=0,
-                experiment_id=experiment.id,
-                run_id=run.id,
-                timestamp_utc=pendulum.now(pendulum.UTC),
-            )
-        ]
-    )
+    api.log_metric_batch(logged_steps(run, {"loss": 1.0, "acc": 0.5}))
     blob = tmp_path / "x.bin"
     blob.write_bytes(b"x" * 64)
     artifact = models.NewArtifact(

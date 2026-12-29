@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import atexit
 import platform
 import time
 from typing import TYPE_CHECKING
@@ -13,6 +12,7 @@ from dlboard import models
 from dlboard.client import run
 from dlboard.client._console import ConsoleSettings
 from dlboard.client._rest_api import BasicDlboardAPI
+from dlboard.tests.conftest import stop_shipping
 
 if TYPE_CHECKING:
     from dlboard.conftest import BackendServer
@@ -20,15 +20,6 @@ if TYPE_CHECKING:
 # Spawning the shipping processes re-imports this test session's heavy modules in each, routinely past the
 # slow-startup warning's threshold on a test box -- expected here, not a finding.
 pytestmark = pytest.mark.filterwarnings("ignore:dlboard's logging worker processes took")
-
-
-def _stop(started: run.Run) -> None:
-    """Stop a finished test run's shippers and exit hook, so nothing is left for interpreter exit."""
-    atexit.unregister(started._exit_hook)
-    shipping = started._shipping
-    assert shipping is not None
-    for shipper in (shipping.metrics, shipping.artifacts):
-        shipper.worker.stop()
 
 
 def test_a_run_from_init_lands_in_the_project_it_names_and_ends_as_its_block_did(
@@ -39,7 +30,7 @@ def test_a_run_from_init_lands_in_the_project_it_names_and_ends_as_its_block_did
     ) as started:
         for step in range(3):
             started.log_metrics({"loss": 1.0 / (step + 1)}, step=step)
-    _stop(started)
+    stop_shipping(started)
 
     store = backend_server.store
     run_id, experiment_id = started.run_id, started.experiment_id
@@ -63,7 +54,7 @@ def test_what_a_run_prints_reaches_the_server_as_its_console(backend_server: Bac
     settings = run.RunSettings(console=ConsoleSettings(enabled=True))
     with run.init("plain", "printed", server_url=backend_server.url, settings=settings) as started:
         print("loss went up")
-    _stop(started)
+    stop_shipping(started)
 
     assert started.experiment_id is not None
     deadline = time.monotonic() + 10  # the server records an upload a moment after accepting it
@@ -93,7 +84,7 @@ def test_a_heartbeat_keeps_a_run_heard_from_and_a_gone_run_answers_that_nobody_i
 def test_a_run_launched_with_tags_is_found_by_them(backend_server: BackendServer) -> None:
     with run.init("plain", "tagged", server_url=backend_server.url, tags=["Baseline"]) as started:
         pass
-    _stop(started)
+    stop_shipping(started)
 
     assert started.run_id is not None
     assert backend_server.store.run_tags(frozenset({started.run_id})) == {started.run_id: ["baseline"]}

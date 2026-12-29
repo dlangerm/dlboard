@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import pendulum
-
 from dlboard import models
 from dlboard._telemetry.traces import flush
+from dlboard.conftest import logged_steps
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.line_chart import LineChart
 from dlboard.plugins.charts.table_chart import TableChart
@@ -27,18 +26,7 @@ def test_a_panel_traces_each_read_by_kind_and_each_chart_it_renders(
 ) -> None:
     run = store.create_run(models.NewRun(experiment_id=experiment_id))
     store.log_hyperparams(models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.1}))
-    store.log_metrics(
-        [
-            models.LoggedMetrics(
-                metrics={"loss": 1 / (step + 1)},
-                step=step,
-                experiment_id=experiment_id,
-                run_id=run.id,
-                timestamp_utc=pendulum.now(pendulum.UTC),
-            )
-            for step in range(3)
-        ]
-    )
+    store.log_metrics(logged_steps(run, *({"loss": 1 / (step + 1)} for step in range(3))))
     # A table that shows every metric reads every one of them: the read that grows with the experiment.
     charts = [
         ChartInstance(chart_type=LineChart.name, parameters={"column": "loss", "x_axis": "step"}),

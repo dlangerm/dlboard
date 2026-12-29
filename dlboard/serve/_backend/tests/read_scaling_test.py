@@ -28,7 +28,7 @@ import pytest
 import sqlalchemy as sa
 
 from dlboard import models
-from dlboard.conftest import Clock, StoreBackend, seed_runs
+from dlboard.conftest import Clock, StoreBackend, logged_steps, seed_runs
 from dlboard.models import ChartInstance, PanelInstance
 from dlboard.plugins.charts.bar_chart import BarChart
 from dlboard.plugins.charts.console import ConsoleChart
@@ -577,18 +577,7 @@ def _stray_only_in_a_deleted_run(
         for step in range(20)
     )
     gone = store.create_run(models.NewRun(experiment_id=experiment.id))
-    store.log_metrics(
-        [
-            models.LoggedMetrics(
-                metrics={"stray": 1.0},
-                step=step,
-                experiment_id=experiment.id,
-                run_id=gone.id,
-                timestamp_utc=pendulum.now(),
-            )
-            for step in range(20)
-        ]
-    )
+    store.log_metrics(logged_steps(gone, *[{"stray": 1.0}] * 20))
     store.delete_run(gone.id, store.get_or_create_user(models.Principal.unverified("admin")))
     with store._engine.begin() as conn:
         for table in store.tables.values():

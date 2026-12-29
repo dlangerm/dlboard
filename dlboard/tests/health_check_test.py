@@ -9,31 +9,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import pytest
-
-from dlboard.conftest import dispose_stores
-from dlboard.plugins import BUILTIN_BACKEND, LOCAL_AUTH
-from dlboard.plugins.data_stores import filesystem, sqlite
-from dlboard.serve import app as build_app
 from dlboard.serve import get_system_data_store
 from dlboard.serve._backend._app_slot import DASH_APP_EXTENSION
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
-
+    import pytest
     from flask.testing import FlaskClient
 
     from dlboard.models import DataStore
-
-
-@pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FlaskClient]:
-    monkeypatch.setenv("DLBOARD_SQLITE_LOCATION", str(tmp_path / "db.sqlite"))
-    monkeypatch.setenv("DLBOARD_ARTIFACT_STORE_LOCATION", str(tmp_path / "artifacts"))
-    app = build_app([sqlite, filesystem, *LOCAL_AUTH, *BUILTIN_BACKEND])
-    yield app.server.test_client()
-    dispose_stores(app)
 
 
 def test_healthz_is_ok_with_no_credentials(client: FlaskClient) -> None:

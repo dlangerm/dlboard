@@ -10,8 +10,7 @@ from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
-from dlboard.conftest import experiment_on
-from dlboard.tests.browser_test import _auto_generate_charts, _create_project_and_experiment
+from dlboard.tests.browser_test import _auto_generate_charts, open_new_experiment
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -27,9 +26,7 @@ def test_an_auto_generated_panel_fills_the_width_with_as_many_charts_as_fit(
     page: Page, live_server_url: str, console_errors: list[str], viewport: int, per_row: int
 ) -> None:
     page.set_viewport_size({"width": viewport, "height": 1000})
-    _create_project_and_experiment(page, live_server_url, f"Fill {viewport}")
-    page.locator(".experiment-card").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, f"Fill {viewport}")
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     api.log_metric_batch(

@@ -8,6 +8,7 @@ The fake is served over real HTTP too. It publishes its configuration and keys, 
 
 from __future__ import annotations
 
+import atexit
 import base64
 import hashlib
 import threading
@@ -16,17 +17,19 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
 from http import HTTPStatus
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 from urllib.parse import unquote, urlencode
 
 import jwt
 import pytest
+import requests
 from cryptography.hazmat.primitives.asymmetric import rsa
 from flask import Flask, jsonify, redirect, request
 from werkzeug.serving import make_server
 
 from dlboard import models
 from dlboard._identity import resolve_username
+from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.conftest import closing_responses
 from dlboard.plugins import LOCAL_DEPLOYMENT_DEFAULT
 from dlboard.serve import app as build_app
@@ -40,6 +43,8 @@ if TYPE_CHECKING:
     from flask import Response
     from playwright.sync_api import Locator, Page
     from werkzeug.wrappers import Response as BaseResponse
+
+    from dlboard.client.run import Run
 
 
 @pytest.fixture(scope="session")
@@ -92,6 +97,22 @@ def live_server_url(dlboard_app: Dash) -> Iterator[str]:
     finally:
         server.shutdown()
         thread.join()
+
+
+@pytest.fixture(autouse=True)
+def _session_app_is_current(request: pytest.FixtureRequest) -> Iterator[None]:
+    """
+    In a browser test of `dlboard_app`, read stores off it, not whichever app the process built last.
+
+    Off the request thread there is no request to say which app is meant, and other test modules build
+    apps of their own; with its Flask app context pushed, `get_system_data_store()` resolves this one.
+    """
+    if request.node.get_closest_marker("browser") is None or "dlboard_app" not in request.fixturenames:
+        yield
+        return
+    app: Dash = request.getfixturevalue("dlboard_app")
+    with app.server.app_context():
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -279,3 +300,28 @@ def deployment_settings(provider: FakeProvider) -> dict[str, str]:
         "DLBOARD_OIDC_CLIENT_ID": CLIENT_ID,
         "DLBOARD_OIDC_CLIENT_SECRET": CLIENT_SECRET,
     }
+
+
+def stop_shipping(started: Run) -> None:
+    """Stop a finished test run's shippers and exit hook, so nothing is left for interpreter exit."""
+    atexit.unregister(started._exit_hook)
+    shipping = started._shipping
+    assert shipping is not None
+    for shipper in (shipping.metrics, shipping.artifacts):
+        shipper.worker.stop()
+
+
+class DownAfter(BasicDlboardAPI):
+    """A server that goes down after taking `calls` metric batches: what fills it is stopped partway, as a killed one is."""
+
+    def __init__(self, url: str, calls: int) -> None:
+        super().__init__(url)
+        self.calls = calls
+
+    @override
+    def log_metric_batch(self, metrics: list[models.LoggedMetrics]) -> None:
+        if self.calls == 0:
+            msg = "the server went down"
+            raise requests.ConnectionError(msg)
+        self.calls -= 1
+        super().log_metric_batch(metrics)

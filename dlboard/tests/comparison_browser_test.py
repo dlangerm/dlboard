@@ -21,22 +21,12 @@ from dlboard.serve._pages._experiment._run_compare import COMPARE_GRID_ID
 from dlboard.tests.browser_test import _CURVES, _hover_names_until, _shared_soon
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
 
 _ROWS = "#comparison-members-grid .ag-center-cols-container .ag-row"
 _CHECKBOX = ".ag-selection-checkbox input"
-
-
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    """Read stores off `dlboard_app` in this module's helpers, as `browser_test.py` does."""
-    with dlboard_app.server.app_context():
-        yield
 
 
 class _Comparison(NamedTuple):

@@ -29,7 +29,7 @@ from hypothesis import settings
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from prometheus_client.parser import text_string_to_metric_families
-from pydantic import AnyHttpUrl, BaseModel, SecretStr, TypeAdapter
+from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, SecretStr, TypeAdapter
 from sqlalchemy import event
 from structlog import configure as _structlog_configure
 from structlog import get_config as _structlog_config
@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from wsgiref.types import InputStream, StartResponse, WSGIApplication, WSGIEnvironment
 
     from dash import Dash
+    from flask.testing import FlaskClient
     from opentelemetry.proto.trace.v1.trace_pb2 import Span as WireSpan
     from playwright.sync_api import Page, Route
 
@@ -569,6 +570,25 @@ _SEED_CHUNK = 1000
 def experiment_on(page: Page) -> models.ExperimentId:
     """The experiment whose page is open, off its address."""
     return models.ExperimentId(int(urlsplit(page.url).path.rstrip("/").rsplit("/", 1)[-1]))
+
+
+def logged_steps(
+    run: models.Run,
+    *metrics: Mapping[str, float | None],
+    first_step: int = 0,
+    at: AwareDatetime | None = None,
+) -> list[models.LoggedMetrics]:
+    """What `run` logs at consecutive steps, one of `metrics` each, `at` a time (now, unless given)."""
+    return [
+        models.LoggedMetrics(
+            experiment_id=run.experiment_id,
+            run_id=run.id,
+            step=step,
+            metrics=dict(logged),
+            timestamp_utc=at or pendulum.now(pendulum.UTC),
+        )
+        for step, logged in enumerate(metrics, first_step)
+    ]
 
 
 @pytest.fixture
@@ -1489,3 +1509,36 @@ def script_page(page: Page) -> ScriptPage:
     script_page = ScriptPage(page)
     script_page.reload()
     return script_page
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FlaskClient]:
+    """A client of an app of the test's own, on sqlite, with no sign-in and no charts."""
+    monkeypatch.setenv("DLBOARD_SQLITE_LOCATION", str(tmp_path / "db.sqlite"))
+    monkeypatch.setenv("DLBOARD_ARTIFACT_STORE_LOCATION", str(tmp_path / "artifacts"))
+    app = build_app([sqlite, filesystem, *LOCAL_AUTH, *BUILTIN_BACKEND])
+    yield app.server.test_client()
+    dispose_stores(app)
+
+
+def component_nodes(node: Any) -> list[dict[str, Any]]:  # noqa: ANN401
+    """Every component in a serialized Dash tree, depth first."""
+    match node:
+        case {"props": props}:
+            return [
+                cast("dict[str, Any]", node),
+                *component_nodes(props.get("children")),  # pyrefly: ignore [unknown-argument-type]
+            ]
+        case list():
+            return [found for child in cast("list[Any]", node) for found in component_nodes(child)]
+        case _:
+            return []
+
+
+def log_a_run(store: SQLStoreBase[Any], experiment_id: models.ExperimentId) -> models.Run:
+    """A run that logged a loss, an accuracy and a learning rate."""
+    run = store.create_run(models.NewRun(experiment_id=experiment_id))
+    logged_at = pendulum.datetime(2026, 1, 1, tz="UTC")
+    store.log_metrics(logged_steps(run, {"loss": 0.5, "acc": 0.9}, at=logged_at))
+    store.log_hyperparams(models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.1}))
+    return run

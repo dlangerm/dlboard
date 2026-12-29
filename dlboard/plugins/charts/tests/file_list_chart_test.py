@@ -10,26 +10,13 @@ import pytest
 from dash._utils import to_json
 from pydantic import ValidationError
 
+from dlboard.conftest import component_nodes
 from dlboard.models import RUN_NAME_COLUMN, DataRequest, artifact_column, artifact_tags_column
 from dlboard.plugins.charts.file_list import FileListChart, FileListSettings
 
 
-def _nodes(node: Any) -> list[dict[str, Any]]:  # noqa: ANN401
-    """Every component in a serialized Dash tree, depth first."""
-    match node:
-        case {"props": props}:
-            return [
-                cast("dict[str, Any]", node),
-                *_nodes(props.get("children")),  # pyrefly: ignore [unknown-argument-type]
-            ]
-        case list():
-            return [found for child in cast("list[Any]", node) for found in _nodes(child)]
-        case _:
-            return []
-
-
 def _render(df: pd.DataFrame, settings: FileListSettings) -> list[dict[str, Any]]:
-    return _nodes(json.loads(cast("str", to_json(FileListChart.render(settings, df)))))
+    return component_nodes(json.loads(cast("str", to_json(FileListChart.render(settings, df)))))
 
 
 def _grids(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:

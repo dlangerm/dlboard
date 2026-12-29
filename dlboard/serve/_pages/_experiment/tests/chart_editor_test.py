@@ -11,6 +11,7 @@ from structlog.testing import capture_logs
 
 from dlboard import models
 from dlboard._telemetry.traces import flush
+from dlboard.conftest import log_a_run, logged_steps
 from dlboard.conftest import props as _to_props
 from dlboard.plugins.charts.bar_chart import BarChart
 from dlboard.plugins.charts.line_chart import LineChart
@@ -43,29 +44,12 @@ LineChart.register(allow_override=True)
 TableChart.register(allow_override=True)
 
 
-def _log_a_run(store: SQLLiteStore, experiment_id: models.ExperimentId) -> models.Run:
-    run = store.create_run(models.NewRun(experiment_id=experiment_id))
-    store.log_metrics(
-        [
-            models.LoggedMetrics(
-                metrics={"loss": 0.5, "acc": 0.9},
-                step=0,
-                experiment_id=experiment_id,
-                run_id=run.id,
-                timestamp_utc=_TS,
-            )
-        ]
-    )
-    store.log_hyperparams(models.NewHyperParams.from_raw(run.id, experiment_id, {"lr": 0.1}))
-    return run
-
-
 def test_render_chart_preview_draws_the_selected_runs_like_the_real_panel(
     store: SQLLiteStore, experiment_id: models.ExperimentId, sign_in_as: Callable[[str], None]
 ) -> None:
     """It used to render from the whole experiment, so it showed runs the panel itself leaves out."""
     sign_in_as("alice")
-    kept, _unselected = _log_a_run(store, experiment_id), _log_a_run(store, experiment_id)
+    kept, _unselected = log_a_run(store, experiment_id), log_a_run(store, experiment_id)
     # Selecting runs branches into a view of alice's own (see `save_page`) -- preview from that
     # same view, not the (untouched) shared page, to see the selection it just made.
     view = repo.save_document_settings(
@@ -110,7 +94,7 @@ def _page_with_a_chart(
         charts=[models.ChartInstance(chart_type="line", parameters={"column": "acc", "x_axis": "step"})],
     )
     page = BasicExperimentPage(id=0, experiment_id=experiment_id, owner_id=None, name="", panels=[panel])
-    _log_a_run(store, experiment_id)
+    log_a_run(store, experiment_id)
     return panel, page.model_dump_json()
 
 
@@ -197,13 +181,7 @@ def test_a_display_only_edit_is_drawn_without_reading_again_until_the_experiment
     assert reads_to_draw(400) == 0
     # A new step of the run already drawn: the same runs, the same request, but a new revision of the experiment.
     (run,) = store.get_runs(experiment_id, run_ids=None)
-    store.log_metrics(
-        [
-            models.LoggedMetrics(
-                metrics={"loss": 0.4}, step=1, experiment_id=experiment_id, run_id=run.id, timestamp_utc=_TS
-            )
-        ]
-    )
+    store.log_metrics(logged_steps(run, {"loss": 0.4}, first_step=1, at=_TS))
     assert reads_to_draw(400) > 0
 
 

@@ -8,34 +8,22 @@ import pytest
 from playwright.sync_api import expect
 
 from dlboard.client._rest_api import BasicDlboardAPI
-from dlboard.conftest import experiment_on
 from dlboard.models import RUN_NAME_COLUMN
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
 from dlboard.serve._pages._run_list import RunListSurface
 from dlboard.serve._pages._run_list._ids import bar_id
-from dlboard.tests.browser_test import _create_project_and_experiment, _log_runs
+from dlboard.tests.browser_test import _log_runs, open_new_experiment
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from dash import Dash
     from playwright.sync_api import Page
 
 pytestmark = pytest.mark.browser
 
 
-@pytest.fixture(autouse=True)
-def _session_app_is_current(dlboard_app: Dash) -> Iterator[None]:
-    with dlboard_app.server.app_context():
-        yield
-
-
 def test_the_bar_tags_the_selected_runs_and_untags_them(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    _create_project_and_experiment(page, live_server_url, "Tagged Runs Experiment")
-    page.locator(".experiment-card").filter(has_text="Tagged Runs Experiment").click()
-    experiment_id = experiment_on(page)
+    experiment_id = open_new_experiment(page, live_server_url, "Tagged Runs Experiment")
     _log_runs(BasicDlboardAPI(live_server_url), experiment_id, 2)
     page.reload()
     rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")
