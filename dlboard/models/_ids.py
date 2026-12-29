@@ -16,5 +16,8 @@ ProjectId = NewType("ProjectId", int)
 RunId = NewType("RunId", int)
 """A run's id."""
 
+UserId = NewType("UserId", int)
+"""A user's id."""
+
 ViewId = NewType("ViewId", int)
 """The id of a stored page: a view of an experiment, the page its viewers share, or a comparison."""

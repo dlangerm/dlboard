@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from dash import html
 from pydantic import BaseModel
 
-from dlboard.models import PinColor
+from dlboard.models import PinColor, UserId
 from dlboard.serve import Icon, icon
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ class PinCell(BaseModel, frozen=True, extra="forbid"):
     """Whether the viewer is one of them: the colours the cell's editor shows as theirs to take back."""
 
 
-def pin_cells(pins: Iterable[NamedPin], me: int) -> list[PinCell]:
+def pin_cells(pins: Iterable[NamedPin], me: UserId) -> list[PinCell]:
     """The colours one run is pinned in (a pin of a colour from each of several people is one cell), in `PinColor` order."""
     held = sorted(
         pins, key=lambda named: (list(PinColor).index(named.pin.color), named.pin.pinned_at, named.pin.id)

@@ -18,7 +18,7 @@ from dlboard._compat import StrEnum
 from dlboard._telemetry import Attributes, attribute
 from dlboard._telemetry.traces import SpanKind, TraceKey, span
 from dlboard.models._data_request import DataRequest
-from dlboard.models._ids import ExperimentId, ProjectId, RunId, ViewId
+from dlboard.models._ids import ExperimentId, ProjectId, RunId, UserId, ViewId
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -827,7 +827,7 @@ class NewPage(BaseModel, typing.Generic[_Dataframe, _Chart], frozen=True, extra=
     project_id: ProjectId | None = None
     """Project id for this page, could be none."""
 
-    owner_id: int | None = None
+    owner_id: UserId | None = None
     """
     `None` for the shared page everyone sees; a user's id for that user's own named view of it.
 

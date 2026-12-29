@@ -17,6 +17,8 @@ from __future__ import annotations
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
+from dlboard.models._ids import UserId
+
 
 class NewArtifactPurgeTask(BaseModel, frozen=True, extra="forbid"):
     """A blob deletion about to be queued."""
@@ -27,7 +29,7 @@ class NewArtifactPurgeTask(BaseModel, frozen=True, extra="forbid"):
     ref: str
     """The blob's location, captured before the artifact row (and its `ref`) disappeared."""
 
-    requested_by: int
+    requested_by: UserId
     """The user who triggered the purge that queued this."""
 
     requested_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))

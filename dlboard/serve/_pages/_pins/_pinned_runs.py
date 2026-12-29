@@ -23,7 +23,7 @@ from dash.exceptions import PreventUpdate
 from pydantic import BeforeValidator, Field
 
 from dlboard._comma_separated import split_commas
-from dlboard.models import ExperimentId, PinColor, ProjectId, RunId
+from dlboard.models import ExperimentId, PinColor, ProjectId, RunId, UserId
 from dlboard.serve import ClientsideScript, Icon, get_current_user, get_data_store, icon
 from dlboard.serve import _constants as constants
 from dlboard.serve._component_ids import DivId, StoreId, ValueId
@@ -92,7 +92,7 @@ class PinFilter(UrlState, frozen=True, extra="ignore", populate_by_name=True):
     colors: Annotated[frozenset[PinColor], BeforeValidator(split_commas)] = Field(
         default=frozenset(), alias="pins_color"
     )
-    pinned_by: Annotated[frozenset[int], BeforeValidator(split_commas)] = Field(
+    pinned_by: Annotated[frozenset[UserId], BeforeValidator(split_commas)] = Field(
         default=frozenset(), alias="pins_by"
     )
     experiment: ExperimentId | None = Field(default=None, alias="pins_exp")
@@ -140,7 +140,7 @@ def _fetch(store: DataStore[...], project_id: ProjectId, flt: PinFilter) -> tupl
     return (found, pages) if flt.page <= pages else (page_of(pages), pages)
 
 
-def _rows(store: DataStore[...], found: PinnedRuns, me: int) -> list[dict[str, Any]]:
+def _rows(store: DataStore[...], found: PinnedRuns, me: UserId) -> list[dict[str, Any]]:
     tags = store.run_tags(frozenset(pinned.run.id for pinned in found.runs))
     return [
         {
@@ -157,7 +157,7 @@ def _count(found: PinnedRuns) -> str:
     return f"{found.total} run{'s' if found.total != 1 else ''}"
 
 
-def pinned_runs_list(store: DataStore[...], found: PinnedRuns, me: int, flt: PinFilter) -> Component:
+def pinned_runs_list(store: DataStore[...], found: PinnedRuns, me: UserId, flt: PinFilter) -> Component:
     """The runs of `found` as a list, or what to do if there are none."""
     if not found.runs:
         return dmc.Text(
@@ -325,7 +325,7 @@ class _Redraw(CallbackStates):
     """What redraws the list: a filter or the page changing."""
 
     colors: Annotated[list[PinColor], Input(PINNED_COLORS_ID, "value", allow_optional=True)]
-    pinned_by: Annotated[list[int], Input(PINNED_BY_ID, "value", allow_optional=True)]
+    pinned_by: Annotated[list[UserId], Input(PINNED_BY_ID, "value", allow_optional=True)]
     experiment: Annotated[ExperimentId | None, Input(PINNED_EXPERIMENT_ID, "value", allow_optional=True)]
     q: Annotated[str | None, Input(PINNED_SEARCH_ID, "value", allow_optional=True)]
     page: Annotated[int | None, Input(PINNED_PAGER_ID, "value", allow_optional=True)]

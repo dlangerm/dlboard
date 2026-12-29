@@ -83,24 +83,29 @@ def test_a_changed_rule_waits_pending_while_the_rule_before_it_is_in_effect_and_
     None
 ):
     grace = pendulum.duration(days=7)
-    first = RetentionSetting().saved(RunCount(max_runs=50), by=1, now=_NOW, grace=grace)
+    first = RetentionSetting().saved(RunCount(max_runs=50), by=models.UserId(1), now=_NOW, grace=grace)
     assert first.in_effect(_NOW) is None
     assert first.in_effect(_NOW.add(days=7)) == RunCount(max_runs=50)
 
     second = first.as_of(_NOW.add(days=7)).saved(
-        RunCount(max_runs=10), by=1, now=_NOW.add(days=8), grace=grace
+        RunCount(max_runs=10), by=models.UserId(1), now=_NOW.add(days=8), grace=grace
     )
-    third = second.saved(RunCount(max_runs=5), by=1, now=_NOW.add(days=12), grace=grace)
+    third = second.saved(RunCount(max_runs=5), by=models.UserId(1), now=_NOW.add(days=12), grace=grace)
     assert second.in_effect(_NOW.add(days=9)) == RunCount(max_runs=50)
     assert third.pending is not None
     assert third.pending.effective_at == _NOW.add(days=19)
     assert third.in_effect(_NOW.add(days=13)) == RunCount(max_runs=50)
-    assert third.saved(RunCount(max_runs=50), by=1, now=_NOW.add(days=13), grace=grace).pending is None
+    assert (
+        third.saved(RunCount(max_runs=50), by=models.UserId(1), now=_NOW.add(days=13), grace=grace).pending
+        is None
+    )
 
-    resaved = third.saved(RunCount(max_runs=5), by=1, now=_NOW.add(days=14), grace=grace)
+    resaved = third.saved(RunCount(max_runs=5), by=models.UserId(1), now=_NOW.add(days=14), grace=grace)
     assert resaved.pending is not None
     assert resaved.pending.effective_at == _NOW.add(days=19)
-    shorter = third.saved(RunCount(max_runs=5), by=1, now=_NOW.add(days=14), grace=pendulum.duration())
+    shorter = third.saved(
+        RunCount(max_runs=5), by=models.UserId(1), now=_NOW.add(days=14), grace=pendulum.duration()
+    )
     assert shorter.in_effect(_NOW.add(days=14)) == RunCount(max_runs=5)
 
 
@@ -111,7 +116,7 @@ def _as(store: SQLLiteStore, name: str, *scopes: Scope) -> tuple[AuthorizingData
     return AuthorizingDataStore(store, user, enforce_grants=True, setting_rules=rules), user
 
 
-def _saved(rule: RetentionRule, by: int) -> dict[str, Any]:
+def _saved(rule: RetentionRule, by: models.UserId) -> dict[str, Any]:
     return RetentionSetting().saved(rule, by=by, now=_NOW, grace=pendulum.duration()).dump()
 
 

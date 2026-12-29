@@ -13,6 +13,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard._compat import StrEnum
+from dlboard.models._ids import UserId
 
 
 class AuditAction(StrEnum):
@@ -40,7 +41,7 @@ class NewAuditLogEntry(BaseModel, frozen=True, extra="forbid"):
     timestamp_utc: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
     """When the action was taken."""
 
-    user_id: int
+    user_id: UserId
     """The user who performed the action."""
 
     action: AuditAction

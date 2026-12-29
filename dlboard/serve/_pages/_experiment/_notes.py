@@ -139,7 +139,7 @@ def notes_drawer() -> dmc.Drawer:
 
 def _note(
     comment: models.Comment,
-    users: dict[int, models.User],
+    users: dict[models.UserId, models.User],
     runs: dict[models.RunId, models.Run],
     me: models.User,
 ) -> Component:
@@ -195,7 +195,7 @@ def _mention_options(
 ) -> list[dict[str, str]]:
     """The people a note can mention: those it has picked (`keep`, as values) and the first `MENTION_LIMIT` `search` finds."""
     found = store.get_users(name_contains=search, limit=MENTION_LIMIT)
-    kept = frozenset(int(value) for value in keep) - {user.id for user in found}
+    kept = frozenset(models.UserId(int(value)) for value in keep) - {user.id for user in found}
     picked = store.get_users(kept) if kept else list[models.User]()
     return [{"value": str(user.id), "label": user.username} for user in [*picked, *found]]
 
@@ -307,7 +307,7 @@ def register_notes_callbacks(app: Dash) -> None:
                 author_id=get_current_user().id,
                 body=body.strip(),
                 run_ids=[models.RunId(int(r)) for r in run_ids or []],
-                mentioned_user_ids=[int(u) for u in user_ids or []],
+                mentioned_user_ids=[models.UserId(int(u)) for u in user_ids or []],
             )
         )
         thread, count = _thread(store, experiment_id)

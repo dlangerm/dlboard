@@ -4,7 +4,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard._compat import StrEnum
-from dlboard.models._ids import ExperimentId, ProjectId
+from dlboard.models._ids import ExperimentId, ProjectId, UserId
 
 
 class ExperimentSource(StrEnum):
@@ -35,7 +35,7 @@ class NewExperiment(BaseModel, frozen=True, extra="ignore"):
     server-side views (e.g. chart auto-population) apply integration-specific conventions, such as
     `pytorch_lightning`'s `_step`/`_epoch` metric-name suffixes."""
 
-    created_by: int | None = None
+    created_by: UserId | None = None
     """The user who created this experiment, if known."""
 
     created_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
@@ -73,7 +73,7 @@ class Experiment(NewExperiment, frozen=True, extra="ignore"):
     ago, even from a client replaying an old run.
     """
 
-    deleted_by: int | None = None
+    deleted_by: UserId | None = None
     """The user who soft-deleted this experiment, if it's been deleted."""
 
     deleted_at: AwareDatetime | None = None

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Annotated, NamedTuple
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field, PlainSerializer, SecretStr
 
-from dlboard.models._ids import RunId
+from dlboard.models._ids import RunId, UserId
 
 if TYPE_CHECKING:
     from dlboard.models._user import User
@@ -32,7 +32,7 @@ Written out as itself only where a model is dumped as JSON, which is how a row i
 class NewApiToken(BaseModel, frozen=True, extra="forbid"):
     """An API token about to be stored."""
 
-    user_id: int
+    user_id: UserId
     """Who the token authenticates as."""
 
     name: str
@@ -85,7 +85,7 @@ class RefreshCredential(BaseModel, frozen=True, extra="forbid"):
     """
 
     id: int | None = None
-    user_id: int
+    user_id: UserId
     encrypted_token: StoredSecret
     """The refresh token, encrypted with a key from `DLBOARD_SECRET_KEY`: never stored as it is."""
     checked_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
@@ -96,6 +96,6 @@ class PasswordCredential(BaseModel, frozen=True, extra="forbid"):
     """A user's password hash."""
 
     id: int | None = None
-    user_id: int
+    user_id: UserId
     password_hash: StoredSecret
     updated_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))

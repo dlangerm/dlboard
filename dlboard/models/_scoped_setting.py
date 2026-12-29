@@ -13,7 +13,7 @@ from typing import Any
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
-from dlboard.models._ids import ExperimentId, ProjectId
+from dlboard.models._ids import ExperimentId, ProjectId, UserId
 
 
 class Overwrite(Enum):
@@ -35,7 +35,7 @@ class NewScopedSetting(BaseModel, frozen=True, extra="forbid"):
     experiment_id: ExperimentId | None = None
     value: dict[str, Any] = {}
     """The plugin's own JSON: the core never looks inside it."""
-    updated_by: int | None = None
+    updated_by: UserId | None = None
     updated_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
 
 

@@ -62,7 +62,7 @@ def test_a_queued_purge_hides_restore_until_it_keeps_failing(
     admin_user = store.get_or_create_user(models.Principal.unverified("admin"))
     project = store.create_project(models.NewProject(name="p", description="d"))
     store.delete_project(project.id, admin_user)
-    store.enqueue_work([entity_purge(models.EntityType.PROJECT, project.id, requested_by=7)])
+    store.enqueue_work([entity_purge(models.EntityType.PROJECT, project.id, requested_by=models.UserId(7))])
     if failed_with is not None:
         (item,) = store.claim_work(
             PurgeWork.ENTITY, "custodian", limit=1, until=pendulum.now("UTC").add(minutes=5)
@@ -132,8 +132,8 @@ def test_the_purge_banner_says_what_is_queued_for_the_background_tasks(
     """Read from the database's work queue, so every server process says it, whichever custodian does the work."""
     store.enqueue_work(
         [
-            *(entity_purge(models.EntityType.RUN, i, requested_by=1) for i in range(purges)),
-            *(blob_deletion(i, f"ref://{i}", requested_by=1) for i in range(blobs)),
+            *(entity_purge(models.EntityType.RUN, i, requested_by=models.UserId(1)) for i in range(purges)),
+            *(blob_deletion(i, f"ref://{i}", requested_by=models.UserId(1)) for i in range(blobs)),
         ]
     )
     banner = admin._render_pending_purge_banner(store)

@@ -12,7 +12,7 @@ from structlog.stdlib import get_logger
 
 from dlboard._compat import StrEnum
 from dlboard.models._column_affixes import ARTIFACT_COLUMN_SUFFIXES, is_misread_artifact_key
-from dlboard.models._ids import ExperimentId, RunId
+from dlboard.models._ids import ExperimentId, RunId, UserId
 from dlboard.models._tag import TagValue
 
 if typing.TYPE_CHECKING:
@@ -246,7 +246,7 @@ class NewArtifact(BaseModel, frozen=True, extra="ignore"):
     step: int | None
     """If given, log this artifact for a particular step, useful for visualization."""
 
-    created_by: int | None = None
+    created_by: UserId | None = None
     """The user who logged this artifact, if known."""
 
     created_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
@@ -274,7 +274,7 @@ class Artifact(NewArtifact, frozen=True, extra="ignore"):
     ref: str
     """The underlying storage of the data if it is already uploaded."""
 
-    deleted_by: int | None = None
+    deleted_by: UserId | None = None
     """The user who soft-deleted this artifact, if it's been deleted."""
 
     deleted_at: AwareDatetime | None = None

@@ -160,7 +160,7 @@ class Webhook(pydantic.BaseModel, frozen=True, extra="forbid"):
     """Shown to its owner once, when it is made; never drawn again, nor logged."""
     link_base: pydantic.HttpUrl
     """The server's address, with any URL prefix and a closing `/`: what the links in what it posts start with."""
-    created_by: int
+    created_by: models.UserId
     created_at: pydantic.AwareDatetime = pydantic.Field(default_factory=lambda: pendulum.now(pendulum.UTC))
     """A run that ended before this is not announced."""
     turned_off: str | None = None

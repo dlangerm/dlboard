@@ -14,7 +14,7 @@ import pendulum
 from pydantic import AfterValidator, AwareDatetime, BaseModel, EmailStr, Field, model_validator
 
 from dlboard._compat import StrEnum
-from dlboard.models._ids import ProjectId
+from dlboard.models._ids import ProjectId, UserId
 
 if TYPE_CHECKING:
     from typing_extensions import Self
@@ -43,7 +43,7 @@ class NewProjectGrant(BaseModel, frozen=True, extra="forbid"):
 
     project_id: ProjectId
     role: ProjectRole
-    user_id: int | None = None
+    user_id: UserId | None = None
     """The user this grants `role` to, or `None` for a group grant."""
 
     group: str | None = None
@@ -83,12 +83,12 @@ class NewProjectInvite(BaseModel, frozen=True, extra="forbid"):
     project_id: ProjectId
     email: InviteEmail
     role: ProjectRole
-    invited_by: int | None = None
+    invited_by: UserId | None = None
     """Who invited them: the owner who shared the project."""
     created_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
     expires_at: AwareDatetime
 
-    def grant_to(self, user_id: int) -> NewProjectGrant:
+    def grant_to(self, user_id: UserId) -> NewProjectGrant:
         """The grant this invite becomes for `user_id`, who signed in with its email."""
         return NewProjectGrant(project_id=self.project_id, user_id=user_id, role=self.role)
 

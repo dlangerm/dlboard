@@ -63,7 +63,7 @@ def _write(
         value=value,
         stored=stored,
         admin=False,
-        actor_id=1,
+        actor_id=models.UserId(1),
     )
 
 

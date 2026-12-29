@@ -32,7 +32,7 @@ class BlobDeletion(BaseModel, frozen=True, extra="forbid"):
     """A blob a purge orphaned, and who asked for the purge."""
 
     ref: str
-    requested_by: int
+    requested_by: models.UserId
 
 
 class EntityPurge(BaseModel, frozen=True, extra="forbid"):
@@ -40,10 +40,10 @@ class EntityPurge(BaseModel, frozen=True, extra="forbid"):
 
     entity_type: models.EntityType
     entity_id: int
-    requested_by: int
+    requested_by: models.UserId
 
 
-def blob_deletion(artifact_id: int, ref: str, requested_by: int) -> NewWorkItem:
+def blob_deletion(artifact_id: int, ref: str, requested_by: models.UserId) -> NewWorkItem:
     """The work item that deletes an artifact's blob: one an artifact, however often its purge is asked for."""
     return NewWorkItem(
         kind=PurgeWork.BLOB,
@@ -57,7 +57,7 @@ def entity_purge_key(entity_type: models.EntityType, entity_id: int) -> str:
     return f"{entity_type}:{entity_id}"
 
 
-def entity_purge(entity_type: models.EntityType, entity_id: int, requested_by: int) -> NewWorkItem:
+def entity_purge(entity_type: models.EntityType, entity_id: int, requested_by: models.UserId) -> NewWorkItem:
     """The work item that purges an entity: one an entity, however often it is asked for."""
     return NewWorkItem(
         kind=PurgeWork.ENTITY,

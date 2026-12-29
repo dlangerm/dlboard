@@ -7,7 +7,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard._compat import StrEnum
-from dlboard.models._ids import ExperimentId, RunId
+from dlboard.models._ids import ExperimentId, RunId, UserId
 
 # coolname draws from the global `random` module by default. A script that seeds `random` (as
 # `pytorch_lightning.seed_everything` does) would then get the same run names every time, and naming a
@@ -51,7 +51,7 @@ class NewRun(BaseModel, frozen=True, extra="ignore"):
     still falls back to `Run {id}` for those.
     """
 
-    created_by: int | None = None
+    created_by: UserId | None = None
     """The user who created this run, if known."""
 
     created_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
@@ -111,7 +111,7 @@ class Run(NewRun, frozen=True, extra="ignore"):
     Not a pin (`RunPin`), which anyone who can see a run adds: keeping is what an editor does, and releasing it an owner.
     """
 
-    kept_by: int | None = None
+    kept_by: UserId | None = None
     """The user who kept this run, while it is kept."""
 
     rewrites: int = 0
@@ -125,7 +125,7 @@ class Run(NewRun, frozen=True, extra="ignore"):
     them itself.
     """
 
-    deleted_by: int | None = None
+    deleted_by: UserId | None = None
     """The user who soft-deleted this run, if it's been deleted."""
 
     deleted_at: AwareDatetime | None = None

@@ -329,7 +329,7 @@ class UserAction(StrEnum):
 
 class _UserButton(_dash_helpers.TriggeredId):
     action: UserAction
-    user: int
+    user: models.UserId
 
 
 class _TrashItem(_dash_helpers.TriggeredId):

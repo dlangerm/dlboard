@@ -29,8 +29,8 @@ class _World(NamedTuple):
     run: dict[str, models.RunId]
     foreign: models.RunId
     """A run of another project, which no comparison here can hold."""
-    alice: int
-    bob: int
+    alice: models.UserId
+    bob: models.UserId
     admin: models.User
 
 
@@ -57,7 +57,7 @@ def _comparison(
     w: _World,
     runs: set[models.RunId],
     *,
-    owner: int | None = None,
+    owner: models.UserId | None = None,
     name: str = "mine",
 ) -> models.Page[Any, Any]:
     return store.create_comparison(

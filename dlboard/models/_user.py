@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Final
 import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
+from dlboard.models._ids import UserId
 from dlboard.models._scopes import Scope
 
 if TYPE_CHECKING:
@@ -132,7 +133,7 @@ class NewUser(BaseModel, frozen=True, extra="forbid"):
 class User(NewUser, frozen=True, extra="forbid"):
     """A user stored in the database."""
 
-    id: int
+    id: UserId
     """The ID of the user."""
 
     disabled_at: AwareDatetime | None = None

@@ -6,7 +6,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard.models._access import ProjectRole
-from dlboard.models._ids import ExperimentId, ProjectId
+from dlboard.models._ids import ExperimentId, ProjectId, UserId
 
 
 class NewProject(BaseModel, frozen=True, extra="ignore"):
@@ -25,7 +25,7 @@ class NewProject(BaseModel, frozen=True, extra="ignore"):
     `AuthProvider.verifies_identity`); without one, everyone can already edit everything.
     """
 
-    created_by: int | None = None
+    created_by: UserId | None = None
     """The user who created this project, if known."""
 
     created_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
@@ -38,7 +38,7 @@ class Project(NewProject, frozen=True, extra="ignore"):
     id: ProjectId
     """The ID for a project if it exists in the databse, otherwise none."""
 
-    deleted_by: int | None = None
+    deleted_by: UserId | None = None
     """The user who soft-deleted this project, if it's been deleted."""
 
     deleted_at: AwareDatetime | None = None

@@ -33,7 +33,7 @@ def test_a_user_is_its_issuer_and_subject_and_signing_in_again_refreshes_its_pro
     assert (again.email, again.groups) == ("a@x.io", ["ml"])
     assert store.get_user(first.id) == again
     assert store.find_user("alice") == again
-    assert store.get_user(first.id + 1000) is None
+    assert store.get_user(models.UserId(first.id + 1000)) is None
     assert store.find_user("nobody") is None
 
 

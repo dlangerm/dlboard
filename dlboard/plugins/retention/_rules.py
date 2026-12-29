@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from pydantic import AwareDatetime, BaseModel, Field, PositiveInt
 
 from dlboard._compat import StrEnum
+from dlboard.models import UserId
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -107,7 +108,7 @@ class RuleVersion(BaseModel, frozen=True, extra="forbid"):
     """One saved rule: who saved it, and from when it is in effect."""
 
     rule: RetentionRule
-    set_by: int | None = None
+    set_by: UserId | None = None
     set_at: AwareDatetime
     effective_at: AwareDatetime
     cap_exempt: bool = False
@@ -139,7 +140,7 @@ class RetentionSetting(BaseModel, frozen=True, extra="forbid"):
         self,
         rule: RetentionRule,
         *,
-        by: int | None,
+        by: UserId | None,
         now: datetime,
         grace: pendulum.Duration,
         cap_exempt: bool = False,

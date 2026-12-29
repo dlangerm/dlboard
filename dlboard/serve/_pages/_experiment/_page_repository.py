@@ -125,7 +125,9 @@ def _unused_name(base: str, taken: Collection[str]) -> str:
     return next(name for name in candidates if name not in taken)
 
 
-def unique_view_name(store: DataStore[...], experiment_id: models.ExperimentId, viewer_id: int) -> str:
+def unique_view_name(
+    store: DataStore[...], experiment_id: models.ExperimentId, viewer_id: models.UserId
+) -> str:
     """
     The first of "My view", "My view 2", ... not already taken in `viewer_id`'s own view picker.
 
@@ -136,7 +138,9 @@ def unique_view_name(store: DataStore[...], experiment_id: models.ExperimentId, 
     return _unused_name(_FORK_NAME, {view.name for view in store.list_views(experiment_id, viewer_id)})
 
 
-def unique_comparison_name(store: DataStore[...], project_id: models.ProjectId, viewer_id: int) -> str:
+def unique_comparison_name(
+    store: DataStore[...], project_id: models.ProjectId, viewer_id: models.UserId
+) -> str:
     """The first of "My comparison", "My comparison 2", ... not already listed to `viewer_id` in the project (`list_comparisons`)."""
     return _unused_name(
         _FORK_COMPARISON_NAME, {c.name for c in store.list_comparisons(project_id, viewer_id)}

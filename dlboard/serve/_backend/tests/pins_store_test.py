@@ -27,7 +27,7 @@ class _World(NamedTuple):
     second: models.ExperimentId
     """An experiment of `gamma`."""
     run: dict[str, models.RunId]
-    user: dict[str, int]
+    user: dict[str, models.UserId]
     admin: models.User
     clock: Clock
     """Stopped: a pin is as new as the clock says, so pins are ordered by moving it, not by when the test ran."""

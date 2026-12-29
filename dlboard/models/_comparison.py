@@ -6,7 +6,7 @@ import pendulum
 from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard._compat import StrEnum
-from dlboard.models._ids import ProjectId, RunId, ViewId
+from dlboard.models._ids import ProjectId, RunId, UserId, ViewId
 
 
 class ComparisonFilter(StrEnum):
@@ -25,7 +25,7 @@ class NewComparisonRun(BaseModel, frozen=True, extra="forbid"):
 
     page_id: ViewId
     run_id: RunId
-    added_by: int
+    added_by: UserId
     """The user who added it. Who may is the comparison's rule (`AuthorizingDataStore`), not recorded here."""
 
     added_at: AwareDatetime = Field(default_factory=lambda: pendulum.now(pendulum.UTC))
@@ -44,7 +44,7 @@ class ComparisonSummary(BaseModel, frozen=True, extra="forbid"):
     id: ViewId
     name: str
     project_id: ProjectId
-    owner_id: int
+    owner_id: UserId
     owner_name: str
     """The username of `owner_id`, read with the comparison so that naming its owner never reads the users."""
     shared: bool

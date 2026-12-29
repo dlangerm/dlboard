@@ -46,7 +46,7 @@ if typing.TYPE_CHECKING:
     from werkzeug.datastructures import FileStorage
 
     from dlboard import models
-    from dlboard.models._ids import ExperimentId, ProjectId, RunId, ViewId
+    from dlboard.models._ids import ExperimentId, ProjectId, RunId, UserId, ViewId
     from dlboard.serve._backend._metric_frame import MetricFrame, MetricKeySummary
     from dlboard.serve._backend._series_marks import FamilyMark, SeriesKind, SeriesMark
 
@@ -77,7 +77,7 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def get_user(self, user_id: int) -> models.User | None:
+    def get_user(self, user_id: UserId) -> models.User | None:
         """A user by id."""
         ...
 
@@ -90,7 +90,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def list_project_grants(
-        self, project_ids: Collection[ProjectId], *, user_ids: Collection[int] | None = None
+        self, project_ids: Collection[ProjectId], *, user_ids: Collection[UserId] | None = None
     ) -> list[models.ProjectGrant]:
         """Every grant on any of `project_ids` (only those naming one of `user_ids`, if given)."""
         ...
@@ -135,11 +135,11 @@ class DataStore(typing.Protocol[_P]):
         """An API token by its public `token_id`, revoked or not, with its user (disabled or not): one read."""
         ...
 
-    def list_api_tokens(self, user_id: int) -> list[models.ApiToken]:
+    def list_api_tokens(self, user_id: UserId) -> list[models.ApiToken]:
         """`user_id`'s API tokens, newest first, including revoked ones."""
         ...
 
-    def revoke_api_token(self, api_token_id: int, user_id: int) -> None:
+    def revoke_api_token(self, api_token_id: int, user_id: UserId) -> None:
         """Revoke one of `user_id`'s API tokens; anyone else's is left alone."""
         ...
 
@@ -147,7 +147,7 @@ class DataStore(typing.Protocol[_P]):
         """Record that an API token was just used."""
         ...
 
-    def get_password_credential(self, user_id: int) -> models.PasswordCredential | None:
+    def get_password_credential(self, user_id: UserId) -> models.PasswordCredential | None:
         """`user_id`'s password hash, if they have one."""
         ...
 
@@ -167,7 +167,7 @@ class DataStore(typing.Protocol[_P]):
         """Set (or replace) a user's encrypted refresh token."""
         ...
 
-    def delete_refresh_credential(self, user_id: int) -> None:
+    def delete_refresh_credential(self, user_id: UserId) -> None:
         """Forget a user's refresh token, if they have one."""
         ...
 
@@ -177,11 +177,11 @@ class DataStore(typing.Protocol[_P]):
         """Up to `limit` refresh tokens last renewed before `checked_before`, the longest unchecked first."""
         ...
 
-    def create_project(self, project: models.NewProject, *, owner_id: int | None = None) -> models.Project:
+    def create_project(self, project: models.NewProject, *, owner_id: UserId | None = None) -> models.Project:
         """Create a project, and with it (in the same transaction) an `OWNER` grant to `owner_id`, if given."""
         ...
 
-    def get_or_create_owned_project(self, project: models.NewProject, owner_id: int) -> models.Project:
+    def get_or_create_owned_project(self, project: models.NewProject, owner_id: UserId) -> models.Project:
         """
         The live project named `project.name` that `owner_id` created, else `project`, created now and owned by them.
 
@@ -191,7 +191,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def get_or_create_project(
-        self, name: str, description: str = "", created_by: int | None = None
+        self, name: str, description: str = "", created_by: UserId | None = None
     ) -> models.Project:
         """Get the project named `name`, creating it (with `description`) if it doesn't exist yet."""
         ...
@@ -220,7 +220,7 @@ class DataStore(typing.Protocol[_P]):
         self,
         project_id: ProjectId,
         name: str = "default",
-        created_by: int | None = None,
+        created_by: UserId | None = None,
         source: models.ExperimentSource | None = None,
     ) -> models.Experiment:
         """
@@ -560,11 +560,11 @@ class DataStore(typing.Protocol[_P]):
         """A named view by id, or `None` if there's no such view."""
         ...
 
-    def list_views(self, experiment_id: ExperimentId, viewer_id: int) -> list[models.ViewSummary]:
+    def list_views(self, experiment_id: ExperimentId, viewer_id: UserId) -> list[models.ViewSummary]:
         """The views of an experiment's page visible to `viewer_id`: their own, plus anyone's shared ones."""
         ...
 
-    def delete_view(self, view_id: ViewId, owner_id: int) -> None:
+    def delete_view(self, view_id: ViewId, owner_id: UserId) -> None:
         """Delete one of `owner_id`'s views; never anyone else's, nor a shared page."""
         ...
 
@@ -591,7 +591,7 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def add_comparison_runs(self, page_id: ViewId, run_ids: frozenset[RunId], *, added_by: int) -> int:
+    def add_comparison_runs(self, page_id: ViewId, run_ids: frozenset[RunId], *, added_by: UserId) -> int:
         """
         Add `run_ids` to a comparison, and say how many were new.
 
@@ -605,14 +605,14 @@ class DataStore(typing.Protocol[_P]):
         """Take `run_ids` out of a comparison; a run that is not a member is ignored."""
         ...
 
-    def list_comparisons(self, project_id: ProjectId, viewer_id: int) -> list[models.ComparisonSummary]:
+    def list_comparisons(self, project_id: ProjectId, viewer_id: UserId) -> list[models.ComparisonSummary]:
         """The comparisons of a project visible to `viewer_id`: their own first, then anyone's shared ones, by name."""
         ...
 
     def search_comparisons(  # noqa: PLR0913 -- one keyword per filter of a comparison list, and its page
         self,
         project_id: ProjectId,
-        viewer_id: int,
+        viewer_id: UserId,
         *,
         name_contains: str = "",
         which: ComparisonFilter = ComparisonFilter.VISIBLE,
@@ -627,7 +627,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def search_comparisons_in(
-        self, project_ids: Collection[ProjectId], viewer_id: int, *, name_contains: str, limit: int
+        self, project_ids: Collection[ProjectId], viewer_id: UserId, *, name_contains: str, limit: int
     ) -> list[models.ComparisonSummary]:
         """
         The first `limit` comparisons `viewer_id` may see of any of `project_ids` that match, as `search_comparisons`'s do.
@@ -652,13 +652,13 @@ class DataStore(typing.Protocol[_P]):
         """An experiment's notes, oldest first."""
         ...
 
-    def delete_comment(self, comment_id: int, author_id: int) -> None:
+    def delete_comment(self, comment_id: int, author_id: UserId) -> None:
         """Delete one of `author_id`'s own notes (bumping `notes_revision`); never anyone else's."""
         ...
 
     def pin_runs(
         self,
-        pinned_by: int,
+        pinned_by: UserId,
         run_ids: frozenset[RunId],
         color: PinColor = PinColor.PLAIN,
     ) -> None:
@@ -669,7 +669,7 @@ class DataStore(typing.Protocol[_P]):
         """
         ...
 
-    def unpin_runs(self, pinned_by: int, run_ids: frozenset[RunId], color: PinColor) -> None:
+    def unpin_runs(self, pinned_by: UserId, run_ids: frozenset[RunId], color: PinColor) -> None:
         """Remove `pinned_by`'s pin of `color` from each of `run_ids`; never anyone else's, nor another colour's."""
         ...
 
@@ -692,7 +692,7 @@ class DataStore(typing.Protocol[_P]):
         project_id: ProjectId,
         *,
         colors: frozenset[PinColor] | None = None,
-        pinned_by: frozenset[int] | None = None,
+        pinned_by: frozenset[UserId] | None = None,
         experiment_id: ExperimentId | None = None,
         name_contains: str = "",
         limit: int = 25,
@@ -716,7 +716,7 @@ class DataStore(typing.Protocol[_P]):
         project_id: ProjectId,
         *,
         colors: frozenset[PinColor] | None = None,
-        pinned_by: frozenset[int] | None = None,
+        pinned_by: frozenset[UserId] | None = None,
         experiment_id: ExperimentId | None = None,
         name_contains: str = "",
         limit: int,
@@ -786,7 +786,7 @@ class DataStore(typing.Protocol[_P]):
         ...
 
     def get_users(
-        self, user_ids: Collection[int] | None = None, *, name_contains: str = "", limit: int | None = None
+        self, user_ids: Collection[UserId] | None = None, *, name_contains: str = "", limit: int | None = None
     ) -> list[models.User]:
         """
         Users, by username.

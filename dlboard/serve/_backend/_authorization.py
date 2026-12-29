@@ -161,7 +161,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
             raise PermissionError(msg)
         return self._actor
 
-    def _require_self_or(self, user_id: int | None, scope: Scope) -> None:
+    def _require_self_or(self, user_id: models.UserId | None, scope: Scope) -> None:
         if user_id != self._actor.id:
             require_scope(self._actor, scope)
 
@@ -229,7 +229,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         require_scope(self._actor, Scope.USER_MANAGE)
         return self._inner.get_or_create_user(principal)
 
-    def get_user(self, user_id: int) -> models.User | None:
+    def get_user(self, user_id: models.UserId) -> models.User | None:
         return next(iter(self.get_users([user_id])), None)
 
     def find_user(self, username: str) -> models.User | None:
@@ -254,18 +254,22 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return self._inner.update_user(user)
 
     def get_users(
-        self, user_ids: Collection[int] | None = None, *, name_contains: str = "", limit: int | None = None
+        self,
+        user_ids: Collection[models.UserId] | None = None,
+        *,
+        name_contains: str = "",
+        limit: int | None = None,
     ) -> list[models.User]:
         """Everyone, for an admin; otherwise the actor and the members and creators of the projects they can see."""
         if self._enforce and not has_scope(self._actor, Scope.USER_MANAGE):
             user_ids = self._visible_user_ids(user_ids)
         return self._inner.get_users(user_ids, name_contains=name_contains, limit=limit)
 
-    def _visible_user_ids(self, among: Collection[int] | None) -> frozenset[int]:
+    def _visible_user_ids(self, among: Collection[models.UserId] | None) -> frozenset[models.UserId]:
         """The users the actor may see (of `among`, if given): asked of the database for those, not for every user."""
         visible = frozenset(self._visible_project_ids())
         projects = self._all_projects()
-        known: set[int | None] = {self._actor.id}
+        known: set[models.UserId | None] = {self._actor.id}
         known.update(g.user_id for g in self._inner.list_project_grants(visible, user_ids=among))
         known.update(projects[pid].created_by for pid in visible)
         return frozenset(
@@ -286,18 +290,18 @@ class AuthorizingDataStore(models.DataStore[[]]):
     def get_api_token(self, token_id: str) -> models.HeldApiToken | None:  # noqa: ARG002
         _forbid("API tokens are only looked up by the request gate")
 
-    def list_api_tokens(self, user_id: int) -> list[models.ApiToken]:
+    def list_api_tokens(self, user_id: models.UserId) -> list[models.ApiToken]:
         self._require_self_or(user_id, Scope.USER_MANAGE)
         return self._inner.list_api_tokens(user_id)
 
-    def revoke_api_token(self, api_token_id: int, user_id: int) -> None:
+    def revoke_api_token(self, api_token_id: int, user_id: models.UserId) -> None:
         self._require_self_or(user_id, Scope.USER_MANAGE)
         self._inner.revoke_api_token(api_token_id, user_id)
 
     def touch_api_token(self, api_token_id: int) -> None:  # noqa: ARG002
         _forbid("API tokens are only touched by the request gate")
 
-    def get_password_credential(self, user_id: int) -> models.PasswordCredential | None:  # noqa: ARG002
+    def get_password_credential(self, user_id: models.UserId) -> models.PasswordCredential | None:  # noqa: ARG002
         _forbid("password hashes are only read by the password provider")
 
     def set_password_credential(self, credential: models.PasswordCredential) -> None:
@@ -311,7 +315,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
     def set_refresh_credential(self, credential: models.RefreshCredential) -> None:  # noqa: ARG002
         _forbid("refresh tokens are only kept by the OIDC provider's sign-in")
 
-    def delete_refresh_credential(self, user_id: int) -> None:  # noqa: ARG002
+    def delete_refresh_credential(self, user_id: models.UserId) -> None:  # noqa: ARG002
         _forbid("refresh tokens are only forgotten by the OIDC provider")
 
     def refresh_credentials_due(
@@ -328,7 +332,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return (pid for pid in self._all_projects() if self._can(pid, ProjectRole.VIEWER))
 
     def list_project_grants(
-        self, project_ids: Collection[models.ProjectId], *, user_ids: Collection[int] | None = None
+        self, project_ids: Collection[models.ProjectId], *, user_ids: Collection[models.UserId] | None = None
     ) -> list[models.ProjectGrant]:
         return self._inner.list_project_grants(
             [p for p in project_ids if self._can(p, ProjectRole.VIEWER)], user_ids=user_ids
@@ -366,7 +370,9 @@ class AuthorizingDataStore(models.DataStore[[]]):
         everyone = project.everyone_role if project.everyone_role is not None else self._new_project_access
         return project.model_copy(update={"created_by": self._actor.id, "everyone_role": everyone})
 
-    def create_project(self, project: models.NewProject, *, owner_id: int | None = None) -> models.Project:
+    def create_project(
+        self, project: models.NewProject, *, owner_id: models.UserId | None = None
+    ) -> models.Project:
         """
         Create a project owned by the actor, starting at the deployment's default `everyone_role`.
 
@@ -378,7 +384,9 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._forget_projects()
         return created
 
-    def get_or_create_owned_project(self, project: models.NewProject, owner_id: int) -> models.Project:
+    def get_or_create_owned_project(
+        self, project: models.NewProject, owner_id: models.UserId
+    ) -> models.Project:
         """`DataStore.get_or_create_owned_project`, for the actor alone: a request makes projects only for itself."""
         if owner_id != self._actor.id:
             _forbid("a project is only made for the actor making it")
@@ -390,7 +398,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self,
         name: str,
         description: str = "",
-        created_by: int | None = None,  # noqa: ARG002 -- always created by (and owned by) the actor
+        created_by: models.UserId | None = None,  # noqa: ARG002 -- always created by (and owned by) the actor
     ) -> models.Project:
         """
         The project named `name` the actor can write to, creating one if there's none.
@@ -442,7 +450,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self,
         project_id: models.ProjectId,
         name: str = "default",
-        created_by: int | None = None,
+        created_by: models.UserId | None = None,
         source: models.ExperimentSource | None = None,
     ) -> models.Experiment:
         self._require(project_id, ProjectRole.EDITOR)
@@ -839,12 +847,14 @@ class AuthorizingDataStore(models.DataStore[[]]):
         )
         return view if self._can(owner, ProjectRole.VIEWER) else None
 
-    def list_views(self, experiment_id: models.ExperimentId, viewer_id: int) -> list[models.ViewSummary]:
+    def list_views(
+        self, experiment_id: models.ExperimentId, viewer_id: models.UserId
+    ) -> list[models.ViewSummary]:
         self._require_self_or(viewer_id, Scope.ALL)
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.list_views(experiment_id, viewer_id)
 
-    def delete_view(self, view_id: models.ViewId, owner_id: int) -> None:
+    def delete_view(self, view_id: models.ViewId, owner_id: models.UserId) -> None:
         self._require_self_or(owner_id, Scope.ALL)
         self._inner.delete_view(view_id, owner_id)
 
@@ -860,7 +870,9 @@ class AuthorizingDataStore(models.DataStore[[]]):
             _forbid("there is no such comparison, or it is not yours to see")
         return page
 
-    def _may_change_runs(self, owner_id: int, project_id: models.ProjectId | None, *, shared: bool) -> bool:
+    def _may_change_runs(
+        self, owner_id: models.UserId, project_id: models.ProjectId | None, *, shared: bool
+    ) -> bool:
         """The one rule of who changes a comparison's runs: its owner, or an editor of the project if it is shared."""
         return owner_id == self._actor.id or (shared and self._can(project_id, ProjectRole.EDITOR))
 
@@ -888,7 +900,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         return self._inner.comparison_runs(page_id)
 
     def add_comparison_runs(
-        self, page_id: models.ViewId, run_ids: frozenset[models.RunId], *, added_by: int
+        self, page_id: models.ViewId, run_ids: frozenset[models.RunId], *, added_by: models.UserId
     ) -> int:
         if added_by != self._actor.id:
             _forbid("a run can only be added to a comparison as yourself")
@@ -900,7 +912,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._inner.remove_comparison_runs(page_id, run_ids)
 
     def list_comparisons(
-        self, project_id: models.ProjectId, viewer_id: int
+        self, project_id: models.ProjectId, viewer_id: models.UserId
     ) -> list[models.ComparisonSummary]:
         self._require_self_or(viewer_id, Scope.ALL)
         self._require(project_id, ProjectRole.VIEWER)
@@ -909,7 +921,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
     def search_comparisons(  # noqa: PLR0913 -- one keyword per filter of a comparison list, and its page
         self,
         project_id: models.ProjectId,
-        viewer_id: int,
+        viewer_id: models.UserId,
         *,
         name_contains: str = "",
         which: models.ComparisonFilter = models.ComparisonFilter.VISIBLE,
@@ -928,7 +940,12 @@ class AuthorizingDataStore(models.DataStore[[]]):
         )
 
     def search_comparisons_in(
-        self, project_ids: Collection[models.ProjectId], viewer_id: int, *, name_contains: str, limit: int
+        self,
+        project_ids: Collection[models.ProjectId],
+        viewer_id: models.UserId,
+        *,
+        name_contains: str,
+        limit: int,
     ) -> list[models.ComparisonSummary]:
         """As `search_comparisons`, of only the projects asked for that the viewer sees."""
         self._require_self_or(viewer_id, Scope.ALL)
@@ -963,7 +980,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         self._require(self._experiment_project(experiment_id), ProjectRole.VIEWER)
         return self._inner.list_comments(experiment_id)
 
-    def delete_comment(self, comment_id: int, author_id: int) -> None:
+    def delete_comment(self, comment_id: int, author_id: models.UserId) -> None:
         self._require_self_or(author_id, Scope.ALL)
         self._inner.delete_comment(comment_id, author_id)
 
@@ -974,7 +991,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
 
     def pin_runs(
         self,
-        pinned_by: int,
+        pinned_by: models.UserId,
         run_ids: frozenset[models.RunId],
         color: models.PinColor = models.PinColor.PLAIN,
     ) -> None:
@@ -989,7 +1006,9 @@ class AuthorizingDataStore(models.DataStore[[]]):
             self._require(project_id, ProjectRole.VIEWER)
         self._inner.pin_runs(pinned_by, run_ids, color)
 
-    def unpin_runs(self, pinned_by: int, run_ids: frozenset[models.RunId], color: models.PinColor) -> None:
+    def unpin_runs(
+        self, pinned_by: models.UserId, run_ids: frozenset[models.RunId], color: models.PinColor
+    ) -> None:
         self._require_self_or(pinned_by, Scope.ALL)
         self._inner.unpin_runs(pinned_by, run_ids, color)
 
@@ -1021,7 +1040,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         project_id: models.ProjectId,
         *,
         colors: frozenset[models.PinColor] | None = None,
-        pinned_by: frozenset[int] | None = None,
+        pinned_by: frozenset[models.UserId] | None = None,
         experiment_id: models.ExperimentId | None = None,
         name_contains: str = "",
         limit: int,
@@ -1045,7 +1064,7 @@ class AuthorizingDataStore(models.DataStore[[]]):
         project_id: models.ProjectId,
         *,
         colors: frozenset[models.PinColor] | None = None,
-        pinned_by: frozenset[int] | None = None,
+        pinned_by: frozenset[models.UserId] | None = None,
         experiment_id: models.ExperimentId | None = None,
         name_contains: str = "",
         limit: int = 25,

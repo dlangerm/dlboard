@@ -7,7 +7,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from dlboard._compat import StrEnum
 from dlboard.models._experiment import Experiment
-from dlboard.models._ids import ExperimentId, RunId
+from dlboard.models._ids import ExperimentId, RunId, UserId
 from dlboard.models._run import Run
 
 
@@ -40,7 +40,7 @@ class NewRunPin(BaseModel, frozen=True, extra="forbid"):
     experiment_id: ExperimentId
     """The run's experiment, which never changes for a run: what finds a project's pins without reading its runs."""
 
-    pinned_by: int
+    pinned_by: UserId
     """The user who pinned it. One user can pin a run once in each colour."""
 
     color: PinColor = PinColor.PLAIN
@@ -64,7 +64,7 @@ class NamedPin(BaseModel, frozen=True, extra="forbid"):
 class Pinner(BaseModel, frozen=True, extra="forbid"):
     """Someone who has pinned a run of a project."""
 
-    user_id: int
+    user_id: UserId
     username: str
 
 

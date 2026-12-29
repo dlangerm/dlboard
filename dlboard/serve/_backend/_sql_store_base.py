@@ -1196,7 +1196,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             return user
         return self.update_user(user.model_copy(update={"email": principal.email, "groups": groups}))
 
-    def get_user(self, user_id: int) -> models.User | None:
+    def get_user(self, user_id: models.UserId) -> models.User | None:
         """A user by id."""
         users = self._tables[models.User]
         return next(iter(self._fetch(models.User, sa.select(users).where(users.c.id == user_id))), None)
@@ -1224,7 +1224,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return updated
 
     def list_project_grants(
-        self, project_ids: Collection[models.ProjectId], *, user_ids: Collection[int] | None = None
+        self, project_ids: Collection[models.ProjectId], *, user_ids: Collection[models.UserId] | None = None
     ) -> list[models.ProjectGrant]:
         """Every grant on any of `project_ids` (only those naming one of `user_ids`, if given)."""
         grants = self._tables[models.ProjectGrant]
@@ -1314,7 +1314,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             sql.construct(models.User, row, prefix="user_"),
         )
 
-    def list_api_tokens(self, user_id: int) -> list[models.ApiToken]:
+    def list_api_tokens(self, user_id: models.UserId) -> list[models.ApiToken]:
         """`user_id`'s full API tokens, newest first, including revoked ones: not the run tokens a job carries."""
         tokens = self._tables[models.ApiToken]
         return self._fetch(
@@ -1324,7 +1324,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             .order_by(tokens.c.id.desc()),
         )
 
-    def revoke_api_token(self, api_token_id: int, user_id: int) -> None:
+    def revoke_api_token(self, api_token_id: int, user_id: models.UserId) -> None:
         """Revoke one of `user_id`'s API tokens; anyone else's is left alone."""
         tokens = self._tables[models.ApiToken]
         self._execute(
@@ -1342,7 +1342,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             .values(last_used_at=pendulum.now(pendulum.UTC))
         )
 
-    def get_password_credential(self, user_id: int) -> models.PasswordCredential | None:
+    def get_password_credential(self, user_id: models.UserId) -> models.PasswordCredential | None:
         """`user_id`'s password hash, if they have one."""
         creds = self._tables[models.PasswordCredential]
         return next(
@@ -1380,7 +1380,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             ]
         )
 
-    def delete_refresh_credential(self, user_id: int) -> None:
+    def delete_refresh_credential(self, user_id: models.UserId) -> None:
         """Forget a user's refresh token, if they have one."""
         creds = self._tables[models.RefreshCredential]
         self._execute(sa.delete(creds).where(creds.c.user_id == user_id))
@@ -1400,13 +1400,17 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             )
         )
 
-    def create_project(self, project: models.NewProject, *, owner_id: int | None = None) -> models.Project:
+    def create_project(
+        self, project: models.NewProject, *, owner_id: models.UserId | None = None
+    ) -> models.Project:
         """Create a new project, and its `OWNER` grant to `owner_id` (if given) in the same transaction."""
         _log.debug("Creating project with name %s", project.name)
         with self._begin() as conn:
             return self._create_project_on(conn, project, owner_id)
 
-    def get_or_create_owned_project(self, project: models.NewProject, owner_id: int) -> models.Project:
+    def get_or_create_owned_project(
+        self, project: models.NewProject, owner_id: models.UserId
+    ) -> models.Project:
         """
         The live project named `project.name` that `owner_id` created, else `project`, created now and owned by them.
 
@@ -1436,7 +1440,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             )
 
     def _create_project_on(
-        self, conn: sa.Connection, project: models.NewProject, owner_id: int | None
+        self, conn: sa.Connection, project: models.NewProject, owner_id: models.UserId | None
     ) -> models.Project:
         created = sql.construct(
             models.Project, conn.execute(sql.insert(self._tables[models.Project], project)).mappings().one()
@@ -1449,7 +1453,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return created
 
     def get_or_create_project(
-        self, name: str, description: str = "", created_by: int | None = None
+        self, name: str, description: str = "", created_by: models.UserId | None = None
     ) -> models.Project:
         """Get the project named `name`, creating it (with `description`) if it doesn't exist yet."""
         projects = self._tables[models.Project]
@@ -1491,7 +1495,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         self,
         project_id: models.ProjectId,
         name: str = "default",
-        created_by: int | None = None,
+        created_by: models.UserId | None = None,
         source: models.ExperimentSource | None = None,
     ) -> models.Experiment:
         """
@@ -3100,7 +3104,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
 
     def add_comparison_runs(
-        self, page_id: models.ViewId, run_ids: frozenset[models.RunId], *, added_by: int
+        self, page_id: models.ViewId, run_ids: frozenset[models.RunId], *, added_by: models.UserId
     ) -> int:
         """Add the runs of `run_ids` that belong to the comparison's project and are still there; how many were new."""
         pages = self._tables[models.Page]
@@ -3127,7 +3131,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         project_id: models.ProjectId,
         run_ids: frozenset[models.RunId],
         *,
-        added_by: int,
+        added_by: models.UserId,
     ) -> int:
         """`add_comparison_runs` on `conn`, so that `create_comparison` can add a comparison's first members in its transaction."""
         members, runs, experiments = (
@@ -3182,7 +3186,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     def _comparison_summaries(
         self,
         where: list[sa.ColumnElement[bool]],
-        viewer_id: int,
+        viewer_id: models.UserId,
         *,
         limit: int | None = None,
         offset: int = 0,
@@ -3237,7 +3241,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         ]
 
     def list_comparisons(
-        self, project_id: models.ProjectId, viewer_id: int
+        self, project_id: models.ProjectId, viewer_id: models.UserId
     ) -> list[models.ComparisonSummary]:
         """`viewer_id`'s own comparisons of a project, then anyone's shared ones, by name."""
         return self._comparison_summaries(self._visible_comparisons(project_id, viewer_id), viewer_id)
@@ -3245,7 +3249,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
     def search_comparisons(  # noqa: PLR0913 -- one keyword per filter of a comparison list, and its page
         self,
         project_id: models.ProjectId,
-        viewer_id: int,
+        viewer_id: models.UserId,
         *,
         name_contains: str = "",
         which: models.ComparisonFilter = models.ComparisonFilter.VISIBLE,
@@ -3280,7 +3284,12 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
 
     def search_comparisons_in(
-        self, project_ids: Collection[models.ProjectId], viewer_id: int, *, name_contains: str, limit: int
+        self,
+        project_ids: Collection[models.ProjectId],
+        viewer_id: models.UserId,
+        *,
+        name_contains: str,
+        limit: int,
     ) -> list[models.ComparisonSummary]:
         """The first `limit` comparisons `viewer_id` may see of any of `project_ids` whose name or id matches."""
         if not project_ids:
@@ -3294,19 +3303,21 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return self._comparison_summaries(matching, viewer_id, limit=limit)
 
     def _visible_comparisons(
-        self, project_id: models.ProjectId, viewer_id: int
+        self, project_id: models.ProjectId, viewer_id: models.UserId
     ) -> list[sa.ColumnElement[bool]]:
         """What keeps a project's comparisons `viewer_id` may see: their own, and anyone's shared ones."""
         return [self._tables[models.Page].c.project_id == project_id, *self._seen_by(viewer_id)]
 
-    def _seen_by(self, viewer_id: int) -> list[sa.ColumnElement[bool]]:
+    def _seen_by(self, viewer_id: models.UserId) -> list[sa.ColumnElement[bool]]:
         """What keeps the comparisons `viewer_id` may see of a project they see: their own, and anyone's shared ones."""
         pages = self._tables[models.Page]
         return [sa.or_(pages.c.owner_id == viewer_id, pages.c.shared.is_(True))]
 
     def comparison_summary(self, page_id: models.ViewId) -> models.ComparisonSummary | None:
         """One comparison as `list_comparisons` lists it, or `None` if there is no such comparison."""
-        found = self._comparison_summaries([self._tables[models.Page].c.id == page_id], viewer_id=0)
+        found = self._comparison_summaries(
+            [self._tables[models.Page].c.id == page_id], viewer_id=models.UserId(0)
+        )
         return next(iter(found), None)
 
     def can_change_comparison_runs(self, page_id: models.ViewId) -> bool:
@@ -3330,7 +3341,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         return next(iter(rows), None)
 
-    def list_views(self, experiment_id: models.ExperimentId, viewer_id: int) -> list[models.ViewSummary]:
+    def list_views(
+        self, experiment_id: models.ExperimentId, viewer_id: models.UserId
+    ) -> list[models.ViewSummary]:
         """`viewer_id`'s own views of an experiment's page, plus anyone else's shared ones, by name."""
         pages = self._tables[models.Page]
         rows = self._execute(
@@ -3343,7 +3356,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         return [models.ViewSummary(id=view_id, name=name) for view_id, name in rows]
 
-    def delete_view(self, view_id: models.ViewId, owner_id: int) -> None:
+    def delete_view(self, view_id: models.ViewId, owner_id: models.UserId) -> None:
         """Delete one of `owner_id`'s views; anyone else's (or the shared page) is left alone."""
         pages = self._tables[models.Page]
         self._execute(sa.delete(pages).where(pages.c.id == view_id, pages.c.owner_id == owner_id))
@@ -3363,7 +3376,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
             sa.select(comments).where(comments.c.experiment_id == experiment_id).order_by(comments.c.id),
         )
 
-    def delete_comment(self, comment_id: int, author_id: int) -> None:
+    def delete_comment(self, comment_id: int, author_id: models.UserId) -> None:
         """Delete one of `author_id`'s own notes; anyone else's is left alone."""
         comments = self._tables[models.Comment]
         rows = self._execute(
@@ -3376,7 +3389,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def pin_runs(
         self,
-        pinned_by: int,
+        pinned_by: models.UserId,
         run_ids: frozenset[models.RunId],
         color: models.PinColor = models.PinColor.PLAIN,
     ) -> None:
@@ -3404,7 +3417,9 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         )
         self._touch(set(experiments.values()), _Touch.VIEW)
 
-    def unpin_runs(self, pinned_by: int, run_ids: frozenset[models.RunId], color: models.PinColor) -> None:
+    def unpin_runs(
+        self, pinned_by: models.UserId, run_ids: frozenset[models.RunId], color: models.PinColor
+    ) -> None:
         """Remove `pinned_by`'s pin of `color` from each of `run_ids`; anyone else's, and other colours', are left alone."""
         pins = self._tables[models.RunPin]
         self._transaction(
@@ -3481,7 +3496,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         self,
         project_id: models.ProjectId,
         colors: frozenset[models.PinColor] | None,
-        pinned_by: frozenset[int] | None,
+        pinned_by: frozenset[models.UserId] | None,
         experiment_id: models.ExperimentId | None,
         name_contains: str,
     ) -> tuple[sa.Join, list[sa.ColumnElement[bool]]]:
@@ -3516,7 +3531,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         self,
         project_id: models.ProjectId,
         colors: frozenset[models.PinColor] | None,
-        pinned_by: frozenset[int] | None,
+        pinned_by: frozenset[models.UserId] | None,
         experiment_id: models.ExperimentId | None,
         name_contains: str,
         limit: int,
@@ -3547,7 +3562,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         project_id: models.ProjectId,
         *,
         colors: frozenset[models.PinColor] | None = None,
-        pinned_by: frozenset[int] | None = None,
+        pinned_by: frozenset[models.UserId] | None = None,
         experiment_id: models.ExperimentId | None = None,
         name_contains: str = "",
         limit: int = 25,
@@ -3609,7 +3624,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         project_id: models.ProjectId,
         *,
         colors: frozenset[models.PinColor] | None = None,
-        pinned_by: frozenset[int] | None = None,
+        pinned_by: frozenset[models.UserId] | None = None,
         experiment_id: models.ExperimentId | None = None,
         name_contains: str = "",
         limit: int,
@@ -3878,7 +3893,11 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         return len(self._execute(sa.delete(settings).where(settings.c.key == key).returning(settings.c.id)))
 
     def get_users(
-        self, user_ids: Collection[int] | None = None, *, name_contains: str = "", limit: int | None = None
+        self,
+        user_ids: Collection[models.UserId] | None = None,
+        *,
+        name_contains: str = "",
+        limit: int | None = None,
     ) -> list[models.User]:
         """Users, by username: only `user_ids` (every person, for `None`), only a name with `name_contains` in it, the first `limit`."""
         users = self._tables[models.User]
@@ -4304,7 +4323,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
 
     def _audit_log_insert(
         self,
-        actor_id: int,
+        actor_id: models.UserId,
         action: models.AuditAction,
         entity_type: models.EntityType,
         details_by_entity: Mapping[int, dict[str, int]],
@@ -4390,7 +4409,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
         root: sa.Table,
         entity_id: int,
         cascade: list[tuple[sa.Table, sa.ColumnElement[bool]]],
-        actor_id: int,
+        actor_id: models.UserId,
         pace: models.Pace,
     ) -> None:
         """
@@ -4423,7 +4442,7 @@ class SQLStoreBase[T](SQLTaskStore, ABC, models.DataStore[T]):
                 with pace():
                     drained = self._delete_chunk(table, chunk, actor_id)
 
-    def _delete_chunk(self, table: sa.Table, where: sa.ColumnElement[bool], actor_id: int) -> bool:
+    def _delete_chunk(self, table: sa.Table, where: sa.ColumnElement[bool], actor_id: models.UserId) -> bool:
         """Delete up to a chunk of `table`'s rows matching `where` (and queue their blobs', for artifacts): whether any."""
         is_artifact = table is self._tables[models.Artifact]
         chosen = (

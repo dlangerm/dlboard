@@ -158,7 +158,7 @@ def test_a_comparison_that_is_gone_is_an_error_not_another_page(
 ) -> None:
     project_id, _ = _project_and_runs(store, experiment_id)
     comparison = _comparison(store, project_id, "alice", set())
-    store.delete_view(comparison.id, comparison.owner_id or 0)
+    store.delete_view(comparison.id, comparison.owner_id or models.UserId(0))
 
     with pytest.raises(LookupError, match="is gone"):
         repo.load_page(store, repo.ComparisonRef(comparison.id))

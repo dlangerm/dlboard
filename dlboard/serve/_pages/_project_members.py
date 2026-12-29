@@ -73,14 +73,14 @@ _EVERYONE_OPTIONS: Final = [
 ]
 
 
-def _grantee_label(grant: ProjectGrant, users: dict[int, User]) -> str:
+def _grantee_label(grant: ProjectGrant, users: dict[models.UserId, User]) -> str:
     if grant.group is not None:
         return f"{GROUP_PREFIX}{grant.group}"
     user = users.get(grant.user_id) if grant.user_id is not None else None
     return user.username if user else f"User #{grant.user_id}"
 
 
-def _member_row(grant: ProjectGrant, users: dict[int, User], *, can_manage: bool) -> Component:
+def _member_row(grant: ProjectGrant, users: dict[models.UserId, User], *, can_manage: bool) -> Component:
     return dmc.TableTr(
         [
             dmc.TableTd(_grantee_label(grant, users)),

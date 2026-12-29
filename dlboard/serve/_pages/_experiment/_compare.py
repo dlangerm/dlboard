@@ -222,7 +222,7 @@ def _add_here(run_ids: Collection[models.RunId], comparison_id: models.ViewId) -
 
 
 def _own_comparison_of(
-    store: DataStore[...], project_id: models.ProjectId, me: int, run_ids: frozenset[models.RunId]
+    store: DataStore[...], project_id: models.ProjectId, me: models.UserId, run_ids: frozenset[models.RunId]
 ) -> int | None:
     """The id of a comparison of the viewer's in the project with exactly `run_ids` as its runs, if there is one."""
     for summary in store.list_comparisons(project_id, me):

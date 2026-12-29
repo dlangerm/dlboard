@@ -8,7 +8,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from dlboard.conftest import NO_UPDATE
-from dlboard.models import PinColor
+from dlboard.models import PinColor, UserId
 from dlboard.serve._pages._pins import _pinned_runs as pinned_runs
 from dlboard.serve._pages._pins._pinned_runs import PinFilter
 
@@ -22,7 +22,7 @@ class _Filter(NamedTuple):
     """What the list's inputs send the callback: each may be missing (`None`), as one not on the page yet is."""
 
     colors: list[PinColor] | None
-    pinned_by: list[int] | None
+    pinned_by: list[UserId] | None
     experiment: int | None
     q: str | None
     page: int | None

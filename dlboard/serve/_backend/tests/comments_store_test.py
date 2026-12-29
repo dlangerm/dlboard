@@ -91,12 +91,12 @@ def test_get_users_is_narrowed_by_id_by_name_whatever_its_case_and_by_limit(stor
     }
 
     def names(
-        user_ids: set[int] | None = None, *, name_contains: str = "", limit: int | None = None
+        user_ids: set[models.UserId] | None = None, *, name_contains: str = "", limit: int | None = None
     ) -> list[str]:
         return [u.username for u in store.get_users(user_ids, name_contains=name_contains, limit=limit)]
 
     # Only who exists, whoever it is asked for; no one asked for is no one, not everyone.
-    assert names({ids["bob"], ids["carol"], 999}) == ["bob", "carol"]
+    assert names({ids["bob"], ids["carol"], models.UserId(999)}) == ["bob", "carol"]
     assert names(set()) == []
     assert names(name_contains="AR") == ["carol"]
     assert names({ids["alice"], ids["bob"]}, name_contains="b") == ["bob"]

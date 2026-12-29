@@ -5,7 +5,7 @@ from __future__ import annotations
 import pendulum
 import pytest
 
-from dlboard.models import NamedPin, PinColor, RunPin
+from dlboard.models import NamedPin, PinColor, RunPin, UserId
 from dlboard.serve._pages._pins._pin_menus import pin_menu
 from dlboard.serve._pages._pins._pin_view import pin_cells, pin_css_color, pin_glyph
 from dlboard.serve._pages._run_list import RunListSurface
@@ -27,7 +27,7 @@ def test_a_run_pinned_in_a_colour_by_several_people_has_one_cell_in_that_colour_
         _pin(3, PinColor.RED, 2, "bob"),
     ]
 
-    cells = pin_cells(pins, me=1)
+    cells = pin_cells(pins, me=UserId(1))
 
     assert [(cell.color, cell.who, cell.mine) for cell in cells] == [
         (PinColor.RED, ["alice", "bob"], True),
