@@ -14,7 +14,7 @@ from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
 from dlboard.serve._pages._run_list import RunListSurface
 from dlboard.serve._pages._run_list._ids import bar_id
-from dlboard.tests.browser_test import _log_runs, open_new_experiment
+from dlboard.tests.browser_test import _log_runs, new_experiment
 
 if TYPE_CHECKING:
     from playwright.sync_api import Locator, Page
@@ -30,11 +30,11 @@ def _experiment_of_runs(
     page: Page, live_server_url: str, name: str, count: int
 ) -> tuple[models.ExperimentId, Locator]:
     """An experiment of `count` runs, and the rows of its run table."""
-    experiment_id = open_new_experiment(page, live_server_url, name)
+    experiment_id = new_experiment(live_server_url, name).id
     _log_runs(
         BasicDlboardAPI(live_server_url), experiment_id, count, names=[f"run-{i}" for i in range(count)]
     )
-    page.reload()
+    page.goto(f"{live_server_url}/experiment/{experiment_id}")
     rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")
     # A long list draws only the rows in view: its size is what the grid says it has, and a header.
     expect(_grid(page)).to_have_attribute("aria-rowcount", str(count + 1))
@@ -159,12 +159,12 @@ def _project_with_pinned_runs(
     page: Page, live_server_url: str, name: str
 ) -> tuple[int, dict[str, models.Run]]:
     """A project of two experiments with two pinned runs, `alpha` in four pins and `gamma` in one: its id, and the runs."""
-    experiment_id = open_new_experiment(page, live_server_url, name)
+    experiment = new_experiment(live_server_url, name)
+    project_id = experiment.project_id
     store = get_system_data_store()
-    project_id = store.get_experiment(experiment_id).project_id  # pyrefly: ignore [missing-attribute]
     other = store.create_experiment(models.NewExperiment(project_id=project_id, name="the other one"))
     runs = {
-        "alpha": store.create_run(models.NewRun(experiment_id=experiment_id, name="alpha")),
+        "alpha": store.create_run(models.NewRun(experiment_id=experiment.id, name="alpha")),
         "gamma": store.create_run(models.NewRun(experiment_id=other.id, name="gamma")),
     }
     alice, bob = (store.get_or_create_user(models.Principal.unverified(n)).id for n in ("alice", "bob"))

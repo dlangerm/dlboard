@@ -15,12 +15,7 @@ from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
-from dlboard.tests.browser_test import (
-    _CURVES,
-    _auto_generate_charts,
-    _log_runs,
-    open_new_experiment,
-)
+from dlboard.tests.browser_test import _CURVES, _log_runs, new_experiment, open_with_charts
 from dlboard.tests.comparison_browser_test import _a_shared_comparison_of_two_experiments
 
 if TYPE_CHECKING:
@@ -38,10 +33,9 @@ def _rows(page: Page) -> Locator:
 
 def _an_experiment_with_runs(page: Page, live_server_url: str, name: str, count: int) -> models.ExperimentId:
     """The experiment the page is on after creating it, with `count` runs and its charts drawn: its id."""
-    experiment_id = open_new_experiment(page, live_server_url, name)
+    experiment_id = new_experiment(live_server_url, name).id
     _log_runs(BasicDlboardAPI(live_server_url), experiment_id, count)
-    page.reload()
-    _auto_generate_charts(page)
+    open_with_charts(page, live_server_url, experiment_id)
     return experiment_id
 
 
