@@ -194,7 +194,7 @@ docker pull ghcr.io/dlangerm/dlboard:stable
 
 Because `beta` and `latest` track unreleased code, a database migration they carry has not had a release's worth of use; see [compatibility.md](compatibility.md) before pointing one at data you care about.
 
-`.github/workflows/ci.yml` pushes `latest`/`beta`/`sha-*` once its `test`, `test-browser` and `test-screenshots` jobs pass on `main` (a PR only gets the build-only `docker-build` check).
+`.github/workflows/ci.yml` pushes `latest`/`beta`/`sha-*` once its `test` (every unit and browser test), `coverage` and `test-screenshots` jobs pass on `main` (a PR only gets the build-only `docker-build` check).
 Only the commit that is the head of `main` at that moment is published, so `latest` never moves backwards, and `.github/workflows/image-freshness.yml` opens an issue when it has not caught up with the head after two hours.
 Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which publishes `dlboard-client`/`dlboard` to PyPI and then the release tags above.
 

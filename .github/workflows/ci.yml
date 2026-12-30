@@ -7,7 +7,7 @@ on:
   pull_request:
 
 # Read-only for every job unless a job asks for more itself (`publish-image` does, for ghcr.io; the suites do, to file
-# flaky tests; `halt-on-failure` does, to cancel the run).
+# flaky tests; `halt-on-failure` does, to cancel the run; `coverage` does, for its badge).
 permissions:
   contents: read
 
@@ -50,26 +50,42 @@ jobs:
       - run: uv run prek run --all-files --skip no-commit-to-branch
       - run: uv run pyrefly check
 
-  # The suite is three jobs that run side by side (the run takes as long as the slowest, not the sum), each
-  # with its own flaky-test recheck: `recheck-failures` reads the pytest cache of the job it runs in.
-  test:
+  # The suite's jobs run side by side, so the run takes as long as the slowest, not the sum. The longest of them are
+  # split into shards by the time each test took when last recorded (`--shard`, `dlboard/conftest.py`). Each job has its
+  # own flaky-test recheck: `recheck-failures` reads the pytest cache of the job it runs in.
+  # Coverage makes the tests half as slow again, so only a push to main measures it (`coverage` adds its shards up).
+  test-unit:
     needs: [check_doc_only, typecheck-precommit]
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2, 3]
     # Reruns the tests this job's suite failed, and files an issue for each flaky one.
     permissions:
       contents: read
       issues: write
     if: needs.check_doc_only.outputs.skip-tests != 'true'
+    env:
+      COVERAGE_FILE: .coverage.${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: |
-          uv run pytest -m "not browser and not postgres and not s3" --cov --maxfail=3
+      # `=`, not a space: pytest reads `1/3` as a path before `dlboard/conftest.py`, which adds `--shard`, has loaded.
+      - run: >
+          uv run pytest -m "not browser and not postgres and not s3" --maxfail=3
+          --shard=${{ matrix.shard }}/3
+          ${{ github.event_name == 'push' && '--cov --cov-report=' || '' }}
       - if: failure()
         uses: ./.github/actions/recheck-failures
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.shard }}
+          path: .coverage.${{ matrix.shard }}
+          include-hidden-files: true
+          if-no-files-found: error
 
-  # The browser tests are the suite's longest part, so they run as shards side by side, split by the time each test
-  # took when last recorded (`--shard`, `dlboard/conftest.py`): the run waits on the slowest shard, not all of them.
   test-browser:
     needs: [check_doc_only, typecheck-precommit]
     runs-on: ubuntu-latest
@@ -86,10 +102,52 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
       - run: uv run playwright install --with-deps chromium
-      # `=`, not a space: pytest reads `1/3` as a path before `dlboard/conftest.py`, which adds `--shard`, has loaded.
       - run: uv run pytest -m browser -x --shard=${{ matrix.shard }}/3
       - if: failure()
         uses: ./.github/actions/recheck-failures
+
+  # What merging requires, under the one name main's ruleset knows: every shard passed. It runs even when one failed, as a
+  # skipped check counts as a passed one.
+  test:
+    needs: [check_doc_only, test-unit, test-browser]
+    if: ${{ !cancelled() && needs.check_doc_only.outputs.skip-tests != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - if: >-
+          needs.test-unit.result != 'success'
+          || needs.test-browser.result != 'success'
+        run: exit 1
+
+  # How much of the app the unit tests cover on main, all shards together. It fails below `MINIMUM`, and is the README's
+  # badge, which shields.io draws from the one file on the `badges` branch: written first, so it shows a drop too.
+  coverage:
+    needs: [test-unit]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      MINIMUM: 85
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+      - run: uv run coverage combine
+      - run: |
+          jq -n --argjson total "$(uv run coverage report --format=total)" --argjson minimum "$MINIMUM" '{
+            schemaVersion: 1,
+            label: "coverage",
+            message: "\($total)%",
+            color: (if $total < $minimum then "red" else "brightgreen" end)
+          }' > coverage.json
+          tree=$(printf '100644 blob %s\tcoverage.json\n' "$(git hash-object -w coverage.json)" | git mktree)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git push --force origin "$(git commit-tree "$tree" -m "Coverage of $GITHUB_SHA"):refs/heads/badges"
+      - run: uv run coverage report --fail-under="$MINIMUM"
 
   # The docs images, re-rendered and compared with `docs/images`. Its own job: the render needs a browser
   # and a whole-database process of its own (see `dlboard/conftest.py`), so it shares nothing with the rest.
@@ -118,10 +176,14 @@ jobs:
   # The store suite, soft-delete/purge, and the client -> REST -> store end-to-end test, against a
   # real Postgres: testcontainers starts one in Docker (preinstalled on GitHub's Ubuntu runners), the
   # same way `uv run pytest -m postgres` does locally.
-  test-postgres:
+  test-postgres-shards:
     if: needs.check_doc_only.outputs.skip-tests != 'true'
     needs: [check_doc_only, typecheck-precommit]
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2]
     # Reruns the tests this job's suite failed, and files an issue for each flaky one.
     permissions:
       contents: read
@@ -129,9 +191,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
-      - run: uv run pytest -m postgres -x
+      - run: uv run pytest -m postgres -x --shard=${{ matrix.shard }}/2
       - if: failure()
         uses: ./.github/actions/recheck-failures
+
+  # Its shards under the name main's ruleset requires, as `test` is of its own.
+  test-postgres:
+    needs: [check_doc_only, test-postgres-shards]
+    if: ${{ !cancelled() && needs.check_doc_only.outputs.skip-tests != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - if: needs.test-postgres-shards.result != 'success'
+        run: exit 1
 
   # The S3 artifact store, against a real S3-protocol endpoint (LocalStack, in Docker) -- the same
   # way `uv run pytest -m s3` does locally. See `dlboard/conftest.py`'s `s3_test_server`.
@@ -280,7 +351,7 @@ jobs:
   # Publishes the image once a change has landed on main and the test suite passed on it. `stable` and
   # the version tags belong to release.yml. PRs only get `docker-build` above.
   publish-image:
-    needs: [test, test-browser, test-screenshots]
+    needs: [test, coverage, test-screenshots]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

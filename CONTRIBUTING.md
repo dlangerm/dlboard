@@ -63,6 +63,8 @@ CI files "CI failed on main at `<sha>`" when its run fails on a push, and `image
    If they pass, link the run and close the issue; if not, it is real.
 3. **Fix forward or revert.**
    Don't leave the head red while investigating.
+   If it is `coverage` that failed, the unit tests ran less than 85% of the app: add the missing ones.
+   It is measured on `main` alone, as it slows the tests down, so a PR does not show it.
 4. **Confirm `latest` is the head's image:** `docker buildx imagetools inspect` of `ghcr.io/dlangerm/dlboard:latest` and of `:sha-$(git rev-parse --short=7 origin/main)` print the same `Digest`.
    If not, `gh run rerun` the head's `push` run; only the head publishes, so an old run can't move `latest` backwards.
 

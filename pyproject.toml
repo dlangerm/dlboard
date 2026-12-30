@@ -60,6 +60,8 @@ skip_covered = false
 
 [tool.coverage.run]
 branch = true
+# The app's code alone: most of a browser test never runs in the job that measures this, so each new one would lower it.
+omit = ["*/tests/*", "*/_tests/*", "*/conftest.py"]
 source = ["dlboard"]
 
 [tool.pyrefly]
