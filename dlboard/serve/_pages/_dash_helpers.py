@@ -33,7 +33,7 @@ def tooltipped_action_icon(  # noqa: PLR0913
     color: str = "gray",
     size: str = "sm",
     disabled: bool = False,
-    **extra: Any,  # noqa: ANN401
+    data: Mapping[str, str] | None = None,
 ) -> Component:
     """
     A hover-tooltipped `ActionIcon`.
@@ -41,6 +41,7 @@ def tooltipped_action_icon(  # noqa: PLR0913
     The shared fixture for every icon-only edit/delete/suggest control across the app, so each one
     doesn't need to remember to wrap itself in a hint -- an icon with no visible label is
     otherwise not self-explanatory. The hint text doubles as the button's accessible name.
+    `data` is its `data-*` attributes, which a script finds it by.
 
     Its hint is a `tooltip`, not a `dmc.Tooltip`: every chart's header carries four of these, and a Mantine Tooltip is a
     component dash-renderer re-checks against the whole layout on every update of the page (#866).
@@ -54,8 +55,7 @@ def tooltipped_action_icon(  # noqa: PLR0913
             size=size,
             color=color,
             disabled=disabled,
-            **{"aria-label": label},
-            **extra,
+            **cast("dict[str, Any]", {"aria-label": label, **(data or {})}),
         ),
         label=label,
     )
@@ -187,7 +187,7 @@ def require_triggered_id[M: BaseModel](shape: type[M]) -> M:
     return shape.model_validate(ctx.triggered_id)
 
 
-def copy_button(value: str, **extra: Any) -> dmc.CopyButton:  # noqa: ANN401
+def copy_button(value: str, *, class_name: str = "") -> dmc.CopyButton:
     """A button that copies `value`, and says so."""
     return dmc.CopyButton(
         value=value,
@@ -197,7 +197,7 @@ def copy_button(value: str, **extra: Any) -> dmc.CopyButton:  # noqa: ANN401
         copiedColor="green",
         variant="subtle",
         size="compact-xs",
-        **extra,
+        className=class_name,
     )
 
 

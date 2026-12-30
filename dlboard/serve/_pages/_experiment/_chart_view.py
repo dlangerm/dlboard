@@ -303,7 +303,7 @@ def render_chart_item(
                 component_id=COPY_CHART_LINK_BUTTON.of(panel.name, index),
                 label="Copy a link to this chart",
                 size="xs",
-                **cast("dict[str, Any]", {"data-dl-copy-chart-link": chart.id}),
+                data={"data-dl-copy-chart-link": chart.id},
             ),
             tooltipped_action_icon(
                 Icon.DELETE,

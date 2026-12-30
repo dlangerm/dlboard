@@ -658,7 +658,7 @@ def _register_export_import(app: Dash) -> None:
         return True, html.Div(
             [
                 dmc.Code(exported, block=True, className="dl-snippet", mah=420, style={"overflow": "auto"}),
-                _dash_helpers.copy_button(exported, className="dl-snippet-copy"),
+                _dash_helpers.copy_button(exported, class_name="dl-snippet-copy"),
             ],
             style={"position": "relative"},
         )

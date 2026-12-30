@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, TypedDict, Unpack
 
 import dash_ag_grid as dag
 
@@ -72,9 +72,25 @@ SCORE_FORMATTER: Final = {"function": "dlboardScore(params)"}
 """How a file's score is shown: four significant digits."""
 
 
-def column_def(name: str, dtype: ColumnDType, **extra: Any) -> dict[str, Any]:  # noqa: ANN401
+class ColumnOptions(TypedDict, total=False):
+    """What a column can set of its own, by ag-grid's names for them."""
+
+    headerName: str
+    headerClass: str
+    cellRenderer: str
+    valueFormatter: dict[str, str]
+    tooltipField: str
+    floatingFilter: bool
+    pinned: Literal["left", "right"]
+    flex: int
+    width: int
+    minWidth: int
+    maxWidth: int
+
+
+def column_def(name: str, dtype: ColumnDType, **options: Unpack[ColumnOptions]) -> dict[str, Any]:
     """
-    Build one ag-grid `columnDefs` entry, `**extra` merged in last so callers can override any key.
+    Build one ag-grid `columnDefs` entry, `options` merged in last so callers can override what it sets.
 
     Its header says its whole name in a tooltip where the column is too narrow for it (`grid`'s `tooltipShowMode`).
     """
@@ -82,7 +98,7 @@ def column_def(name: str, dtype: ColumnDType, **extra: Any) -> dict[str, Any]:  
     if dtype == NUMERIC:
         base["filter"] = "agNumberColumnFilter"
         base["valueFormatter"] = NUMBER_FORMATTER
-    merged = {**base, **extra}
+    merged = {**base, **options}
     return {"headerTooltip": merged["headerName"], **merged}
 
 

@@ -146,7 +146,7 @@ def onboarding_card(*, title: str, snippet: str) -> dmc.Paper:
             dmc.Box(
                 [
                     dmc.Code(snippet, block=True, className="dl-snippet"),
-                    copy_button(snippet, className="dl-snippet-copy"),
+                    copy_button(snippet, class_name="dl-snippet-copy"),
                 ],
                 pos="relative",
                 mt="md",

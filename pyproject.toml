@@ -317,6 +317,16 @@ ignore_names = [
   "share_switch_style",
   "signatures",
   "suppress_navigation",
+  # `serve/_grid.py`'s `ColumnOptions`, a column's settings by ag-grid's names for them -- read by ag-grid, never by Python.
+  "headerName",
+  "headerClass",
+  "cellRenderer",
+  "valueFormatter",
+  "tooltipField",
+  "floatingFilter",
+  "flex",
+  "minWidth",
+  "maxWidth",
   # `plugins/charts/plotly_chart.py`'s `_Figures.keep_view` -- read by `plotly_chart.js`, never by Python.
   "keep_view",
   # `plugins/charts/image_series.py`'s `_ImageSeriesData` -- read by `image_series_grid.js` and `_picture_viewer.js`,

@@ -23,7 +23,7 @@ import typing
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, Self, cast
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, Self
 
 import dash_mantine_components as dmc
 from dash import Dash, Input, Output, State, ctx
@@ -579,7 +579,7 @@ def compare_components(
                             Icon.LINK,
                             component_id=COMPARE_COPY_LINK_ID,
                             label="Copy a link to this comparison",
-                            **cast("dict[str, Any]", {"data-dl-copy-page-link": "true"}),
+                            data={"data-dl-copy-page-link": "true"},
                         ),
                     ],
                     align="flex-end",
