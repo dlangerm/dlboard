@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from dlboard.plugins.webhooks import _tab as webhooks
-from dlboard.tests.browser_test import _create_project_and_experiment
+from dlboard.tests.browser_test import new_experiment
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -22,8 +22,8 @@ _URL = "https://93.184.215.14/hook"
 def test_an_owner_adds_a_webhook_sees_its_secret_once_and_deletes_it(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    _create_project_and_experiment(page, live_server_url, "Webhooks Project")
-    page.reload()
+    project_id = new_experiment(live_server_url, "Webhooks Project").project_id
+    page.goto(f"{live_server_url}/project/{project_id}")
     page.get_by_role("tab", name="Webhooks").click()
     page.locator(f"#{webhooks.URL_ID}").fill(_URL)
     page.locator(f"#{webhooks.ADD_ID}").click()

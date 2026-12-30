@@ -12,7 +12,7 @@ from dlboard.models import RUN_NAME_COLUMN
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
 from dlboard.serve._pages._run_list import RunListSurface
 from dlboard.serve._pages._run_list._ids import bar_id
-from dlboard.tests.browser_test import _log_runs, open_new_experiment
+from dlboard.tests.browser_test import _log_runs, new_experiment
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -23,9 +23,9 @@ pytestmark = pytest.mark.browser
 def test_the_bar_tags_the_selected_runs_and_untags_them(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    experiment_id = open_new_experiment(page, live_server_url, "Tagged Runs Experiment")
+    experiment_id = new_experiment(live_server_url, "Tagged Runs Experiment").id
     _log_runs(BasicDlboardAPI(live_server_url), experiment_id, 2)
-    page.reload()
+    page.goto(f"{live_server_url}/experiment/{experiment_id}")
     rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")
     expect(rows).to_have_count(2)
     bar = page.locator(f"#{bar_id(RunListSurface.EXPERIMENT)}")

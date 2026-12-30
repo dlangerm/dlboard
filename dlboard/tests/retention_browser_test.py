@@ -12,7 +12,7 @@ from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.plugins.retention import _section as retention
 from dlboard.serve._pages._experiment_picker import EXPERIMENT_PICKER_LIMIT
-from dlboard.tests.browser_test import _create_project_and_experiment, open_new_experiment
+from dlboard.tests.browser_test import new_experiment, open_new_experiment
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -23,8 +23,8 @@ pytestmark = pytest.mark.browser
 def test_a_project_is_held_to_a_rule_after_its_grace_period_and_the_change_can_be_cancelled(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    _create_project_and_experiment(page, live_server_url, "Retention Rule Project")
-    page.reload()
+    project_id = new_experiment(live_server_url, "Retention Rule Project").project_id
+    page.goto(f"{live_server_url}/project/{project_id}")
     page.get_by_role("tab", name="Retention").click()
     page.locator(f"#{retention.KIND_ID}").click()
     page.get_by_role("option", name="The newest runs").click()

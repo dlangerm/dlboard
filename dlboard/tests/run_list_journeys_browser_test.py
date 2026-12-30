@@ -16,7 +16,7 @@ from dlboard import models
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
 from dlboard.serve._pages._experiment._runs_table import NAVBAR_HPARAM_DATATABLE_ID
-from dlboard.tests.browser_test import _CURVES, _auto_generate_charts, _hover_names_until, _is_inside
+from dlboard.tests.browser_test import _CURVES, _hover_names_until, _is_inside, open_with_charts
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -62,8 +62,7 @@ def test_check_runs_of_one_experiment_compare_them_then_add_runs_of_another(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
     _, experiments = _project_of_two_experiments("Natural Compare Project")
-    page.goto(f"{live_server_url}/experiment/{experiments['alpha']}")
-    _auto_generate_charts(page)
+    open_with_charts(page, live_server_url, experiments["alpha"])
     rows = page.locator(_EXPERIMENT_ROWS)
     expect(rows).to_have_count(2)
     rows.nth(0).locator(_CHECKBOX).check()
@@ -78,8 +77,7 @@ def test_check_runs_of_one_experiment_compare_them_then_add_runs_of_another(
     expect(page.locator(_CURVES)).to_have_count(2)
 
     # Then from another experiment, one of its runs joins it.
-    page.goto(f"{live_server_url}/experiment/{experiments['beta']}")
-    _auto_generate_charts(page)
+    open_with_charts(page, live_server_url, experiments["beta"])
     page.locator(_EXPERIMENT_ROWS).filter(has_text="beta-1-").locator(_CHECKBOX).check()
     page.locator("#run-list-bar-experiment").get_by_role("button", name="Compare", exact=True).click()
     page.get_by_role("menu").get_by_role("menuitem").last.click()

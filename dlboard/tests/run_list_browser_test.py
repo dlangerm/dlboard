@@ -15,7 +15,6 @@ from playwright.sync_api import expect
 
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
-from dlboard.conftest import experiment_on
 from dlboard.models import RUN_NAME_COLUMN
 from dlboard.serve import get_system_data_store
 from dlboard.serve._pages._experiment._ids import METRIC_CONTENT_ID
@@ -28,7 +27,7 @@ from dlboard.serve._pages._experiment._runs_table import (
 from dlboard.serve._pages._run_list import RunListSurface
 from dlboard.serve._pages._run_list._columns import NAME_MIN_WIDTH, VALUE_MIN_WIDTH
 from dlboard.serve._pages._run_list._ids import bar_id
-from dlboard.tests.browser_test import _auto_generate_charts, _log_runs, open_new_experiment
+from dlboard.tests.browser_test import _log_runs, new_experiment, open_with_charts
 
 if TYPE_CHECKING:
     from playwright.sync_api import Locator, Page
@@ -43,10 +42,9 @@ def _experiment_of_runs(
     page: Page, live_server_url: str, name: str, count: int
 ) -> tuple[models.ExperimentId, list[models.Run], Locator]:
     """An experiment of `count` runs with its charts drawn: its id, the runs oldest first, and the rows of its run table."""
-    experiment_id = open_new_experiment(page, live_server_url, name)
+    experiment_id = new_experiment(live_server_url, name).id
     runs = _log_runs(BasicDlboardAPI(live_server_url), experiment_id, count)
-    page.reload()
-    _auto_generate_charts(page)
+    open_with_charts(page, live_server_url, experiment_id)
     rows = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID} .ag-center-cols-container .ag-row")
     expect(rows).to_have_count(count)
     return experiment_id, runs, rows
@@ -246,12 +244,11 @@ def test_a_selection_in_progress_survives_the_table_being_drawn_again(
 def test_the_breadcrumb_switches_to_another_experiment_of_the_project(
     page: Page, live_server_url: str, console_errors: list[str]
 ) -> None:
-    open_new_experiment(page, live_server_url, "Switch Project")
-    first_id = experiment_on(page)
-    store = get_system_data_store()
-    project_id = store.get_experiment(first_id).project_id  # pyrefly: ignore [missing-attribute]
-    second = store.create_experiment(models.NewExperiment(project_id=project_id, name="the other one"))
-    page.reload()
+    first = new_experiment(live_server_url, "Switch Project")
+    second = get_system_data_store().create_experiment(
+        models.NewExperiment(project_id=first.project_id, name="the other one")
+    )
+    page.goto(f"{live_server_url}/experiment/{first.id}")
 
     page.get_by_role("button", name=re.compile("Switch experiment")).click()
     page.get_by_role("menuitem", name="the other one").click()
@@ -377,7 +374,7 @@ def test_the_run_list_gives_the_name_its_room_and_scrolls_past_the_columns_that_
     run by how it ended, as the mark has none.
     """
     keys = [f"val/precision_at_{threshold}" for threshold in ("0.25", "0.5", "0.75", "0.9")]
-    experiment_id = open_new_experiment(page, live_server_url, "Room Experiment")
+    experiment_id = new_experiment(live_server_url, "Room Experiment").id
     api = BasicDlboardAPI(live_server_url)
     runs = _log_runs(api, experiment_id, 2)
     api.log_metric_batch(
@@ -393,7 +390,7 @@ def test_the_run_list_gives_the_name_its_room_and_scrolls_past_the_columns_that_
         ]
     )
     api.finish_run(runs[0].id, models.RunStatus.FAILED)
-    page.reload()
+    page.goto(f"{live_server_url}/experiment/{experiment_id}")
     grid = page.locator(f"#{NAVBAR_HPARAM_DATATABLE_ID}")
     expect(grid.locator(".dl-status-cell", has_text="✕")).to_have_count(1)
     assert _header_widths(grid)[RUN_NAME_COLUMN] >= NAME_MIN_WIDTH

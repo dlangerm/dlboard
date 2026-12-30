@@ -11,7 +11,7 @@ from playwright.sync_api import expect
 from dlboard import models
 from dlboard.client._rest_api import BasicDlboardAPI
 from dlboard.conftest import logged_steps
-from dlboard.tests.browser_test import _auto_generate_charts, open_new_experiment
+from dlboard.tests.browser_test import new_experiment, open_with_charts
 
 if TYPE_CHECKING:
     from playwright.sync_api import Locator, Page
@@ -26,7 +26,7 @@ def _a_panel_of_two_families_of_charts(
     page: Page, live_server_url: str, name: str
 ) -> tuple[Locator, Locator]:
     """An experiment whose one panel ("g") holds a line chart of each of 7 `loss` and 7 `acc` metrics: its chart filter, and its charts."""
-    experiment_id = open_new_experiment(page, live_server_url, name)
+    experiment_id = new_experiment(live_server_url, name).id
     api = BasicDlboardAPI(live_server_url)
     run = api.create_run(models.NewRun(experiment_id=experiment_id))
     letters = "abcdefg"[:_FAMILY_SIZE]
@@ -39,9 +39,7 @@ def _a_panel_of_two_families_of_charts(
             ),
         )
     )
-    page.reload()
-    _auto_generate_charts(page)
-    page.locator(".dl-panel-item-header", has_text="g").first.click()
+    open_with_charts(page, live_server_url, experiment_id)
     charts = page.locator(".dl-chart-item")
     expect(charts).to_have_count(12)
     return page.get_by_placeholder("Filter charts"), charts
