@@ -322,7 +322,7 @@ class PanelData:
         windowed = bool(request.artifact_windows)
         merged = merge_hyperparams(
             merge_by_step(
-                MetricFrame.merged(metrics).to_frame() if metrics else pd.DataFrame(),
+                MetricFrame.merged(metrics) if metrics else pd.DataFrame(),
                 *(
                     _with_data_in(frame, lambda column: column.startswith(artifacts), keep_rows=windowed)
                     for frame in (

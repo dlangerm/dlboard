@@ -37,6 +37,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Fixed
 
+* **A chart over time puts each point at the time its own metrics were logged**, whatever else its panel reads.
+  Metrics logged at one step but at different times used to share the earliest, so a point could move sideways on a live update and back on the next page load.
 * **Add runs closes once runs are added to a comparison, and stays open when none were**, with what you picked still in it.
   It did the opposite: a refusal closed it, and a success left it over the comparison.
 * **The toolbar over the panels wraps beside an open chart editor**, where **Chart settings** used to be cut off under it.
