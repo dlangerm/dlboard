@@ -184,7 +184,7 @@ _SETTINGS = [
     _Set(4, "every_value", value=False),
     _Set(4, "grid", 2),
     _Set(5, "key", "lone"),
-    _Set(6, "layers", ["lone"]),
+    _Set(6, "layers", {"lone": {}}),
 ]
 _RUN = st.integers(0, 1)
 _CHANGE = (
@@ -261,6 +261,7 @@ def _apply(store: SQLLiteStore, runs: list[models.Run], change: _Change, at: int
     changes=[_Log(0, "acc", 0, None), _Log(0, "loss", 0, 0.0), _Set(0, "x_axis", "timestamp_utc")]
 )  # #1053
 @example(changes=[*(_Log(0, "loss", step, float(step)) for step in range(4)), _Set(4, "grid", 2)])
+@example(changes=[_Set(6, "layers", {"lone": {}}), _Save(0, "loss", 0), _Save(0, "lone", 0)])
 def test_a_poll_leaves_every_chart_as_a_page_load_would_draw_it(
     store: SQLLiteStore, changes: list[_Change | _Set]
 ) -> None:
