@@ -38,6 +38,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 ### Fixed
 
 * **The toolbar over the panels wraps beside an open chart editor**, where **Chart settings** used to be cut off under it.
+* **A synced panel's step sliders all end where the one moved does, however fast it was moved.**
+  Holding an arrow key down could leave the panel's other charts a step behind.
 * **Auto-generate charts and Suggest charts go by the filter as typed, however soon a button is pressed**.
   A button pressed within 300 ms of the last key used to act on the filter as it was before.
 * **A cell typed in a chart setting's table is saved when Save is pressed straight after it**, such as the name of a new layer.

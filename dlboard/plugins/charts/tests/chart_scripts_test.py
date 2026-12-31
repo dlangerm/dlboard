@@ -7,7 +7,7 @@ The charts' small scripts: `bar_chart_tooltip.js`, `console_run_option.js`, `plo
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -164,19 +164,8 @@ _SLIDERS = [step_slider("line", "a"), step_slider("image", "b"), step_slider("im
 _MARKS = [[{"value": s} for s in steps] for steps in ([0, 10, 20], [5, 15], [12, 30])]
 
 
-@pytest.mark.parametrize(
-    ("dragged_to", "synced", "followed"),
-    [
-        (20, True, {"b": 15, "c": 12}),
-        (10, True, {"b": 5, "c": 12}),  # c has nothing yet at 10: its first
-        (20, False, {}),
-    ],
-)
-def test_a_synced_panels_sliders_follow_the_one_dragged_and_do_not_echo_back(
-    script_page: ScriptPage, dragged_to: int, synced: bool, followed: dict[str, int]
-) -> None:
-    page = script_page.page
-    page.evaluate(
+def _lay_out_sliders(script_page: ScriptPage, *, synced: bool = True) -> None:
+    script_page.page.evaluate(
         """([ids, synced]) => {
             const panel = document.createElement("div");
             if (synced) panel.setAttribute("data-dl-panel-sync", "");
@@ -189,24 +178,61 @@ def test_a_synced_panels_sliders_follow_the_one_dragged_and_do_not_echo_back(
         }""",
         [[dom_id(s) for s in _SLIDERS], synced],
     )
-    values = [dragged_to, 5, 30]
-    fired = {f"{dom_id(_SLIDERS[0])}.value": dragged_to}
 
-    script_page.call(_LOCK_JS.source, values, _SLIDERS, _MARKS, triggered=fired)
-    moved = [
-        (slider, {"value": followed[slider["instance"]]})
-        for slider in _SLIDERS
-        if slider["instance"] in followed
+
+def _sliders_changed(script_page: ScriptPage, values: list[int], *changed: int) -> list[tuple[str, int]]:
+    """The sliders the lock moves, and where to, when Dash calls it once for all of `changed`, named after the first."""
+    before = len(script_page.set_props)
+    fired = {f"{dom_id(_SLIDERS[index])}.value": values[index] for index in changed}
+    assert script_page.call(_LOCK_JS.source, values, _SLIDERS, _MARKS, triggered=fired) == NO_UPDATE
+    instances = {dom_id(slider): str(slider["instance"]) for slider in _SLIDERS}
+    return [
+        (instances[dom_id(cast("dict[str, str]", slider))], cast("int", props["value"]))
+        for slider, props in script_page.set_props[before:]
     ]
-    moved = [(slider, props) for slider, props in moved if props["value"] != values[_SLIDERS.index(slider)]]
-    assert script_page.set_props == moved
+
+
+@pytest.mark.parametrize(
+    ("dragged_to", "synced", "moved"),
+    [
+        (20, True, [("b", 15), ("c", 12)]),
+        (10, True, [("c", 12)]),  # b is there already, and c has nothing yet at 10: its first
+        (20, False, []),
+    ],
+)
+def test_a_synced_panels_sliders_follow_the_one_dragged_and_do_not_echo_back(
+    script_page: ScriptPage, dragged_to: int, synced: bool, moved: list[tuple[str, int]]
+) -> None:
+    _lay_out_sliders(script_page, synced=synced)
+    assert _sliders_changed(script_page, [dragged_to, 5, 30], 0) == moved
 
     # Each slider moved says so in turn, as Dash calls this for it: none of them moves the others on.
-    after = [dragged_to, followed.get("b", values[1]), followed.get("c", values[2])]
-    for slider, props in moved:
-        echo = {f"{dom_id(slider)}.value": props["value"]}
-        assert script_page.call(_LOCK_JS.source, after, _SLIDERS, _MARKS, triggered=echo) == NO_UPDATE
-    assert script_page.set_props == moved
+    after = [dragged_to, dict(moved).get("b", 5), dict(moved).get("c", 30)]
+    for instance, _ in moved:
+        assert _sliders_changed(script_page, after, "abc".index(instance)) == []
+
+
+@pytest.mark.parametrize("changed", [(1, 2, 0), (0, 1, 2), (1, 0, 2)])
+def test_a_slider_moved_again_before_its_followers_are_heard_still_moves_them(
+    script_page: ScriptPage, changed: tuple[int, ...]
+) -> None:
+    """Dash makes one call for them all, named after whichever is first (#1071)."""
+    _lay_out_sliders(script_page)
+    assert _sliders_changed(script_page, [10, 15, 30], 0) == [("b", 5), ("c", 12)]
+
+    assert _sliders_changed(script_page, [20, 5, 12], *changed) == [("b", 15)]
+    assert _sliders_changed(script_page, [20, 15, 12], 1) == []
+
+
+def test_a_follower_moved_before_it_is_heard_can_later_be_moved_to_where_it_was_put(
+    script_page: ScriptPage,
+) -> None:
+    _lay_out_sliders(script_page)
+    assert _sliders_changed(script_page, [10, 15, 30], 0) == [("b", 5), ("c", 12)]
+    # b is moved on to 15, where the others fit already.
+    assert _sliders_changed(script_page, [10, 15, 12], 1, 2) == []
+
+    assert _sliders_changed(script_page, [10, 5, 12], 1) == [("a", 0)]
 
 
 @pytest.mark.parametrize(("pager", "shown"), [(1, [{}, {"display": "none"}]), (2, [{"display": "none"}, {}])])
