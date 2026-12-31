@@ -26,17 +26,12 @@ from dlboard.serve._pages._experiment._panel_data import ChartFrames, WideHistor
 _log = get_logger(__name__)
 
 
-class ChartTargetData(BaseModel, frozen=True, extra="forbid"):
-    """A chart, by its panel's name and its index in that panel: `None` for the panel's, not one of its charts'."""
-
-    panel: str
-    index: int | None
-
-
-class ChartID(ChartTargetData):
-    """The id of one of a `ChartPattern`'s components, as the browser sends it back."""
+class ChartID(BaseModel, frozen=True, extra="forbid"):
+    """The id of one of a `ChartPattern`'s components, as the browser sends it back: `index` is `None` for its panel's own."""
 
     type: str
+    panel: str
+    index: int | None
 
 
 class ChartPattern(PatternId[ExperimentPage]):
@@ -289,7 +284,7 @@ def render_chart_item(
             drag_handle(
                 class_name="dl-chart-drag-handle",
                 component_id=CHART_DRAG_HANDLE.of(panel.name, index),
-                data_attrs={"panel-name": panel.name, "chart-index": str(index)},
+                data_attrs={},  # its card says which chart it is
             ),
             tooltipped_action_icon(
                 Icon.EDIT,

@@ -264,39 +264,6 @@ def update_panel(
     return [p.model_copy(update=changes) if p.name == panel_name else p for p in panels]
 
 
-def move_index[T](items: list[T], index: int, target_index: int, *, after: bool) -> list[T]:
-    """Move the item at `index` to sit just before/after `target_index`; a no-op if either is out of range."""
-    if index == target_index or not (0 <= index < len(items)) or not (0 <= target_index < len(items)):
-        return items
-    items = list(items)
-    item = items.pop(index)
-    # `target_index` is the target's index in the *original* list -- popping `item` out from before
-    # it shifts it left by one, so account for that before adding the requested offset.
-    insert_at = target_index + (1 if after else 0) - (1 if index < target_index else 0)
-    items.insert(max(0, min(insert_at, len(items))), item)
-    return items
-
-
-def reorder_chart(
-    panels: list[models.PanelInstance[Any, Any]],
-    panel_name: str,
-    index: int,
-    target_index: int,
-    *,
-    after: bool,
-) -> list[models.PanelInstance[Any, Any]]:
-    """Move the chart at `index` in the panel named `panel_name` to sit just before/after `target_index`."""
-    new_panels: list[models.PanelInstance[Any, Any]] = []
-    for p in panels:
-        if p.name != panel_name:
-            new_panels.append(p)
-            continue
-        new_panels.append(
-            p.model_copy(update={"charts": move_index(p.charts, index, target_index, after=after)})
-        )
-    return new_panels
-
-
 def panel_name_taken(
     panels: list[models.PanelInstance[Any, Any]], name: str, *, ignore: str | None = None
 ) -> bool:
@@ -314,90 +281,61 @@ def unique_panel_name(panels: list[models.PanelInstance[Any, Any]], base: str) -
     return f"{base} ({n})"
 
 
-def _pop_chart(
-    panels: list[models.PanelInstance[Any, Any]], panel_name: str, index: int
-) -> tuple[models.ChartInstance[Any, Any] | None, list[models.PanelInstance[Any, Any]]]:
-    """
-    Remove the chart at `index` in `panel_name`.
+def chart_at(
+    panels: list[models.PanelInstance[Any, Any]], panel_name: str, index: int | None
+) -> models.ChartInstance[Any, Any] | None:
+    """The chart a component of the page is of, by the panel and place its id gives, on the page the browser holds."""
+    panel = next((p for p in panels if p.name == panel_name), None)
+    if panel is None or index is None or not 0 <= index < len(panel.charts):
+        return None
+    return panel.charts[index]
 
-    Returns `(None, panels)` unchanged if `panel_name`/`index` don't resolve to a real chart --
-    shared by every "move this chart somewhere else" mutation (`move_chart_to_tab`,
-    `move_chart_to_panel`) so each only has to say *where* the chart lands, not how to detach it.
+
+def without_charts(
+    panels: list[models.PanelInstance[Any, Any]], chart_ids: Collection[str]
+) -> list[models.PanelInstance[Any, Any]]:
+    """The panels with none of the charts `chart_ids`."""
+    return [p.model_copy(update={"charts": [c for c in p.charts if c.id not in chart_ids]}) for p in panels]
+
+
+def move_charts(
+    panels: list[models.PanelInstance[Any, Any]],
+    chart_ids: Collection[str],
+    panel_name: str,
+    beside: str | None = None,
+    *,
+    after: bool = True,
+) -> list[models.PanelInstance[Any, Any]]:
     """
-    source = next((p for p in panels if p.name == panel_name), None)
-    if source is None or not (0 <= index < len(source.charts)):
-        return None, panels
-    chart = source.charts[index]
-    without_chart = [
-        p.model_copy(update={"charts": [c for i, c in enumerate(p.charts) if i != index]})
+    Move the charts `chart_ids`, in the order they are in, into the panel `panel_name`, from whichever panels hold them.
+
+    They go just before/after its chart `beside`, or at its end. Nothing moves if that panel is gone, or if `beside` is
+    not a chart it holds or is one of them.
+    """
+    target = next((p for p in panels if p.name == panel_name), None)
+    if target is None:
+        return panels
+    staying = [c.id for c in target.charts if c.id not in chart_ids]
+    if beside is not None and beside not in staying:
+        return panels
+    at = len(staying) if beside is None else staying.index(beside) + after
+    moving = [c for p in panels for c in p.charts if c.id in chart_ids]
+    return [
+        p.model_copy(update={"charts": [*p.charts[:at], *moving, *p.charts[at:]]})
         if p.name == panel_name
         else p
-        for p in panels
+        for p in without_charts(panels, chart_ids)
     ]
-    return chart, without_chart
 
 
-def move_chart_to_tab(
-    panels: list[models.PanelInstance[Any, Any]], panel_name: str, index: int, tab: str
+def move_charts_to_tab(
+    panels: list[models.PanelInstance[Any, Any]], chart_ids: Collection[str], tab: str
 ) -> list[models.PanelInstance[Any, Any]]:
-    """
-    Move the chart at `index` in `panel_name` into `tab`'s first panel, creating one if `tab` is empty.
-
-    Unlike `reorder_chart` (same panel, different position), this can change which panel a chart
-    belongs to -- and so, unlike a pure reorder, always goes through a full `_page_edits.commit`
-    at the call site rather than a client-side splice, since the destination panel may not even be
-    open (or may not exist yet).
-    """
-    chart, without_chart = _pop_chart(panels, panel_name, index)
-    if chart is None:
+    """Move the charts `chart_ids` to the end of `tab`'s first panel, creating one if `tab` is empty."""
+    if not any(c.id in chart_ids for p in panels for c in p.charts):
         return panels
-    dest = next((p for p in without_chart if p.tab == tab), None)
-    if dest is not None:
-        return [
-            p.model_copy(update={"charts": [*p.charts, chart]}) if p.name == dest.name else p
-            for p in without_chart
-        ]
-    new_panel = models.PanelInstance(
-        name=unique_panel_name(without_chart, tab or UNGROUPED_TAB_LABEL), tab=tab, charts=[chart]
-    )
-    return [*without_chart, new_panel]
-
-
-def move_chart_to_panel(  # noqa: PLR0913
-    panels: list[models.PanelInstance[Any, Any]],
-    panel_name: str,
-    index: int,
-    target_panel: str,
-    target_index: int | None,
-    *,
-    after: bool,
-) -> list[models.PanelInstance[Any, Any]]:
-    """
-    Move the chart at `index` in `panel_name` into `target_panel`, at `target_index` there.
-
-    `target_index=None` appends instead of inserting at a position -- the drop landed on the target
-    panel's body generally (an empty panel, or anywhere that isn't one of its existing charts)
-    rather than on a specific chart to land next to. `panel_name == target_panel` degrades to a plain
-    `reorder_chart` (same-panel move, client-splice-friendly) rather than repeating that logic here.
-    """
-    if panel_name == target_panel:
-        return (
-            panels
-            if target_index is None
-            else reorder_chart(panels, panel_name, index, target_index, after=after)
-        )
-    chart, without_chart = _pop_chart(panels, panel_name, index)
-    if chart is None or not any(p.name == target_panel for p in without_chart):
-        return panels
-
-    def _insert(p: models.PanelInstance[Any, Any]) -> models.PanelInstance[Any, Any]:
-        if p.name != target_panel:
-            return p
-        if target_index is None:
-            return p.model_copy(update={"charts": [*p.charts, chart]})
-        new_charts = list(p.charts)
-        insert_at = max(0, min(target_index + (1 if after else 0), len(new_charts)))
-        new_charts.insert(insert_at, chart)
-        return p.model_copy(update={"charts": new_charts})
-
-    return [_insert(p) for p in without_chart]
+    first = next((p.name for p in panels if p.tab == tab), None)
+    if first is None:
+        first = unique_panel_name(panels, tab or UNGROUPED_TAB_LABEL)
+        panels = [*panels, models.PanelInstance(name=first, tab=tab)]
+    return move_charts(panels, chart_ids, first)

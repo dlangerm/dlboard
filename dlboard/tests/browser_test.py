@@ -576,7 +576,7 @@ class _Charted(BaseModel, extra="ignore"):
 def _ungrouped_chart_columns(page: Page, experiment_id: models.ExperimentId) -> list[str]:
     """
     The "Ungrouped" panel's charts' metrics, in order -- reads the persisted page directly,
-    since a chart's rendered `data-chart-index` alone can't distinguish *which* chart (they're
+    since a chart's rendered position alone can't distinguish *which* chart (they're
     always contiguous 0..N-1 post-render) moved where. Safe to call off the request thread:
     `_session_app_is_current` makes `get_system_data_store()` resolve `dlboard_app` here.
     """
@@ -589,7 +589,7 @@ def test_drag_and_drop_reorders_charts_within_a_panel(
 ) -> None:
     """
     Same proof as `test_drag_and_drop_reorders_panels`, one level down: dragging a chart's handle
-    onto a sibling chart in the same panel reorders just those two, via `CHART_REORDER_STORE_ID`.
+    onto a sibling chart in the same panel reorders just those two, via `CHART_MOVE_STORE_ID`.
     """
     experiment_id = new_experiment(live_server_url, "Drag Reorder Charts Experiment").id
     api = BasicDlboardAPI(live_server_url)
@@ -613,8 +613,8 @@ def test_drag_and_drop_reorders_charts_within_a_panel(
     # endpoints on-screen simultaneously (no mid-drag auto-scroll) -- widen it so source and target
     # are both visible without scrolling.
     page.set_viewport_size({"width": 1280, "height": 1600})
-    source = page.locator('.dl-chart-drag-handle[data-panel-name="Ungrouped"][data-chart-index="2"]')
-    target = page.locator('.dl-chart-item:has(.dl-chart-drag-handle[data-chart-index="0"])')
+    source = page.locator('.dl-panel-body[data-panel-name="Ungrouped"] .dl-chart-drag-handle').nth(2)
+    target = page.locator(".dl-chart-item").first
     source.hover()
     # See the matching wait in `test_drag_and_drop_reorders_panels` -- same hover-reveal transition.
     page.wait_for_timeout(200)
@@ -667,8 +667,8 @@ def test_drag_and_drop_moves_a_chart_into_a_different_panel(
 
     # Drop onto "val"'s existing chart -- inserts there rather than reordering (source and target
     # are different panels), landing before it since the drop is in its left half.
-    source = page.locator('.dl-chart-drag-handle[data-panel-name="train"][data-chart-index="0"]')
-    target = page.locator('.dl-chart-item:has(.dl-chart-drag-handle[data-panel-name="val"])')
+    source = page.locator('.dl-panel-body[data-panel-name="train"] .dl-chart-drag-handle').nth(0)
+    target = page.locator('.dl-panel-body[data-panel-name="val"] .dl-chart-item')
     source.hover()
     page.wait_for_timeout(200)  # matches the other drag tests' wait for the hover-reveal transition
     source.drag_to(target, target_position={"x": 2, "y": 5})
@@ -680,7 +680,7 @@ def test_drag_and_drop_moves_a_chart_into_a_different_panel(
     expect(page.locator(".dl-chart-drag-handle")).to_have_count(2)
 
     # Drop onto "extra"'s (empty) body -- appends, since there's no chart there to land next to.
-    source = page.locator('.dl-chart-drag-handle[data-panel-name="val"][data-chart-index="0"]')
+    source = page.locator('.dl-panel-body[data-panel-name="val"] .dl-chart-drag-handle').nth(0)
     target = page.locator('.dl-panel-body[data-panel-name="extra"]')
     source.hover()
     page.wait_for_timeout(200)
@@ -858,7 +858,7 @@ def test_new_tab_without_panels_gets_an_empty_panel_that_accepts_a_dragged_chart
     general_tab.click()
     # "Ungrouped" is already open -- it was the first (and, at auto-generate time, only) panel, so
     # `Paging.opened`'s fallback opened it by default; no click needed.
-    handle = page.locator('.dl-chart-drag-handle[data-panel-name="Ungrouped"][data-chart-index="0"]')
+    handle = page.locator('.dl-panel-body[data-panel-name="Ungrouped"] .dl-chart-drag-handle').nth(0)
     handle.hover()
     page.wait_for_timeout(200)  # matches the other drag tests' wait for the hover-reveal transition
     handle.drag_to(images_tab)

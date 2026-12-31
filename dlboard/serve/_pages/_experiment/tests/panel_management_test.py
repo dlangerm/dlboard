@@ -66,15 +66,6 @@ def test_panel_header_controls_drag_handle_carries_the_panel_name() -> None:
 # ---- reorder_panels ----
 
 
-def _moved[T](items: list[T], moved: int, target: int, *, after: bool) -> list[T]:
-    """`items` with the one at `moved` put just before or after the one at `target`; as they were if either is not one."""
-    if moved == target or not (0 <= moved < len(items) and 0 <= target < len(items)):
-        return items
-    rest = [item for at, item in enumerate(items) if at != moved]
-    at = rest.index(items[target]) + after
-    return [*rest[:at], items[moved], *rest[at:]]
-
-
 _ORDER = st.lists(st.sampled_from("abcde"), unique=True, min_size=1)
 
 
@@ -167,33 +158,6 @@ def test_apply_panel_sync_ignores_non_line_charts() -> None:
     other = dmc.Text("not a line chart")
 
     assert chart_view._apply_panel_sync(other, panel_name="train", sync=False) is other
-
-
-# ---- reorder_chart ----
-
-
-def _panel_with_charts(*names: str) -> PanelInstance[Any, Any]:
-    charts = [
-        ChartInstance[Any, Any](chart_type="line", parameters={"column": n, "x_axis": "step"}) for n in names
-    ]
-    return PanelInstance[Any, Any](name="p", charts=charts)
-
-
-@given(
-    names=_ORDER,
-    index=st.integers(-1, 5),
-    target=st.integers(-1, 5),
-    after=st.booleans(),
-    panel=st.sampled_from(["p", "missing"]),
-)
-def test_reorder_chart_moves_it_before_or_after_the_target_and_nothing_else(
-    names: list[str], index: int, target: int, *, after: bool, panel: str
-) -> None:
-    """Onto itself, from or to a place past either end, or in a panel not on the page, it changes nothing."""
-    result = page_model.reorder_chart([_panel_with_charts(*names)], panel, index, target, after=after)
-
-    moved = _moved(names, index, target, after=after) if panel == "p" else names
-    assert [c.parameters["column"] for c in result[0].charts] == moved
 
 
 # ---- add_chart_to_panel_by_name ----
@@ -305,99 +269,68 @@ def test_unique_panel_name_suffixes_when_taken() -> None:
     assert page_model.unique_panel_name(panels, "a") == "a (3)"
 
 
-# ---- move_chart_to_tab ----
+# ---- move_charts / move_charts_to_tab ----
 
 
-def test_move_chart_to_tab_appends_to_an_existing_panel_in_that_tab() -> None:
-    panels = [
-        _panel_with_charts("x", "y").model_copy(update={"name": "src"}),
-        PanelInstance[Any, Any](name="dst", tab="Images"),
+def _holding(charts: dict[str, str]) -> list[PanelInstance[Any, Any]]:
+    """A panel per name, on a tab of its own but for `p` (ungrouped), holding a chart per letter, whose id it is."""
+    return [
+        PanelInstance[Any, Any](
+            name=name,
+            tab="" if name == "p" else name,
+            charts=[ChartInstance[Any, Any](id=c, chart_type="line") for c in held],
+        )
+        for name, held in charts.items()
     ]
 
-    result = page_model.move_chart_to_tab(panels, "src", 0, "Images")
 
-    by_name = {p.name: [c.parameters["column"] for c in p.charts] for p in result}
-    assert by_name == {"src": ["y"], "dst": ["x"]}
-
-
-def test_move_chart_to_tab_creates_a_panel_when_the_tab_is_empty() -> None:
-    panels = [_panel_with_charts("x", "y").model_copy(update={"name": "src"})]
-
-    result = page_model.move_chart_to_tab(panels, "src", 0, "Images")
-
-    new_panel = next(p for p in result if p.tab == "Images")
-    assert [c.parameters["column"] for c in new_panel.charts] == ["x"]
-    assert [c.parameters["column"] for c in next(p for p in result if p.name == "src").charts] == ["y"]
+def _held(panels: list[PanelInstance[Any, Any]]) -> dict[str, str]:
+    return {p.name: "".join(c.id for c in p.charts) for p in panels}
 
 
-def test_move_chart_to_tab_is_a_noop_for_an_out_of_range_index() -> None:
-    panels = [_panel_with_charts("x").model_copy(update={"name": "src"})]
-    assert page_model.move_chart_to_tab(panels, "src", 5, "Images") == panels
+@given(
+    order=st.permutations("abcde").map("".join),
+    split=st.integers(0, 5),
+    moved=st.sets(st.sampled_from("abcdef"), min_size=1),
+    target=st.sampled_from(["p", "q", "gone"]),
+    beside=st.none() | st.sampled_from("abcdef"),
+    after=st.booleans(),
+)
+def test_move_charts_puts_them_together_beside_the_target_and_moves_nothing_else(  # noqa: PLR0913
+    order: str, split: int, moved: set[str], target: str, beside: str | None, *, after: bool
+) -> None:
+    """Beside one of them or a chart the panel does not hold, or to a panel not on the page, it changes nothing."""
+    before = {"p": order[:split], "q": order[split:]}
+
+    result = _held(page_model.move_charts(_holding(before), moved, target, beside, after=after))
+
+    if target == "gone" or (beside is not None and (beside in moved or beside not in before[target])):
+        assert result == before
+        return
+    block = "".join(c for c in order if c in moved)
+    left = {name: "".join(c for c in held if c not in moved) for name, held in before.items()}
+    if beside is None:
+        left[target] += block
+    else:
+        left[target] = left[target].replace(beside, beside + block if after else block + beside)
+    assert result == left
 
 
-# ---- move_chart_to_panel ----
+@pytest.mark.parametrize(
+    ("tab", "moved", "held"),
+    [
+        pytest.param("q", {"a", "c"}, {"p": "b", "q": "dac"}, id="to-the-end-of-its-first-panel"),
+        pytest.param("new", {"a", "d"}, {"p": "bc", "q": "", "new": "ad"}, id="to-a-panel-of-its-own"),
+        pytest.param("new", {"gone"}, {"p": "abc", "q": "d"}, id="no-panel-for-no-chart"),
+    ],
+)
+def test_move_charts_to_tab_puts_them_in_its_first_panel(
+    tab: str, moved: set[str], held: dict[str, str]
+) -> None:
+    result = page_model.move_charts_to_tab(_holding({"p": "abc", "q": "d"}), moved, tab)
 
-
-def test_move_chart_to_panel_inserts_at_a_specific_position() -> None:
-    panels = [
-        _panel_with_charts("x", "y").model_copy(update={"name": "src"}),
-        _panel_with_charts("a", "b").model_copy(update={"name": "dst"}),
-    ]
-
-    result = page_model.move_chart_to_panel(panels, "src", 0, "dst", 0, after=False)
-
-    by_name = {p.name: [c.parameters["column"] for c in p.charts] for p in result}
-    assert by_name == {"src": ["y"], "dst": ["x", "a", "b"]}
-
-
-def test_move_chart_to_panel_inserts_after_the_target_index() -> None:
-    panels = [
-        _panel_with_charts("x").model_copy(update={"name": "src"}),
-        _panel_with_charts("a", "b").model_copy(update={"name": "dst"}),
-    ]
-
-    result = page_model.move_chart_to_panel(panels, "src", 0, "dst", 0, after=True)
-
-    dst = next(p for p in result if p.name == "dst")
-    assert [c.parameters["column"] for c in dst.charts] == ["a", "x", "b"]
-
-
-def test_move_chart_to_panel_appends_when_target_index_is_none() -> None:
-    panels = [
-        _panel_with_charts("x").model_copy(update={"name": "src"}),
-        _panel_with_charts("a").model_copy(update={"name": "dst"}),
-    ]
-
-    result = page_model.move_chart_to_panel(panels, "src", 0, "dst", None, after=True)
-
-    dst = next(p for p in result if p.name == "dst")
-    assert [c.parameters["column"] for c in dst.charts] == ["a", "x"]
-
-
-def test_move_chart_to_panel_appends_into_an_empty_panel() -> None:
-    panels = [
-        _panel_with_charts("x").model_copy(update={"name": "src"}),
-        PanelInstance[Any, Any](name="dst"),
-    ]
-
-    result = page_model.move_chart_to_panel(panels, "src", 0, "dst", None, after=True)
-
-    dst = next(p for p in result if p.name == "dst")
-    assert [c.parameters["column"] for c in dst.charts] == ["x"]
-    assert next(p for p in result if p.name == "src").charts == []
-
-
-def test_move_chart_to_panel_is_a_noop_for_an_out_of_range_index() -> None:
-    panels = [
-        _panel_with_charts("x").model_copy(update={"name": "src"}),
-        PanelInstance[Any, Any](name="dst"),
-    ]
-    assert page_model.move_chart_to_panel(panels, "src", 5, "dst", None, after=True) == panels
-
-
-def test_move_chart_to_panel_is_a_noop_for_an_unknown_target_panel() -> None:
-    panels = [_panel_with_charts("x").model_copy(update={"name": "src"})]
-    assert page_model.move_chart_to_panel(panels, "src", 0, "missing", None, after=True) == panels
+    assert _held(result) == held
+    assert {p.name: p.tab for p in result} == {name: "" if name == "p" else name for name in held}
 
 
 def _badge_labels(node: Any) -> list[str]:  # noqa: ANN401

@@ -22,11 +22,9 @@ from dlboard.serve._pages._experiment._panel_area_controls import (
     _PAGING_SIDE_EFFECTS_JS,
 )
 from dlboard.serve._pages._experiment._panel_controls import (
-    CHART_PANEL_MOVE_STORE_ID,
-    CHART_REORDER_STORE_ID,
+    CHART_MOVE_STORE_ID,
     PANEL_REORDER_STORE_ID,
-    ChartPanelMoveRequest,
-    ChartReorderRequest,
+    ChartMoveRequest,
     PanelReorderRequest,
 )
 from dlboard.serve._pages._experiment._panel_selection import NEW_TAB_PANELS_STORE_ID, PanelsRequest
@@ -214,16 +212,16 @@ _PANELS = """
   <span class="dl-panel-drag-handle" draggable="true" data-panel-name="a">grip a</span>
   <button class="dl-panel-select" data-panel-name="a">select a</button></div>
 <div class="dl-panel-body" data-panel-name="a" style="display: flex; height: 100px">
-  <div class="dl-chart-item" style="width: 200px"><span class="dl-chart-drag-handle" draggable="true" data-panel-name="a"
-    data-chart-index="0">chart a0</span></div>
-  <div class="dl-chart-item" style="width: 200px"><span class="dl-chart-drag-handle" draggable="true" data-panel-name="a"
-    data-chart-index="1">chart a1</span></div></div>
+  <div class="dl-chart-item" data-chart-id="a0" style="width: 200px"><span class="dl-chart-drag-handle"
+    draggable="true">chart a0</span></div>
+  <div class="dl-chart-item" data-chart-id="a1" style="width: 200px"><span class="dl-chart-drag-handle"
+    draggable="true">chart a1</span></div></div>
 <div class="dl-panel-item-header" style="height: 40px">
   <span class="dl-panel-drag-handle" draggable="true" data-panel-name="b">grip b</span>
   <button class="dl-panel-select" data-panel-name="b">select b</button></div>
 <div class="dl-panel-body" data-panel-name="b" style="height: 100px">
-  <div class="dl-chart-item" style="width: 200px"><span class="dl-chart-drag-handle" draggable="true" data-panel-name="b"
-    data-chart-index="0">chart b0</span></div></div>
+  <div class="dl-chart-item" data-chart-id="b0" style="width: 200px"><span class="dl-chart-drag-handle"
+    draggable="true">chart b0</span></div></div>
 <div class="dl-panel-item-header" style="height: 40px">
   <span class="dl-panel-drag-handle" draggable="true" data-panel-name="c">grip c</span>
   <button class="dl-panel-select" data-panel-name="c">select c</button></div>
@@ -231,8 +229,7 @@ _PANELS = """
 
 _REQUESTS: dict[str, type[BaseModel]] = {
     PANEL_REORDER_STORE_ID: PanelReorderRequest,
-    CHART_REORDER_STORE_ID: ChartReorderRequest,
-    CHART_PANEL_MOVE_STORE_ID: ChartPanelMoveRequest,
+    CHART_MOVE_STORE_ID: ChartMoveRequest,
     TAB_DROP_STORE_ID: TabDropRequest,
     NEW_TAB_PANELS_STORE_ID: PanelsRequest,
     CHART_TAB_DROP_STORE_ID: ChartTabDropRequest,
@@ -247,14 +244,9 @@ _REQUESTS: dict[str, type[BaseModel]] = {
         ("grip a", "losses", False, TabDropRequest(panels=["a"], tab="losses")),
         ("grip a", "New tab", False, PanelsRequest(panels=["a"])),
         ("chart a0", "New tab", False, None),  # which moves panels alone
-        ("chart a0", "chart a1", True, ChartReorderRequest(panel="a", index=0, target_index=1, after=True)),
-        (
-            "chart a1",
-            "chart b0",
-            False,
-            ChartPanelMoveRequest(panel="a", index=1, target_panel="b", target_index=0, after=False),
-        ),
-        ("chart a0", "losses", False, ChartTabDropRequest(panel="a", index=0, tab="losses")),
+        ("chart a0", "chart a1", True, ChartMoveRequest(charts=["a0"], panel="a", beside="a1", after=True)),
+        ("chart a1", "chart b0", False, ChartMoveRequest(charts=["a1"], panel="b", beside="b0", after=False)),
+        ("chart a0", "losses", False, ChartTabDropRequest(charts=["a0"], tab="losses")),
         ("chart a0", "chart a0", True, None),  # dropped where it was
         ("grip a", "grip a", True, None),
     ],

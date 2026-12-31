@@ -63,10 +63,9 @@ class TabDropRequest(BaseModel, frozen=True, extra="forbid"):
 
 
 class ChartTabDropRequest(BaseModel, frozen=True, extra="forbid"):
-    """A chart dropped onto an existing tab: move the chart at `index` in `panel` to `tab`."""
+    """Charts dropped onto an existing tab: move `charts` (by id), the dragged one first, to `tab`."""
 
-    panel: str
-    index: int
+    charts: list[str] = Field(min_length=1)
     tab: str
 
 
@@ -127,7 +126,7 @@ def tab_control_modals() -> list[Component]:
 
 def _register_tab_drop(app: Dash) -> None:
     """
-    Move panels (or a single chart) onto an *existing* tab -- see `_experiment_page_dragdrop.js`.
+    Move panels, or charts, onto an *existing* tab -- see `_experiment_page_dragdrop.js`.
 
     The only way to create a brand-new tab is `NEW_TAB_BUTTON_ID`; both callbacks below only ever
     move something to a tab that already exists (whatever `.dl-tab-target` the drag landed on). Both
@@ -179,27 +178,22 @@ def _register_tab_drop(app: Dash) -> None:
         State(ids.PANEL_PAGING_ID, "data"),
         prevent_initial_call=True,
     )
-    def drop_chart_on_tab(
+    def drop_charts_on_tab(
         data: dict[str, Any] | None,
         page_json: str,
         paging_json: str,
     ) -> tuple[html.Div, str]:
-        """Move a single chart to an *existing* tab -- see `drop_panels_on_tab`, its panel-level twin."""
+        """Move charts to an *existing* tab -- see `drop_panels_on_tab`, its panel-level twin."""
         if not data:
             raise PreventUpdate
         request = ChartTabDropRequest.model_validate(data)
-        panel_name, index, new_tab = request.panel, request.index, request.tab
-
-        def move(panels: list[Any]) -> list[Any]:
-            return page_model.move_chart_to_tab(panels, panel_name, index, new_tab)
-
         page, container = edits.commit(
             page_json,
             paging_json,
             edits.PageEdit(
-                panels=move,
-                tab=new_tab,
-                reveal=edits.RevealChartAt(panel_name, index),
+                panels=lambda panels: page_model.move_charts_to_tab(panels, request.charts, request.tab),
+                tab=request.tab,
+                reveal=edits.RevealChart(request.charts[0]),
             ),
         )
         return container, page.model_dump_json()

@@ -24,7 +24,7 @@ from dlboard.serve._pages._experiment import _chart_view as chart_view
 from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _panel_data as panel_data
 from dlboard.serve._pages._experiment._focus import focus_banner
-from dlboard.serve._pages._experiment._page_model import BasicExperimentPage
+from dlboard.serve._pages._experiment._page_model import BasicExperimentPage, locate_chart
 from dlboard.serve._pages._experiment._page_repository import load_page, ref_of, save_page
 from dlboard.serve._pages._experiment._paging import Paging, reveal, visible_open_panels
 from dlboard.serve._pages._experiment._panel_data import drawn_paging, panel_frames
@@ -60,15 +60,7 @@ class RevealChart:
     chart_id: str
 
 
-@dataclass(frozen=True)
-class RevealChartAt:
-    """`RevealChart` for whichever chart was at `index` in the panel `panel` *before* the edit moved it."""
-
-    panel: str
-    index: int
-
-
-type Reveal = RevealPanel | RevealChart | RevealChartAt
+type Reveal = RevealPanel | RevealChart
 
 
 @dataclass(frozen=True)
@@ -87,10 +79,11 @@ class PageEdit:
     reveal: Reveal | None = None
 
 
-def _apply(page_json: str, edit: PageEdit) -> tuple[BasicExperimentPage, BasicExperimentPage]:
+def save_edit(page_json: str, edit: PageEdit) -> BasicExperimentPage:
     """
-    The stored page `page_json` names, and that page with `edit` applied and saved (branching if it isn't yours).
+    The stored page `page_json` names, with `edit` applied and saved (branching if it isn't yours).
 
+    Without re-rendering, which is `commit`'s: alone, it is for an edit the browser has already drawn (`panel_grid_columns.js`).
     An edit that changes nothing saves nothing, so it never branches a view of your own out of a page that isn't yours.
     One whose chart or panel is gone from the stored page (`NotOnThePageError`) raises before anything is saved.
     """
@@ -102,31 +95,18 @@ def _apply(page_json: str, edit: PageEdit) -> tuple[BasicExperimentPage, BasicEx
     )
     if edit.document is not None:
         edited = edited.with_settings(edit.document)
-    return before, before if edited == before else save_page(store, edited)
+    return before if edited == before else save_page(store, edited)
 
 
-def save_edit(page_json: str, edit: PageEdit) -> BasicExperimentPage:
-    """Apply and save `edit` without re-rendering -- for an edit the browser has already drawn (`panel_grid_columns.js`)."""
-    return _apply(page_json, edit)[1]
-
-
-def _revealed(
-    before: BasicExperimentPage, saved: BasicExperimentPage, paging: Paging, target: Reveal
-) -> Paging:
+def _revealed(saved: BasicExperimentPage, paging: Paging, target: Reveal) -> Paging:
     match target:
         case RevealPanel(name=name):
             return reveal(saved.panels, paging, panel_name=name)
-        case RevealChartAt(panel=panel_name, index=index):
-            panel = next((p for p in before.panels if p.name == panel_name), None)
-            if panel is None or not 0 <= index < len(panel.charts):
-                return paging
-            return _revealed(before, saved, paging, RevealChart(panel.charts[index].id))
         case RevealChart(chart_id=chart_id):
-            holder = next((p.name for p in saved.panels if any(c.id == chart_id for c in p.charts)), None)
             return (
                 paging
-                if holder is None
-                else reveal(saved.panels, paging, panel_name=holder, chart_id=chart_id)
+                if (location := locate_chart(saved.panels, chart_id)) is None
+                else reveal(saved.panels, paging, panel_name=location.panel.name, chart_id=chart_id)
             )
 
 
@@ -144,10 +124,10 @@ def render_panel_area(
 
 def commit(page_json: str, paging_json: str, edit: PageEdit) -> tuple[BasicExperimentPage, html.Div]:
     """Apply and save `edit`, then re-render the whole panel area from the saved page, with `edit.reveal` on screen."""
-    before, saved = _apply(page_json, edit)
+    saved = save_edit(page_json, edit)
     paging = Paging.model_validate_json(paging_json).viewing(tab=edit.tab, open_panels=edit.open_panels)
     if edit.reveal is not None:
-        paging = _revealed(before, saved, paging, edit.reveal)
+        paging = _revealed(saved, paging, edit.reveal)
     return saved, render_panel_area(get_data_store(), saved, paging)
 
 

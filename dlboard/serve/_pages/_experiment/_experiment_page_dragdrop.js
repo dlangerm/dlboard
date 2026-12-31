@@ -164,14 +164,14 @@
     }
 
     /**
-     * @param {string} panel
-     * @param {number} index
+     * @param {string[]} charts Their ids, the dragged one first.
+     * @param {string} panel The panel the dragged one is in.
      * @returns {Drag}
      */
-    function makeChartDrag(panel, index) {
+    function makeChartDrag(charts, panel) {
         return {
             tabDropPayload(tab) {
-                return { store: "chart-tab-drop-request", data: { panel: panel, index: index, tab: tab } };
+                return { store: "chart-tab-drop-request", data: { charts: charts, tab: tab } };
             },
             onDragOver(event) {
                 const item = window.dlDom.closest(event.target, ".dl-chart-item");
@@ -193,52 +193,22 @@
                 setHighlightedPanelBody(null);
             },
             onDrop(event) {
+                const target = window.dlDom
+                    .closest(event.target, ".dl-panel-body")
+                    ?.getAttribute("data-panel-name");
                 const item = window.dlDom.closest(event.target, ".dl-chart-item");
-                if (item) {
-                    const chartHandle = item.querySelector(".dl-chart-drag-handle");
-                    const targetPanel = chartHandle ? chartHandle.getAttribute("data-panel-name") : null;
-                    const targetIndex = chartHandle
-                        ? parseInt(chartHandle.getAttribute("data-chart-index") ?? "", 10)
-                        : null;
-                    if (targetPanel === null || targetIndex === null) {
-                        return;
-                    }
-                    if (targetPanel === panel && targetIndex === index) {
-                        return;
-                    }
-                    event.preventDefault();
-                    const rect = item.getBoundingClientRect();
-                    const after = event.clientX - rect.left > rect.width / 2;
-                    if (targetPanel === panel) {
-                        window.dash_clientside.set_props("chart-reorder-request", {
-                            data: { panel: panel, index: index, target_index: targetIndex, after: after },
-                        });
-                    } else {
-                        window.dash_clientside.set_props("chart-panel-move-request", {
-                            data: {
-                                panel: panel,
-                                index: index,
-                                target_panel: targetPanel,
-                                target_index: targetIndex,
-                                after: after,
-                            },
-                        });
-                    }
-                    return;
-                }
-                const body = window.dlDom.closest(event.target, ".dl-panel-body");
-                const targetPanel = body ? body.getAttribute("data-panel-name") : null;
-                if (!targetPanel || targetPanel === panel) {
+                const beside = item?.getAttribute("data-chart-id") ?? null;
+                if (!target || (beside === null ? target === panel : charts.includes(beside))) {
                     return;
                 }
                 event.preventDefault();
-                window.dash_clientside.set_props("chart-panel-move-request", {
+                const rect = item?.getBoundingClientRect();
+                window.dash_clientside.set_props("chart-move-request", {
                     data: {
-                        panel: panel,
-                        index: index,
-                        target_panel: targetPanel,
-                        target_index: null,
-                        after: true,
+                        charts: charts,
+                        panel: target,
+                        beside: beside,
+                        after: !rect || event.clientX - rect.left > rect.width / 2,
                     },
                 });
             },
@@ -265,8 +235,8 @@
         if (chartHandle) {
             const item = chartHandle.closest(".dl-chart-item");
             activeDrag = makeChartDrag(
-                chartHandle.getAttribute("data-panel-name") ?? "",
-                parseInt(chartHandle.getAttribute("data-chart-index") ?? "", 10),
+                [item?.getAttribute("data-chart-id") ?? ""],
+                chartHandle.closest(".dl-panel-body")?.getAttribute("data-panel-name") ?? "",
             );
             if (event.dataTransfer) {
                 event.dataTransfer.effectAllowed = "move";

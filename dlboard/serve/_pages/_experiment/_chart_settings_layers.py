@@ -422,25 +422,15 @@ def _applied(ctx: _ApplyCtx, target: SettingsTarget) -> edits.PageEdit:
     )
 
 
-def _lock_toggled(panel: str, index: int) -> edits.PanelsEdit:
-    """An edit of the panels: the chart at `index` of `panel` locked if it was not, or unlocked."""
-
-    def toggled(panels: list[models.PanelInstance[Any, Any]]) -> list[models.PanelInstance[Any, Any]]:
-        return [
-            p
-            if p.name != panel
-            else p.model_copy(
-                update={
-                    "charts": [
-                        c.model_copy(update={"locked": not c.locked}) if i == index else c
-                        for i, c in enumerate(p.charts)
-                    ]
-                }
-            )
-            for p in panels
-        ]
-
-    return toggled
+def _with_lock_toggled(
+    panels: list[models.PanelInstance[Any, Any]], chart_id: str
+) -> list[models.PanelInstance[Any, Any]]:
+    """The panels with the chart `chart_id` locked if it was not, or unlocked."""
+    location = page_model.locate_chart(panels, chart_id)
+    if location is None:
+        return panels
+    toggled = location.chart.model_copy(update={"locked": not location.chart.locked})
+    return [page_model.upsert_chart(p, location.panel.name, location.index, toggled) for p in panels]
 
 
 def register_chart_settings(app: Dash) -> None:
@@ -559,13 +549,15 @@ def _register_lock(app: Dash) -> None:
         """Lock the chart, so it is drawn with its own settings whatever its panel's and page's say; or unlock it."""
         ctx = edits.EditCtx.model_validate(states)
         at = _dash_helpers.require_triggered_id(chart_view.ChartID)
-        if not any(clicks) or at.index is None:
+        page = page_model.BasicExperimentPage.model_validate_json(ctx.page_json)
+        chart = page_model.chart_at(page.panels, at.panel, at.index)
+        if not any(clicks) or chart is None:
             raise PreventUpdate
         saved, container = edits.commit(
             ctx.page_json,
             ctx.paging_json,
             edits.PageEdit(
-                panels=_lock_toggled(at.panel, at.index), reveal=edits.RevealChartAt(at.panel, at.index)
+                panels=lambda panels: _with_lock_toggled(panels, chart.id), reveal=edits.RevealChart(chart.id)
             ),
         )
         return container, saved.model_dump_json()

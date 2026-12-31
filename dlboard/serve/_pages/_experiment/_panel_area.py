@@ -60,10 +60,9 @@ _ASSETS = [
 # drop target always exists regardless of what's currently rendered underneath it.
 _DRAG_DROP_STORE_IDS = [
     panel_controls.PANEL_REORDER_STORE_ID,
-    panel_controls.CHART_REORDER_STORE_ID,
+    panel_controls.CHART_MOVE_STORE_ID,
     tab_controls.TAB_DROP_STORE_ID,
     tab_controls.CHART_TAB_DROP_STORE_ID,
-    panel_controls.CHART_PANEL_MOVE_STORE_ID,
 ]
 
 

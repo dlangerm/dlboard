@@ -73,8 +73,7 @@ DELETE_CHART_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("delete-chart-ca
 # calls `set_props` on drop). Live in the static page layout (`serve/_pages/experiment.py`), not the
 # panel area's render tree, so the drop target always exists regardless of what's rendered underneath it. ---
 PANEL_REORDER_STORE_ID: StoreId[ids.ExperimentPage] = StoreId("panel-reorder-request")
-CHART_REORDER_STORE_ID: StoreId[ids.ExperimentPage] = StoreId("chart-reorder-request")
-CHART_PANEL_MOVE_STORE_ID: StoreId[ids.ExperimentPage] = StoreId("chart-panel-move-request")
+CHART_MOVE_STORE_ID: StoreId[ids.ExperimentPage] = StoreId("chart-move-request")
 
 
 class PanelReorderRequest(BaseModel, frozen=True, extra="forbid"):
@@ -85,33 +84,21 @@ class PanelReorderRequest(BaseModel, frozen=True, extra="forbid"):
     after: bool
 
 
-class ChartReorderRequest(BaseModel, frozen=True, extra="forbid"):
-    """A completed chart drag: move the chart at `index` in `panel` to just before/after `target_index`."""
-
-    panel: str
-    index: int
-    target_index: int
-    after: bool
-
-
-class ChartPanelMoveRequest(BaseModel, frozen=True, extra="forbid"):
+class ChartMoveRequest(BaseModel, frozen=True, extra="forbid"):
     """
-    A chart dropped into a *different* panel: move the chart at `index` in `panel` to `target_panel`.
+    A completed drag of charts: move `charts` (by id), the dragged one first, into `panel`, theirs or another.
 
-    `target_index` is `None` when the drop landed on the target panel's body generally (an empty
-    panel, or anywhere that isn't one of its existing charts) rather than on one of its charts --
-    the chart is appended there instead of inserted at a particular position.
+    Just before/after its chart `beside`, or at its end when that is `None`: a drop on the panel's body, not on a chart.
     """
 
+    charts: list[str] = Field(min_length=1)
     panel: str
-    index: int
-    target_panel: str
-    target_index: int | None
+    beside: str | None
     after: bool
 
 
 class _DeleteChartCtx(edits.EditCtx):
-    target: Annotated[chart_view.ChartTargetData | None, State(DELETE_CHART_TARGET_ID, "data")]
+    target: Annotated[str | None, State(DELETE_CHART_TARGET_ID, "data")]
 
 
 class _DeletePanelCtx(edits.EditCtx):
@@ -206,11 +193,16 @@ def _register_delete_chart(app: Dash) -> None:
         Output(DELETE_CHART_MODAL_ID, "opened", allow_duplicate=True),
         Output(DELETE_CHART_TARGET_ID, "data"),
         Input(chart_view.DELETE_CHART_BUTTON.all(), "n_clicks"),
+        State(ids.STATE_PAGE_STORAGE, "data"),
         prevent_initial_call=True,
     )
-    def open_delete_chart_modal(_n_clicks_list: list[int]) -> tuple[bool, dict[str, Any]]:
+    def open_delete_chart_modal(_n_clicks_list: list[int], page_json: str) -> tuple[bool, str]:
         triggered = require_triggered_id(chart_view.ChartID)
-        return True, chart_view.ChartTargetData(panel=triggered.panel, index=triggered.index).model_dump()
+        page = page_model.BasicExperimentPage.model_validate_json(page_json)
+        chart = page_model.chart_at(page.panels, triggered.panel, triggered.index)
+        if chart is None:
+            raise PreventUpdate
+        return True, chart.id
 
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
@@ -228,18 +220,11 @@ def _register_delete_chart(app: Dash) -> None:
         target = delete_ctx.target
         if not n_clicks or not target:
             raise PreventUpdate
-        panel_name, index = target.panel, target.index
-
-        def remove_chart(panels: list[Any]) -> list[Any]:
-            return [
-                p
-                if p.name != panel_name
-                else p.model_copy(update={"charts": [c for i, c in enumerate(p.charts) if i != index]})
-                for p in panels
-            ]
 
         page, container = edits.commit(
-            delete_ctx.page_json, delete_ctx.paging_json, edits.PageEdit(panels=remove_chart)
+            delete_ctx.page_json,
+            delete_ctx.paging_json,
+            edits.PageEdit(panels=lambda panels: page_model.without_charts(panels, {target})),
         )
         return container, page.model_dump_json(), False
 
@@ -346,24 +331,23 @@ def _register_reorder(app: Dash) -> None:
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
         Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
-        Input(CHART_REORDER_STORE_ID, "data"),
+        Input(CHART_MOVE_STORE_ID, "data"),
         State(ids.STATE_PAGE_STORAGE, "data"),
         State(ids.PANEL_PAGING_ID, "data"),
         prevent_initial_call=True,
     )
-    def reorder_chart(data: dict[str, Any] | None, page_json: str, paging_json: str) -> tuple[html.Div, str]:
+    def move_charts(data: dict[str, Any] | None, page_json: str, paging_json: str) -> tuple[html.Div, str]:
         if not data:
             raise PreventUpdate
-        request = ChartReorderRequest.model_validate(data)
-        panel_name, index = request.panel, request.index
+        request = ChartMoveRequest.model_validate(data)
         page, container = edits.commit(
             page_json,
             paging_json,
             edits.PageEdit(
-                panels=lambda panels: page_model.reorder_chart(
-                    panels, panel_name, index, request.target_index, after=request.after
+                panels=lambda panels: page_model.move_charts(
+                    panels, request.charts, request.panel, request.beside, after=request.after
                 ),
-                reveal=edits.RevealChartAt(panel_name, index),
+                reveal=edits.RevealChart(request.charts[0]),
             ),
         )
         return container, page.model_dump_json()
@@ -408,45 +392,6 @@ def _register_panel_settings(app: Dash) -> None:
         if request.settings.model_copy(update={"grid_columns": shown.grid_columns}) == shown:
             return no_update, edits.save_edit(page_json, page_edit).model_dump_json()
         page, container = edits.commit(page_json, paging_json, page_edit)
-        return container, page.model_dump_json()
-
-
-def _register_chart_panel_move(app: Dash) -> None:
-    """
-    Move a single chart into a *different* panel by dragging it there.
-
-    See `reorder_chart` for the same-panel case (a cheap client-side splice, since nothing about
-    what's fetched/shown changes), which this defers to via `page_model.move_chart_to_panel` if the drop
-    somehow targets its own panel.
-    """
-
-    @app.callback(
-        Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
-        Output(ids.STATE_PAGE_STORAGE, "data", allow_duplicate=True),
-        Input(CHART_PANEL_MOVE_STORE_ID, "data"),
-        State(ids.STATE_PAGE_STORAGE, "data"),
-        State(ids.PANEL_PAGING_ID, "data"),
-        prevent_initial_call=True,
-    )
-    def drop_chart_on_panel(
-        data: dict[str, Any] | None,
-        page_json: str,
-        paging_json: str,
-    ) -> tuple[html.Div, str]:
-        if not data:
-            raise PreventUpdate
-        request = ChartPanelMoveRequest.model_validate(data)
-        panel_name, index = request.panel, request.index
-        target_panel, target_index, after = request.target_panel, request.target_index, request.after
-
-        def move(panels: list[Any]) -> list[Any]:
-            return page_model.move_chart_to_panel(
-                panels, panel_name, index, target_panel, target_index, after=after
-            )
-
-        page, container = edits.commit(
-            page_json, paging_json, edits.PageEdit(panels=move, reveal=edits.RevealChartAt(panel_name, index))
-        )
         return container, page.model_dump_json()
 
 
@@ -518,7 +463,6 @@ def register_panel_controls_callbacks(app: Dash) -> None:
     _register_delete_panel(app)
     _register_reorder(app)
     _register_panel_settings(app)
-    _register_chart_panel_move(app)
     _register_rename(app)
     register_bulk_chart_edits(app)
     register_chart_settings(app)
