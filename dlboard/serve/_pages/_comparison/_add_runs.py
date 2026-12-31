@@ -176,6 +176,7 @@ class _Added(NamedTuple):
 
     notices: list[dict[str, Any]]
     opened: bool
+    """Whether the modal stays open: when nothing was added, for what was picked in it to be corrected."""
     container: Component | NoUpdate = no_update
     page_json: str | NoUpdate = no_update
     revision: int | NoUpdate = no_update
@@ -191,23 +192,23 @@ def _add(run_ids: Collection[RunId], page_json: str, paging_json: str) -> _Added
         refusal = "Only its owner, or an editor of a shared comparison, can add runs to it."
         return _Added(
             _dash_helpers.notice("Not yours to change", refusal, color=_dash_helpers.NoticeColor.RED),
-            opened=False,
+            opened=True,
         )
     except ValueError as refused:
         return _Added(
-            _dash_helpers.notice("Not added", str(refused), color=_dash_helpers.NoticeColor.RED), opened=False
+            _dash_helpers.notice("Not added", str(refused), color=_dash_helpers.NoticeColor.RED), opened=True
         )
     if not added:
         return _Added(
             _dash_helpers.notice(
                 "Nothing new", "Those runs are already in it.", color=_dash_helpers.NoticeColor.YELLOW
             ),
-            opened=False,
+            opened=True,
         )
     container, page, revision = membership_changed(page_json, paging_json)
     return _Added(
         _dash_helpers.notice("Runs added", f"Added {added} run{'s' if added != 1 else ''}."),
-        opened=True,
+        opened=False,
         container=container,
         page_json=page,
         revision=revision,

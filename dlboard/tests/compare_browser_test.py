@@ -218,6 +218,7 @@ def test_a_comparison_started_from_its_tab_opens_empty_and_asks_for_the_runs_to_
     expect(page.get_by_role("heading", name="Release candidates")).to_be_visible()
     expect(add_runs).to_be_visible()
     add_runs.get_by_role("button", name="Add pinned runs").click()
+    expect(add_runs).to_be_hidden()
     expect(page.locator(_MEMBERS)).to_have_count(2)
     page.reload()  # it has runs now, so it opens as any comparison does
     expect(page.locator(_MEMBERS)).to_have_count(2)
