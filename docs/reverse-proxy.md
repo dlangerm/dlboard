@@ -109,6 +109,9 @@ dlboard serve custom --plugins mydeployment:PLUGINS --host 0.0.0.0
   After replacing them, send the server `SIGHUP` (`kill -HUP <pid>`, `docker kill -s HUP <container>`): it restarts its workers, which serve the new certificate.
   `tailscale cert` certificates last about 90 days, so renew and signal from a timer.
 - A training script trusts a self-signed or private-CA certificate through `DLBOARD_CA_BUNDLE` (see [client.md](client.md), "A server with its own certificate").
+- **One browser uses one worker.**
+  A browser sends all its requests down one HTTP/2 connection, and a connection stays with the worker that accepted it, so more `--workers` spread people out but don't make one person's page faster.
+  A proxy that speaks HTTP/1.1 to dlboard, as the nginx example above does, opens several connections, which can reach different workers.
 - `serve local --logdir` and `--tensorboard-logdir` don't work with native TLS: run `dlboard sync --watch` or `dlboard import tensorboard --watch` against the `https://` URL instead.
 
 Anything public still belongs behind a proxy or a gateway in front of dlboard: that is also where rate limiting and blocking abusive clients live, which dlboard leaves to them.
