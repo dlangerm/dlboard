@@ -83,7 +83,7 @@ def save_edit(page_json: str, edit: PageEdit) -> BasicExperimentPage:
     """
     The stored page `page_json` names, with `edit` applied and saved (branching if it isn't yours).
 
-    Without re-rendering, which is `commit`'s: alone, it is for an edit the browser has already drawn (`panel_grid_columns.js`).
+    Without re-rendering, which is `commit`'s: alone, it is for an edit the browser has already drawn (`panel_actions.js`).
     An edit that changes nothing saves nothing, so it never branches a view of your own out of a page that isn't yours.
     One whose chart or panel is gone from the stored page (`NotOnThePageError`) raises before anything is saved.
     """

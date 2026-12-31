@@ -1,5 +1,5 @@
 /* The thumbnails, which the browser builds (`image_series_grid.js`): a block a run, as many to a row as the panel has columns
-   (`--sg-cols`, which `panel_grid_followers.js` moves). Laid out as Mantine's SimpleGrid and Stack laid them out before. */
+   (`--sg-cols`, which `panel_actions.js` moves). Laid out as Mantine's SimpleGrid and Stack laid them out before. */
 .dl-image-series-grid {
   display: grid;
   grid-template-columns: repeat(var(--sg-cols, 1), minmax(0, 1fr));

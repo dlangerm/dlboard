@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
 
 class _ProjectPage:
-    """Page tag: marks a component id as belonging to `simple_project_page.py`."""
+    """Page tag: marks a component id as belonging to `_simple_project_page.py`."""
 
 
 NEW_EXP_BUTTON_ID: ButtonId[_ProjectPage] = ButtonId("new-experiment-button")

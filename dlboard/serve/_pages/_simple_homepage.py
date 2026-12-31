@@ -16,7 +16,7 @@ from dlboard.serve._url import relative_path
 
 
 class _HomePage:
-    """Page tag: marks a component id as belonging to `simple_homepage.py`."""
+    """Page tag: marks a component id as belonging to `_simple_homepage.py`."""
 
 
 PROJECT_LIST_ID: DivId[_HomePage] = DivId("project-list-id")

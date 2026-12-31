@@ -106,7 +106,6 @@ def test_the_x_axis_of_the_charts_a_filter_matches_is_set_together(
     expect(charts.first).to_contain_text("g/loss_b")
     expect(x_axes).to_have_count(0)
     assert console_errors == []
-    assert console_errors == []
 
 
 def test_a_bulk_action_wants_a_chart_filter_since_without_one_it_would_reach_every_chart(

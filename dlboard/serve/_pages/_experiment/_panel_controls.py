@@ -8,7 +8,7 @@ editing a chart is `_chart_editor.py`'s; tabs are `_tab_controls.py`'s.
 An edit's callback reads its `State`s as one `edits.EditCtx` (see `CallbackStates`).
 
 Each feature (create, delete-chart, delete-panel, move, toggle, rename) registers via its own small
-`_register_*` function -- mirroring `simple_admin_page.py`'s existing
+`_register_*` function -- mirroring `_simple_admin_page.py`'s existing
 `_register_tab_callbacks`/`_register_restore_callback`/`_register_purge_callbacks` split -- so no
 single function accumulates enough nested callbacks to trip ruff's complexity/statement limits.
 """

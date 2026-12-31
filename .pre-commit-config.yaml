@@ -64,6 +64,8 @@ repos:
     rev: v2.5.10
     hooks:
       - id: biome-check
+        # A warning fails too: one that passes is one nobody fixes. A rule that is wrong for us is turned off in biome.json.
+        args: [--error-on-warnings]
 
   - repo: local
     hooks:

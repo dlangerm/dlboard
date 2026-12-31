@@ -38,7 +38,7 @@ _log = get_logger(__name__)
 
 
 class _AdminPage:
-    """Page tag: marks a component id as belonging to `simple_admin_page.py`."""
+    """Page tag: marks a component id as belonging to `_simple_admin_page.py`."""
 
 
 # Route-skeleton container: declared here (the owning plugin), imported by serve/_pages/admin.py.

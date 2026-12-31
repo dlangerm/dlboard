@@ -275,7 +275,7 @@ def test_logged_metrics_render_as_a_real_chart(
     # default -- no click needed to see it render.
 
     # Scoped to the panel's own content area, not the whole page -- the panel header's own hover
-    # controls (the tab-move `Select`'s dropdown chevron, the accordion chevron, ...) are also
+    # controls (the accordion chevron, ...) are also
     # `<svg>` elements, and would make this locator ambiguous if it searched the whole container.
     expect(page.locator(".dl-panel-body svg")).to_be_visible()
     assert console_errors == []

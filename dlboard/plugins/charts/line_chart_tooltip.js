@@ -178,7 +178,7 @@ function dlboardFormatRange(low, high) {
 /** @param {TooltipProps} props */
 window.dashMantineFunctions.lineChartTooltip = (props) => {
     const h = window.React.createElement;
-    const row = props.active && props.payload && props.payload.length ? props.payload[0].payload : null;
+    const row = props.active && props.payload?.length ? props.payload[0].payload : null;
     if (!row) {
         return null;
     }

@@ -1,7 +1,7 @@
 """
 The Inter font the bundled theme asks for, served by the app itself.
 
-`dark.py` sets `fontFamily: "Inter, sans-serif"`, but nothing ever loaded Inter, so every machine
+`default.py` sets `fontFamily: "Inter, sans-serif"`, but nothing ever loaded Inter, so every machine
 silently fell back to whatever its own `sans-serif` is. This ships Inter's variable Latin subset
 (~48 KB woff2, SIL OFL 1.1, license in `inter-OFL.txt`) next to the theme and serves it from the
 app -- no external font CDN, so it also works offline, which a self-hosted tool has to.

@@ -1,8 +1,7 @@
 """
 Shared "delete with confirmation" button + modal.
 
-Reused wherever a soft-deletable entity needs a delete affordance (project, experiment). Mirrors
-`_description_editor.py`'s button-opens-modal shape.
+Reused wherever a soft-deletable entity needs a delete affordance (project, experiment).
 """
 
 from __future__ import annotations

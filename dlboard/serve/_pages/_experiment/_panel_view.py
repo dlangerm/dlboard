@@ -56,7 +56,7 @@ _log = get_logger(__name__)
 # --- tabs ---
 PANEL_TABS_ID: ValueId[ExperimentPage] = ValueId("experiment-panel-tabs")
 
-_UNGROUPED_TAB_VALUE: typing.Final = "ungrouped"
+_UNGROUPED_TAB_VALUE: typing.Final = "\ue000ungrouped"
 """
 `dmc.Tabs`/`TabsTab`/`TabsPanel`'s own `value` prop, for `UNGROUPED_TAB` specifically.
 
@@ -65,8 +65,7 @@ tab/panel at all (a real, silent failure: the tab becomes unclickable, so there'
 the ungrouped panels once another tab exists) -- so component `value`s always go through
 `tab_component_value`/`tab_from_component_value` instead of using `PanelInstance.tab`/
 `_paging.Paging.tab`'s own `""` directly. A Private-Use-Area character prefix keeps this from
-colliding with a tab name any user could actually type into the new-tab modal. Not underscored --
-`_panel_controls.py`'s per-panel tab-move dropdown needs the same mapping for its own `Select`.
+colliding with a tab name any user could actually type into the new-tab modal.
 """
 
 
@@ -146,7 +145,7 @@ def render_panel_grid(
 ) -> Component:
     """Render a panel's charts at `indexes` from data already fetched -- see `render_panel_content`."""
     items = render_panel_charts(panel, frames, indexes, page_size)
-    # Read by the image series' slider lock (`image_series_lock.js`): which charts move together.
+    # Read by the step sliders' lock (`step_slider_lock.js`): which charts move together.
     sync_marker = cast("dict[str, Any]", {"data-dl-panel-sync": "1"} if panel.sync else {})
     match panel.layout:
         case "grid":

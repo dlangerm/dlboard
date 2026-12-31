@@ -410,7 +410,7 @@ class ImageChart(models.ChartType[ImageChartSettings, pd.DataFrame, dmc.Stack], 
             id={"type": "image-series-grid", "instance": inst},
             className="dl-image-series-grid",
             # No more columns than runs, so a lone run's image gets the chart's whole width, not a third. The panel's column
-            # count moving applies to this at once, like the panel's own grid (`panel_grid_followers.js`).
+            # count moving applies to this at once, like the panel's own grid (`panel_actions.js`).
             style={
                 "--sg-cols": min(context.columns, len(run_ids)),
                 "--dl-thumb-height": f"{parameters.height}px",

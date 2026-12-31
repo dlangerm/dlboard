@@ -1,4 +1,4 @@
-// Clientside body for `_runs_panel.py`'s fork follower: when an edit has branched the comparison on screen into one of the
+// Clientside body for `_members.py`'s fork follower: when an edit has branched the comparison on screen into one of the
 // viewer's own (the page the browser holds is another's than the one shown), go to it. The address is the same page's with
 // the new id and the rest of it as it was (what the viewer hid, which page of panels), so a link to a comparison stays a
 // link to a comparison. Gone to as an in-app link is (`dlUrl.go`), which draws the page again as the copy.
