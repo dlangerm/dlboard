@@ -25,6 +25,7 @@ if typing.TYPE_CHECKING:
 
     import dash
 
+_LOADS_PATH = Path(__file__).with_name("_picture_loads.js")
 _SCRIPT_PATH = Path(__file__).with_name("_layered_picture.js")
 _CSS_PATH = Path(__file__).with_name("_layered_picture.css")
 
@@ -88,6 +89,7 @@ def serve_layered_picture(app: dash.Dash) -> None:
         "DEFAULT_CLASS_COLORS": list(DEFAULT_CLASS_COLORS),
         "DEFAULT_MASK_OPACITY": DEFAULT_MASK_OPACITY,
     }
+    serve_asset(app, AssetKind.SCRIPT, _LOADS_PATH.name, _LOADS_PATH.read_bytes())
     serve_asset(
         app,
         AssetKind.SCRIPT,

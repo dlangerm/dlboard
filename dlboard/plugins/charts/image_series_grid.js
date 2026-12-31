@@ -46,7 +46,6 @@ window.dlImageSeriesGrid = (() => {
         const thumb = make("div", "dl-image-series-thumb");
         thumb.dataset.dlRun = run;
         const picture = make("img", "dl-image-series-picture");
-        picture.loading = "lazy";
         picture.decoding = "async";
         const layers = make("div", "dl-image-series-overlay");
         layers.dataset.dlInstance = instance;
@@ -84,23 +83,28 @@ window.dlImageSeriesGrid = (() => {
         }
         const shown = picture.dataset.dlPicture;
         const src = shown ? `${shown}&${data.grid.thumbnail_query}` : "";
-        // A picture that is about to change gets a spinner over its thumbnail until the new picture has loaded. Only the
-        // picture the thumbnail shows when a load ends clears it, so a picture replaced in the meantime changes nothing.
+        // A picture that is about to change gets a spinner over its thumbnail until the new picture has loaded, when its
+        // turn comes (`_picture_loads.js`). Only the picture last asked for clears it: one that the slider has left behind
+        // while it loaded is shown, but is not the one waited for.
         // One whose window has not arrived is another step's, so it gets the spinner too, until the window brings its own.
         if (url === undefined) {
             thumb.setAttribute("data-dl-loading", "");
-        } else if (picture.getAttribute("src") === src && picture.complete) {
-            thumb.removeAttribute("data-dl-loading");
-        } else if (src && picture.getAttribute("src") !== src) {
-            const settle = () => {
-                if (picture.getAttribute("src") === src) {
-                    thumb.removeAttribute("data-dl-loading");
-                }
-            };
+        } else if (picture.getAttribute("src") === src) {
+            window.dlPictureLoads.forget(picture);
+            thumb.toggleAttribute("data-dl-loading", !picture.complete);
+        } else {
             thumb.setAttribute("data-dl-loading", "");
-            picture.onload = settle;
-            picture.onerror = settle;
-            picture.setAttribute("src", src);
+            const load = () =>
+                new Promise((settle) => {
+                    picture.onload = settle;
+                    picture.onerror = settle;
+                    picture.setAttribute("src", src);
+                }).then(() => {
+                    if (picture.dataset.dlPicture === url) {
+                        thumb.removeAttribute("data-dl-loading");
+                    }
+                });
+            window.dlPictureLoads.queue(picture, thumb, load);
         }
         const caption = holder.querySelector(".dl-image-series-caption");
         if (caption && url !== undefined) {

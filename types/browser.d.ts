@@ -148,6 +148,12 @@ interface Window {
     /** The mask defaults of `overlay.py`, served ahead of `plugins/charts/_layered_picture.js`. */
     dlMaskDefaults: { DEFAULT_CLASS_COLORS: string[]; DEFAULT_MASK_OPACITY: number };
 
+    /** The downloads of pictures and their layers, a few at a time (`plugins/charts/_picture_loads.js`). */
+    dlPictureLoads: {
+        queue(element: Element, frame: Element, load: () => Promise<unknown>): void;
+        forget(element: Element): void;
+    };
+
     /** Draws the layers over a picture (`plugins/charts/_layered_picture.js`). */
     dlLayeredPicture: {
         show(

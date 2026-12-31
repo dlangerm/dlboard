@@ -1,5 +1,5 @@
 """
-A picture's layers and what shows them: `_layered_picture.js`, `_layer_legend.js`, `_picture_viewer.js`,
+A picture's layers and what shows them: `_picture_loads.js`, `_layered_picture.js`, `_layer_legend.js`, `_picture_viewer.js`,
 `image_series_grid.js` and `table_chart_cells.js`.
 """
 
@@ -40,7 +40,9 @@ def layered(script_page: ScriptPage) -> ScriptPage:
         "(defaults) => { window.dlMaskDefaults = defaults; }",
         {"DEFAULT_CLASS_COLORS": list(DEFAULT_CLASS_COLORS), "DEFAULT_MASK_OPACITY": DEFAULT_MASK_OPACITY},
     )
-    script_page.load(_layers._SCRIPT_PATH, *(path for path in _VIEWER_ASSETS if path.suffix == ".js"))
+    script_page.load(
+        _layers._LOADS_PATH, _layers._SCRIPT_PATH, *(path for path in _VIEWER_ASSETS if path.suffix == ".js")
+    )
     script_page.load(_VIEW_STATE_JS)
     return script_page
 
@@ -75,6 +77,52 @@ _DRAWN = """() => [...document.querySelectorAll("#layer > .dl-image-series-layer
     outlines: [...holder.querySelectorAll("svg > g > :first-child")].map((outline) => outline.tagName),
     classes: holder.dlClasses ?? null,
 }))"""
+
+
+_LOADS = """() => {
+    document.body.innerHTML = `<div id="near" style="height: 10px"></div><div id="far" style="margin-top: 5000px; height: 10px"></div>`;
+    window.dlAsked = [];
+    window.dlDone = {};
+    window.dlAsk = (name, what, frame = "near") => {
+        const box = document.getElementById(frame);
+        const element = document.getElementById(name) ?? box.appendChild(Object.assign(document.createElement("i"), { id: name }));
+        window.dlPictureLoads.queue(element, box, () => {
+            window.dlAsked.push(what);
+            return new Promise((done) => { window.dlDone[what] = done; });
+        });
+    };
+}"""
+
+
+def test_pictures_are_loaded_a_few_at_a_time_each_only_as_last_asked_for(layered: ScriptPage) -> None:
+    page = layered.page
+    page.evaluate(_LOADS)
+    page.evaluate("() => { for (let i = 0; i < 9; i++) window.dlAsk(`p${i}`, `p${i} at 0`); }")
+    page.wait_for_function("window.dlAsked.length === 6")
+    # The slider moves on twice: those being loaded are left to finish, and none asks for the step in between.
+    page.evaluate(
+        "() => { for (const at of [1, 2]) for (let i = 0; i < 9; i++) window.dlAsk(`p${i}`, `p${i} at ${at}`); }"
+    )
+    page.evaluate("() => { p7.remove(); window.dlPictureLoads.forget(p8); }")
+    assert page.evaluate("window.dlAsked") == [f"p{i} at 0" for i in range(6)]
+
+    page.evaluate("() => window.dlDone['p3 at 0']()")
+    page.wait_for_function("window.dlAsked.length === 7")
+    page.evaluate("() => { for (const done of Object.values(window.dlDone)) done(); }")
+    page.wait_for_function("window.dlAsked.length === 13")
+    assert sorted(page.evaluate("window.dlAsked.slice(6)")) == [f"p{i} at 2" for i in range(7)]
+
+
+def test_a_picture_out_of_view_is_loaded_once_scrolled_to(layered: ScriptPage) -> None:
+    page = layered.page
+    page.evaluate(_LOADS)
+    page.evaluate("() => { window.dlAsk('a', 'below', 'far'); window.dlAsk('b', 'here'); }")
+    page.wait_for_function("window.dlAsked.length === 1")
+    page.wait_for_timeout(100)
+    assert page.evaluate("window.dlAsked") == ["here"]
+
+    page.evaluate("() => far.scrollIntoView()")
+    page.wait_for_function("window.dlAsked.includes('below')")
 
 
 def test_each_layer_is_drawn_in_order_and_one_that_cannot_be_says_so(layered: ScriptPage) -> None:
@@ -440,6 +488,7 @@ def test_the_grid_shows_a_page_of_runs_each_at_its_step_and_rebuilds_only_for_an
     _draw(page, 10, 1, tagged=True)
     page.evaluate("() => { document.querySelector('.dl-image-series-run').dlKept = true; }")
     _draw(page, 5, None, tagged=True)
+    page.wait_for_function("() => !document.querySelector('[data-dl-loading]')")
 
     swatch = "dl-image-series-run-name dl-swatch-"
     assert page.evaluate(_THUMBS) == [

@@ -300,15 +300,22 @@ window.dlLayeredPicture = (() => {
     /**
      * What drawing a layer needs of the picture it goes over.
      * @typedef {{ picture: HTMLImageElement, pictureUrl: string, isCurrent: () => boolean }} LayerContext
-     * @type {Record<string, (holder: HTMLElement, layer: DrawnLayer, context: LayerContext) => void>}
+     * Each answers with a promise that settles once the layer has loaded, or failed to.
+     * @type {Record<string, (holder: HTMLElement, layer: DrawnLayer, context: LayerContext) => Promise<void>>}
      */
     const LAYER_DRAWERS = {
         picture: (holder, { url }) => {
             const img = document.createElement("img");
             img.alt = "";
-            img.src = url;
-            img.onerror = () => fail(holder, "image overlay: a picture layer did not load:", url);
             holder.append(img);
+            return new Promise((settle) => {
+                img.onload = () => settle();
+                img.onerror = () => {
+                    fail(holder, "image overlay: a picture layer did not load:", url);
+                    settle();
+                };
+                img.src = url;
+            });
         },
         shapes: (holder, { url }, { picture, pictureUrl, isCurrent }) => {
             const isShown = () =>
@@ -337,7 +344,7 @@ window.dlLayeredPicture = (() => {
                 };
                 picture.addEventListener("load", onLoad);
             };
-            fetch(url)
+            return fetch(url)
                 .then((response) => {
                     if (!response.ok) {
                         throw new Error(`answered ${response.status}`);
@@ -427,13 +434,10 @@ window.dlLayeredPicture = (() => {
                 fail(holder, `image overlay: no way to draw a layer of kind "${spec.kind}":`, spec.url);
                 continue;
             }
-            holder.dlDraw = () => {
-                try {
-                    draw(holder, spec, context);
-                } catch (error) {
-                    fail(holder, "image overlay: a layer was not drawn:", spec.url, error);
-                }
-            };
+            holder.dlDraw = () =>
+                window.dlPictureLoads.queue(holder, picture.parentElement ?? picture, () =>
+                    draw(holder, spec, context),
+                );
             applyStyle(holder, styleOf(spec.layer));
         }
     };

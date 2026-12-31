@@ -37,6 +37,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Fixed
 
+* **A page of image charts no longer takes every thread of a web worker**, which held up the uploads of runs that were training.
+  It loads up to 6 thumbnails and overlays at a time, only those in or near view, and skips the steps a slider has already moved past.
 * **A chart over time puts each point at the time its own metrics were logged**, whatever else its panel reads.
   Metrics logged at one step but at different times used to share the earliest, so a point could move sideways on a live update and back on the next page load.
 * **Add runs closes once runs are added to a comparison, and stays open when none were**, with what you picked still in it.
