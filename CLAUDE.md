@@ -54,7 +54,7 @@ A plugin that needs its own browser-side JS or CSS (a clientside callback helper
 Never drop it in a shared `assets/` folder or use the global `dash.hooks.route`/`hooks.script` registry: both leak across every `Dash` app built in the same process, not just the one that owns the file, and a shared assets folder would tie a plugin's JS to the main app package instead of the plugin.
 A hint over an element is `dlboard.serve.tooltip(target, label=...)` (or `**hint_attributes(label)` on a plain `html` element, or `element.dataset.dlHint` in a script), shown by the page's one floating hint (`serve/hint.js`): never a `dmc.Tooltip`, which slows every update of the page it is on (#878, refused by `forbid-strings`), nor a native `title`.
 
-Every such `dlboard/**/*.js` file is linted/formatted by Biome (`biome.json`), wired into `prek`/pre-commit via the `biome-check` hook.
+Every `dlboard/**/*.js` and `*.css` file, and `types/browser.d.ts`, is linted/formatted by Biome (`biome.json`), wired into `prek`/pre-commit via the `biome-check` hook.
 It runs in an isolated Node environment pre-commit provisions itself, so no system Node/npm is required.
 Every script is also type-checked, by the `tsc` hook (`tsconfig.json`, strict): its JSDoc says what each of its arguments is, and `types/browser.d.ts` says what is on `window` (Dash's `dash_clientside`, `dlUrl`, ...).
 What a script reads from the server is typed in `types/models.d.ts`, generated from the pydantic model that sends it by `dlboard/tests/browser_types_test.py` (a model a script reads is listed there in `SENT`; a `UrlState` bound into one, in `URL_PARAMS`), so a renamed field fails `tsc`.

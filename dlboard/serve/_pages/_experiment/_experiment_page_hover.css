@@ -1,4 +1,5 @@
-.dl-chart-controls, .dl-panel-controls {
+.dl-chart-controls,
+.dl-panel-controls {
   opacity: 0;
   transition: opacity 120ms ease;
 }
@@ -7,7 +8,8 @@
   opacity: 1;
 }
 
-.dl-panel-drag-handle, .dl-chart-drag-handle {
+.dl-panel-drag-handle,
+.dl-chart-drag-handle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -24,17 +26,20 @@
   user-select: none;
   -webkit-user-drag: element;
 }
-.dl-panel-drag-handle:hover, .dl-chart-drag-handle:hover {
+.dl-panel-drag-handle:hover,
+.dl-chart-drag-handle:hover {
   background: var(--mantine-color-default-hover);
 }
-.dl-panel-drag-handle:active, .dl-chart-drag-handle:active {
+.dl-panel-drag-handle:active,
+.dl-chart-drag-handle:active {
   cursor: grabbing;
 }
 
 /* Insertion-line drop indicators: owned entirely by `_experiment_page_dragdrop.js`, positioned via
    inline style against `getBoundingClientRect()` -- an outline around the whole hovered panel/
    chart doesn't say which *side* of it the drop lands on, a line between two items does. */
-.dl-panel-drop-indicator, .dl-chart-drop-indicator {
+.dl-panel-drop-indicator,
+.dl-chart-drop-indicator {
   position: fixed;
   background: var(--mantine-primary-color-filled);
   border-radius: 2px;
@@ -52,7 +57,8 @@
    toggled by `_experiment_page_dragdrop.js` rather than `:hover` (a real mouseover doesn't fire
    during an HTML5 drag). Dropping a chart onto a *different* panel's empty body (`.dl-panel-body`)
    appends it there the same way, so it gets the same treatment. */
-.dl-tab-drop-target, .dl-panel-body-drop-target {
+.dl-tab-drop-target,
+.dl-panel-body-drop-target {
   background: var(--mantine-primary-color-light);
 }
 

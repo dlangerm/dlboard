@@ -1,93 +1,93 @@
 /* The thumbnails, which the browser builds (`image_series_grid.js`): a block a run, as many to a row as the panel has columns
    (`--sg-cols`, which `panel_grid_followers.js` moves). Laid out as Mantine's SimpleGrid and Stack laid them out before. */
 .dl-image-series-grid {
-    display: grid;
-    grid-template-columns: repeat(var(--sg-cols, 1), minmax(0, 1fr));
-    gap: var(--mantine-spacing-md);
+  display: grid;
+  grid-template-columns: repeat(var(--sg-cols, 1), minmax(0, 1fr));
+  gap: var(--mantine-spacing-md);
 }
 
 .dl-image-series-run {
-    display: flex;
-    flex-direction: column;
-    gap: var(--mantine-spacing-xs);
-    min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
 }
 
 .dl-image-series-run-name,
 .dl-image-series-caption {
-    margin: 0;
+  margin: 0;
 }
 
 .dl-image-series-run-name {
-    font-size: var(--mantine-font-size-sm);
-    line-height: var(--mantine-line-height-sm);
-    font-weight: 600;
+  font-size: var(--mantine-font-size-sm);
+  line-height: var(--mantine-line-height-sm);
+  font-weight: 600;
 }
 
 .dl-image-series-caption {
-    font-size: var(--mantine-font-size-xs);
-    line-height: var(--mantine-line-height-xs);
+  font-size: var(--mantine-font-size-xs);
+  line-height: var(--mantine-line-height-xs);
 }
 
 /* Small logged images (icons, tiny debug crops) are stretched to fill the thumbnail either way: "pixelated" keeps that
    crisp and blocky instead of blurry. */
 .dl-image-series-picture {
-    display: block;
-    width: 100%;
-    height: var(--dl-thumb-height);
-    object-fit: contain;
-    image-rendering: pixelated;
+  display: block;
+  width: 100%;
+  height: var(--dl-thumb-height);
+  object-fit: contain;
+  image-rendering: pixelated;
 }
 
 .dl-image-series-grid[data-dl-native-size] .dl-image-series-picture {
-    width: auto;
-    height: auto;
-    max-width: 100%;
-    max-height: var(--dl-thumb-height);
-    margin: 0 auto;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: var(--dl-thumb-height);
+  margin: 0 auto;
 }
 
 /* A thumbnail whose picture for the slider's step is still downloading: the old picture is dimmed, with a spinner on top. */
 
 .dl-image-series-thumb {
-    position: relative;
-    cursor: zoom-in;
+  position: relative;
+  cursor: zoom-in;
 }
 
 .dl-image-series-thumb[data-dl-loading] img {
-    opacity: 0.4;
-    transition: opacity 0.15s ease;
+  opacity: 0.4;
+  transition: opacity 0.15s ease;
 }
 
 .dl-image-series-thumb[data-dl-loading]::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 1.75rem;
-    height: 1.75rem;
-    margin: -0.875rem 0 0 -0.875rem;
-    border: 3px solid var(--mantine-color-default-border);
-    border-top-color: var(--mantine-primary-color-filled);
-    border-radius: 50%;
-    animation: dl-image-series-spin 0.8s linear infinite;
-    pointer-events: none;
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: -0.875rem 0 0 -0.875rem;
+  border: 3px solid var(--mantine-color-default-border);
+  border-top-color: var(--mantine-primary-color-filled);
+  border-radius: 50%;
+  animation: dl-image-series-spin 0.8s linear infinite;
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .dl-image-series-thumb[data-dl-loading]::after {
-        animation-duration: 2.4s;
-    }
+  .dl-image-series-thumb[data-dl-loading]::after {
+    animation-duration: 2.4s;
+  }
 }
 
 .dl-image-series-thumb {
-    -webkit-touch-callout: none;
-    user-select: none;
-    /* The frame its legend is laid out in, measured for when it has room for more than the eye (`_picture_viewer.css`). */
-    container-type: inline-size;
+  -webkit-touch-callout: none;
+  user-select: none;
+  /* The frame its legend is laid out in, measured for when it has room for more than the eye (`_picture_viewer.css`). */
+  container-type: inline-size;
 }
 
 /* Peeking (holding a picture): the pictures are shown without their layers, until it is let go. */
 .dl-image-series[data-dl-peek] .dl-image-series-overlay {
-    visibility: hidden;
+  visibility: hidden;
 }

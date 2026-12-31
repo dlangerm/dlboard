@@ -91,7 +91,9 @@ interface Window {
     };
 
     /** An image chart's thumbnails (`plugins/charts/image_series_grid.js`). */
-    dlImageSeriesGrid: { draw(instance: string, data: ImageSeriesData, step: number, page: number | null): void };
+    dlImageSeriesGrid: {
+        draw(instance: string, data: ImageSeriesData, step: number, page: number | null): void;
+    };
 
     /** A Plotly chart's figures (`plugins/charts/plotly_chart.js`), made by its first call. */
     dlPlotlyChart?: {
@@ -198,7 +200,9 @@ interface Window {
     /** Dash's own: what is on the page. */
     dash_component_api: {
         /** The component `id` names (a pattern-matched one by its id), with its class (`type`) and its props as they are now, if it is on the page. */
-        getLayout(id: string | Record<string, unknown>): { type: string; props: Record<string, unknown> } | undefined;
+        getLayout(
+            id: string | Record<string, unknown>,
+        ): { type: string; props: Record<string, unknown> } | undefined;
     };
 
     /** dash-ag-grid's: the functions a column def names, by name, each saying what cell it takes. */
