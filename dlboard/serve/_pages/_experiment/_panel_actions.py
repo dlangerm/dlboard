@@ -1,5 +1,5 @@
 """
-A panel's actions menu: suggest, rename, chart settings, delete, and the panel's own sync and layout.
+A panel's actions menu: suggest, rename, chart settings, select its charts, delete, and the panel's own sync and layout.
 
 The menu is built in the browser (`panel_actions.js`) when a panel's button is clicked, never sent as Dash components:
 every component on a page costs each update of it, and a menu of ~15 for each panel on a page made a redraw of the page's
@@ -36,6 +36,7 @@ class PanelCommand(StrEnum):
     SUGGEST = "suggest"
     RENAME = "rename"
     CHART_SETTINGS = "chart-settings"
+    SELECT_CHARTS = "select-charts"
     BULK_DELETE = "bulk-delete"
     DELETE = "delete"
 
@@ -121,6 +122,7 @@ PANEL_MENU: Final = PanelMenu(
                 _item(PanelCommand.SUGGEST, "Suggest charts", Icon.SUGGEST),
                 _item(PanelCommand.RENAME, "Rename panel…", Icon.EDIT),
                 _item(PanelCommand.CHART_SETTINGS, "Chart settings…", Icon.ADMIN),
+                _item(PanelCommand.SELECT_CHARTS, "Select all charts", Icon.COPIED),
             ]
         ),
         PanelMenuGroup(

@@ -37,6 +37,7 @@ def test_buttons_that_rebuild_the_panel_area_spin_until_their_callback_returns()
             panel_controls.DELETE_PANEL_CONFIRM_ID,
             panel_controls.DELETE_CHART_CONFIRM_ID,
             bulk_chart_edits.BULK_DELETE_CONFIRM_ID,
+            bulk_chart_edits.MOVE_CHARTS_CONFIRM_ID,
             chart_settings_layers.SETTINGS_APPLY_ID,
         )
     }

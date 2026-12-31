@@ -27,6 +27,11 @@ interface ChartPaging {
     page: number;
 }
 
+/** Charts that something is asked of together, by id. */
+interface ChartsRequest {
+    charts: string[];
+}
+
 /** The chunk on show, of which run: what the browser fetches and draws, and what Older and Newer read beside. */
 interface ConsoleShown {
     experiment_id: number;
@@ -165,7 +170,7 @@ interface PanelActions {
 }
 
 /** What a panel's actions menu asks of the page, other than a change to the panel's settings. */
-type PanelCommand = "suggest" | "rename" | "chart-settings" | "bulk-delete" | "delete";
+type PanelCommand = "suggest" | "rename" | "chart-settings" | "select-charts" | "bulk-delete" | "delete";
 
 /** A command picked from a panel's actions menu: which panel it is of (its store says which command). */
 interface PanelCommandRequest {

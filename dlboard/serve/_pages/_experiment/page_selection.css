@@ -1,7 +1,6 @@
-/* A panel's box to select it by, in its header's controls (`_panel_view.py`), the toolbar's for all of a tab's, and the
-   bar of actions on the selected ones (`_panel_selection.py`). */
-.dl-panel-select,
-.dl-panel-select-all {
+/* The boxes that select a panel, in its header's controls (`_panel_view.py`), a chart, in its card's (`_chart_view.py`), or
+   all of a tab's panels, in the toolbar; and the bars of actions on what is selected (`_page_selection.py`). */
+.dl-select-box {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -16,38 +15,52 @@
   border-radius: var(--mantine-radius-xs);
   cursor: pointer;
 }
-.dl-panel-select:hover,
-.dl-panel-select-all:hover {
+.dl-chart-select {
+  margin-left: 0.375rem; /* off the frame of the card's controls, which it is first of */
+}
+.dl-select-box:hover {
   border-color: var(--mantine-primary-color-filled);
 }
-.dl-panel-select[aria-checked="true"],
-.dl-panel-select-all:not([aria-checked="false"]) {
+.dl-select-box:not([aria-checked="false"]) {
   background: var(--mantine-primary-color-filled);
   border-color: var(--mantine-primary-color-filled);
 }
-:is(.dl-panel-select, .dl-panel-select-all)[aria-checked="true"]::before {
+.dl-select-box[aria-checked="true"]::before {
   content: "✓";
 }
-.dl-panel-select-all[aria-checked="mixed"]::before {
+.dl-select-box[aria-checked="mixed"]::before {
   content: "–";
 }
 
-/* With a panel selected, every panel shows its controls, for the next to be ticked; so does one the keyboard is in. */
+/* With a panel selected, every panel shows its controls, for the next to be ticked, and likewise every chart with a chart
+   selected; so does one the keyboard is in. */
 .dl-experiment-main:has(.dl-panel-select[aria-checked="true"]) .dl-panel-controls,
-.dl-panel-controls:has(:focus-visible) {
+.dl-experiment-main:has(.dl-chart-select[aria-checked="true"]) .dl-chart-controls,
+.dl-panel-controls:has(:focus-visible),
+.dl-chart-controls:has(:focus-visible) {
   opacity: 1;
 }
 .dl-panel-item-header:has(.dl-panel-select[aria-checked="true"]) {
   background: var(--mantine-primary-color-light);
 }
+.dl-chart-item:has(.dl-chart-select[aria-checked="true"]) {
+  outline-color: var(--mantine-primary-color-filled);
+}
 
-.dl-panel-selection {
+/* One bar over the other, when both panels and charts are selected. */
+.dl-selection-bars {
   position: fixed;
   bottom: var(--mantine-spacing-lg);
   left: 50%;
   transform: translateX(-50%);
   /* Over the page and its docked chart editor, under any modal. */
   z-index: 150;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+}
+.dl-selection-bar {
   display: flex;
   align-items: center;
   gap: var(--mantine-spacing-sm);
@@ -57,10 +70,10 @@
   border-radius: var(--mantine-radius-md);
   box-shadow: var(--mantine-shadow-md);
 }
-.dl-panel-selection[hidden] {
+.dl-selection-bar[hidden] {
   display: none;
 }
-.dl-panel-selection-count {
+.dl-selection-count {
   font-size: var(--mantine-font-size-sm);
   font-weight: 600;
   white-space: nowrap;

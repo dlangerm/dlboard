@@ -16,6 +16,7 @@ import pytest
 from dlboard.conftest import NO_UPDATE
 from dlboard.serve._pages._experiment import _panel_area
 from dlboard.serve._pages._experiment._live_updates import _LIVE_LAST_FETCH_LABEL_JS, _LIVE_SWITCH_STATE_JS
+from dlboard.serve._pages._experiment._page_selection import NEW_TAB_PANELS_STORE_ID, PanelsRequest
 from dlboard.serve._pages._experiment._paging import ChartPaging, Paging
 from dlboard.serve._pages._experiment._panel_area_controls import (
     _ACTIVE_TAB_DISABLES_RENAME_JS,
@@ -27,7 +28,6 @@ from dlboard.serve._pages._experiment._panel_controls import (
     ChartMoveRequest,
     PanelReorderRequest,
 )
-from dlboard.serve._pages._experiment._panel_selection import NEW_TAB_PANELS_STORE_ID, PanelsRequest
 from dlboard.serve._pages._experiment._panel_view import _UNGROUPED_TAB_VALUE
 from dlboard.serve._pages._experiment._tab_controls import (
     CHART_TAB_DROP_STORE_ID,
@@ -213,15 +213,15 @@ _PANELS = """
   <button class="dl-panel-select" data-panel-name="a">select a</button></div>
 <div class="dl-panel-body" data-panel-name="a" style="display: flex; height: 100px">
   <div class="dl-chart-item" data-chart-id="a0" style="width: 200px"><span class="dl-chart-drag-handle"
-    draggable="true">chart a0</span></div>
+    draggable="true">chart a0</span><button class="dl-chart-select">✓</button></div>
   <div class="dl-chart-item" data-chart-id="a1" style="width: 200px"><span class="dl-chart-drag-handle"
-    draggable="true">chart a1</span></div></div>
+    draggable="true">chart a1</span><button class="dl-chart-select">✓</button></div></div>
 <div class="dl-panel-item-header" style="height: 40px">
   <span class="dl-panel-drag-handle" draggable="true" data-panel-name="b">grip b</span>
   <button class="dl-panel-select" data-panel-name="b">select b</button></div>
 <div class="dl-panel-body" data-panel-name="b" style="height: 100px">
   <div class="dl-chart-item" data-chart-id="b0" style="width: 200px"><span class="dl-chart-drag-handle"
-    draggable="true">chart b0</span></div></div>
+    draggable="true">chart b0</span><button class="dl-chart-select">✓</button></div></div>
 <div class="dl-panel-item-header" style="height: 40px">
   <span class="dl-panel-drag-handle" draggable="true" data-panel-name="c">grip c</span>
   <button class="dl-panel-select" data-panel-name="c">select c</button></div>
@@ -256,7 +256,7 @@ def test_a_drop_asks_for_the_move_it_shows(
 ) -> None:
     page = script_page.page
     page.set_content(_PANELS)
-    script_page.load(_HERE / "panel_selection.js")
+    script_page.load(_HERE / "page_selection.js")
     script_page.load(_HERE / "_experiment_page_dragdrop.js")
     target = page.get_by_text(onto, exact=True).locator("..")  # the header, card or tab it labels
     box = target.bounding_box()
@@ -282,17 +282,25 @@ def test_a_drop_asks_for_the_move_it_shows(
         ("grip a", "grip b", PanelReorderRequest(panels=["a", "c"], target="b", after=True)),
         ("grip a", "grip c", None),  # onto one of them
         ("grip b", "losses", TabDropRequest(panels=["b"], tab="losses")),  # not one of them: alone
+        (
+            "chart b0",
+            "losses",
+            ChartTabDropRequest(charts=["b0", "a0"], tab="losses"),
+        ),  # charts, not the panels
+        ("chart b0", "chart a1", ChartMoveRequest(charts=["b0", "a0"], panel="a", beside="a1", after=False)),
     ],
 )
-def test_dragging_a_selected_panel_takes_every_selected_one(
+def test_dragging_one_that_is_selected_takes_every_selected_one(
     script_page: ScriptPage, dragged: str, onto: str, asked: BaseModel | None
 ) -> None:
     page = script_page.page
     page.set_content(_PANELS)
-    script_page.load(_HERE / "panel_selection.js")
+    script_page.load(_HERE / "page_selection.js")
     script_page.load(_HERE / "_experiment_page_dragdrop.js")
     page.get_by_text("select a", exact=True).click()
     page.get_by_text("select c", exact=True).click()
+    page.locator("[data-chart-id=a0] .dl-chart-select").click()
+    page.locator("[data-chart-id=b0] .dl-chart-select").click()
     target = page.get_by_text(onto, exact=True).locator("..")
 
     page.get_by_text(dragged, exact=True).drag_to(target, target_position={"x": 5, "y": 25})
@@ -303,7 +311,7 @@ def test_dragging_a_selected_panel_takes_every_selected_one(
 
 def test_nothing_is_asked_while_nothing_is_dragged(script_page: ScriptPage) -> None:
     script_page.page.set_content(_PANELS)
-    script_page.load(_HERE / "panel_selection.js")
+    script_page.load(_HERE / "page_selection.js")
     script_page.load(_HERE / "_experiment_page_dragdrop.js")
 
     script_page.page.dispatch_event(".dl-tab-target", "drop")

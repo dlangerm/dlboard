@@ -167,13 +167,8 @@ interface Window {
     /** What a viewer has changed in a chart, and how they look at it, kept for this tab (`_experiment/chart_view_state.js`). */
     dlChartViewState: ChartViewState;
 
-    /** Which panels are selected, by name (`_experiment/panel_selection.js`). */
-    dlPanelSelection: {
-        /** The panels a drag of the one called `name` takes: every selected one if it is one of them, itself first. */
-        dragged(name: string): string[];
-        /** Deselect all but `names`, the panels there now, and show the rest as selected. */
-        keep(names: string[]): void;
-    };
+    /** Which panels are selected, by name, and which charts, by id (`_experiment/page_selection.js`). */
+    dlPageSelection: { panels: PageSelection; charts: PageSelection };
 
     /** The page of panels and charts shown last (`_experiment/paging_side_effects.js`). */
     dlboardLastPaging?: Paging | null;
@@ -234,6 +229,16 @@ interface Window {
 
     /** How wide the navbar may be (`max_share` a share of the window, the rest pixels): `app.py`'s `_NAVBAR_WIDTH`, served ahead of `navbar_resize.js`. */
     dlNavbarWidth: { min: number; max_share: number; default: number };
+}
+
+/** What is selected of one kind, each by its name or id (`_experiment/page_selection.js`). */
+interface PageSelection {
+    /** What a drag of `name` takes: every selected one if it is one of them, itself first. */
+    dragged(name: string): string[];
+    /** Select `names` too. */
+    add(names: string[]): void;
+    /** Deselect all but `names`, those there now, and show the rest as selected. */
+    keep(names: string[]): void;
 }
 
 /** A chart's viewer state, by its card's `data-dl-view-key` (`_experiment/chart_view_state.js`). */

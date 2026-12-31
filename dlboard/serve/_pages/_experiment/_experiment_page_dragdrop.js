@@ -1,6 +1,6 @@
-// Drag-and-drop for panels (`.dl-panel-drag-handle`; a selected one takes every selected panel with it, see
-// `panel_selection.js`) and charts (`.dl-chart-drag-handle`): reorder within a panel, move a chart to a different panel,
-// drop either onto a tab (`.dl-tab-target`), or panels onto the New tab button.
+// Drag-and-drop for panels (`.dl-panel-drag-handle`) and charts (`.dl-chart-drag-handle`): reorder within a panel, move a
+// chart to a different panel, drop either onto a tab (`.dl-tab-target`), or panels onto the New tab button. A selected one
+// takes every other selected one with it (`page_selection.js`).
 // Only the grip handle is `draggable`, not the whole row, so buttons/accordion controls still work.
 // No server round trip mid-drag -- one `set_props` call on drop, consumed in `_panel_controls.py`.
 //
@@ -220,7 +220,7 @@
         if (panelHandle) {
             const header = panelHandle.closest(".dl-panel-item-header");
             activeDrag = makePanelDrag(
-                window.dlPanelSelection.dragged(panelHandle.getAttribute("data-panel-name") ?? ""),
+                window.dlPageSelection.panels.dragged(panelHandle.getAttribute("data-panel-name") ?? ""),
             );
             if (event.dataTransfer) {
                 event.dataTransfer.effectAllowed = "move";
@@ -235,7 +235,7 @@
         if (chartHandle) {
             const item = chartHandle.closest(".dl-chart-item");
             activeDrag = makeChartDrag(
-                [item?.getAttribute("data-chart-id") ?? ""],
+                window.dlPageSelection.charts.dragged(item?.getAttribute("data-chart-id") ?? ""),
                 chartHandle.closest(".dl-panel-body")?.getAttribute("data-panel-name") ?? "",
             );
             if (event.dataTransfer) {

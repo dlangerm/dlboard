@@ -23,8 +23,8 @@ from dlboard.serve._pages._experiment import _ids as ids
 from dlboard.serve._pages._experiment import _page_edits as edits
 from dlboard.serve._pages._experiment import _page_model as page_model
 from dlboard.serve._pages._experiment import _panel_view as panel_view
+from dlboard.serve._pages._experiment._page_selection import NEW_TAB_PANELS_STORE_ID, PanelsRequest
 from dlboard.serve._pages._experiment._paging import Paging
-from dlboard.serve._pages._experiment._panel_selection import NEW_TAB_PANELS_STORE_ID, PanelsRequest
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component

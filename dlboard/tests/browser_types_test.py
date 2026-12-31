@@ -25,9 +25,9 @@ from dlboard.plugins.charts.plotly_chart import _Figures, _RunFigures
 from dlboard.plugins.charts.series_band import SeriesBandHover
 from dlboard.plugins.charts.table_chart import _ShownPicture
 from dlboard.serve._pages._card_grid import CardQuery
+from dlboard.serve._pages._experiment._page_selection import ChartsRequest, PanelsRequest
 from dlboard.serve._pages._experiment._paging import Paging
 from dlboard.serve._pages._experiment._panel_actions import PanelActions, PanelCommandRequest, PanelMenu
-from dlboard.serve._pages._experiment._panel_selection import PanelsRequest
 from dlboard.serve._pages._experiment._run_compare import CompareQuery
 from dlboard.serve._pages._pins._pin_view import PinCell
 from dlboard.serve._pages._pins._pinned_runs import PinFilter
@@ -35,6 +35,7 @@ from dlboard.serve._pages._pins._pinned_runs import PinFilter
 GENERATED: Final = Path(__file__).parents[2] / "types" / "models.d.ts"
 
 SENT: Final[dict[str, type[BaseModel]]] = {
+    "ChartsRequest": ChartsRequest,
     "ConsoleShown": Shown,
     "DrawnLayer": DrawnLayer,
     "ImageGridLayout": _GridLayout,

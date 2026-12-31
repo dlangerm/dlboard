@@ -42,8 +42,13 @@ from dlboard.serve._pages._experiment._chart_settings_layers import (
     chart_settings_modal,
     register_chart_settings,
 )
+from dlboard.serve._pages._experiment._page_selection import (
+    DELETE_CHARTS_STORE_ID,
+    DELETE_PANELS_STORE_ID,
+    ChartsRequest,
+    PanelsRequest,
+)
 from dlboard.serve._pages._experiment._paging import Paging
-from dlboard.serve._pages._experiment._panel_selection import DELETE_PANELS_STORE_ID, PanelsRequest
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
@@ -66,6 +71,7 @@ DELETE_PANEL_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("delete-panel-ca
 
 DELETE_CHART_MODAL_ID: ModalId[ids.ExperimentPage] = ModalId("delete-chart-modal")
 DELETE_CHART_TARGET_ID: StoreId[ids.ExperimentPage] = StoreId("delete-chart-target")
+DELETE_CHART_QUESTION_ID: DivId[ids.ExperimentPage] = DivId("delete-chart-question")
 DELETE_CHART_CONFIRM_ID: ButtonId[ids.ExperimentPage] = ButtonId("delete-chart-confirm")
 DELETE_CHART_CANCEL_ID: ButtonId[ids.ExperimentPage] = ButtonId("delete-chart-cancel")
 
@@ -98,7 +104,7 @@ class ChartMoveRequest(BaseModel, frozen=True, extra="forbid"):
 
 
 class _DeleteChartCtx(edits.EditCtx):
-    target: Annotated[str | None, State(DELETE_CHART_TARGET_ID, "data")]
+    targets: Annotated[list[str] | None, State(DELETE_CHART_TARGET_ID, "data")]
 
 
 class _DeletePanelCtx(edits.EditCtx):
@@ -137,9 +143,9 @@ def panel_control_modals() -> list[Component]:
         ),
         dialog(
             DELETE_CHART_MODAL_ID,
-            "Delete this chart?",
+            "",  # likewise
             Store(id=DELETE_CHART_TARGET_ID),
-            dmc.Text("This can't be undone."),
+            dmc.Text(id=DELETE_CHART_QUESTION_ID),
             action=dmc.Button("Delete", id=DELETE_CHART_CONFIRM_ID, color="red"),
             cancel=DELETE_CHART_CANCEL_ID,
             gap="sm",
@@ -187,22 +193,41 @@ def _register_create_panel(app: Dash) -> None:
         return container, page.model_dump_json(), None
 
 
+def _delete_charts_question(holders: list[tuple[str, int]]) -> tuple[str, str]:
+    """What the confirm modal asks before deleting charts: its title, and which panels hold how many, as some may be off screen."""
+    count = sum(held for _panel, held in holders)
+    if count == 1:
+        return "Delete this chart?", "This can't be undone."
+    held = ", ".join(f"{held} in {panel}" for panel, held in holders)
+    return f"Delete {count} charts?", f"This deletes {held}. This can't be undone."
+
+
 def _register_delete_chart(app: Dash) -> None:
-    # --- delete chart: click opens a confirm modal, Delete in the modal does the actual mutation ---
+    # --- delete charts: one from its card or the selected ones opens a confirm modal, whose Delete does the mutation ---
     @app.callback(
         Output(DELETE_CHART_MODAL_ID, "opened", allow_duplicate=True),
+        Output(DELETE_CHART_MODAL_ID, "title"),
+        Output(DELETE_CHART_QUESTION_ID, "children"),
         Output(DELETE_CHART_TARGET_ID, "data"),
         Input(chart_view.DELETE_CHART_BUTTON.all(), "n_clicks"),
+        Input(DELETE_CHARTS_STORE_ID, "data"),
         State(ids.STATE_PAGE_STORAGE, "data"),
         prevent_initial_call=True,
     )
-    def open_delete_chart_modal(_n_clicks_list: list[int], page_json: str) -> tuple[bool, str]:
-        triggered = require_triggered_id(chart_view.ChartID)
+    def open_delete_chart_modal(
+        _n_clicks_list: list[int], selection: dict[str, Any] | None, page_json: str
+    ) -> tuple[bool, str, str, list[str]]:
         page = page_model.BasicExperimentPage.model_validate_json(page_json)
-        chart = page_model.chart_at(page.panels, triggered.panel, triggered.index)
-        if chart is None:
-            raise PreventUpdate
-        return True, chart.id
+        if ctx.triggered_id == DELETE_CHARTS_STORE_ID:
+            targets = ChartsRequest.model_validate(selection).charts
+        else:
+            triggered = require_triggered_id(chart_view.ChartID)
+            chart = page_model.chart_at(page.panels, triggered.panel, triggered.index)
+            if chart is None:
+                raise PreventUpdate
+            targets = [chart.id]
+        holders = [(p.name, sum(c.id in targets for c in p.charts)) for p in page.panels]
+        return True, *_delete_charts_question([(name, held) for name, held in holders if held]), targets
 
     @app.callback(
         Output(ids.METRIC_CONTENT_ID, "children", allow_duplicate=True),
@@ -213,18 +238,18 @@ def _register_delete_chart(app: Dash) -> None:
         prevent_initial_call=True,
         running=busy_while_running(DELETE_CHART_CONFIRM_ID),
     )
-    def delete_chart(
+    def delete_charts(
         n_clicks: int, states: dict[str, Any]
     ) -> tuple[html.Div | NoUpdate, str | NoUpdate, bool]:
         delete_ctx = _DeleteChartCtx.model_validate(states)
-        target = delete_ctx.target
-        if not n_clicks or not target:
+        targets = delete_ctx.targets
+        if not n_clicks or not targets:
             raise PreventUpdate
 
         page, container = edits.commit(
             delete_ctx.page_json,
             delete_ctx.paging_json,
-            edits.PageEdit(panels=lambda panels: page_model.without_charts(panels, {target})),
+            edits.PageEdit(panels=lambda panels: page_model.without_charts(panels, set(targets))),
         )
         return container, page.model_dump_json(), False
 

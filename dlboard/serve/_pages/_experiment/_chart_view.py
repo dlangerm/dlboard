@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from dash.development.base_component import Component
 
 from dlboard.serve._pages._experiment._ids import CHART_VIEW_SAVE_REQUEST_ID, ExperimentPage
+from dlboard.serve._pages._experiment._page_selection import chart_select_box
 from dlboard.serve._pages._experiment._panel_data import ChartFrames, WideHistory, chart_data_fingerprint
 
 _log = get_logger(__name__)
@@ -280,6 +281,7 @@ def render_chart_item(
     )
     hover_controls = dmc.Group(
         [
+            chart_select_box(),
             *([] if chart.locked else [lock]),
             drag_handle(
                 class_name="dl-chart-drag-handle",

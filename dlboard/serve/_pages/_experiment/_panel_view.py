@@ -43,12 +43,12 @@ from dlboard.serve._pages._experiment._ids import (
     PANEL_PAGING_ID,
     ExperimentPage,
 )
-from dlboard.serve._pages._experiment._panel_actions import panel_actions_button
-from dlboard.serve._pages._experiment._panel_selection import (
+from dlboard.serve._pages._experiment._page_selection import (
     panel_select_box,
     select_all_panels_box,
     selectable_panels,
 )
+from dlboard.serve._pages._experiment._panel_actions import panel_actions_button
 
 _log = get_logger(__name__)
 
