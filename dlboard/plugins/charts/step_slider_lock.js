@@ -15,15 +15,22 @@ function stepSliderLock(values, ids, marks) {
     window.dlStepSliderLockedTo ??= {};
     const lockedTo = window.dlStepSliderLockedTo;
     const noUpdate = window.dash_clientside.no_update;
-    const dragged = /** @type {Record<string, unknown> | undefined} */ (
-        window.dash_clientside.callback_context.triggered_id
-    );
-    const draggedIndex = dragged ? ids.findIndex((id) => domId(id) === domId(dragged)) : -1;
-    if (!dragged || draggedIndex < 0) {
-        return noUpdate;
-    }
-    if (lockedTo[domId(dragged)] === values[draggedIndex]) {
-        delete lockedTo[domId(dragged)];
+    // Dash makes one call for all that changed since the last: a slider moved again before the ones that
+    // followed it are heard comes with them, in any order, so `triggered_id` (the first) may be a follower.
+    const changed = new Set(window.dash_clientside.callback_context.triggered.map(({ prop_id }) => prop_id));
+    let draggedIndex = -1;
+    ids.forEach((id, i) => {
+        const slider = domId(id);
+        if (!changed.has(`${slider}.value`)) {
+            return;
+        }
+        if (draggedIndex < 0 && lockedTo[slider] !== values[i]) {
+            draggedIndex = i;
+        }
+        // Heard now, whatever it says: a note kept would have a later move to that step ignored.
+        delete lockedTo[slider];
+    });
+    if (draggedIndex < 0) {
         return noUpdate;
     }
     /** @param {Record<string, unknown>} id */
