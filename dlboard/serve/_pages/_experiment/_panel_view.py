@@ -44,7 +44,11 @@ from dlboard.serve._pages._experiment._ids import (
     ExperimentPage,
 )
 from dlboard.serve._pages._experiment._panel_actions import panel_actions_button
-from dlboard.serve._pages._experiment._panel_selection import panel_select_box
+from dlboard.serve._pages._experiment._panel_selection import (
+    panel_select_box,
+    select_all_panels_box,
+    selectable_panels,
+)
 
 _log = get_logger(__name__)
 
@@ -319,6 +323,7 @@ def _page_view(frames: PanelFrames, page: BasicExperimentPage, paging: _paging.P
     active_tab = paging.shown_tab(page.panels)
     area = panel_area(frames, page, active_tab, paging)
     panel_actions: list[Component] = [
+        select_all_panels_box(),
         _panel_filter(paging),
         _new_panel_popover(),
         _suggest_charts_button(),
@@ -451,7 +456,8 @@ def panel_area_children(
         if paging.panel_q and not shown.items
         else html.Div()
     )
-    return [no_match, accordion, _panel_footer(shown, _page_size_controls(page, paging))]
+    selectable = selectable_panels([p.name for p in _paging.matching_panels(page.panels, tab, paging)])
+    return [no_match, accordion, _panel_footer(shown, _page_size_controls(page, paging)), selectable]
 
 
 def panel_area(frames: PanelFrames, page: BasicExperimentPage, tab: str, paging: _paging.Paging) -> html.Div:
@@ -477,10 +483,10 @@ def _toolbar(tab_controls: list[Component], panel_actions: list[Component]) -> d
     squeezed the panels into sharing a row with it.
     """
     return dmc.Group(
-        [dmc.Group(tab_controls, gap="xs", wrap="nowrap"), dmc.Group(panel_actions, gap="xs", wrap="nowrap")],
+        [dmc.Group(tab_controls, gap="xs", wrap="nowrap"), dmc.Group(panel_actions, gap="xs")],
         justify="space-between",
         # Too narrow for both (a chart editor open beside them), the actions go under the tabs, rather than the tabs
-        # being squeezed into a column of their own.
+        # being squeezed into a column of their own; and wrap in turn, rather than run on under the editor.
         wrap="wrap",
         gap="xs",
         mb="sm",

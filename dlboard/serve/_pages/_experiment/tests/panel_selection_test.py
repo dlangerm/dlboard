@@ -29,8 +29,10 @@ _BOXES = "".join(
     f'<button class="dl-panel-select" aria-checked="false" data-panel-name="{name}">{name}</button>'
     for name in "abc"
 )
+_ALL = '<button class="dl-panel-select-all" aria-checked="false">Select all</button>'
 _PAGE = f"""
 <div id="panels">{_BOXES}</div>
+{_ALL}<div data-dl-selectable-panels='["a", "c", "off this page"]'></div>
 <div id="{PANEL_SELECTION_BAR_ID}" hidden>
   <span id="{PANEL_SELECTION_COUNT_ID}"></span>
   <button data-dl-panels-to="{DELETE_PANELS_STORE_ID}">Delete</button>
@@ -99,3 +101,31 @@ def test_the_selection_outlives_a_redraw_but_not_its_panels_nor_its_page(script_
     script_page.call(_KEEP_JS.source, _edited("b", "c"))
 
     assert _ticked(page) == []
+
+
+def test_select_all_ticks_every_panel_the_tab_shows_and_then_none_of_them(script_page: ScriptPage) -> None:
+    page = _open(script_page)
+    every = page.locator(".dl-panel-select-all")
+    count = page.locator(f"#{PANEL_SELECTION_COUNT_ID}")
+    page.get_by_text(
+        "b", exact=True
+    ).click()  # of another tab, say: neither selected nor deselected with these
+    page.get_by_text("c", exact=True).click()
+    assert every.get_attribute("aria-checked") == "mixed"
+
+    every.click()
+
+    assert every.get_attribute("aria-checked") == "true"
+    assert _ticked(page) == ["a", "b", "c"]
+    assert count.inner_text() == "4 panels selected"
+
+    every.click()
+
+    assert every.get_attribute("aria-checked") == "false"
+    assert _ticked(page) == ["b"]
+
+    page.evaluate(  # a filter typed, that leaves another panel
+        "document.querySelector('[data-dl-selectable-panels]').dataset.dlSelectablePanels = '[\"b\"]'"
+    )
+
+    page.wait_for_function("document.querySelector('.dl-panel-select-all').ariaChecked === 'true'")

@@ -9,7 +9,7 @@ from playwright.sync_api import expect
 
 from dlboard.conftest import experiment_on
 from dlboard.serve._pages._experiment._panel_selection import PANEL_SELECTION_BAR_ID
-from dlboard.serve._pages._experiment._panel_view import NEW_TAB_BUTTON_ID
+from dlboard.serve._pages._experiment._panel_view import NEW_TAB_BUTTON_ID, PANEL_FILTER_ID
 from dlboard.tests.browser_test import _create_panel, _current_page_model, open_new_experiment
 
 if TYPE_CHECKING:
@@ -77,5 +77,36 @@ def test_selected_panels_move_to_tabs_and_are_deleted_together(
     expect(_header(page, "a")).to_have_count(0)
     expect(bar).to_be_hidden()
     assert list(_tabs(page)) == ["d", "b"]
+
+    assert console_errors == []
+
+
+def test_select_all_takes_the_panels_of_the_tab_that_its_filter_matches(
+    page: Page, live_server_url: str, console_errors: list[str]
+) -> None:
+    open_new_experiment(page, live_server_url, "Select All Panels Experiment")
+    for panel in ("loss a", "loss b", "lr"):
+        _create_panel(page, panel)
+        expect(_header(page, panel)).to_be_visible()
+    bar = page.locator(f"#{PANEL_SELECTION_BAR_ID}")
+    every = page.get_by_role("checkbox", name="Select all panels", exact=True)
+
+    page.locator(f"#{PANEL_FILTER_ID}").fill("loss")
+    expect(_header(page, "lr")).to_have_count(0)
+    every.click()
+    expect(bar).to_contain_text("2 panels selected")
+    expect(every).to_be_checked()
+
+    # Moved to a tab of their own, they are all of it, and none of the one they left.
+    bar.get_by_role("button", name="Move to new tab…").click()
+    dialog = page.get_by_role("dialog", name="New tab")
+    dialog.get_by_role("textbox").first.fill("Losses")
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(page.get_by_role("tab", name="Losses")).to_be_visible()
+    expect(every).to_be_checked()
+    page.locator(f"#{PANEL_FILTER_ID}").fill("")
+    page.get_by_role("tab", name="General").click()
+    expect(_header(page, "lr")).to_be_visible()
+    expect(every).not_to_be_checked()
 
     assert console_errors == []

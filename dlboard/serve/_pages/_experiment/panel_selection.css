@@ -1,6 +1,7 @@
-/* A panel's box to select it by, in its header's controls (`_panel_view.py`), and the bar of actions on the selected
-   ones (`_panel_selection.py`). */
-.dl-panel-select {
+/* A panel's box to select it by, in its header's controls (`_panel_view.py`), the toolbar's for all of a tab's, and the
+   bar of actions on the selected ones (`_panel_selection.py`). */
+.dl-panel-select,
+.dl-panel-select-all {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -15,15 +16,20 @@
   border-radius: var(--mantine-radius-xs);
   cursor: pointer;
 }
-.dl-panel-select:hover {
+.dl-panel-select:hover,
+.dl-panel-select-all:hover {
   border-color: var(--mantine-primary-color-filled);
 }
-.dl-panel-select[aria-checked="true"] {
+.dl-panel-select[aria-checked="true"],
+.dl-panel-select-all:not([aria-checked="false"]) {
   background: var(--mantine-primary-color-filled);
   border-color: var(--mantine-primary-color-filled);
 }
-.dl-panel-select[aria-checked="true"]::before {
+:is(.dl-panel-select, .dl-panel-select-all)[aria-checked="true"]::before {
   content: "✓";
+}
+.dl-panel-select-all[aria-checked="mixed"]::before {
+  content: "–";
 }
 
 /* With a panel selected, every panel shows its controls, for the next to be ticked; so does one the keyboard is in. */

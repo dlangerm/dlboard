@@ -352,12 +352,18 @@ def next_chart_paging(paging: Paging, *, filters: Mapping[str, str], pagers: Map
     return paging
 
 
+def matching_panels[P: models.PanelInstance[Any, Any]](
+    panels: Sequence[P], tab: str, paging: Paging
+) -> list[P]:
+    """`tab`'s panels that `paging`'s name filter matches, on whichever page of them each is."""
+    return [p for p in panels if p.tab == tab and fuzzy_match(paging.panel_q, p.name)]
+
+
 def visible_panels[P: models.PanelInstance[Any, Any]](
     panels: Sequence[P], tab: str, paging: Paging
 ) -> Slice[P]:
     """The page of `tab`'s panels `paging` shows, after its name filter."""
-    matching = [p for p in panels if p.tab == tab and fuzzy_match(paging.panel_q, p.name)]
-    return page_slice(matching, paging.panel_page, paging.sizes.panels)
+    return page_slice(matching_panels(panels, tab, paging), paging.panel_page, paging.sizes.panels)
 
 
 def visible_open_panels(

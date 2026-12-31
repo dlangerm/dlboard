@@ -10,6 +10,7 @@ does the rest listens to; dragging a selected panel's grip drags them all (`_exp
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -22,6 +23,8 @@ from dlboard.serve._component_ids import DivId, StoreId
 from dlboard.serve._pages._experiment._ids import STATE_PAGE_STORAGE, ExperimentPage
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from dash import Dash
 
 ASSETS: Final = [
@@ -60,6 +63,32 @@ def panel_select_box(panel_name: str) -> html.Button:
             },
         ),
     )
+
+
+def select_all_panels_box() -> html.Button:
+    """The toolbar's box that selects every panel of the tab shown, or deselects them once they all are."""
+    return html.Button(
+        className="dl-panel-select-all",
+        type="button",
+        role="checkbox",
+        **cast(
+            "dict[str, Any]",
+            {
+                "aria-checked": "false",
+                "aria-label": "Select all panels",
+                **hint_attributes("Select every panel on this tab, or those the filter matches"),
+            },
+        ),
+    )
+
+
+def selectable_panels(names: Sequence[str]) -> html.Div:
+    """
+    The panels `select_all_panels_box` selects, for the browser to read: those of every page of the tab, not just the one drawn.
+
+    Beside the panels rather than on the box, since a filter or another tab draws them again and not the toolbar.
+    """
+    return html.Div(hidden=True, **cast("dict[str, Any]", {"data-dl-selectable-panels": json.dumps(names)}))
 
 
 def _action(label: str, glyph: Icon, store: StoreId[ExperimentPage], *, color: str) -> dmc.Button:
