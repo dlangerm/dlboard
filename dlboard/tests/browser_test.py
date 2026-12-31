@@ -209,7 +209,8 @@ def _auto_generate_charts(page: Page) -> None:
     """
     page.get_by_role("button", name="Auto-generate charts").click()
     page.get_by_role("button", name=re.compile(r"^Add all \d")).click()
-    expect(page.get_by_text("Edits save to a copy")).to_be_hidden()
+    # Longer than an `expect` waits by default: a busy CI runner has taken over 4 s to save it (#1021).
+    expect(page.get_by_text("Edits save to a copy")).to_be_hidden(timeout=15_000)
     expect(page.get_by_role("dialog")).to_have_count(0)
 
 
