@@ -37,6 +37,8 @@ pulls that section's body into the GitHub release notes and publishes both distr
 
 ### Fixed
 
+* **Add runs closes once runs are added to a comparison, and stays open when none were**, with what you picked still in it.
+  It did the opposite: a refusal closed it, and a success left it over the comparison.
 * **The toolbar over the panels wraps beside an open chart editor**, where **Chart settings** used to be cut off under it.
 * **A synced panel's step sliders all end where the one moved does, however fast it was moved.**
   Holding an arrow key down could leave the panel's other charts a step behind.

@@ -180,9 +180,16 @@ def test_every_run_pinned_in_a_colour_is_added_to_a_shared_comparison_by_anyone_
     dialog.get_by_role("button", name="Add pinned runs").click()
 
     expect(page.get_by_text("Added 1 run.")).to_be_visible()
+    expect(dialog).to_be_hidden()
     expect(page.locator(_ROWS)).to_have_count(3)
     expect(page.locator(_ROWS).filter(has_text="red-one")).to_have_count(1)
     expect(page.locator(_ROWS).filter(has_text="green-one")).to_have_count(0)
+
+    # Added again, there is nothing to add: the dialog stays, for another colour to be picked.
+    page.get_by_role("button", name="Add runs").click()
+    dialog.get_by_role("button", name="Add pinned runs").click()
+    expect(page.get_by_text("Those runs are already in it.")).to_be_visible()
+    expect(dialog).to_be_visible()
     assert page.url.endswith(
         f"/comparison/{comparison.id}"
     )  # the runs of a shared comparison are any editor's: no copy
