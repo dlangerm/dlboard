@@ -58,6 +58,8 @@ def _last_valid(values: np.ndarray) -> np.ndarray:
 
 _KEY, _VALUE = MetricRow._fields[2], MetricRow._fields[3]
 _INDEX = [MetricColumn.RUN_ID, MetricColumn.STEP]
+_ROW = "row"
+"""Which of a frame's rows, by position, one of its `_times` is of."""
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,11 @@ class MetricFrame:
 
     keys: frozenset[str]
     _frame: pd.DataFrame = field(repr=False)
+    _times: pd.DataFrame = field(repr=False)
+    """
+    When each key was logged (`_ROW`, `_KEY` and `MetricColumn.TIMESTAMP_UTC`), at the rows whose keys were not all
+    logged at once: `select` gives such a row the time of the keys it keeps.
+    """
 
     @classmethod
     def from_rows(
@@ -101,33 +108,39 @@ class MetricFrame:
         # Typed before the pivot: a cast of the wide frame afterwards visits every key column, and that is slow.
         long = long.astype({MetricColumn.RUN_ID: "int64", MetricColumn.STEP: "int64", _VALUE: "float64"})
         values = long.pivot(index=_INDEX, columns=_KEY, values=_VALUE)
-        timestamps = long.groupby(_INDEX)[MetricColumn.TIMESTAMP_UTC].min()
+        by_row = long.groupby(_INDEX)
+        timestamps = by_row[MetricColumn.TIMESTAMP_UTC].min()
         frame = values.join(timestamps).reset_index()
         frame.columns.name = None
-        return cls(keys, frame)
+        # The pivot and the grouping both sort their rows, so a group's number is its row's position. The times are
+        # compared as numbers, as comparing them as timestamps takes as long as all the rest.
+        row = by_row.ngroup().to_numpy()
+        logged = long[MetricColumn.TIMESTAMP_UTC].astype("int64").to_numpy()
+        apart = np.zeros(len(frame), dtype=bool)
+        apart[row[logged != timestamps.astype("int64").to_numpy()[row]]] = True
+        times = long[[_KEY, MetricColumn.TIMESTAMP_UTC]].assign(**{_ROW: row})
+        return cls(keys, frame, times[apart[row]])
 
     @classmethod
-    def merged(cls, frames: Iterable[MetricFrame]) -> MetricFrame:
+    def merged(cls, frames: Iterable[MetricFrame]) -> pd.DataFrame:
         """
-        One frame with every row and key of `frames`: a row is wherever any of them has one.
+        Every row and key of `frames`, for the (untyped) chart layer: a row is wherever any of them has one.
 
         For a panel whose charts need different `MetricReduction`s of different keys, which is why no key may be
         in two frames: whichever came first would silently win.
         """
         frames = list(frames)
         if len(frames) <= 1:
-            return frames[0] if frames else cls.from_rows([])
+            return (frames[0] if frames else cls.from_rows([])).to_frame()
         counted = Counter(key for frame in frames for key in frame.keys)
         if shared := sorted(key for key, count in counted.items() if count > 1):
             msg = f"Metrics fetched more than once cannot be merged: {shared}"
             raise ValueError(msg)
-        keys = frozenset(counted)
-        wide = (
+        return (
             pd.concat([frame._frame for frame in frames], ignore_index=True)  # noqa: SLF001
             .groupby(_INDEX, as_index=False)
-            .agg(dict.fromkeys(keys, "first") | {MetricColumn.TIMESTAMP_UTC: "min"})
+            .agg(dict.fromkeys(counted, "first") | {MetricColumn.TIMESTAMP_UTC: "min"})
         )
-        return cls(keys, wide)
 
     @classmethod
     def stacked(cls, frames: Iterable[MetricFrame]) -> MetricFrame:
@@ -144,8 +157,17 @@ class MetricFrame:
         if wide.duplicated(_INDEX).any():
             msg = "Metrics of the same run cannot be stacked"
             raise ValueError(msg)
+        wide = wide.sort_values(_INDEX)
+        moved_to = np.argsort(wide.index.to_numpy())  # where each row of `frames`, one after another, went
+        starts = np.cumsum([0, *(len(frame._frame) for frame in frames[:-1])])  # noqa: SLF001
+        times = [
+            frame._times.assign(**{_ROW: moved_to[start + frame._times[_ROW].to_numpy()]})  # noqa: SLF001
+            for frame, start in zip(frames, starts, strict=True)
+        ]
         return cls(
-            frozenset().union(*(frame.keys for frame in frames)), wide.sort_values(_INDEX, ignore_index=True)
+            frozenset().union(*(frame.keys for frame in frames)),
+            wide.reset_index(drop=True),
+            pd.concat(times, ignore_index=True),
         )
 
     @property
@@ -196,8 +218,18 @@ class MetricFrame:
         return self._frame.copy()
 
     def select(self, keys: Iterable[str]) -> MetricFrame:
-        """Just the metrics `keys` names (of the ones this frame has), over the same rows."""
+        """
+        Just the metrics `keys` names (of the ones this frame has), over the same rows.
+
+        A row is stamped with the earliest of their own times, as it is when they are read alone, so what else was read
+        never moves a chart's points. One with nothing logged under them keeps the time it had.
+        """
         kept = self.keys & frozenset(keys)
-        return MetricFrame(
-            kept, self._frame[[c for c in self._frame.columns if c in kept or c not in self.keys]]
-        )
+        frame = self._frame[[c for c in self._frame.columns if c in kept or c not in self.keys]]
+        times = self._times[self._times[_KEY].isin(kept)]
+        if len(times) < len(self._times):
+            own = times.groupby(_ROW)[MetricColumn.TIMESTAMP_UTC].min()
+            stamped = frame[MetricColumn.TIMESTAMP_UTC].copy()
+            stamped.iloc[own.index.to_numpy()] = own
+            frame = frame.assign(**{MetricColumn.TIMESTAMP_UTC: stamped})
+        return MetricFrame(kept, frame, times)

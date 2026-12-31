@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import pendulum
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from dlboard import models
 from dlboard.models import MetricColumn
@@ -39,10 +42,9 @@ def test_merged_frames_have_a_row_wherever_any_has_one_and_each_keeps_its_own_ke
         ]
     )
 
-    merged = MetricFrame.merged([latest, history])
-    frame = merged.to_frame()
+    frame = MetricFrame.merged([latest, history])
 
-    assert merged.keys == {"loss", "acc"}
+    assert set(frame.columns) == {*MetricColumn, "loss", "acc"}
     assert [(run, step) for run, step in zip(frame.run_id, frame.step, strict=True)] == [
         (run, step) for run in (1, 2) for step in range(5)
     ]
@@ -64,8 +66,8 @@ def test_merging_frames_that_share_a_key_is_an_error_not_a_silent_pick() -> None
 def test_merging_one_frame_is_that_frame() -> None:
     frame = MetricFrame.from_rows([MetricRow(models.RunId(1), 0, "loss", 1.0, "2026-01-01T00:00:00Z")])
 
-    assert MetricFrame.merged([frame]) is frame
-    assert MetricFrame.merged([]).keys == frozenset()
+    pd.testing.assert_frame_equal(MetricFrame.merged([frame]), frame.to_frame())
+    assert set(MetricFrame.merged([]).columns) == set(MetricColumn)
 
 
 def test_latest_per_run_is_each_keys_last_number_in_the_run() -> None:
@@ -126,3 +128,33 @@ def test_frames_of_the_same_run_cannot_be_stacked() -> None:
 
     with pytest.raises(ValueError, match="same run"):
         MetricFrame.stacked([frame, frame])
+
+
+_ROWS = st.lists(
+    st.builds(
+        MetricRow,
+        st.sampled_from([models.RunId(1), models.RunId(2)]),
+        st.integers(0, 2),
+        st.sampled_from(["loss", "acc", "lr"]),
+        st.none() | st.sampled_from([0.0, 1.0]),
+        st.none() | st.integers(0, 3).map(lambda second: f"2026-01-01T00:00:0{second}Z"),
+    ),
+    max_size=8,
+)
+
+
+@given(rows=_ROWS, keys=st.frozensets(st.sampled_from(["loss", "acc", "lr"]), min_size=1))
+def test_metrics_picked_from_a_frame_are_as_if_they_had_been_read_alone(
+    rows: list[MetricRow], keys: frozenset[str]
+) -> None:
+    """Values and times alike, however the frame was put together (#1053)."""
+    alone = MetricFrame.from_rows([row for row in rows if row.key in keys])
+    at = [MetricColumn.RUN_ID, MetricColumn.STEP]
+    by_run = [MetricFrame.from_rows([row for row in rows if row.run_id == run]) for run in (2, 1)]
+
+    for frame in (MetricFrame.from_rows(rows), MetricFrame.stacked(by_run)):
+        picked = frame.select(keys)
+        assert picked.keys == alone.keys
+        # A step only the others logged stays, with nothing of theirs at it.
+        logged = picked.to_frame().merge(alone.to_frame()[at], on=at)
+        pd.testing.assert_frame_equal(logged, alone.to_frame(), check_like=True, check_dtype=False)

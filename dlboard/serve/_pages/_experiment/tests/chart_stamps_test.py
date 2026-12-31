@@ -257,6 +257,9 @@ def _apply(store: SQLLiteStore, runs: list[models.Run], change: _Change, at: int
 @example(changes=[_Log(0, "loss", 3, 1.0), _Log(0, "loss", 1, 0.0)])  # resumed from a checkpoint
 @example(changes=[_Save(0, "loss", 3), _Save(0, "loss", 1), _Discard(0, 1), _Discard(0, 1)])
 @example(changes=[_Tune(0, 0.1), _Log(0, "loss", 0, 1.0), _Set(3, "show_hparams", ["seed"])])
+@example(
+    changes=[_Log(0, "acc", 0, None), _Log(0, "loss", 0, 0.0), _Set(0, "x_axis", "timestamp_utc")]
+)  # #1053
 @example(changes=[*(_Log(0, "loss", step, float(step)) for step in range(4)), _Set(4, "grid", 2)])
 def test_a_poll_leaves_every_chart_as_a_page_load_would_draw_it(
     store: SQLLiteStore, changes: list[_Change | _Set]
