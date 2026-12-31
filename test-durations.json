@@ -4333,6 +4333,7 @@
   "dlboard/tests/url_prefix_test.py::test_relative_path_is_unprefixed_by_default": 0.15094680300171603,
   "dlboard/tests/url_prefix_test.py::test_relative_path_reflects_the_configured_prefix": 0.1497527959945728,
   "dlboard/tests/url_prefix_test.py::test_the_route_is_not_also_served_unprefixed": 0.17518177400052082,
+  "dlboard/tests/vulnerable_modules_test.py::test_a_module_with_an_unfixed_flaw_is_never_used[ImageMath]": 0.05,
   "dlboard/tests/webhook_retry_docs_test.py::test_a_failing_webhook_is_turned_off_after_the_time_the_docs_say": 0.004437659998075105,
   "dlboard/tests/webhooks_browser_test.py::test_an_owner_adds_a_webhook_sees_its_secret_once_and_deletes_it[chromium]": 1.5594125710003937,
   "dlboard/tests/wheel_build_test.py::test_both_distributions_build_from_their_own_sdist_and_install_together": 12.213729121998767
